@@ -71,6 +71,16 @@ function noteWorkLock(err: unknown): boolean {
   return true;
 }
 
+/** Store a work-hours message for the login page (e.g. a member who logs out
+ *  themselves from the lock countdown). */
+export function setWorkLockNote(message: string): void {
+  try {
+    sessionStorage.setItem(LOCK_NOTE_KEY, message);
+  } catch {
+    /* private mode */
+  }
+}
+
 /** The last work-hours lock message (login page), cleared once read. */
 export function takeWorkLockNote(): string | null {
   try {

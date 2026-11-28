@@ -203,6 +203,8 @@ export interface MyToday {
   lockAfterShift?: boolean;
   /** ISO instant the app locks today (null = no lock ahead). */
   appLocksAt?: string | null;
+  /** When sign-in opens again after that lock, e.g. "Mon 10:30". */
+  appReopensLabel?: string | null;
   requiredMinutes: number | null;
   autoCheckout: AutoCheckoutPolicy;
   excluded: boolean;

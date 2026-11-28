@@ -30,7 +30,7 @@ const wasSeen = (date: string, n: Nudge) => {
  *    day's hours are done. Click → popover with Check out.
  *  - not checked in: a "Check in" chip (only while check-in is open).
  *  - NUDGES (same rules the bar had): check-in window open and not checked in,
- *    fixed shift over while still checked in, or the app locks within 15 min →
+ *    fixed shift over while still checked in, or the app locks within 10 min →
  *    amber chip with a pulsing dot + a short label. Opening the popover once
  *    stops the pulse for that nudge for the rest of the tenant day.
  */
@@ -51,7 +51,7 @@ export function AttendanceChip() {
     if (!a.checkedIn && a.inWindow) nudge = 'checkin';
     else if (a.open && a.shiftOver) nudge = 'checkout';
   }
-  if (a.locksInMin != null && a.locksInMin <= 15) nudge = 'lock';
+  if (a.locksInMin != null && a.locksInMin <= 10) nudge = 'lock';
   if (!nudge && !a.checkedIn && !a.inWindow) return null;
   if (!nudge && closedToday && t.dayKind !== 'work' && !t.flexible) return null;
   const pulse = !!nudge && !wasSeen(t.date, nudge);
@@ -164,7 +164,7 @@ export function AttendanceChip() {
           )}
           {a.locksInMin != null && a.locksInMin <= 60 && (
             <p className="rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs text-amber-800">
-              App locks at {fmtClock(t.appLocksAt ?? null)}{a.locksInMin <= 15 ? ` (in ${a.locksInMin} min)` : ''}.
+              App locks at {fmtClock(t.appLocksAt ?? null)}{a.locksInMin <= 10 ? ` (in ${a.locksInMin} min)` : ''}.
             </p>
           )}
           {a.checkedIn ? (

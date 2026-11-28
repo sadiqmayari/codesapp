@@ -4,6 +4,9 @@
 
 ---
 
+## 2026-11-29 — App lock countdown banner
+- Members with "Lock app after shift end" now get warned before the logout: amber banner 10 min before (Check out now / Hide), red from 5 min, centre countdown box in the last minute (Check out & log out / Log out now), then the existing server lock logs them out. `myToday` returns `appReopensLabel`. No migration.
+
 ## Current Status
 
 **Facebook & Instagram posts + setup checklist (2026-11-28, latest):** migration `20261203000000_social_posts` (auto-applies). Module grant `social_publish`.

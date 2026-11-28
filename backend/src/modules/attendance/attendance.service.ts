@@ -31,7 +31,7 @@ import {
   isAutoSource,
   resolveAutoCheckout,
 } from './auto-checkout';
-import { DEFAULT_LOCK_BUFFER_MIN } from './work-lock';
+import { DEFAULT_LOCK_BUFFER_MIN, formatOpensAt } from './work-lock';
 import { Payslip, PayslipRecord, computePayslip, isAdditiveAdjustment } from './payroll-math';
 import {
   MONTH_RE,
@@ -425,7 +425,7 @@ export class AttendanceService {
       requireOfficeNetwork: u.requireOfficeIp && u.officeNetworks.length > 0,
       onOfficeNetwork: ip ? matchOfficeNetwork(ip, u.officeNetworks) : null,
       lockAfterShift: u.lockAfterShift && !u.flexible,
-      appLocksAt: await this.appLocksAt(companyId, userId, u.role),
+      ...(await this.appLock(companyId, userId, u.role)),
       requiredMinutes: u.flexible ? u.requiredMinutes ?? DEFAULT_REQUIRED_MINUTES : null,
       autoCheckout: u.autoCheckout,
       excluded: NOT_TRACKED_ROLES.includes(u.role),
@@ -544,10 +544,22 @@ export class AttendanceService {
     return { ok: true, open: res.count > 0 };
   }
 
-  /** When the app locks for this member today (ISO), null when no lock applies. */
-  private async appLocksAt(companyId: number, userId: number, role: string): Promise<string | null> {
-    const st = await this.workLock.state({ id: userId, company_id: companyId, role });
-    return st?.locksAt ? st.locksAt.toISOString() : null;
+  /** When the app locks for this member today (ISO) + when sign-in opens again
+   *  after that lock (label like "Mon 10:30"); nulls when no lock applies. */
+  private async appLock(
+    companyId: number,
+    userId: number,
+    role: string,
+  ): Promise<{ appLocksAt: string | null; appReopensLabel: string | null }> {
+    const who = { id: userId, company_id: companyId, role };
+    const st = await this.workLock.state(who);
+    if (!st?.locksAt) return { appLocksAt: null, appReopensLabel: null };
+    const after = new Date(st.locksAt.getTime() + 1000);
+    const next = await this.workLock.state(who, after);
+    return {
+      appLocksAt: st.locksAt.toISOString(),
+      appReopensLabel: next?.opensAt ? formatOpensAt(next.opensAt, after, next.tz) : null,
+    };
   }
 
   async myHistory(companyId: number, userId: number, fromStr: string, toStr: string) {
