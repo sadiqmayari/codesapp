@@ -1688,19 +1688,30 @@ export default function ThreadPage() {
   };
 
   // Shell-Polish-B: pin / clear / block.
-  const togglePin = async () => {
+  // Optimistic pin toggle with Undo. Full → ask the inbox list to open its
+  // "Pins are full — Replace" dialog (it owns the viewer's pin list).
+  const togglePin = async (undoable = true): Promise<void> => {
     const pinned = !!convo?.pinned_at;
+    const name = convo?.contact?.name || convo?.contact?.phone || 'this chat';
+    setConvo((c) => (c ? { ...c, pinned_at: pinned ? null : new Date().toISOString() } : c));
     try {
-      await apiFetch(
-        `/inbox/conversations/${id}/${pinned ? 'unpin' : 'pin'}`,
-        { method: 'POST' },
-      );
-      toast.success(pinned ? 'Unpinned' : 'Pinned to top');
-      loadConvo();
+      await apiFetch(`/inbox/conversations/${id}/${pinned ? 'unpin' : 'pin'}`, { method: 'POST' });
+      if (undoable) {
+        toast.success(pinned ? `Unpinned ${name}` : `Pinned ${name}`, {
+          action: { label: 'Undo', onClick: () => void togglePinRef.current(false) },
+        });
+      }
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.userMessage : 'Failed');
+      setConvo((c) => (c ? { ...c, pinned_at: pinned ? (convo?.pinned_at ?? null) : null } : c));
+      if (!pinned && e instanceof ApiError && e.status === 400) {
+        window.dispatchEvent(new CustomEvent('ca:pin-full', { detail: { id, name } }));
+        return;
+      }
+      toast.error(e instanceof ApiError ? e.userMessage : 'Could not update the pin');
     }
   };
+  const togglePinRef = useRef(togglePin);
+  togglePinRef.current = togglePin;
 
   const doClear = async () => {
     setActionBusy(true);
@@ -1872,6 +1883,9 @@ export default function ThreadPage() {
       } else if (k === 'i') {
         e.preventDefault();
         setPanelOpen((o) => !o);
+      } else if (k === 'p') {
+        e.preventDefault();
+        void togglePinRef.current();
       } else if (k === 'r' && !e.shiftKey) {
         // Focus the composer to reply.
         e.preventDefault();

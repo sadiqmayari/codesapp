@@ -1173,3 +1173,8 @@ The old `/ad-report` had these defects; each is fixed by the Growth module (see 
 ## [Dashboard] Ad spend counted one extra day (fixed 2026-11-29)
 - **Cause:** `DashboardService.adSpend` turned the range instants into days with `toISOString().slice(0,10)` (the UTC day). The frontend sends tenant-midnight instants, and for UTC+ tenants (PKT) midnight is the previous UTC day, so "Today" summed yesterday + today and every period (and the comparison window) started a day early. ROAS was understated.
 - **Fix:** `dashboard-math.ts tenantDay(at, tz)` (unit-tested) converts each instant to the tenant-local day before querying `ad_insights_daily.date` (which holds tenant-local days). Never slice an ISO string to get a tenant day.
+
+## [Inbox] Pin cap stuck after a chat was reassigned (fixed 2026-11-29)
+- **Symptom:** an agent got "You can pin up to 3 chats" with fewer than 3 pins visible; the hidden pin could not be removed (Unpin → 404).
+- **Cause:** a pin outlived the agent's access. Reassigning the chat to another agent hid it from the agent's list (pool RBAC), but the `conversation_pins` row still counted toward the cap, and `/unpin` ran `assertConversationAccess` first.
+- **Fix:** `/unpin` no longer needs access; `setPinned` prunes pins the user can't see before counting (in a locked transaction); `assign`/`reassignConversations` drop agents' pins on moved chats; suspend/delete removes the member's pins.

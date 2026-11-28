@@ -34,6 +34,8 @@ export interface ConversationRow {
   unread_count: number;
   window_expires_at: string | null;
   pinned_at: string | null;
+  /** Owners/admins only: first names of teammates who pinned this chat. */
+  team_pinned_by?: string[];
   ai_autoreply: boolean | null;
   /** whatsapp (default) | messenger | instagram */
   channel?: ConversationChannel;

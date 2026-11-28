@@ -152,6 +152,8 @@ export class TeamService {
       data: { status: 'suspended' },
       select: SELECT,
     });
+    // Their pins leave with them (no stale rows in Team pins).
+    await this.inbox.deleteUserPins(companyId, targetId);
     await this.revokeSessions(targetId);
     return { ...user, reassignedChats: count };
   }
@@ -213,6 +215,7 @@ export class TeamService {
       // history on purpose.)
       this.prisma.attendanceLeaveRequest.deleteMany({ where: { user_id: targetId } }),
       this.prisma.internalThreadMember.deleteMany({ where: { user_id: targetId } }),
+      this.prisma.conversationPin.deleteMany({ where: { user_id: targetId } }),
       this.prisma.contentItem.updateMany({ where: { assignee_user_id: targetId }, data: { assignee_user_id: null } }),
       this.prisma.shipment.updateMany({ where: { packed_by_user_id: targetId }, data: { packed_by_user_id: null } }),
       this.prisma.user.delete({ where: { id: targetId } }),

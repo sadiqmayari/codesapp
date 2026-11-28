@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  Fragment,
   memo,
   useCallback,
   useEffect,
@@ -10,6 +11,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { useParams, useRouter } from 'next/navigation';
 import {
   ArrowUp,
@@ -19,6 +21,7 @@ import {
   CheckCircle2,
   Clock,
   FileText,
+  GripVertical,
   Image as ImageIcon,
   LayoutTemplate,
   MailOpen,
@@ -56,7 +59,8 @@ import type {
   MessageType,
 } from '@/lib/inbox-types';
 import type { TeamMember } from '@/lib/crm-types';
-import { PinnedByTeam } from '@/components/inbox/pinned-by-team';
+import { TeamPinsLauncher } from '@/components/inbox/team-pins';
+import { Modal } from '@/components/ui/modal';
 import { SkeletonRows } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Dropdown, type DropdownItem } from '@/components/ui/dropdown';
@@ -76,6 +80,14 @@ const STATUS_LABEL: Record<ListStatus, string> = {
 // the server (avoids the SSR "useLayoutEffect does nothing" warning).
 const useIsoLayoutEffect =
   typeof window !== 'undefined' ? useLayoutEffect : useEffect;
+
+type SetPinFn = (
+  id: number,
+  name: string,
+  pin: boolean,
+  replace?: { id: number; name: string },
+  undoable?: boolean,
+) => Promise<void>;
 
 // Server-mirrored list order (Shell-Polish-B): pinned conversations sticky-top
 // (newest pin first), then most-recent message first. Used by the realtime
@@ -190,6 +202,18 @@ export default function InboxLayout({
   // "N new chats ↑" pill when the agent is scrolled down and new activity
   // lands at the top out of view.
   const [newAbove, setNewAbove] = useState(0);
+  // Pinning: the viewer's own capacity (list meta), the row that just landed in
+  // Pinned (animation), the "Pins are full" swap target, the phone action
+  // sheet, and an in-progress drag of a pinned row.
+  const [pinMeta, setPinMeta] = useState<{ used: number; max: number }>({ used: 0, max: 3 });
+  const pinMetaRef = useRef(pinMeta);
+  pinMetaRef.current = pinMeta;
+  const [landedId, setLandedId] = useState<number | null>(null);
+  const [swapFor, setSwapFor] = useState<{ id: number; name: string } | null>(null);
+  const [sheetRow, setSheetRow] = useState<ConversationRow | null>(null);
+  const [dragPin, setDragPin] = useState<{ from: number; over: number | null } | null>(null);
+  const dragPinRef = useRef(dragPin);
+  dragPinRef.current = dragPin;
   const pageRef = useRef(1);
   const scrollRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -285,6 +309,10 @@ export default function InboxLayout({
           },
         },
       );
+      const pm = env.meta?.pins as { used?: number; max?: number } | undefined;
+      if (pageNum === 1 && pm && typeof pm.used === 'number') {
+        setPinMeta({ used: pm.used, max: pm.max ?? 3 });
+      }
       return {
         data: env.data,
         total: (env.meta?.total as number) ?? env.data.length,
@@ -780,6 +808,126 @@ export default function InboxLayout({
     routerRef.current.push(`/inbox/${rowId}${queryRef.current}`);
   }, []);
 
+  // ── Pinning (optimistic, with Undo; full → "Pins are full" swap) ──────────
+  const landTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const land = useCallback((id: number) => {
+    setLandedId(id);
+    if (landTimer.current) clearTimeout(landTimer.current);
+    landTimer.current = setTimeout(() => setLandedId(null), 650);
+  }, []);
+  const setPinRef = useRef<SetPinFn | null>(null);
+  const setPin = useCallback<SetPinFn>(
+    async (id, name, pin, replace, undoable = true) => {
+      const row = rowsRef.current.find((r) => r.id === id);
+      if (pin && !replace && !row?.pinned_at && pinMetaRef.current.used >= pinMetaRef.current.max) {
+        setSwapFor({ id, name });
+        return;
+      }
+      const now = new Date().toISOString();
+      setRows((cur) =>
+        sortConversationRows(
+          cur.map((r) =>
+            r.id === id
+              ? { ...r, pinned_at: pin ? now : null }
+              : replace && r.id === replace.id
+                ? { ...r, pinned_at: null }
+                : r,
+          ),
+        ),
+      );
+      setPinMeta((m) => ({
+        ...m,
+        used: Math.max(0, Math.min(m.max, m.used + (pin ? (replace ? 0 : 1) : -1))),
+      }));
+      if (pin) land(id);
+      try {
+        await apiFetch(`/inbox/conversations/${id}/${pin ? 'pin' : 'unpin'}`, {
+          method: 'POST',
+          body: pin && replace ? { replaceConversationId: replace.id } : undefined,
+        });
+        if (undoable) {
+          const msg = pin
+            ? replace
+              ? `Pinned ${name} · unpinned ${replace.name}`
+              : `Pinned ${name}`
+            : `Unpinned ${name}`;
+          toast.success(msg, {
+            action: {
+              label: 'Undo',
+              onClick: () => {
+                const again = setPinRef.current;
+                if (!again) return;
+                if (pin && replace) {
+                  void again(id, name, false, undefined, false).then(() =>
+                    again(replace.id, replace.name, true, undefined, false),
+                  );
+                } else {
+                  void again(id, name, !pin, undefined, false);
+                }
+              },
+            },
+          });
+        }
+        scheduleLoad(900);
+      } catch (e) {
+        scheduleLoad(0);
+        if (pin && e instanceof ApiError && e.status === 400) {
+          setSwapFor({ id, name });
+          return;
+        }
+        toast.error(e instanceof ApiError ? e.userMessage : 'Could not update the pin');
+      }
+    },
+    [land, scheduleLoad, toast],
+  );
+  setPinRef.current = setPin;
+
+  // The thread header asks the list to open "Pins are full" (it owns the dialog).
+  useEffect(() => {
+    const onFull = (e: Event) => {
+      const d = (e as CustomEvent<{ id: number; name: string }>).detail;
+      if (d?.id) setSwapFor({ id: d.id, name: d.name || 'this chat' });
+    };
+    window.addEventListener('ca:pin-full', onFull);
+    return () => window.removeEventListener('ca:pin-full', onFull);
+  }, []);
+
+  // Drag to reorder pinned rows (desktop, unfiltered list only).
+  const canReorderPins = status === 'all' && !filtersActive;
+  const onPinDragStart = useCallback((id: number) => setDragPin({ from: id, over: null }), []);
+  const onPinDragOver = useCallback((id: number) => {
+    setDragPin((d) => (d && d.over !== id ? { ...d, over: id } : d));
+  }, []);
+  const onPinDragEnd = useCallback(() => setDragPin(null), []);
+  const onPinDrop = useCallback(
+    (targetId: number) => {
+      const d = dragPinRef.current;
+      setDragPin(null);
+      if (!d || d.from === targetId) return;
+      const pinnedIds = rowsRef.current.filter((r) => r.pinned_at).map((r) => r.id);
+      if (!pinnedIds.includes(targetId)) return;
+      const next = pinnedIds.filter((x) => x !== d.from);
+      next.splice(next.indexOf(targetId), 0, d.from);
+      const base = Date.now();
+      setRows((cur) =>
+        sortConversationRows(
+          cur.map((r) => {
+            const i = next.indexOf(r.id);
+            return i >= 0 ? { ...r, pinned_at: new Date(base - i * 1000).toISOString() } : r;
+          }),
+        ),
+      );
+      land(d.from);
+      apiFetch('/inbox/pins/order', { method: 'PUT', body: { conversationIds: next } }).catch(() => {
+        toast.error('Could not save the pin order');
+        scheduleLoad(0);
+      });
+    },
+    [land, scheduleLoad, toast],
+  );
+
+  const openRowSheet = useCallback((r: ConversationRow) => setSheetRow(r), []);
+
   // ── Row actions (row menu) ────────────────────────────────────────────────
   const rowAction = useCallback(
     async (row: ConversationRow, action: 'unread' | 'read' | 'pin' | 'unpin' | 'resolve' | 'reopen' | 'assign-me') => {
@@ -792,6 +940,11 @@ export default function InboxLayout({
         reopen: `/inbox/conversations/${row.id}/reopen`,
         'assign-me': `/inbox/conversations/${row.id}/assign`,
       };
+      if (action === 'pin' || action === 'unpin') {
+        const name = row.contact?.name || row.contact?.phone || 'chat';
+        void setPinRef.current?.(row.id, name, action === 'pin');
+        return;
+      }
       // Optimistic patch for the instant-feedback ones.
       if (action === 'unread' || action === 'read') {
         setRows((cur) =>
@@ -808,7 +961,7 @@ export default function InboxLayout({
           method: 'POST',
           body: action === 'assign-me' ? { userId: user?.id } : undefined,
         });
-        if (action === 'pin' || action === 'unpin' || action === 'resolve' || action === 'reopen' || action === 'assign-me') {
+        if (action === 'resolve' || action === 'reopen' || action === 'assign-me') {
           scheduleLoad(150);
         }
         const msg: Partial<Record<typeof action, string>> = {
@@ -1032,6 +1185,7 @@ export default function InboxLayout({
                     ))}
                   </select>
                 )}
+                {canManage && <TeamPinsLauncher onOpenChat={openConversation} />}
                 {filtersActive && (
                   <button
                     onClick={clearFilters}
@@ -1067,7 +1221,6 @@ export default function InboxLayout({
                 className={cn('relative h-full overflow-y-auto', busy && 'opacity-60 transition-opacity')}
                 aria-busy={loading}
               >
-                {canManage && <PinnedByTeam onOpen={openConversation} />}
                 {loading && rows.length === 0 ? (
                   <SkeletonRows rows={8} avatar />
                 ) : loadError && rows.length === 0 ? (
@@ -1116,24 +1269,46 @@ export default function InboxLayout({
                     />
                   )
                 ) : (
-                  displayRows.map((r) => (
-                    <ConversationRowItem
-                      key={r.id}
-                      row={r}
-                      active={activeId === r.id}
-                      onOpen={openConversation}
-                      onAction={rowAction}
-                      showAssignee={canManage}
-                      isMine={r.assigned_user?.id === user?.id}
-                      typingName={
-                        typingMap[r.id]
-                          ? canManage && typingMap[r.id].name
-                            ? `${typingMap[r.id].name.split(' ')[0]} is replying…`
-                            : 'Teammate replying…'
-                          : null
-                      }
-                    />
-                  ))
+                  displayRows.map((r, i) => {
+                    const pinned = !!r.pinned_at;
+                    const firstPinned = pinned && i === 0;
+                    const lastPinned = pinned && !displayRows[i + 1]?.pinned_at;
+                    return (
+                      <Fragment key={r.id}>
+                        {firstPinned && (
+                          <PinnedHeader used={pinMeta.used} max={pinMeta.max} canReorder={canReorderPins} />
+                        )}
+                        <ConversationRowItem
+                          row={r}
+                          active={activeId === r.id}
+                          onOpen={openConversation}
+                          onAction={rowAction}
+                          showAssignee={canManage}
+                          isMine={r.assigned_user?.id === user?.id}
+                          typingName={
+                            typingMap[r.id]
+                              ? canManage && typingMap[r.id].name
+                                ? `${typingMap[r.id].name.split(' ')[0]} is replying…`
+                                : 'Teammate replying…'
+                              : null
+                          }
+                          landed={landedId === r.id}
+                          reorderable={pinned && canReorderPins}
+                          dropTarget={!!dragPin && dragPin.over === r.id && dragPin.from !== r.id}
+                          onPinDragStart={onPinDragStart}
+                          onPinDragOver={onPinDragOver}
+                          onPinDrop={onPinDrop}
+                          onPinDragEnd={onPinDragEnd}
+                          onLongPress={openRowSheet}
+                        />
+                        {lastPinned && displayRows.length > i + 1 && (
+                          <div className="border-b border-line bg-sunken/50 px-4 pb-1 pt-2 text-xs font-bold text-muted">
+                            All chats
+                          </div>
+                        )}
+                      </Fragment>
+                    );
+                  })
                 )}
 
                 {loadingMore && (
@@ -1158,6 +1333,25 @@ export default function InboxLayout({
       <div className={cn('flex-1 min-w-0', activeId == null && 'hidden md:block')}>
         {children}
       </div>
+
+      <ReplacePinDialog
+        target={swapFor}
+        onClose={() => setSwapFor(null)}
+        onReplace={(old) => {
+          const t = swapFor;
+          setSwapFor(null);
+          if (t) void setPin(t.id, t.name, true, old);
+        }}
+      />
+      <RowActionSheet
+        row={sheetRow}
+        isMine={!!sheetRow && sheetRow.assigned_user?.id === user?.id}
+        onClose={() => setSheetRow(null)}
+        onAction={(r, a) => {
+          setSheetRow(null);
+          rowAction(r, a);
+        }}
+      />
     </div>
   );
 }
@@ -1283,39 +1477,16 @@ function reconcileRows(
   return identical ? prev : out;
 }
 
-/**
- * One conversation row, MEMOIZED (unchanged rows keep their object reference,
- * so a busy tenant's socket churn only repaints the row that changed).
- * Structure: a full-width open button + a sibling hover menu (a menu button
- * nested inside a button was invalid markup).
- */
-const ConversationRowItem = memo(function ConversationRowItem({
-  row: r,
-  active,
-  onOpen,
-  onAction,
-  showAssignee,
-  isMine,
-  typingName,
-}: {
-  row: ConversationRow;
-  active: boolean;
-  onOpen: (id: number) => void;
-  onAction: (row: ConversationRow, action: 'unread' | 'read' | 'pin' | 'unpin' | 'resolve' | 'reopen' | 'assign-me') => void;
-  showAssignee: boolean;
-  isMine: boolean;
-  typingName: string | null;
-}) {
-  const draft = useDraftText(r.id);
-  const name = r.contact?.name || r.contact?.phone || 'Unknown';
-  const unread = r.unread_count > 0;
-  const windowClosed =
-    r.status !== 'resolved' &&
-    r.last_message_direction === 'inbound' &&
-    !!r.window_expires_at &&
-    new Date(r.window_expires_at).getTime() < Date.now();
+type RowActionKind = 'unread' | 'read' | 'pin' | 'unpin' | 'resolve' | 'reopen' | 'assign-me';
 
-  const items: DropdownItem[] = [
+/** The ONE list of row actions — used by the desktop ⋯ menu and the phone sheet. */
+function rowMenuItems(
+  r: ConversationRow,
+  isMine: boolean,
+  onAction: (row: ConversationRow, action: RowActionKind) => void,
+): DropdownItem[] {
+  const unread = r.unread_count > 0;
+  return [
     unread
       ? { key: 'read', label: 'Mark as read', icon: CheckCheck, onSelect: () => onAction(r, 'read') }
       : { key: 'unread', label: 'Mark as unread', icon: MailOpen, onSelect: () => onAction(r, 'unread') },
@@ -1329,119 +1500,472 @@ const ConversationRowItem = memo(function ConversationRowItem({
       ? { key: 'reopen', label: 'Reopen', icon: RotateCcw, onSelect: () => onAction(r, 'reopen') }
       : { key: 'resolve', label: 'Resolve', icon: CheckCircle2, onSelect: () => onAction(r, 'resolve') },
   ];
+}
+
+/** "Pinned · ●●○ 2 of 3" above the viewer's pinned rows. */
+function PinnedHeader({ used, max, canReorder }: { used: number; max: number; canReorder: boolean }) {
+  return (
+    <div className="flex items-center gap-2 border-b border-line bg-brand-50/60 px-4 pb-1.5 pt-2.5">
+      <Pin size={12} className="fill-brand-600 text-brand-600" aria-hidden />
+      <span className="text-xs font-extrabold text-brand-800">Pinned</span>
+      <span className="flex items-center gap-[3px]" aria-label={`${used} of ${max} pins used`}>
+        {Array.from({ length: max }, (_, i) => (
+          <span key={i} className={cn('h-1.5 w-1.5 rounded-full', i < used ? 'bg-brand-600' : 'bg-brand-200')} />
+        ))}
+      </span>
+      <span className="text-xs text-muted tabular-nums">
+        {used} of {max}
+      </span>
+      {canReorder && used > 1 && (
+        <span className="ml-auto hidden text-xs text-muted md:inline">Drag to reorder</span>
+      )}
+    </div>
+  );
+}
+
+/**
+ * "Pins are full" — instead of an error, offer to swap one of the viewer's
+ * pins out. Reads the viewer's pins fresh (the list may be filtered).
+ */
+function ReplacePinDialog({
+  target,
+  onClose,
+  onReplace,
+}: {
+  target: { id: number; name: string } | null;
+  onClose: () => void;
+  onReplace: (old: { id: number; name: string }) => void;
+}) {
+  const [pins, setPins] = useState<ConversationRow[] | null>(null);
+  useEffect(() => {
+    if (!target) return;
+    let live = true;
+    setPins(null);
+    apiFetchEnvelope<ConversationRow[]>('/inbox/conversations', { params: { page: 1, limit: 5 } })
+      .then((env) => live && setPins(env.data.filter((r) => r.pinned_at)))
+      .catch(() => live && setPins([]));
+    return () => {
+      live = false;
+    };
+  }, [target]);
+  return (
+    <Modal open={!!target} onClose={onClose} title="Pins are full">
+      <p className="text-sm text-muted">
+        You can pin up to 3 chats. Swap one out to pin{' '}
+        <span className="font-semibold text-ink">{target?.name}</span>.
+      </p>
+      <div className="mt-3 space-y-1">
+        {pins === null ? (
+          <SkeletonRows rows={3} avatar />
+        ) : pins.length === 0 ? (
+          <p className="py-4 text-center text-sm text-muted">Couldn&apos;t load your pins — try again.</p>
+        ) : (
+          pins.map((p) => {
+            const n = p.contact?.name || p.contact?.phone || 'Unknown';
+            return (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => onReplace({ id: p.id, name: n })}
+                className="flex min-h-[52px] w-full items-center gap-3 rounded-xl px-2 text-left hover:bg-sunken"
+              >
+                <span
+                  aria-hidden
+                  className={cn(
+                    'flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-bold text-white',
+                    avatarColor(n),
+                  )}
+                >
+                  {initialsOf(n)}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-semibold text-ink">{n}</span>
+                  {p.last_message && (
+                    <span className="block truncate text-xs text-muted">{stripWaFormatting(p.last_message)}</span>
+                  )}
+                </span>
+                <span className="shrink-0 text-sm font-bold text-brand-700">Replace</span>
+              </button>
+            );
+          })
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+/** Phone: press-and-hold a row → bottom sheet with every row action. */
+function RowActionSheet({
+  row,
+  isMine,
+  onClose,
+  onAction,
+}: {
+  row: ConversationRow | null;
+  isMine: boolean;
+  onClose: () => void;
+  onAction: (row: ConversationRow, action: RowActionKind) => void;
+}) {
+  useEffect(() => {
+    if (!row) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [row, onClose]);
+  if (!row || typeof document === 'undefined') return null;
+  const name = row.contact?.name || row.contact?.phone || 'Unknown';
+  const items = rowMenuItems(row, isMine, onAction);
+  return createPortal(
+    <div className="fixed inset-0 z-[90] flex flex-col justify-end md:hidden" role="dialog" aria-modal="true" aria-label={`Actions for ${name}`}>
+      <button type="button" aria-label="Close" onClick={onClose} className="flex-1 bg-black/40" />
+      <div className="animate-[sheetup_.22s_cubic-bezier(.2,.8,.2,1)] rounded-t-2xl bg-surface px-3 pb-[max(16px,env(safe-area-inset-bottom))] pt-2 shadow-2xl">
+        <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-line" aria-hidden />
+        <p className="truncate px-2 pb-2 text-base font-extrabold text-ink">{name}</p>
+        {items.map((it) => {
+          const Icon = it.icon;
+          return (
+            <button
+              key={it.key}
+              type="button"
+              onClick={it.onSelect}
+              className="flex min-h-[52px] w-full items-center gap-3 rounded-xl px-2 text-left text-[15px] font-semibold text-ink active:bg-sunken"
+            >
+              {Icon && <Icon size={18} className="text-muted" />}
+              {it.label}
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          onClick={onClose}
+          className="mt-1 min-h-[48px] w-full rounded-xl bg-sunken text-[15px] font-bold text-ink"
+        >
+          Cancel
+        </button>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+const SWIPE_COMMIT = 72;
+const SWIPE_MAX = 112;
+
+/**
+ * One conversation row, MEMOIZED (unchanged rows keep their object reference,
+ * so a busy tenant's socket churn only repaints the row that changed).
+ * Structure: a full-width open button + a sibling hover menu (a menu button
+ * nested inside a button was invalid markup).
+ * Phone gestures (touch only, WhatsApp convention): swipe right = read/unread,
+ * swipe left = pin/unpin, press-and-hold = the full action sheet.
+ * Desktop: ⋯ menu; pinned rows can be dragged to reorder.
+ */
+const ConversationRowItem = memo(function ConversationRowItem({
+  row: r,
+  active,
+  onOpen,
+  onAction,
+  showAssignee,
+  isMine,
+  typingName,
+  landed,
+  reorderable,
+  dropTarget,
+  onPinDragStart,
+  onPinDragOver,
+  onPinDrop,
+  onPinDragEnd,
+  onLongPress,
+}: {
+  row: ConversationRow;
+  active: boolean;
+  onOpen: (id: number) => void;
+  onAction: (row: ConversationRow, action: RowActionKind) => void;
+  showAssignee: boolean;
+  isMine: boolean;
+  typingName: string | null;
+  landed: boolean;
+  reorderable: boolean;
+  dropTarget: boolean;
+  onPinDragStart: (id: number) => void;
+  onPinDragOver: (id: number) => void;
+  onPinDrop: (id: number) => void;
+  onPinDragEnd: () => void;
+  onLongPress: (row: ConversationRow) => void;
+}) {
+  const draft = useDraftText(r.id);
+  const name = r.contact?.name || r.contact?.phone || 'Unknown';
+  const unread = r.unread_count > 0;
+  const windowClosed =
+    r.status !== 'resolved' &&
+    r.last_message_direction === 'inbound' &&
+    !!r.window_expires_at &&
+    new Date(r.window_expires_at).getTime() < Date.now();
+  const teamPins = showAssignee ? r.team_pinned_by ?? [] : [];
+
+  const items = rowMenuItems(r, isMine, onAction);
+
+  // ── Touch gestures ──
+  const [dx, setDx] = useState(0);
+  const dxRef = useRef(0);
+  const touch = useRef<{ x: number; y: number; axis: 'x' | 'y' | null; timer: ReturnType<typeof setTimeout> | null } | null>(null);
+  const suppressClick = useRef(false);
+  const setOffset = (v: number) => {
+    dxRef.current = v;
+    setDx(v);
+  };
+  const onTouchStart = (e: React.TouchEvent) => {
+    const t = e.touches[0];
+    const st: { x: number; y: number; axis: 'x' | 'y' | null; timer: ReturnType<typeof setTimeout> | null } = {
+      x: t.clientX,
+      y: t.clientY,
+      axis: null,
+      timer: null,
+    };
+    st.timer = setTimeout(() => {
+      if (touch.current === st && st.axis === null) {
+        suppressClick.current = true;
+        touch.current = null;
+        try {
+          navigator.vibrate?.(12);
+        } catch {
+          /* not supported */
+        }
+        onLongPress(r);
+      }
+    }, 480);
+    touch.current = st;
+  };
+  const onTouchMove = (e: React.TouchEvent) => {
+    const st = touch.current;
+    if (!st) return;
+    const t = e.touches[0];
+    const mx = t.clientX - st.x;
+    const my = t.clientY - st.y;
+    if (st.axis === null) {
+      if (Math.abs(mx) < 8 && Math.abs(my) < 8) return;
+      st.axis = Math.abs(mx) > Math.abs(my) ? 'x' : 'y';
+      if (st.timer) clearTimeout(st.timer);
+    }
+    if (st.axis === 'x') setOffset(Math.max(-SWIPE_MAX, Math.min(SWIPE_MAX, mx)));
+  };
+  const onTouchEnd = () => {
+    const st = touch.current;
+    touch.current = null;
+    if (st?.timer) clearTimeout(st.timer);
+    if (st?.axis === 'x') {
+      suppressClick.current = true;
+      const d = dxRef.current;
+      if (d >= SWIPE_COMMIT) onAction(r, unread ? 'read' : 'unread');
+      else if (d <= -SWIPE_COMMIT) onAction(r, r.pinned_at ? 'unpin' : 'pin');
+    }
+    setOffset(0);
+  };
+  const swiping = dx !== 0;
+  const committed = Math.abs(dx) >= SWIPE_COMMIT;
 
   return (
     <div
       data-cid={r.id}
+      draggable={reorderable || undefined}
+      onDragStart={
+        reorderable
+          ? (e) => {
+              e.dataTransfer.effectAllowed = 'move';
+              try {
+                e.dataTransfer.setData('text/plain', String(r.id));
+              } catch {
+                /* some browsers reject custom data */
+              }
+              onPinDragStart(r.id);
+            }
+          : undefined
+      }
+      onDragOver={
+        reorderable
+          ? (e) => {
+              e.preventDefault();
+              onPinDragOver(r.id);
+            }
+          : undefined
+      }
+      onDrop={
+        reorderable
+          ? (e) => {
+              e.preventDefault();
+              onPinDrop(r.id);
+            }
+          : undefined
+      }
+      onDragEnd={reorderable ? onPinDragEnd : undefined}
       className={cn(
-        'group relative border-b border-line',
-        active ? 'bg-brand-50' : 'hover:bg-sunken',
+        'group relative overflow-hidden border-b border-line',
+        active ? 'bg-brand-50' : r.pinned_at ? 'bg-brand-50/30 hover:bg-sunken' : 'hover:bg-sunken',
+        landed && 'pin-land',
+        dropTarget && 'shadow-[inset_0_2px_0_rgb(var(--brand-600))]',
       )}
     >
-      {active && (
-        <span className="absolute left-0 top-0 bottom-0 w-[3px] bg-brand-600" aria-hidden />
-      )}
-      <button
-        onClick={() => onOpen(r.id)}
-        onMouseEnter={() => prefetchThread(r.id)}
-        onPointerDown={() => prefetchThread(r.id)}
-        aria-current={active ? 'true' : undefined}
-        className="flex w-full items-start gap-3 px-4 py-3 text-left"
-      >
-        <span
+      {swiping && (
+        <div
           aria-hidden
           className={cn(
-            'relative mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-sm font-bold text-white',
-            avatarColor(name),
+            'absolute inset-0 flex items-center px-5 text-sm font-extrabold text-white',
+            dx > 0
+              ? cn('justify-start', committed ? 'bg-blue-600' : 'bg-blue-400')
+              : cn('justify-end', committed ? (r.pinned_at ? 'bg-slate-600' : 'bg-brand-600') : r.pinned_at ? 'bg-slate-400' : 'bg-brand-400'),
           )}
         >
-          {initialsOf(name)}
-          {r.channel && r.channel !== 'whatsapp' && (
-            <span className="absolute -bottom-0.5 -right-0.5 rounded-full ring-2 ring-surface">
-              <ChannelDot channel={r.channel} />
+          {dx > 0 ? (
+            <span className="flex items-center gap-2">
+              {unread ? <CheckCheck size={18} /> : <MailOpen size={18} />}
+              {unread ? 'Read' : 'Unread'}
+            </span>
+          ) : (
+            <span className="flex items-center gap-2">
+              {r.pinned_at ? 'Unpin' : 'Pin'}
+              {r.pinned_at ? <PinOff size={18} /> : <Pin size={18} className="fill-white" />}
             </span>
           )}
-        </span>
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="flex items-center justify-between gap-2">
-            <span
-              className={cn(
-                'flex min-w-0 items-center gap-1 truncate text-ink',
-                unread ? 'font-bold' : 'font-medium',
-              )}
-            >
-              {r.pinned_at && (
-                <Pin size={12} className="shrink-0 fill-brand-600 text-brand-600" aria-label="Pinned" />
-              )}
-              {r.ai_autoreply === true && (
-                <Bot size={12} className="shrink-0 text-emerald-600" aria-label="AI auto-pilot on" />
-              )}
-              <span className="truncate">{name}</span>
-            </span>
-            <ListTime row={r} unread={unread} />
+        </div>
+      )}
+      <div
+        className={cn('relative bg-inherit', !swiping && 'transition-transform duration-200')}
+        style={swiping ? { transform: `translateX(${dx}px)`, background: 'rgb(var(--surface))' } : undefined}
+      >
+        {active && (
+          <span className="absolute left-0 top-0 bottom-0 w-[3px] bg-brand-600" aria-hidden />
+        )}
+        <button
+          onClick={() => {
+            if (suppressClick.current) {
+              suppressClick.current = false;
+              return;
+            }
+            onOpen(r.id);
+          }}
+          onMouseEnter={() => prefetchThread(r.id)}
+          onPointerDown={() => prefetchThread(r.id)}
+          onTouchStart={onTouchStart}
+          onTouchMove={onTouchMove}
+          onTouchEnd={onTouchEnd}
+          onTouchCancel={onTouchEnd}
+          onContextMenu={(e) => {
+            // Long-press on a phone must not open the browser's context menu.
+            if (touch.current || suppressClick.current) e.preventDefault();
+          }}
+          aria-current={active ? 'true' : undefined}
+          className="flex w-full touch-pan-y select-none items-start gap-3 px-4 py-3 text-left [-webkit-touch-callout:none] md:select-auto"
+        >
+          {reorderable && (
+            <GripVertical
+              size={14}
+              aria-hidden
+              className="-ml-3 mr-[-6px] mt-3 hidden shrink-0 cursor-grab text-muted opacity-0 transition-opacity group-hover:opacity-100 md:block"
+            />
+          )}
+          <span
+            aria-hidden
+            className={cn(
+              'relative mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-sm font-bold text-white',
+              avatarColor(name),
+            )}
+          >
+            {initialsOf(name)}
+            {r.channel && r.channel !== 'whatsapp' && (
+              <span className="absolute -bottom-0.5 -right-0.5 rounded-full ring-2 ring-surface">
+                <ChannelDot channel={r.channel} />
+              </span>
+            )}
           </span>
-          <span className="flex items-center justify-between gap-2">
-            <span
-              className={cn(
-                'flex min-w-0 items-center gap-1 truncate text-[13px]',
-                unread ? 'text-ink' : 'text-muted',
-              )}
-            >
-              {typingName ? (
-                <span className="truncate font-semibold italic text-brand-700">{typingName}</span>
-              ) : draft.trim() && !active ? (
-                <>
-                  <span className="shrink-0 font-semibold text-red-600">Draft:</span>
-                  <span className="truncate">{draft}</span>
-                </>
-              ) : (
-                <PreviewLine row={r} />
-              )}
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="flex items-center justify-between gap-2">
+              <span
+                className={cn(
+                  'flex min-w-0 items-center gap-1 truncate text-ink',
+                  unread ? 'font-bold' : 'font-medium',
+                )}
+              >
+                {r.pinned_at && (
+                  <Pin size={12} className="shrink-0 fill-brand-600 text-brand-600" aria-label="Pinned" />
+                )}
+                {r.ai_autoreply === true && (
+                  <Bot size={12} className="shrink-0 text-emerald-600" aria-label="AI auto-pilot on" />
+                )}
+                <span className="truncate">{name}</span>
+              </span>
+              <ListTime row={r} unread={unread} />
             </span>
-            <span className="flex shrink-0 items-center gap-1.5">
-              <WaitChip row={r} />
-              {unread && (
-                <span
-                  className="min-w-[20px] rounded-full bg-brand-600 px-1.5 text-center text-xs font-bold text-white tabular-nums"
-                  aria-label={`${r.unread_count} unread messages`}
-                >
-                  {r.unread_count}
-                </span>
-              )}
-            </span>
-          </span>
-          {(r.labels?.length > 0 || r.status === 'pending' || windowClosed || (showAssignee && r.assigned_user)) && (
-            <span className="mt-1 flex flex-wrap items-center gap-1">
-              {r.status === 'pending' && (
-                <span className="rounded bg-amber-100 px-1.5 text-xs font-semibold text-amber-800">Pending</span>
-              )}
-              {windowClosed && (
-                <span className="rounded bg-sunken px-1.5 text-xs font-semibold text-muted" title={r.channel && r.channel !== 'whatsapp' ? 'The 24h window closed: wait for the customer to write again' : 'The 24h window closed — only templates can be sent'}>
-                  Window closed
-                </span>
-              )}
-              {r.labels?.slice(0, 3).map((l) => (
-                <span key={l.label} className="rounded bg-sky-50 px-1.5 text-xs font-medium text-sky-800">
-                  {l.label}
-                </span>
-              ))}
-              {r.labels?.length > 3 && (
-                <span className="text-xs text-muted">+{r.labels.length - 3}</span>
-              )}
-              {showAssignee && r.assigned_user && (
-                <span className="inline-flex items-center gap-1 rounded bg-sunken px-1 text-xs font-medium text-ink" title={`Assigned to ${r.assigned_user.name}`}>
-                  <span className={cn('flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-bold text-white', avatarColor(r.assigned_user.name))}>
-                    {initialsOf(r.assigned_user.name)}
+            <span className="flex items-center justify-between gap-2">
+              <span
+                className={cn(
+                  'flex min-w-0 items-center gap-1 truncate text-[13px]',
+                  unread ? 'text-ink' : 'text-muted',
+                )}
+              >
+                {typingName ? (
+                  <span className="truncate font-semibold italic text-brand-700">{typingName}</span>
+                ) : draft.trim() && !active ? (
+                  <>
+                    <span className="shrink-0 font-semibold text-red-600">Draft:</span>
+                    <span className="truncate">{draft}</span>
+                  </>
+                ) : (
+                  <PreviewLine row={r} />
+                )}
+              </span>
+              <span className="flex shrink-0 items-center gap-1.5">
+                <WaitChip row={r} />
+                {unread && (
+                  <span
+                    className="min-w-[20px] rounded-full bg-brand-600 px-1.5 text-center text-xs font-bold text-white tabular-nums"
+                    aria-label={`${r.unread_count} unread messages`}
+                  >
+                    {r.unread_count}
                   </span>
-                  {r.assigned_user.name.split(' ')[0]}
-                </span>
-              )}
+                )}
+              </span>
             </span>
-          )}
-        </span>
-      </button>
-      {/* Desktop hover menu, over the timestamp. Touch devices open the chat
-          and use the thread header for these actions. */}
+            {(r.labels?.length > 0 || r.status === 'pending' || windowClosed || (showAssignee && r.assigned_user) || teamPins.length > 0) && (
+              <span className="mt-1 flex flex-wrap items-center gap-1">
+                {r.status === 'pending' && (
+                  <span className="rounded bg-amber-100 px-1.5 text-xs font-semibold text-amber-800">Pending</span>
+                )}
+                {windowClosed && (
+                  <span className="rounded bg-sunken px-1.5 text-xs font-semibold text-muted" title={r.channel && r.channel !== 'whatsapp' ? 'The 24h window closed: wait for the customer to write again' : 'The 24h window closed — only templates can be sent'}>
+                    Window closed
+                  </span>
+                )}
+                {teamPins.length > 0 && (
+                  <span
+                    className="inline-flex items-center gap-1 rounded bg-violet-50 px-1.5 text-xs font-semibold text-violet-800"
+                    title={`Pinned by ${teamPins.join(', ')}`}
+                  >
+                    <Pin size={10} className="fill-violet-600 text-violet-600" aria-hidden />
+                    {teamPins.length > 1 ? `Pinned by ${teamPins.length}` : `Pinned by ${teamPins[0]}`}
+                  </span>
+                )}
+                {r.labels?.slice(0, 3).map((l) => (
+                  <span key={l.label} className="rounded bg-sky-50 px-1.5 text-xs font-medium text-sky-800">
+                    {l.label}
+                  </span>
+                ))}
+                {r.labels?.length > 3 && (
+                  <span className="text-xs text-muted">+{r.labels.length - 3}</span>
+                )}
+                {showAssignee && r.assigned_user && (
+                  <span className="inline-flex items-center gap-1 rounded bg-sunken px-1 text-xs font-medium text-ink" title={`Assigned to ${r.assigned_user.name}`}>
+                    <span className={cn('flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-bold text-white', avatarColor(r.assigned_user.name))}>
+                      {initialsOf(r.assigned_user.name)}
+                    </span>
+                    {r.assigned_user.name.split(' ')[0]}
+                  </span>
+                )}
+              </span>
+            )}
+          </span>
+        </button>
+      </div>
+      {/* Desktop hover menu, over the timestamp. Phones use swipe / hold. */}
       <div className="absolute right-2 top-2 hidden opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 md:block">
         <Dropdown
           label={`Actions for ${name}`}

@@ -9,6 +9,7 @@ import {
   ParseIntPipe,
   Patch,
   Post,
+  Put,
   Query,
   UploadedFile,
   UseGuards,
@@ -26,6 +27,7 @@ import { AddLabelDto } from './dto/add-label.dto';
 import { AddNoteDto } from './dto/add-note.dto';
 import { SendMessageDto } from './dto/send-message.dto';
 import { ListConversationsDto } from './dto/list-conversations.dto';
+import { PinConversationDto, ReorderPinsDto, RestorePinsDto } from './dto/pins.dto';
 import { INBOX_ROLES } from '../../common/auth/roles';
 
 // Every authenticated request carries the full identity (see JwtStrategy) — we
@@ -278,34 +280,60 @@ export class InboxController {
   async pin(
     @CurrentUser() user: ReqUser,
     @Param('id', ParseIntPipe) id: number,
+    @Body() dto: PinConversationDto,
   ) {
     await this.inboxService.assertConversationAccess(
       user.companyId,
       id,
       this.viewer(user),
     );
-    return this.inboxService.setPinned(user.companyId, id, user.userId, true);
+    return this.inboxService.setPinned(
+      user.companyId,
+      id,
+      this.viewer(user),
+      true,
+      dto?.replaceConversationId,
+    );
   }
 
+  /** Unpinning your OWN pin never needs access to the chat (it may have been
+   *  reassigned away or deleted — the pin must still be removable). */
   @Post('conversations/:id/unpin')
-  async unpin(
+  unpin(
     @CurrentUser() user: ReqUser,
     @Param('id', ParseIntPipe) id: number,
   ) {
-    await this.inboxService.assertConversationAccess(
-      user.companyId,
-      id,
-      this.viewer(user),
-    );
-    return this.inboxService.setPinned(user.companyId, id, user.userId, false);
+    return this.inboxService.setPinned(user.companyId, id, this.viewer(user), false);
   }
 
-  /** Owner/admin: every user's pins grouped by agent (the "Pinned by team" accordion). */
+  /** Save the caller's pin order (drag to reorder). */
+  @Put('pins/order')
+  reorderPins(@CurrentUser() user: ReqUser, @Body() dto: ReorderPinsDto) {
+    return this.inboxService.reorderPins(user.companyId, user.userId, dto.conversationIds);
+  }
+
+  /** Owner/admin: every other member's pins, grouped by agent (Team pins panel). */
   @Get('pins/by-agent')
   @UseGuards(RolesGuard)
   @Roles('owner', 'admin')
   pinsByAgent(@CurrentUser() user: ReqUser) {
-    return this.inboxService.pinsByAgent(user.companyId);
+    return this.inboxService.pinsByAgent(user.companyId, user.userId);
+  }
+
+  /** Owner/admin: remove every stale team pin (returns rows for Undo). */
+  @Post('pins/clear-stale')
+  @UseGuards(RolesGuard)
+  @Roles('owner', 'admin')
+  clearStalePins(@CurrentUser() user: ReqUser) {
+    return this.inboxService.clearStalePins(user.companyId, user.userId);
+  }
+
+  /** Owner/admin: Undo for an admin unpin / clear-stale. */
+  @Post('pins/restore')
+  @UseGuards(RolesGuard)
+  @Roles('owner', 'admin')
+  restorePins(@CurrentUser() user: ReqUser, @Body() dto: RestorePinsDto) {
+    return this.inboxService.restorePins(user.companyId, dto.rows);
   }
 
   /** Owner/admin: unpin another user's pinned chat. */

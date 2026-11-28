@@ -400,7 +400,17 @@ export default function ThreadHeader(p: ThreadHeaderProps) {
 
   // Shared overflow actions (desktop ⋯ + mobile ⋯).
   const menuItems: DropdownItem[] = [
-    { key: 'pin', label: c?.pinned_at ? 'Unpin conversation' : 'Pin to top', icon: c?.pinned_at ? PinOff : Pin, onSelect: p.onTogglePin },
+    {
+      key: 'pin',
+      label: (
+        <span className="flex w-full items-center justify-between gap-4">
+          {c?.pinned_at ? 'Unpin conversation' : 'Pin to top'}
+          <kbd className="rounded border border-line px-1 text-xs text-muted">P</kbd>
+        </span>
+      ),
+      icon: c?.pinned_at ? PinOff : Pin,
+      onSelect: p.onTogglePin,
+    },
     { key: 'labels', label: 'Labels…', icon: Tag, onSelect: () => setLabelsOpen(true) },
     { key: 'notes', label: 'Internal notes', icon: StickyNote, onSelect: p.onNotes },
     { key: 'ticket', label: 'Support ticket', icon: LifeBuoy, onSelect: p.onTicket },
@@ -453,6 +463,9 @@ export default function ThreadHeader(p: ThreadHeaderProps) {
           </span>
           <span className="min-w-0 overflow-hidden">
             <span className="flex min-w-0 items-center gap-1.5 overflow-hidden">
+              {c?.pinned_at && (
+                <Pin size={12} className="shrink-0 fill-brand-600 text-brand-600" aria-label="Pinned" />
+              )}
               <span className="truncate font-semibold text-ink">{name}</span>
               {status !== 'open' && (
                 <span

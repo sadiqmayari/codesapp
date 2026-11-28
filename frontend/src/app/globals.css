@@ -69,6 +69,16 @@
   100% { transform: translateX(300%); }
 }
 
+/* Pinning: a freshly pinned / reordered chat lands in the Pinned section. */
+@keyframes pinland {
+  0% { transform: translateY(18px); opacity: .35; background-color: rgb(var(--brand-100, 220 252 231)); }
+  60% { background-color: rgb(var(--brand-50, 240 253 244)); }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes sheetup { from { transform: translateY(100%); } to { transform: none; } }
+.pin-land { animation: pinland .5s cubic-bezier(.2,.9,.3,1.2); }
+@media (prefers-reduced-motion: reduce) { .pin-land { animation: none; } }
+
 /* Inbox-v2 outbound chat bubble: light tint + ink text (white on green-600 was
    ~3.3:1 and failed AA). Flips with the theme via the token above. */
 .bubble-out {

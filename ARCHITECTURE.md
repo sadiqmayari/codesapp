@@ -1014,6 +1014,8 @@ original tab. Token expiry (1h) is the natural impersonation timeout.
 
 ## Shell-Polish-B: conversation pin / clear / block
 
+> **Superseded for pins (Nov-2026):** pins are per-user (max 3) in `conversation_pins`; `conversations.pinned_at` is retired. See "Chat pinning v2" at the end of this file. The clear/block parts below still apply.
+
 **Additive, two nullable columns (no new table).** Pin scope is
 **company-wide** (decided with the user — multiple conversations may be
 pinned, no cap): one `conversations.pinned_at` column shared by all agents,
@@ -1380,3 +1382,7 @@ inbound → meta-webhook → BotEngine ──(5 s burst, 1 pending turn/chat)─
 ```
 - AiModule (no Inbox dependency): LlmService + providers, metering/caps, RAG (store-scoped) + pgvector, knowledge (import/test), AiProfileService, PromptRegistryService, copilot (suggest/rewrite/translate/summarize/draft-order).
 - AiAgentModule (leaf): runtime, skills, handoff, bookings, insights (state/trace/feedback/performance), maintenance (nightly re-sync), super-admin AI Control Center, evals.
+
+## Chat pinning v2 (Nov-2026)
+
+Per-user pins (`conversation_pins`, cap `MAX_PINS_PER_USER = 3`). A pin counts only while its owner can still see the chat; `setPinned` prunes dead pins and checks the cap in one transaction that locks the user row, so concurrent tabs can't exceed the cap or hit the unique key. Pins are dropped at the source when a chat is reassigned to another agent (`releasePinsAfterReassign`) or the member is suspended/deleted. Unpinning your own pin needs no chat access. The list prepends the viewer's pins on page 1 and returns `meta.pins {used,max}` plus `team_pinned_by` for owners/admins. Order is user-controlled (drag → `PUT /inbox/pins/order`, stored as rewritten `pinned_at`). Owners/admins get a Team pins side sheet built on `GET /inbox/pins/by-agent`, where waiting time (first customer message after our last reply) and staleness (≥ 3 days with no reply since the pin, or resolved) are computed on the server, plus clear-stale / restore for Undo.

@@ -560,12 +560,22 @@ export class InboxService implements OnModuleInit {
     // pagination stays correct. Each returned row's `pinned_at` is set to the
     // VIEWER's pin time (else null) so the frontend glyph + sort work per-viewer
     // (they used to read the retired company-wide pinned_at column).
-    const myPins = await this.prisma.conversationPin.findMany({
+    // Only pins the viewer can still SEE count (a chat reassigned away from an
+    // agent or deleted no longer shows or holds a slot here; setPinned prunes it).
+    const myPinRows = await this.prisma.conversationPin.findMany({
       where: { company_id: companyId, user_id: viewer.userId },
       orderBy: { pinned_at: 'desc' },
-      take: MAX_PINS_PER_USER,
-      select: { conversation_id: true, pinned_at: true },
+      select: {
+        id: true,
+        conversation_id: true,
+        pinned_at: true,
+        conversation: { select: { deleted_at: true, assigned_user_id: true } },
+      },
     });
+    const deadPins = this.deadPinIds(myPinRows, viewer.userId, isPrivileged);
+    const myPins = myPinRows
+      .filter((p) => !deadPins.includes(p.id))
+      .slice(0, MAX_PINS_PER_USER);
     const pinAt = new Map<number, Date>(
       myPins.map((p) => [p.conversation_id, p.pinned_at]),
     );
@@ -631,13 +641,58 @@ export class InboxService implements OnModuleInit {
       };
     };
 
-    const data = [...pinnedRows.map(mapRow), ...restRows.map(mapRow)];
+    // Owners/admins: which teammates pinned each row ("Pinned by Sara" chip).
+    const teamPinnedBy = new Map<number, string[]>();
+    const pageIds = [...pinnedRows, ...restRows].map((r) => r.id);
+    if (isPrivileged && pageIds.length) {
+      try {
+        const others = await this.prisma.conversationPin.findMany({
+          where: {
+            company_id: companyId,
+            conversation_id: { in: pageIds },
+            user_id: { not: viewer.userId },
+          },
+          orderBy: { pinned_at: 'desc' },
+          select: { conversation_id: true, user_id: true },
+        });
+        if (others.length) {
+          const names = await this.prisma.user.findMany({
+            where: {
+              company_id: companyId,
+              status: 'active',
+              id: { in: [...new Set(others.map((o) => o.user_id))] },
+            },
+            select: { id: true, name: true },
+          });
+          const first = new Map(names.map((u) => [u.id, (u.name || '').split(' ')[0] || u.name]));
+          for (const o of others) {
+            const n = first.get(o.user_id);
+            if (!n) continue;
+            const list = teamPinnedBy.get(o.conversation_id) ?? [];
+            list.push(n);
+            teamPinnedBy.set(o.conversation_id, list);
+          }
+        }
+      } catch (e) {
+        this.logger.warn(`team pin lookup failed: ${(e as Error).message}`);
+      }
+    }
+
+    const data = [...pinnedRows.map(mapRow), ...restRows.map(mapRow)].map((r) => ({
+      ...r,
+      team_pinned_by: teamPinnedBy.get(r.id) ?? [],
+    }));
 
     return {
       success: true,
       data,
       message: 'OK',
-      meta: { page, limit, total: restTotal + pinnedMatchTotal },
+      meta: {
+        page,
+        limit,
+        total: restTotal + pinnedMatchTotal,
+        pins: { used: myPins.length, max: MAX_PINS_PER_USER },
+      },
     };
   }
 
@@ -725,7 +780,8 @@ export class InboxService implements OnModuleInit {
       });
       return { ...convo, pinned_at: pin?.pinned_at ?? null, via_number: viaNumber, via_page: viaPage };
     }
-    return { ...convo, via_number: viaNumber, via_page: viaPage };
+    // The retired company-wide conversations.pinned_at must never leak.
+    return { ...convo, pinned_at: null, via_number: viaNumber, via_page: viaPage };
   }
 
   async assign(companyId: number, id: number, userId: number | null) {
@@ -749,6 +805,7 @@ export class InboxService implements OnModuleInit {
       conversationId: id,
       userId,
     });
+    void this.releasePinsAfterReassign(companyId, [id], userId);
     return updated;
   }
 
@@ -778,10 +835,17 @@ export class InboxService implements OnModuleInit {
         throw new NotFoundException('Target agent not found or not active in this company.');
       }
     }
+    const moving = toUserId !== null
+      ? await this.prisma.conversation.findMany({
+          where: { company_id: companyId, assigned_user_id: fromUserId },
+          select: { id: true },
+        })
+      : [];
     const res = await this.prisma.conversation.updateMany({
       where: { company_id: companyId, assigned_user_id: fromUserId },
       data: { assigned_user_id: toUserId },
     });
+    void this.releasePinsAfterReassign(companyId, moving.map((c) => c.id), toUserId);
     if (res.count) {
       // One lightweight event — the conversation list refetches on it (emitting
       // a per-conversation event for a few hundred chats would be wasteful).
@@ -811,95 +875,316 @@ export class InboxService implements OnModuleInit {
     return updated;
   }
 
-  // PER-USER pin (max MAX_PINS_PER_USER). Replaces the retired company-wide
-  // conversations.pinned_at: each pin sticks a chat to the top of ONE user's
-  // inbox only, and only that user's list changes.
-  async setPinned(companyId: number, id: number, userId: number, pinned: boolean) {
-    await this.requireConversation(companyId, id);
+  // ── Per-user pins (max MAX_PINS_PER_USER) ─────────────────────────────────
+  // Each pin sticks a chat to the top of ONE user's inbox. Rules:
+  //  - a pin only counts while the pinner can still SEE the chat (not deleted,
+  //    and — for agents — assigned to them or unassigned). Dead pins are pruned
+  //    before the cap is checked, and removed at the source on reassign/suspend;
+  //  - unpinning your own pin never needs access to the chat;
+  //  - pin/replace run in one transaction that locks the user's row, so two tabs
+  //    or a double click can never push a user past the cap or 500 on the unique.
+
+  /** Pins of one user whose chat they can no longer see (deleted / taken). */
+  private deadPinIds(
+    pins: { id: number; conversation: { deleted_at: Date | null; assigned_user_id: number | null } }[],
+    userId: number,
+    privileged: boolean,
+  ): number[] {
+    return pins
+      .filter(
+        (p) =>
+          p.conversation.deleted_at !== null ||
+          (!privileged &&
+            p.conversation.assigned_user_id !== null &&
+            p.conversation.assigned_user_id !== userId),
+      )
+      .map((p) => p.id);
+  }
+
+  async setPinned(
+    companyId: number,
+    id: number,
+    viewer: { userId: number; role: string },
+    pinned: boolean,
+    replaceConversationId?: number,
+  ) {
+    const userId = viewer.userId;
+    let replaced: number | null = null;
     if (pinned) {
-      // Idempotent — re-pinning an already-pinned chat is a no-op that must not
-      // count against the cap.
-      const already = await this.prisma.conversationPin.findUnique({
-        where: { user_id_conversation_id: { user_id: userId, conversation_id: id } },
-        select: { id: true },
-      });
-      if (!already) {
-        const count = await this.prisma.conversationPin.count({
+      await this.requireConversation(companyId, id);
+      const privileged = isPrivilegedRole(viewer.role);
+      await this.prisma.$transaction(async (tx) => {
+        // Serialise this user's pin writes (cap + unique are then race-free).
+        await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId} FOR UPDATE`;
+        const mine = await tx.conversationPin.findMany({
           where: { company_id: companyId, user_id: userId },
+          select: {
+            id: true,
+            conversation_id: true,
+            conversation: { select: { deleted_at: true, assigned_user_id: true } },
+          },
         });
-        if (count >= MAX_PINS_PER_USER) {
-          throw new BadRequestException(
-            `You can pin up to ${MAX_PINS_PER_USER} chats — unpin one first.`,
-          );
+        const dead = this.deadPinIds(mine, userId, privileged);
+        if (dead.length) {
+          await tx.conversationPin.deleteMany({ where: { id: { in: dead } } });
         }
-        await this.prisma.conversationPin.create({
-          data: { company_id: companyId, conversation_id: id, user_id: userId },
+        const live = mine.filter((p) => !dead.includes(p.id));
+        if (live.some((p) => p.conversation_id === id)) return; // already pinned
+        let liveCount = live.length;
+        if (replaceConversationId && replaceConversationId !== id) {
+          const swap = live.find((p) => p.conversation_id === replaceConversationId);
+          if (swap) {
+            await tx.conversationPin.delete({ where: { id: swap.id } });
+            replaced = replaceConversationId;
+            liveCount -= 1;
+          }
+        }
+        if (liveCount >= MAX_PINS_PER_USER) {
+          throw new BadRequestException({
+            code: 'PIN_LIMIT',
+            message: `You can pin up to ${MAX_PINS_PER_USER} chats — unpin one first.`,
+          });
+        }
+        await tx.conversationPin.createMany({
+          data: [{ company_id: companyId, conversation_id: id, user_id: userId }],
+          skipDuplicates: true,
         });
-      }
+      });
     } else {
       await this.prisma.conversationPin.deleteMany({
         where: { company_id: companyId, user_id: userId, conversation_id: id },
       });
     }
-    // Only THIS user's list re-sorts → target their room (not the whole company).
-    // Owners/admins get a lightweight signal to refresh the "Pinned by team"
-    // accordion.
+    // Only THIS user's list re-sorts → their room; owners/admins refresh Team pins.
     this.gateway.emitToUsers([userId], 'conversation.updated', { conversationId: id });
+    if (replaced) {
+      this.gateway.emitToUsers([userId], 'conversation.updated', { conversationId: replaced });
+    }
     this.gateway.emitToPrivileged(companyId, 'pins.updated', {});
-    return { pinned };
+    return { pinned, replaced };
   }
 
   /**
-   * Owner/admin only: every user's pins in the company, grouped by user, with a
-   * light conversation preview — powers the inbox "Pinned by team" accordion.
+   * Save the caller's drag order. `conversationIds` = top → bottom; only the
+   * caller's own pins are touched. Order is stored in pinned_at (newest = top),
+   * so the list/thread code needs no change.
    */
-  async pinsByAgent(companyId: number) {
-    const pins = await this.prisma.conversationPin.findMany({
-      where: { company_id: companyId },
+  async reorderPins(companyId: number, userId: number, conversationIds: number[]) {
+    const mine = await this.prisma.conversationPin.findMany({
+      where: { company_id: companyId, user_id: userId },
       orderBy: { pinned_at: 'desc' },
-      include: {
-        conversation: {
-          select: {
-            id: true,
-            last_message: true,
-            contact: { select: { name: true, phone: true } },
-            assigned_user: { select: { name: true } },
-          },
-        },
-      },
+      select: { id: true, conversation_id: true },
     });
-    const userIds = [...new Set(pins.map((p) => p.user_id))];
-    const users = userIds.length
-      ? await this.prisma.user.findMany({
-          where: { id: { in: userIds }, company_id: companyId },
-          select: { id: true, name: true, role: true },
-        })
-      : [];
-    const userById = new Map(users.map((u) => [u.id, u]));
-    const groups = new Map<
-      number,
-      { user: { id: number; name: string; role: string }; pins: unknown[] }
-    >();
-    for (const p of pins) {
-      const u = userById.get(p.user_id);
-      if (!u) continue; // pin belonging to a deleted user
-      if (!groups.has(p.user_id)) groups.set(p.user_id, { user: u, pins: [] });
-      groups.get(p.user_id)!.pins.push({
-        conversationId: p.conversation_id,
-        pinnedAt: p.pinned_at,
-        contactName:
-          p.conversation.contact?.name ?? p.conversation.contact?.phone ?? 'Unknown',
-        phone: p.conversation.contact?.phone ?? null,
-        lastMessage: p.conversation.last_message ?? null,
-        assignedName: p.conversation.assigned_user?.name ?? null,
-      });
-    }
-    return [...groups.values()]
-      .map((g) => ({ user: g.user, count: g.pins.length, pins: g.pins }))
-      .sort((a, b) => a.user.name.localeCompare(b.user.name));
+    const wanted = conversationIds.filter((cid) => mine.some((p) => p.conversation_id === cid));
+    const rest = mine.map((p) => p.conversation_id).filter((cid) => !wanted.includes(cid));
+    const order = [...wanted, ...rest];
+    const base = Date.now();
+    await this.prisma.$transaction(
+      order.map((cid, i) =>
+        this.prisma.conversationPin.updateMany({
+          where: { company_id: companyId, user_id: userId, conversation_id: cid },
+          data: { pinned_at: new Date(base - i * 1000) },
+        }),
+      ),
+    );
+    this.gateway.emitToUsers([userId], 'conversation.updated', { conversationId: order[0] ?? 0 });
+    this.gateway.emitToPrivileged(companyId, 'pins.updated', {});
+    return { order };
   }
 
-  /** Owner/admin removes another user's pin (from the "Pinned by team" accordion). */
+  /**
+   * After chats move to `newAssigneeId`, agents who pinned them can no longer
+   * see them → drop those pins so they don't hold a slot. Owners/admins keep
+   * theirs (they still see every chat). Best-effort: never blocks the reassign.
+   */
+  private async releasePinsAfterReassign(
+    companyId: number,
+    conversationIds: number[],
+    newAssigneeId: number | null,
+  ) {
+    if (!conversationIds.length || newAssigneeId === null) return; // pool = still visible
+    try {
+      const pins = await this.prisma.conversationPin.findMany({
+        where: {
+          company_id: companyId,
+          conversation_id: { in: conversationIds },
+          user_id: { not: newAssigneeId },
+        },
+        select: { id: true, user_id: true, conversation_id: true },
+      });
+      if (!pins.length) return;
+      const users = await this.prisma.user.findMany({
+        where: { id: { in: [...new Set(pins.map((p) => p.user_id))] }, company_id: companyId },
+        select: { id: true, role: true },
+      });
+      const agentIds = new Set(users.filter((u) => !isPrivilegedRole(u.role)).map((u) => u.id));
+      const drop = pins.filter((p) => agentIds.has(p.user_id));
+      if (!drop.length) return;
+      await this.prisma.conversationPin.deleteMany({ where: { id: { in: drop.map((p) => p.id) } } });
+      for (const p of drop) {
+        this.gateway.emitToUsers([p.user_id], 'conversation.updated', {
+          conversationId: p.conversation_id,
+        });
+      }
+      this.gateway.emitToPrivileged(companyId, 'pins.updated', {});
+    } catch (e) {
+      this.logger.warn(`pin release after reassign failed: ${(e as Error).message}`);
+    }
+  }
+
+  /** A member leaves (suspend/delete): their pins go with them. */
+  async deleteUserPins(companyId: number, userId: number) {
+    const { count } = await this.prisma.conversationPin.deleteMany({
+      where: { company_id: companyId, user_id: userId },
+    });
+    if (count) this.gateway.emitToPrivileged(companyId, 'pins.updated', {});
+    return { count };
+  }
+
+  /**
+   * Owner/admin "Team pins" panel: every OTHER active inbox member's pins with
+   * what a manager needs to act — unread, how long the customer has waited,
+   * stale (pinned ≥ 3 days with no reply since, or the chat is resolved).
+   * Agents with no pins are included so the panel shows the whole team.
+   */
+  async pinsByAgent(companyId: number, viewerUserId: number) {
+    const users = await this.prisma.user.findMany({
+      where: {
+        company_id: companyId,
+        status: 'active',
+        role: { in: ['owner', 'admin', 'agent'] },
+        id: { not: viewerUserId },
+      },
+      select: { id: true, name: true, role: true },
+      orderBy: { name: 'asc' },
+    });
+    const userIds = users.map((u) => u.id);
+    if (!userIds.length) {
+      return { max: MAX_PINS_PER_USER, summary: { total: 0, waiting: 0, stale: 0, resolved: 0 }, agents: [] };
+    }
+    const [pins, open] = await Promise.all([
+      this.prisma.conversationPin.findMany({
+            where: {
+              company_id: companyId,
+              user_id: { in: userIds },
+              conversation: { deleted_at: null },
+            },
+            orderBy: { pinned_at: 'desc' },
+            include: {
+              conversation: {
+                select: {
+                  id: true,
+                  status: true,
+                  unread_count: true,
+                  last_message: true,
+                  last_message_at: true,
+                  assigned_user_id: true,
+                  contact: { select: { name: true, phone: true } },
+                  assigned_user: { select: { name: true } },
+                  messages: {
+                    select: { direction: true, timestamp: true },
+                    orderBy: { timestamp: 'desc' },
+                    take: 1,
+                  },
+                },
+              },
+            },
+          }),
+      this.prisma.conversation.groupBy({
+            by: ['assigned_user_id'],
+            where: {
+              company_id: companyId,
+              deleted_at: null,
+              status: { not: 'resolved' },
+              assigned_user_id: { in: userIds },
+            },
+            _count: { _all: true },
+          }),
+    ]);
+
+    // Last reply per pinned chat, then the first customer message after it
+    // (= how long the customer has been waiting).
+    const convIds = [...new Set(pins.map((p) => p.conversation_id))];
+    const lastOut = new Map<number, Date>();
+    const waitingSince = new Map<number, Date>();
+    if (convIds.length) {
+      const outs = await this.prisma.message.groupBy({
+        by: ['conversation_id'],
+        where: { conversation_id: { in: convIds }, direction: 'outbound' },
+        _max: { timestamp: true },
+      });
+      for (const o of outs) if (o._max.timestamp) lastOut.set(o.conversation_id, o._max.timestamp);
+      const waitingConvs = pins
+        .filter((p) => p.conversation.messages[0]?.direction === 'inbound')
+        .map((p) => p.conversation_id);
+      const uniqWaiting = [...new Set(waitingConvs)];
+      if (uniqWaiting.length) {
+        const firsts = await this.prisma.message.groupBy({
+          by: ['conversation_id'],
+          where: {
+            direction: 'inbound',
+            OR: uniqWaiting.map((cid) => ({
+              conversation_id: cid,
+              timestamp: { gt: lastOut.get(cid) ?? new Date(0) },
+            })),
+          },
+          _min: { timestamp: true },
+        });
+        for (const f of firsts) if (f._min.timestamp) waitingSince.set(f.conversation_id, f._min.timestamp);
+      }
+    }
+
+    const now = Date.now();
+    const STALE_MS = 3 * 86_400_000;
+    const WAIT_LONG_MS = 3_600_000;
+    const openBy = new Map(open.map((o) => [o.assigned_user_id as number, o._count._all]));
+    let waiting = 0;
+    let stale = 0;
+    let resolved = 0;
+    const agents = users.map((u) => {
+      const mine = pins
+        .filter((p) => p.user_id === u.id)
+        .map((p) => {
+          const c = p.conversation;
+          const out = lastOut.get(c.id);
+          const isResolved = c.status === 'resolved';
+          const isStale =
+            isResolved || (now - p.pinned_at.getTime() >= STALE_MS && (!out || out <= p.pinned_at));
+          const ws = waitingSince.get(c.id) ?? null;
+          const waitLong = !!ws && now - ws.getTime() >= WAIT_LONG_MS;
+          if (waitLong) waiting += 1;
+          if (isStale) stale += 1;
+          if (isResolved) resolved += 1;
+          return {
+            conversationId: c.id,
+            pinnedAt: p.pinned_at,
+            contactName: c.contact?.name || c.contact?.phone || 'Unknown',
+            phone: c.contact?.phone ?? null,
+            lastMessage: c.last_message ?? null,
+            lastMessageAt: c.last_message_at,
+            unreadCount: c.unread_count ?? 0,
+            status: c.status,
+            assignedName: c.assigned_user?.name ?? null,
+            waitingSince: ws,
+            waitingLong: waitLong,
+            stale: isStale,
+          };
+        });
+      return {
+        user: { id: u.id, name: u.name, role: u.role },
+        openChats: openBy.get(u.id) ?? 0,
+        count: mine.length,
+        pins: mine,
+      };
+    });
+    return {
+      max: MAX_PINS_PER_USER,
+      summary: { total: pins.length, waiting, stale, resolved },
+      agents,
+    };
+  }
+
+  /** Owner/admin removes another user's pin (from the Team pins panel). */
   async adminUnpin(companyId: number, targetUserId: number, conversationId: number) {
     await this.prisma.conversationPin.deleteMany({
       where: { company_id: companyId, user_id: targetUserId, conversation_id: conversationId },
@@ -907,6 +1192,81 @@ export class InboxService implements OnModuleInit {
     this.gateway.emitToUsers([targetUserId], 'conversation.updated', { conversationId });
     this.gateway.emitToPrivileged(companyId, 'pins.updated', {});
     return { unpinned: true };
+  }
+
+  /** Owner/admin: remove every stale team pin; returns the rows for Undo. */
+  async clearStalePins(companyId: number, viewerUserId: number) {
+    const board = await this.pinsByAgent(companyId, viewerUserId);
+    const rows = board.agents.flatMap((a) =>
+      a.pins
+        .filter((p) => p.stale)
+        .map((p) => ({ userId: a.user.id, conversationId: p.conversationId, pinnedAt: p.pinnedAt })),
+    );
+    if (!rows.length) return { cleared: 0, rows };
+    await this.prisma.conversationPin.deleteMany({
+      where: {
+        company_id: companyId,
+        OR: rows.map((r) => ({ user_id: r.userId, conversation_id: r.conversationId })),
+      },
+    });
+    for (const uid of new Set(rows.map((r) => r.userId))) {
+      this.gateway.emitToUsers([uid], 'conversation.updated', { conversationId: 0 });
+    }
+    this.gateway.emitToPrivileged(companyId, 'pins.updated', {});
+    return { cleared: rows.length, rows };
+  }
+
+  /**
+   * Undo for admin unpins / clear-stale: put pins back (only for active members
+   * of this company, live chats, and never past a member's cap).
+   */
+  async restorePins(
+    companyId: number,
+    rows: { userId: number; conversationId: number; pinnedAt?: string | Date }[],
+  ) {
+    const userIds = [...new Set(rows.map((r) => r.userId))];
+    const convIds = [...new Set(rows.map((r) => r.conversationId))];
+    if (!userIds.length) return { restored: 0 };
+    const [users, convs, counts] = await Promise.all([
+      this.prisma.user.findMany({
+        where: { id: { in: userIds }, company_id: companyId, status: 'active' },
+        select: { id: true },
+      }),
+      this.prisma.conversation.findMany({
+        where: { id: { in: convIds }, company_id: companyId, deleted_at: null },
+        select: { id: true },
+      }),
+      this.prisma.conversationPin.groupBy({
+        by: ['user_id'],
+        where: { company_id: companyId, user_id: { in: userIds } },
+        _count: { _all: true },
+      }),
+    ]);
+    const okUser = new Set(users.map((u) => u.id));
+    const okConv = new Set(convs.map((c) => c.id));
+    const used = new Map(counts.map((c) => [c.user_id, c._count._all]));
+    const data: Prisma.ConversationPinCreateManyInput[] = [];
+    for (const r of rows) {
+      if (!okUser.has(r.userId) || !okConv.has(r.conversationId)) continue;
+      const n = used.get(r.userId) ?? 0;
+      if (n >= MAX_PINS_PER_USER) continue;
+      used.set(r.userId, n + 1);
+      const at = r.pinnedAt ? new Date(r.pinnedAt) : new Date();
+      data.push({
+        company_id: companyId,
+        user_id: r.userId,
+        conversation_id: r.conversationId,
+        pinned_at: Number.isFinite(at.getTime()) ? at : new Date(),
+      });
+    }
+    if (data.length) {
+      await this.prisma.conversationPin.createMany({ data, skipDuplicates: true });
+      for (const uid of new Set(data.map((d) => d.user_id))) {
+        this.gateway.emitToUsers([uid], 'conversation.updated', { conversationId: 0 });
+      }
+      this.gateway.emitToPrivileged(companyId, 'pins.updated', {});
+    }
+    return { restored: data.length };
   }
 
   // Per-conversation AI auto-pilot override. mode 'on' = force AI auto-reply

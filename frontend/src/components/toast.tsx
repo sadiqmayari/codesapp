@@ -11,16 +11,25 @@ import {
 import { cn } from '@/lib/utils';
 
 type ToastKind = 'success' | 'error' | 'info';
+/** Optional inline action (e.g. Undo). Clicking it runs `onClick` and closes the toast. */
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+export interface ToastOptions {
+  action?: ToastAction;
+}
 interface ToastItem {
   id: number;
   kind: ToastKind;
   message: string;
+  action?: ToastAction;
 }
 
 interface ToastApi {
-  success: (m: string) => void;
-  error: (m: string) => void;
-  info: (m: string) => void;
+  success: (m: string, opts?: ToastOptions) => void;
+  error: (m: string, opts?: ToastOptions) => void;
+  info: (m: string, opts?: ToastOptions) => void;
 }
 
 const ToastCtx = createContext<ToastApi | null>(null);
@@ -29,9 +38,9 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [items, setItems] = useState<ToastItem[]>([]);
   const seq = useRef(0);
 
-  const push = useCallback((kind: ToastKind, message: string) => {
+  const push = useCallback((kind: ToastKind, message: string, opts?: ToastOptions) => {
     const id = ++seq.current;
-    setItems((cur) => [...cur, { id, kind, message }]);
+    setItems((cur) => [...cur, { id, kind, message, action: opts?.action }]);
     setTimeout(() => {
       setItems((cur) => cur.filter((t) => t.id !== id));
     }, 5000);
@@ -42,9 +51,9 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   // (e.g. dashboard analytics). `push` is already stable.
   const api: ToastApi = useMemo(
     () => ({
-      success: (m: string) => push('success', m),
-      error: (m: string) => push('error', m),
-      info: (m: string) => push('info', m),
+      success: (m: string, o?: ToastOptions) => push('success', m, o),
+      error: (m: string, o?: ToastOptions) => push('error', m, o),
+      info: (m: string, o?: ToastOptions) => push('info', m, o),
     }),
     [push],
   );
@@ -58,14 +67,26 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             key={t.id}
             role="status"
             className={cn(
-              'rounded-lg px-4 py-3 text-sm shadow-lg border',
+              'flex items-center gap-3 rounded-lg px-4 py-3 text-sm shadow-lg border',
               t.kind === 'success' &&
                 'bg-green-50 border-green-200 text-green-800',
               t.kind === 'error' && 'bg-red-50 border-red-200 text-red-800',
               t.kind === 'info' && 'bg-gray-900 border-gray-700 text-white',
             )}
           >
-            {t.message}
+            <span className="min-w-0 flex-1">{t.message}</span>
+            {t.action && (
+              <button
+                type="button"
+                onClick={() => {
+                  t.action?.onClick();
+                  setItems((cur) => cur.filter((x) => x.id !== t.id));
+                }}
+                className="-my-1 shrink-0 rounded-md px-2.5 py-1.5 text-sm font-bold underline-offset-2 hover:underline focus-visible:underline"
+              >
+                {t.action.label}
+              </button>
+            )}
           </div>
         ))}
       </div>
