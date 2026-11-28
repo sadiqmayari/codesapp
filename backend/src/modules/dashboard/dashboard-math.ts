@@ -33,6 +33,27 @@ export function tenantUtcOffset(tz: string | null, at = new Date()): string {
   }
 }
 
+/**
+ * Tenant-local calendar day ("YYYY-MM-DD") an instant falls on. Use this for
+ * day-keyed tables (ad_insights_daily.date) — `toISOString().slice(0,10)` gives
+ * the UTC day, which is the PREVIOUS day for tenant midnight east of UTC.
+ */
+export function tenantDay(at: Date, tz: string | null): string {
+  if (tz) {
+    try {
+      return new Intl.DateTimeFormat('en-CA', {
+        timeZone: tz,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(at);
+    } catch {
+      /* invalid zone → UTC */
+    }
+  }
+  return at.toISOString().slice(0, 10);
+}
+
 /** Median of a numeric list (null when empty). */
 export function median(xs: number[]): number | null {
   const v = xs.filter((x) => Number.isFinite(x)).sort((a, b) => a - b);

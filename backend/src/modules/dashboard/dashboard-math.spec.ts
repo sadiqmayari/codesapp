@@ -1,4 +1,4 @@
-import { buildBrief, median, tenantUtcOffset, type BriefSignals } from './dashboard-math';
+import { buildBrief, median, tenantDay, tenantUtcOffset, type BriefSignals } from './dashboard-math';
 
 const base: BriefSignals = {
   hotspot: null,
@@ -17,6 +17,15 @@ describe('dashboard-math', () => {
     expect(tenantUtcOffset('Asia/Karachi')).toBe('+05:00');
     expect(tenantUtcOffset(null)).toBe('+00:00');
     expect(tenantUtcOffset('Not/AZone')).toBe('+00:00');
+  });
+
+  it('tenantDay — tenant midnight east of UTC stays on the tenant day', () => {
+    // 00:00 PKT 2026-11-29 = 19:00 UTC 2026-11-28
+    const pktMidnight = new Date('2026-11-28T19:00:00.000Z');
+    expect(tenantDay(pktMidnight, 'Asia/Karachi')).toBe('2026-11-29');
+    expect(tenantDay(new Date(pktMidnight.getTime() - 1), 'Asia/Karachi')).toBe('2026-11-28');
+    expect(tenantDay(pktMidnight, null)).toBe('2026-11-28');
+    expect(tenantDay(pktMidnight, 'Not/AZone')).toBe('2026-11-28');
   });
 
   it('median', () => {

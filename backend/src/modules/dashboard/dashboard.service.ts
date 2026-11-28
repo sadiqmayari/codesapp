@@ -11,7 +11,7 @@ import { resolveEffectiveLimits } from '../../common/utils/effective-limits';
 import { MODULE_REGISTRY } from '../../common/features/feature.constants';
 import { afterDiscountSql, keptOrderSql, salesSelectSql, salesFromRow } from '../../common/utils/sales';
 import { rtoSql } from '../../common/utils/shipment-outcome';
-import { buildBrief, median, tenantUtcOffset, type BriefSignals } from './dashboard-math';
+import { buildBrief, median, tenantDay, tenantUtcOffset, type BriefSignals } from './dashboard-math';
 
 const n = (v: unknown): number => {
   if (v == null) return 0;
@@ -91,7 +91,7 @@ export class DashboardService {
         await Promise.all([
           this.safe('needs', () => this.needs(companyId, mods.tickets)),
           this.safe('sparks', () => this.sparks(companyId, off)),
-          mods.growth ? this.safe('ads', () => this.adSpend(companyId, from, to, prevFrom, prevTo)) : Promise.resolve(null),
+          mods.growth ? this.safe('ads', () => this.adSpend(companyId, co?.timezone ?? null, from, to, prevFrom, prevTo)): Promise.resolve(null),
           this.safe('quality', () => this.deliveryQuality(companyId)),
           this.safe('flow', () => this.orderFlow(companyId)),
           this.safe('heat', () => this.heatmap(companyId, off)),
@@ -199,8 +199,17 @@ export class DashboardService {
     });
   }
 
-  private async adSpend(companyId: number, from: Date, to: Date, prevFrom: Date, prevTo: Date) {
-    const day = (d: Date) => d.toISOString().slice(0, 10);
+  private async adSpend(
+    companyId: number,
+    tz: string | null,
+    from: Date,
+    to: Date,
+    prevFrom: Date,
+    prevTo: Date,
+  ) {
+    // ad_insights_daily.date is a TENANT-local day — never the UTC slice (that
+    // pulled in the previous day's spend for UTC+ tenants).
+    const day = (d: Date) => tenantDay(d, tz);
     const sum = async (a: Date, b: Date) => {
       const [r] = await this.prisma.$queryRawUnsafe<{ spend: unknown; c: bigint }[]>(
         `SELECT COALESCE(SUM(spend_base),0) spend, COUNT(*) c FROM ad_insights_daily

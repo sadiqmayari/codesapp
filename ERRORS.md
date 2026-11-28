@@ -1169,3 +1169,7 @@ The old `/ad-report` had these defects; each is fixed by the Growth module (see 
 
 ## [Dashboard] Courier scorecard showed 1% for every courier (fixed 2026-11-28)
 - **Cause:** `/shipments/performance` returns `deliveryRate` as a 0–1 fraction; the dashboard treated it as a percent. Multiply by 100 when displaying.
+
+## [Dashboard] Ad spend counted one extra day (fixed 2026-11-29)
+- **Cause:** `DashboardService.adSpend` turned the range instants into days with `toISOString().slice(0,10)` (the UTC day). The frontend sends tenant-midnight instants, and for UTC+ tenants (PKT) midnight is the previous UTC day, so "Today" summed yesterday + today and every period (and the comparison window) started a day early. ROAS was understated.
+- **Fix:** `dashboard-math.ts tenantDay(at, tz)` (unit-tested) converts each instant to the tenant-local day before querying `ad_insights_daily.date` (which holds tenant-local days). Never slice an ISO string to get a tenant day.
