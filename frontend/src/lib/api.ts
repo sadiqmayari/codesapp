@@ -295,12 +295,18 @@ export async function apiFetch<T>(
 export async function postMultipart<T>(
   url: string,
   formData: FormData,
+  opts?: { onProgress?: (pct: number) => void },
 ): Promise<T> {
   try {
     const res = await api.request<Envelope<T>>({
       url,
       method: 'POST',
       data: formData,
+      onUploadProgress: opts?.onProgress
+        ? (e) => {
+            if (e.total) opts.onProgress!(Math.min(100, Math.round((e.loaded / e.total) * 100)));
+          }
+        : undefined,
     });
     const env = res.data;
     if (env && typeof env === 'object' && 'success' in env && !env.success) {

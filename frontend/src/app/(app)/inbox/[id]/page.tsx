@@ -367,6 +367,10 @@ export default function ThreadPage() {
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const messagesRef = useRef<Message[]>([]);
   messagesRef.current = messages;
+  const userIdRef = useRef<number | null>(null);
+  userIdRef.current = user?.id ?? null;
+  // message.status events for a row we don't hold yet (applied when it lands).
+  const pendingStatusRef = useRef(new Map<number, { status: Message['status']; error?: string }>());
   const nextCursorRef = useRef<number | null>(null);
   nextCursorRef.current = nextCursor;
   const loadingOlderRef = useRef(false);
@@ -498,6 +502,7 @@ export default function ThreadPage() {
         if (silent) {
           // Background revalidation: merge by id so older pages the user already
           // scrolled in + any in-flight optimistic temps aren't clobbered.
+          let replaced = false;
           setMessages((cur) => {
             // Drop optimistic temps (negative id) the server now has, matched by
             // client_id (echoed on the fetched rows). Without this, the temp
@@ -507,6 +512,18 @@ export default function ThreadPage() {
             const serverClientIds = new Set(
               fetched.map((m) => m.client_id).filter(Boolean) as string[],
             );
+            // No overlap with what we hold (more than one page arrived while we
+            // were away / disconnected): merging would leave a silent hole in the
+            // middle of the chat. Start over from the newest page instead.
+            const maxHeld = cur.reduce((mx, m) => (m.id > mx ? m.id : mx), 0);
+            const minFetched = fetched.reduce((mn, m) => (m.id < mn ? m.id : mn), Number.MAX_SAFE_INTEGER);
+            if (maxHeld > 0 && res.nextCursor != null && fetched.length && minFetched > maxHeld) {
+              replaced = true;
+              const temps = cur.filter(
+                (m) => m.id < 0 && !(m.client_id && serverClientIds.has(m.client_id)),
+              );
+              return expireStaleTemps([...fetched, ...temps]);
+            }
             const kept = cur.filter(
               (m) =>
                 !(m.id < 0 && m.client_id && serverClientIds.has(m.client_id)),
@@ -520,8 +537,9 @@ export default function ThreadPage() {
               ),
             );
           });
-          // Only advance the cursor if we don't already have older history loaded.
-          setNextCursor((cur) => cur ?? res.nextCursor);
+          // Only advance the cursor if we don't already have older history
+          // loaded — unless the list was replaced (then the new page's cursor).
+          setNextCursor((cur) => (replaced ? res.nextCursor : cur ?? res.nextCursor));
         } else {
           setMessages(fetched);
           setNextCursor(res.nextCursor);
@@ -683,6 +701,23 @@ export default function ThreadPage() {
           setViewers((v) => v.filter((u) => u.id !== p.userId));
       },
     );
+    // The server tells us who was ALREADY in this chat when we opened it
+    // (before, only the agent who was there first saw the banner).
+    const offViewersList = on<{
+      conversationId: number;
+      viewers: { userId: number; userName: string | null }[];
+    }>('agent.viewers', (p) => {
+      if (p.conversationId !== id) return;
+      setViewers(
+        p.viewers
+          .filter((u) => u.userId !== user?.id)
+          .map((u) => ({ id: u.userId, name: u.userName ?? null })),
+      );
+    });
+    // A teammate's tab closed / crashed.
+    const offOffline = on<{ userId: number }>('agent.offline', (p) => {
+      setViewers((v) => v.filter((u) => u.id !== p.userId));
+    });
     const offTypingStart = on<{
       conversationId: number;
       userId: number;
@@ -710,17 +745,27 @@ export default function ThreadPage() {
       emit('agent.left', { conversationId: id });
       offViewing();
       offLeft();
+      offViewersList();
+      offOffline();
       offTypingStart();
       offTypingStop();
       setViewers([]);
       setTypingFrom(null);
     };
-  }, [id, emit, on, user?.id]);
+    // reconnectSeq: a new socket has no rooms/viewer state — announce again.
+  }, [id, emit, on, user?.id, reconnectSeq]);
 
   // Message + conversation realtime.
   useEffect(() => {
-    const appendIfActive = (m: Message | undefined) => {
-      if (!m || m.conversation_id !== id) return;
+    const appendIfActive = (raw: Message | undefined) => {
+      if (!raw || raw.conversation_id !== id) return;
+      // A status that arrived before this row did (worker ack racing the POST).
+      const early = pendingStatusRef.current.get(raw.id);
+      const m = early && statusRank(early.status) > statusRank(raw.status)
+        ? { ...raw, status: early.status, error_reason: early.error ?? raw.error_reason ?? null }
+        : raw;
+      if (early) pendingStatusRef.current.delete(raw.id);
+      let ownSend = m.direction === 'outbound' && !!m.user_id && m.user_id === userIdRef.current;
       setMessages((cur) => {
         if (cur.some((x) => x.id === m.id)) return cur;
         // Replace a matching optimistic temp (same outbound message not yet
@@ -738,26 +783,31 @@ export default function ThreadPage() {
           // match, so it just appends).
           const idx = m.client_id
             ? base.findIndex(
-                (x) => x.client_id === m.client_id && x.status === 'sending',
+                (x) => x.client_id === m.client_id && (x.status === 'sending' || x.status === 'failed'),
               )
-            : base.findIndex(
-                (x) =>
-                  x.client_id &&
-                  x.status === 'sending' &&
-                  x.message_type === m.message_type &&
-                  x.content === m.content,
-              );
+            : m.user_id === userIdRef.current
+              ? base.findIndex(
+                  (x) =>
+                    x.client_id &&
+                    x.status === 'sending' &&
+                    x.message_type === m.message_type &&
+                    x.content === m.content,
+                )
+              : -1;
           if (idx !== -1) {
+            // Replace IN PLACE: the confirmed bubble keeps its position
+            // (it used to jump below messages that arrived while sending).
             confirmed = { ...m, client_id: base[idx].client_id ?? m.client_id };
-            base = base.filter((_, i) => i !== idx);
+            ownSend = true;
+            return base.map((x, i) => (i === idx ? confirmed : x));
           }
         }
         return [...base, confirmed];
       });
-      // Only auto-scroll if the user is already at the bottom, or it's our own
-      // outbound message. Otherwise keep their scroll position and bump the
-      // "new messages" pill so reading history isn't interrupted.
-      if (atBottomRef.current || m.direction === 'outbound') {
+      // Only auto-scroll if the user is already at the bottom, or it's OUR own
+      // send. A reply from the AI, a bot or a teammate no longer yanks an agent
+      // who is reading older history — they get the "new messages" pill.
+      if (atBottomRef.current || ownSend) {
         scrollToBottom(true);
       } else {
         setNewCount((n) => n + 1);
@@ -809,9 +859,17 @@ export default function ThreadPage() {
         p.conversationId === id ||
         messagesRef.current.some((m) => m.id === p.messageId);
       if (!mine) return;
+      if (!messagesRef.current.some((m) => m.id === p.messageId)) {
+        // Row not here yet (the POST answer is still on its way): keep it.
+        pendingStatusRef.current.set(p.messageId, { status: p.status, error: p.error });
+        return;
+      }
       setMessages((cur) =>
         cur.map((m) =>
-          m.id === p.messageId
+          m.id === p.messageId &&
+          // Ticks only move forward: a late "delivered" after "read" used to
+          // turn blue ticks grey again. "failed" always applies.
+          (p.status === 'failed' || statusRank(p.status) > statusRank(m.status))
             ? {
                 ...m,
                 status: p.status,
@@ -842,6 +900,16 @@ export default function ThreadPage() {
         ),
       );
     });
+    // A file that failed to download the first time was fetched again.
+    const offMedia = on<{ conversationId: number; messageId: number; media_url: string }>(
+      'message.media',
+      (p) => {
+        if (p.conversationId !== id) return;
+        setMessages((cur) =>
+          cur.map((m) => (m.id === p.messageId ? { ...m, media_url: p.media_url, media_expired: false } : m)),
+        );
+      },
+    );
     const offRemoved = on<{ conversationId: number; messageId: number }>(
       'message.removed',
       (p) => {
@@ -890,6 +958,7 @@ export default function ThreadPage() {
       offSent();
       offStatus();
       offReaction();
+      offMedia();
       offRemoved();
       offOrders();
       offContact();
@@ -987,6 +1056,16 @@ export default function ThreadPage() {
     () => windowCountdown(convo?.window_expires_at, now),
     [convo?.window_expires_at, now],
   );
+  // Minutes left in the 24h window (null = closed / unknown) for the warning.
+  const winMinutesLeft = useMemo(() => {
+    if (!convo?.window_expires_at) return null;
+    const ms = new Date(convo.window_expires_at).getTime() - now;
+    return ms > 0 ? Math.ceil(ms / 60_000) : null;
+  }, [convo?.window_expires_at, now]);
+  const contactBlocked = convo?.contact?.status === 'blocked';
+  // WhatsApp's own limits: 4096 for a text, 1024 for a media caption.
+  const textLimit = staged ? 1024 : 4096;
+  const overLimit = text.length > textLimit;
 
   const clearReply = () => setReplyTo(null);
   const clearStaged = () => {
@@ -1324,10 +1403,22 @@ export default function ThreadPage() {
         // transcodes to WhatsApp OGG/Opus. This flag tells it to do that + send a
         // PTT bubble (not a plain audio file).
         if (isVoice) fd.append('voice', 'true');
+        inFlightClientIds.add(clientId);
+        let lastPct = -10;
         const real = await postMultipart<Message | undefined>(
           `/inbox/conversations/${id}/send-media`,
           fd,
-        );
+          {
+            // Upload progress on the bubble (a big video used to look frozen).
+            onProgress: (pct) => {
+              if (pct - lastPct < 10 && pct < 100) return;
+              lastPct = pct;
+              setMessages((cur) =>
+                cur.map((m) => (m.client_id === clientId && m.id < 0 ? { ...m, upload_pct: pct } : m)),
+              );
+            },
+          },
+        ).finally(() => inFlightClientIds.delete(clientId));
         if (real && typeof real === 'object' && 'id' in real) {
           setMessages((cur) => {
             if (cur.some((m) => m.id === (real as Message).id)) {
@@ -1863,7 +1954,8 @@ export default function ThreadPage() {
       const t = e.target as HTMLElement | null;
       const typing =
         !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
-      if (document.querySelector('[aria-modal="true"],[data-order-drawer]')) return;
+      // Any dialog (incl. the non-modal create-order window) owns the keyboard.
+      if (document.querySelector('[aria-modal="true"],[data-order-drawer],[role="dialog"]')) return;
       // Ctrl+F also works from the COMPOSER (usually focused) — it used to fall
       // through to the browser's own find. Other inputs keep native find.
       const inComposer = !!t && t === composerRef.current;
@@ -1872,7 +1964,8 @@ export default function ThreadPage() {
         setSearchOpen(true);
         return;
       }
-      if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
+      // e.repeat: holding a key must not toggle resolve / pin over and over.
+      if (typing || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
       const k = e.key.toLowerCase();
       if (k === 'e') {
         e.preventDefault();
@@ -2209,7 +2302,11 @@ export default function ThreadPage() {
                         senderLabel={senderLabelOf(m, user?.id)}
                         groupStart={groupStart}
                         canReact={win.open && convo?.contact?.status !== 'blocked'}
-                        onReply={() => setReplyTo(m)}
+                        onReply={() => {
+                          // An unsent / failed message has no WhatsApp id to quote.
+                          if (m.id < 0 || m.status === 'failed') return;
+                          setReplyTo(m);
+                        }}
                         onCopy={() => copyMessage(m)}
                         onJump={scrollToMessage}
                         onOpenImage={setGalleryStart}
@@ -2253,9 +2350,18 @@ export default function ThreadPage() {
       </div>
 
       {/* Composer */}
-      <div className="bg-white border-t border-gray-200 p-3">
-        {win.open ? (
+      <div className="bg-surface border-t border-line p-3">
+        {!convo ? (
+          // Still loading: never flash the "window closed" bar.
+          <div className="h-11 animate-pulse rounded-2xl bg-sunken" aria-hidden />
+        ) : win.open && !contactBlocked ? (
           <div className="relative">
+            {winMinutesLeft != null && winMinutesLeft <= 10 && !socialChannel && (
+              <div className="mb-2 flex items-center gap-2 rounded-lg bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-800" role="status">
+                <Clock size={13} aria-hidden />
+                Reply window closes in {winMinutesLeft} min. After that only templates can be sent.
+              </div>
+            )}
             {showSlash && (
               <div className="absolute left-2 right-2 bottom-full mb-2 max-h-60 overflow-y-auto bg-white border border-gray-200 rounded-xl shadow-lg z-30">
                 <div className="px-3 py-1.5 text-xs font-medium text-gray-400 border-b border-gray-100 flex items-center gap-1">
@@ -2347,6 +2453,12 @@ export default function ThreadPage() {
                 onClear={clearStaged}
               />
             )}
+            {text.length > textLimit * 0.85 && (
+              <div className={cn('mb-1 text-right text-xs', overLimit ? 'font-semibold text-red-600' : 'text-muted')} role="status">
+                {text.length} / {textLimit}
+                {overLimit ? ' — WhatsApp limit: shorten it or split it into two messages' : ''}
+              </div>
+            )}
             {(
               <div className="flex items-end gap-1.5">
                 {/* WhatsApp-style input pill: emoji · message · attachment(+).
@@ -2425,6 +2537,17 @@ export default function ThreadPage() {
                             return;
                           }
                         }
+                        // Never act on Enter while an Urdu/Arabic/CJK IME is
+                        // still composing (it sent half-typed words).
+                        if (e.key === 'Enter' && e.nativeEvent.isComposing) return;
+                        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                          // Ctrl/Cmd+Enter always sends (iPad + keyboard too).
+                          e.preventDefault();
+                          if (overLimit) return;
+                          if (staged) sendMedia();
+                          else sendText();
+                          return;
+                        }
                         if (e.key === 'Enter' && !e.shiftKey) {
                           // Desktop: Enter sends (Shift+Enter = newline).
                           // Mobile/touch: Enter inserts a newline like WhatsApp
@@ -2433,13 +2556,16 @@ export default function ThreadPage() {
                             window.matchMedia?.('(pointer: fine)').matches;
                           if (desktop) {
                             e.preventDefault();
+                            if (overLimit) return;
                             if (staged) sendMedia();
                             else sendText();
                           }
                         }
                       }}
                       rows={1}
+                      dir="auto"
                       aria-label={staged ? 'Caption' : 'Message'}
+                      aria-invalid={overLimit || undefined}
                       placeholder={staged ? 'Add a caption…' : 'Type a message'}
                       className="flex-1 min-w-0 resize-none bg-transparent py-2.5 text-sm max-h-28 md:max-h-44 overflow-y-auto focus:outline-none"
                     />
@@ -2486,8 +2612,9 @@ export default function ThreadPage() {
                 {!voiceActive && (staged || !!text.trim()) && (
                   <button
                     onClick={staged ? sendMedia : sendText}
+                    disabled={overLimit}
                     className="bg-green-600 hover:bg-green-700 text-white p-2.5 rounded-full disabled:opacity-40 shrink-0"
-                    title="Send"
+                    title={overLimit ? `Over WhatsApp's ${textLimit}-character limit` : 'Send'}
                     aria-label="Send"
                   >
                     <Send size={18} />
@@ -2516,15 +2643,23 @@ export default function ThreadPage() {
                   }}
                 />
                 <p className="text-xs text-muted">
-                  {convo?.contact?.status === 'blocked'
-                    ? 'This contact is blocked.'
+                  {contactBlocked
+                    ? 'This contact is blocked. Their messages are saved; unblock them to reply.'
                     : socialChannel
                       ? `The 24-hour reply window is closed. ${channelName} only lets you reply within 24 hours of the customer's last message; replies reopen as soon as they write back.`
                       : 'The 24-hour window is closed — send an approved template to restart the conversation. Free replies reopen as soon as the customer writes back.'}
                 </p>
               </div>
               <div className="flex items-center gap-2">
-                {shopifyReady && (
+                {contactBlocked && (
+                  <button
+                    onClick={() => setBlockOpen(true)}
+                    className="border border-line hover:bg-sunken text-ink text-sm px-3 py-2 rounded-lg"
+                  >
+                    Unblock
+                  </button>
+                )}
+                {shopifyReady && !contactBlocked && (
                   <button
                     onClick={() => setOrderOpen(true)}
                     title="Create a Shopify order from this chat (works outside the 24-hour window)"
@@ -2533,7 +2668,7 @@ export default function ThreadPage() {
                     <ShopifyIcon size={16} /> Create order
                   </button>
                 )}
-                {!socialChannel && (
+                {!socialChannel && !contactBlocked && (
                   <button
                     onClick={() => setTplOpen(true)}
                     className="bg-green-600 hover:bg-green-700 text-white text-sm px-4 py-2 rounded-lg flex items-center gap-2"
@@ -2543,6 +2678,12 @@ export default function ThreadPage() {
                 )}
               </div>
             </div>
+            {text.trim() && !contactBlocked && (
+              <div className="mt-2 rounded-lg border border-dashed border-line bg-sunken px-3 py-2 text-xs text-muted">
+                <span className="font-medium text-ink">Your unsent text is kept:</span>{' '}
+                <span dir="auto" className="line-clamp-2 whitespace-pre-wrap">{text}</span>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -2786,7 +2927,7 @@ function ExpandableText({ text, out }: { text: string; out: boolean }) {
   const shown =
     expanded || !isLong ? text : `${text.slice(0, LIMIT).trimEnd()}…`;
   return (
-    <div className="whitespace-pre-wrap break-words">
+    <div dir="auto" className="whitespace-pre-wrap break-words">
       <Linkify text={shown} out={out} />
       {isLong && (
         <button
@@ -2951,6 +3092,34 @@ function senderLabelOf(m: Message, meId: number | undefined): string | null {
   if (m.message_type === 'template') return 'Automation · template';
   if (m.sent_by_ai) return 'Automation · AI agent';
   return 'Automation (bot or AI)';
+}
+
+/** Inbound file whose first download failed: fetch it again from WhatsApp. */
+function RedownloadTile({ messageId }: { messageId: number }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="mb-1 flex flex-col items-start gap-1 rounded-md border border-dashed border-line bg-sunken px-3 py-2 text-xs text-muted">
+      <span>This file didn&apos;t download. WhatsApp keeps it for about 30 days.</span>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          try {
+            await apiFetch(`/inbox/messages/${messageId}/redownload`, { method: 'POST' });
+          } catch (e) {
+            toast.error(e instanceof ApiError ? e.userMessage : 'Could not download the file');
+          } finally {
+            setBusy(false);
+          }
+        }}
+        className="rounded border border-line px-2 py-1 font-medium text-ink hover:bg-surface disabled:opacity-60"
+      >
+        {busy ? 'Downloading…' : 'Download again'}
+      </button>
+    </div>
+  );
 }
 
 function BubbleImpl({
@@ -3271,6 +3440,17 @@ function BubbleImpl({
         {isMedia && m.media_expired && (
           <div className="mb-1 text-xs italic text-muted">
             Media expired (kept for 30 days)
+          </div>
+        )}
+        {isMedia && !m.media_expired && !url && m.meta_media_url?.startsWith('id:') && (
+          <RedownloadTile messageId={m.id} />
+        )}
+        {m.id < 0 && m.status === 'sending' && m.upload_pct != null && m.upload_pct < 100 && (
+          <div className="mb-1" aria-label={`Uploading ${m.upload_pct}%`}>
+            <div className="h-1 overflow-hidden rounded bg-line">
+              <div className="h-full bg-brand-500 transition-[width]" style={{ width: `${m.upload_pct}%` }} />
+            </div>
+            <div className="mt-0.5 text-xs text-muted">Uploading {m.upload_pct}%</div>
           </div>
         )}
         {isMedia && !m.media_expired && url && (
@@ -3767,16 +3947,34 @@ function BubbleMenu({
   );
 }
 
-function extractVars(tpl: TemplateItem): string[] {
-  const body = tpl.content?.components?.find(
-    (c) => (c.type || '').toLowerCase() === 'body',
-  );
-  const text = body?.text ?? '';
-  const found = new Set<string>();
-  const re = /\{\{(\d+)\}\}/g;
-  let mtch: RegExpExecArray | null;
-  while ((mtch = re.exec(text))) found.add(mtch[1]);
-  return Array.from(found).sort((a, b) => Number(a) - Number(b));
+
+/** What a template needs at send time (mirrors backend template-components.ts). */
+function templateNeedsFe(tpl: TemplateItem) {
+  const comps = tpl.content?.components ?? [];
+  const find = (t: string) => comps.find((c) => (c.type || '').toUpperCase() === t);
+  const header = find('HEADER');
+  const fmt = header ? (header.format || 'TEXT').toUpperCase() : null;
+  const nums = (text?: string) => {
+    const found = new Set<string>();
+    const re = /\{\{\s*(\d+)\s*\}\}/g;
+    let mt: RegExpExecArray | null;
+    while ((mt = re.exec(text ?? ''))) found.add(mt[1]);
+    return Array.from(found).sort((a, b) => Number(a) - Number(b));
+  };
+  const example = header?.example?.header_handle?.[0] ?? header?.example?.header_url ?? '';
+  const buttons = find('BUTTONS')?.buttons ?? [];
+  const urlBtn = buttons.find((b) => (b.type || '').toUpperCase() === 'URL' && (b.url ?? '').includes('{{'));
+  return {
+    headerFormat: fmt,
+    headerText: header?.text ?? '',
+    headerVars: fmt === 'TEXT' ? nums(header?.text) : [],
+    headerExample: /^https:\/\//.test(example) ? example : '',
+    bodyText: find('BODY')?.text ?? '',
+    bodyVars: nums(find('BODY')?.text),
+    footer: find('FOOTER')?.text ?? '',
+    buttons,
+    urlPrefix: urlBtn ? (urlBtn.url ?? '').split('{{')[0] : null,
+  };
 }
 
 function TemplatePicker({
@@ -3792,8 +3990,12 @@ function TemplatePicker({
   const [tpls, setTpls] = useState<TemplateItem[]>([]);
   const [sel, setSel] = useState<TemplateItem | null>(null);
   const [vars, setVars] = useState<Record<string, string>>({});
+  const [headerVars, setHeaderVars] = useState<Record<string, string>>({});
+  const [headerMedia, setHeaderMedia] = useState('');
+  const [btnSuffix, setBtnSuffix] = useState('');
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [query, setQuery] = useState('');
 
   useEffect(() => {
     apiFetch<TemplateItem[]>('/templates', {
@@ -3808,10 +4010,22 @@ function TemplatePicker({
       .finally(() => setLoading(false));
   }, [toast]);
 
-  const varNames = sel ? extractVars(sel) : [];
+  const needs = sel ? templateNeedsFe(sel) : null;
+  const mediaHeader =
+    needs && (needs.headerFormat === 'IMAGE' || needs.headerFormat === 'VIDEO' || needs.headerFormat === 'DOCUMENT')
+      ? needs.headerFormat.toLowerCase()
+      : null;
+
+  const pick = (t: TemplateItem) => {
+    setSel(t);
+    setVars({});
+    setHeaderVars({});
+    setBtnSuffix('');
+    setHeaderMedia(templateNeedsFe(t).headerExample);
+  };
 
   const send = async () => {
-    if (!sel) return;
+    if (!sel || busy) return;
     setBusy(true);
     try {
       await apiFetch(`/inbox/conversations/${id}/send`, {
@@ -3820,6 +4034,11 @@ function TemplatePicker({
           type: 'template',
           templateId: sel.id,
           variables: vars,
+          ...(needs?.headerVars.length ? { headerVariables: headerVars } : {}),
+          ...(mediaHeader && headerMedia.trim() ? { headerMediaUrl: headerMedia.trim() } : {}),
+          ...(needs?.urlPrefix != null && btnSuffix.trim() ? { urlButtonSuffix: btnSuffix.trim() } : {}),
+          // One id per send: a double click / retry can't send (and bill) twice.
+          clientId: `tpl-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         },
       });
       onSent();
@@ -3830,20 +4049,21 @@ function TemplatePicker({
     }
   };
 
-  const bodyText =
-    sel?.content?.components?.find(
-      (c) => (c.type || '').toLowerCase() === 'body',
-    )?.text ?? '';
-  const preview = bodyText.replace(/\{\{(\d+)\}\}/g, (_, n) =>
-    vars[n] ? vars[n] : `{{${n}}}`,
-  );
+  const fill = (text: string, v: Record<string, string>) =>
+    text.replace(/\{\{(\d+)\}\}/g, (_, n) => (v[n] ? v[n] : `{{${n}}}`));
 
-  // Every {{n}} must be filled — Meta rejects a template with an empty param.
-  const missing = varNames.filter((v) => !(vars[v] ?? '').trim());
-  const [query, setQuery] = useState('');
+  // Everything Meta needs must be filled — it rejects an empty parameter.
+  const missing: string[] = [];
+  if (needs) {
+    for (const v of needs.bodyVars) if (!(vars[v] ?? '').trim()) missing.push(`{{${v}}}`);
+    for (const v of needs.headerVars) if (!(headerVars[v] ?? '').trim()) missing.push(`header {{${v}}}`);
+    if (mediaHeader && !/^https:\/\//.test(headerMedia.trim())) missing.push(`header ${mediaHeader} link`);
+    if (needs.urlPrefix != null && !btnSuffix.trim()) missing.push('button link');
+  }
   const shown = tpls.filter(
     (t) => !query.trim() || t.name.toLowerCase().includes(query.trim().toLowerCase()),
   );
+  const field = 'w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm';
 
   return (
     <Modal
@@ -3854,7 +4074,7 @@ function TemplatePicker({
         <div className="flex items-center justify-end gap-3">
           {sel && missing.length > 0 && (
             <span className="mr-auto text-xs text-amber-700">
-              Fill {missing.map((v) => `{{${v}}}`).join(', ')} to send
+              Fill {missing.join(', ')} to send
             </span>
           )}
           <button onClick={onClose} className="rounded-lg px-4 py-2 text-sm text-muted hover:bg-sunken">
@@ -3891,10 +4111,7 @@ function TemplatePicker({
                     type="button"
                     role="option"
                     aria-selected={sel?.id === t.id}
-                    onClick={() => {
-                      setSel(t);
-                      setVars({});
-                    }}
+                    onClick={() => pick(t)}
                     className={cn(
                       'flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-sm',
                       sel?.id === t.id ? 'border-brand-600 bg-brand-50' : 'border-line hover:bg-sunken',
@@ -3910,9 +4127,43 @@ function TemplatePicker({
           </>
         )}
 
-        {sel && varNames.length > 0 && (
+        {needs && mediaHeader && (
+          <div>
+            <label htmlFor="tpl-header-media" className="mb-1 block text-xs text-muted">
+              Header {mediaHeader}: public https link
+            </label>
+            <input
+              id="tpl-header-media"
+              value={headerMedia}
+              onChange={(e) => setHeaderMedia(e.target.value)}
+              placeholder="https://…"
+              className={field}
+            />
+            {needs.headerExample && headerMedia === needs.headerExample && (
+              <p className="mt-1 text-xs text-muted">Using the sample from the approved template.</p>
+            )}
+          </div>
+        )}
+        {needs && needs.headerVars.length > 0 && (
           <div className="space-y-2">
-            {varNames.map((v) => (
+            {needs.headerVars.map((v) => (
+              <div key={`h${v}`}>
+                <label htmlFor={`tpl-hvar-${v}`} className="mb-1 block text-xs text-muted">
+                  Header {`{{${v}}}`}
+                </label>
+                <input
+                  id={`tpl-hvar-${v}`}
+                  value={headerVars[v] ?? ''}
+                  onChange={(e) => setHeaderVars((cur) => ({ ...cur, [v]: e.target.value }))}
+                  className={field}
+                />
+              </div>
+            ))}
+          </div>
+        )}
+        {needs && needs.bodyVars.length > 0 && (
+          <div className="space-y-2">
+            {needs.bodyVars.map((v) => (
               <div key={v}>
                 <label htmlFor={`tpl-var-${v}`} className="mb-1 block text-xs text-muted">
                   Variable {`{{${v}}}`}
@@ -3921,17 +4172,46 @@ function TemplatePicker({
                   id={`tpl-var-${v}`}
                   value={vars[v] ?? ''}
                   onChange={(e) => setVars((cur) => ({ ...cur, [v]: e.target.value }))}
-                  className="w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm"
+                  className={field}
                 />
               </div>
             ))}
           </div>
         )}
+        {needs && needs.urlPrefix != null && (
+          <div>
+            <label htmlFor="tpl-btn" className="mb-1 block text-xs text-muted">
+              Button link ending
+            </label>
+            <div className="flex items-center gap-1 text-sm">
+              <span className="max-w-[45%] truncate text-muted" title={needs.urlPrefix}>{needs.urlPrefix}</span>
+              <input id="tpl-btn" value={btnSuffix} onChange={(e) => setBtnSuffix(e.target.value)} className={field} />
+            </div>
+          </div>
+        )}
 
-        {sel && (
+        {needs && (
           <div className="rounded-lg border border-line bg-sunken p-3 text-sm text-ink">
             <p className="mb-1 text-xs text-muted">Preview</p>
-            <p className="whitespace-pre-wrap">{preview}</p>
+            {mediaHeader && (
+              <div className="mb-2 rounded bg-line/60 px-2 py-6 text-center text-xs text-muted">
+                {mediaHeader === 'image' ? 'Image' : mediaHeader === 'video' ? 'Video' : 'Document'} header
+              </div>
+            )}
+            {needs.headerFormat === 'TEXT' && needs.headerText && (
+              <p dir="auto" className="mb-1 font-semibold">{fill(needs.headerText, headerVars)}</p>
+            )}
+            <p dir="auto" className="whitespace-pre-wrap">{fill(needs.bodyText, vars)}</p>
+            {needs.footer && <p className="mt-1 text-xs text-muted">{needs.footer}</p>}
+            {needs.buttons.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-1">
+                {needs.buttons.map((b, i) => (
+                  <span key={i} className="rounded border border-line bg-surface px-2 py-0.5 text-xs text-brand-700">
+                    {b.text ?? 'Button'}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -4268,9 +4548,19 @@ function OpenTicketChip({
   );
 }
 
+/** Delivery ladder: a status may only move a message forward. */
+const STATUS_ORDER: Record<string, number> = { sending: 0, sent: 1, delivered: 2, read: 3, played: 4, failed: 5 };
+function statusRank(s: string | null | undefined): number {
+  return STATUS_ORDER[s ?? ''] ?? 0;
+}
+
+/** Optimistic sends whose request is still running (a slow upload is not "stale"). */
+const inFlightClientIds = new Set<string>();
+
 function isStaleTemp(m: Message): boolean {
   return (
     m.id < 0 &&
+    !(m.client_id && inFlightClientIds.has(m.client_id)) &&
     m.status === 'sending' &&
     Date.now() - new Date(m.created_at).getTime() > STALE_SEND_MS
   );

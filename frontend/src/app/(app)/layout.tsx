@@ -154,15 +154,30 @@ function Shell({ children }: { children: React.ReactNode }) {
         contactName?: string;
         message?: { content?: string | null; message_type?: string };
       }) => {
-        // Notify unless the user is already looking at that thread.
+        if (!inboxRole) return;
+        // Notify unless the user is LOOKING at that thread (the thread open in
+        // a background tab still needs the sound + notification).
         const onThisThread =
           p?.conversationId != null &&
-          pathRef.current === `/inbox/${p.conversationId}`;
+          pathRef.current === `/inbox/${p.conversationId}` &&
+          typeof document !== 'undefined' &&
+          document.visibilityState === 'visible' &&
+          document.hasFocus();
         if (!onThisThread) {
           setUnread((u) => u + 1); // optimistic bump; reconciled below
           // Sound + (when unfocused) a coalesced OS notification. NO in-app
           // toast — the bell count is the single in-app indicator now.
-          playNotification();
+          // One chime per ~2 s across ALL open tabs (a burst with two tabs
+          // open used to play ten overlapping sounds).
+          try {
+            const last = Number(localStorage.getItem('ca_last_chime') || 0);
+            if (Date.now() - last > 2000) {
+              localStorage.setItem('ca_last_chime', String(Date.now()));
+              playNotification();
+            }
+          } catch {
+            playNotification();
+          }
           if (
             p?.conversationId != null &&
             typeof document !== 'undefined' &&
@@ -192,7 +207,24 @@ function Shell({ children }: { children: React.ReactNode }) {
       offRead();
       offUpdated();
     };
-  }, [on, refreshUnread]);
+  }, [on, refreshUnread, inboxRole]);
+
+  // Unread chats in the tab title and the installed-app badge, so a
+  // background tab still says "(3)".
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const apply = () => {
+      const base = document.title.replace(/^\(\d+\+?\)\s*/, '');
+      document.title = unread > 0 ? `(${unread > 99 ? '99+' : unread}) ${base}` : base;
+    };
+    apply();
+    // Next sets the page title after navigation — re-apply once it has.
+    const t = setTimeout(apply, 300);
+    const nav = navigator as Navigator & { setAppBadge?: (n: number) => Promise<void>; clearAppBadge?: () => Promise<void> };
+    if (unread > 0) void nav.setAppBadge?.(unread).catch(() => undefined);
+    else void nav.clearAppBadge?.().catch(() => undefined);
+    return () => clearTimeout(t);
+  }, [unread, pathname]);
 
   // Opening a thread clears its OS notification + running count.
   useEffect(() => {

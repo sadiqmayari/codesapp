@@ -318,7 +318,10 @@ export default function InboxLayout({
         total: (env.meta?.total as number) ?? env.data.length,
       };
     },
-    [status, mine, assignee, canManage, label, search, channel, user],
+    // user?.id, not user: refreshCompany() makes a new user object (module or
+    // timezone change) and that used to reset the whole list to the top.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [status, mine, assignee, canManage, label, search, channel, user?.id],
   );
 
   // Authoritative unread-conversation count (cheap: limit 1, read meta.total).
@@ -542,6 +545,7 @@ export default function InboxLayout({
           (f.status !== 'all' && f.status !== 'unread' && f.status !== 'open');
         if (narrow) {
           scheduleLoad();
+          refreshUnreadCount();
           return;
         }
         const newRow: ConversationRow = {
@@ -573,6 +577,7 @@ export default function InboxLayout({
             ? cur
             : sortConversationRows([newRow, ...cur]),
         );
+        setTotal((t) => t + 1);
         if (!isActive && (p.unreadCount ?? 1) <= 1) {
           setUnreadCount((c) => (c == null ? c : c + 1));
         }
@@ -607,6 +612,12 @@ export default function InboxLayout({
           last_message_direction: 'inbound',
           last_message_status: null,
         };
+        // Under Resolved / Pending the customer's reply reopens the chat, so it
+        // no longer belongs in that list.
+        const fs = f.status;
+        if (fs !== 'all' && fs !== 'unread' && fs !== 'open' && updated.status !== fs && !isActive) {
+          return [...cur.slice(0, i), ...cur.slice(i + 1)];
+        }
         return sortConversationRows([updated, ...cur.slice(0, i), ...cur.slice(i + 1)]);
       });
     });
@@ -660,7 +671,8 @@ export default function InboxLayout({
           if (
             r.last_message_id === p.messageId &&
             r.last_message_direction === 'outbound' &&
-            r.last_message_status !== p.status
+            r.last_message_status !== p.status &&
+            (p.status === 'failed' || tickRank(p.status) > tickRank(r.last_message_status))
           ) {
             changed = true;
             return { ...r, last_message_status: p.status };
@@ -702,6 +714,13 @@ export default function InboxLayout({
       'conversation.updated',
       (p) => {
         if (p?.markedUnread) refreshUnreadCount();
+        // An update to a chat we don't show, under the plain "All" view, can't
+        // change this page — skip the refetch (every update used to re-pull
+        // every loaded page for every agent).
+        const f = filtersRef.current;
+        const narrow =
+          !!f.search || !!f.label || f.mine || !!f.assignee || !!f.channel || f.status !== 'all';
+        if (!narrow && p?.conversationId && !rowsRef.current.some((r) => r.id === p.conversationId)) return;
         scheduleLoad();
       },
     );
@@ -1907,7 +1926,7 @@ const ConversationRowItem = memo(function ConversationRowItem({
                 ) : draft.trim() && !active ? (
                   <>
                     <span className="shrink-0 font-semibold text-red-600">Draft:</span>
-                    <span className="truncate">{draft}</span>
+                    <span dir="auto" className="truncate">{draft}</span>
                   </>
                 ) : (
                   <PreviewLine row={r} />
@@ -2092,7 +2111,7 @@ function PreviewLine({ row }: { row: ConversationRow }) {
       <>
         {tick}
         <Icon size={13} className="shrink-0 text-muted" aria-hidden />
-        <span className="truncate">{hasCaption ? raw : media.label}</span>
+        <span dir="auto" className="truncate">{hasCaption ? raw : media.label}</span>
       </>
     );
   }
@@ -2100,7 +2119,7 @@ function PreviewLine({ row }: { row: ConversationRow }) {
     <>
       {tick}
       {/* Never fall back to the phone number — it read as a message. */}
-      <span className={cn('truncate', !hasCaption && 'italic')}>{hasCaption ? raw : 'Message'}</span>
+      <span dir="auto" className={cn('truncate', !hasCaption && 'italic')}>{hasCaption ? raw : 'Message'}</span>
     </>
   );
 }
@@ -2121,4 +2140,10 @@ function ChannelDot({ channel }: { channel: string }) {
       className="!h-[18px] !w-[18px] !rounded-full [&>svg]:!h-2.5 [&>svg]:!w-2.5"
     />
   );
+}
+
+/** Delivery ladder for list ticks (a late "delivered" must not undo "read"). */
+const TICK_ORDER: Record<string, number> = { sending: 0, sent: 1, delivered: 2, read: 3, played: 4, failed: 5 };
+function tickRank(s: string | null | undefined): number {
+  return TICK_ORDER[s ?? ''] ?? 0;
 }

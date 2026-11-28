@@ -532,11 +532,18 @@ export class MetaWebhookService implements OnModuleInit {
       orderBy: { id: 'desc' },
     });
 
-    // Reactions return early above; kept as a constant so the create/update
-    // below read the same as before.
-    const isReaction = false;
+    // The customer's own send time (capped at now). Meta retries webhooks for
+    // days and our queue can back up, so the 24h window and the list order
+    // come from when the customer WROTE, not when we processed it.
+    const nowMs = Date.now();
+    const sentMs = Number(msg.timestamp) * 1000;
+    const msgAt = new Date(Number.isFinite(sentMs) && sentMs > 0 ? Math.min(sentMs, nowMs) : nowMs);
+    const windowExpiresAt = new Date(msgAt.getTime() + 24 * 60 * 60 * 1000);
 
-    const windowExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    // Unread / window / reopen are applied only AFTER the message row is
+    // inserted (below) — a duplicate delivery or a retried job then changes
+    // nothing (it used to bump unread before the insert, then retry and bump
+    // again).
     let isNewConvoThisMonth = false;
     if (!convo) {
       convo = await this.prisma.conversation.create({
@@ -545,30 +552,19 @@ export class MetaWebhookService implements OnModuleInit {
           contact_id: contact.id,
           status: 'open',
           window_expires_at: windowExpiresAt,
-          unread_count: isReaction ? 0 : 1,
+          unread_count: 0,
           // Multi-Number: track which number the customer last used so replies
           // default to it.
           last_whatsapp_number_id: whatsappNumberId ?? undefined,
         },
       });
       isNewConvoThisMonth = true;
-    } else {
-      convo = await this.prisma.conversation.update({
-        where: { id: convo.id },
-        data: {
-          window_expires_at: windowExpiresAt,
-          status: convo.status === 'resolved' ? 'open' : convo.status,
-          unread_count:
-            isReaction || isBlocked ? undefined : { increment: 1 },
-          last_whatsapp_number_id: whatsappNumberId ?? undefined,
-        },
-      });
     }
 
     // Click-to-WhatsApp attribution: if this message started the chat from an ad
     // / FB-IG post, capture it FIRST-TOUCH + tag the conversation. Best-effort;
     // never blocks or throws the inbound message.
-    if (msg.referral && (convo.referral == null)) {
+    if (msg.referral && convo.referral == null) {
       try {
         await this.captureReferral(companyId, convo.id, msg.referral);
       } catch (err) {
@@ -585,6 +581,8 @@ export class MetaWebhookService implements OnModuleInit {
     const messageType = this.normalizeType(msg.type);
     let textContent: string | null = null;
     let mediaUrl: string | null = null;
+    // Meta's media id, kept when our download fails so the file can be
+    // fetched again later (Meta keeps it ~30 days). Stored in meta_media_url.
     let metaMediaUrl: string | null = null;
     let mediaExpiresAt: Date | null = null;
 
@@ -680,6 +678,7 @@ export class MetaWebhookService implements OnModuleInit {
         // inbox paints a light bitmap instead of decoding the full-res original.
         void generateImageThumbnail(downloaded.path);
       } catch (err) {
+        metaMediaUrl = `id:${mediaInfo.id}`;
         this.logger.warn(
           `Media download failed for message ${msg.id}: ${
             err instanceof Error ? err.message : String(err)
@@ -721,7 +720,7 @@ export class MetaWebhookService implements OnModuleInit {
     // (e.g. media download failed, or an unsupported/unknown WhatsApp type), put
     // a readable placeholder so the conversation is never silently dropped from
     // the thread by the empty-bubble guard.
-    if (!textContent && !mediaUrl) {
+    if (!textContent && !mediaUrl && !metaMediaUrl) {
       // normalizeType() coerces ANY unknown WhatsApp type to 'text', so a message
       // that lands here is either a real 'text' with an empty body or an unknown
       // type mislabeled 'text'. Log the RAW type + payload shape (no PII beyond
@@ -737,42 +736,79 @@ export class MetaWebhookService implements OnModuleInit {
           : `(unsupported: ${msg.type})`;
     }
 
-    const message = await this.prisma.message.create({
-      data: {
-        conversation_id: convo.id,
-        company_id: companyId,
-        message_type: messageType,
-        direction: 'inbound',
-        content: textContent,
-        media_url: mediaUrl,
-        meta_media_url: metaMediaUrl,
-        media_expires_at: mediaExpiresAt,
-        status: 'delivered',
-        meta_message_id: msg.id,
-        context_message_id: contextMessageId,
-        whatsapp_number_id: whatsappNumberId ?? undefined,
-        timestamp: new Date(Number(msg.timestamp) * 1000),
-      },
-      include: {
-        context_message: {
-          select: {
-            id: true,
-            direction: true,
-            message_type: true,
-            content: true,
-            media_url: true,
+    let message;
+    try {
+      message = await this.prisma.message.create({
+        data: {
+          conversation_id: convo.id,
+          company_id: companyId,
+          message_type: messageType,
+          direction: 'inbound',
+          content: textContent,
+          media_url: mediaUrl,
+          meta_media_url: metaMediaUrl,
+          media_expires_at: mediaExpiresAt,
+          status: 'delivered',
+          meta_message_id: msg.id,
+          context_message_id: contextMessageId,
+          whatsapp_number_id: whatsappNumberId ?? undefined,
+          timestamp: msgAt,
+        },
+        include: {
+          context_message: {
+            select: {
+              id: true,
+              direction: true,
+              message_type: true,
+              content: true,
+              media_url: true,
+            },
           },
         },
+      });
+    } catch (e) {
+      // meta_message_id is unique: a parallel duplicate delivery already
+      // stored it. Stop here — no unread, no bots, no second AI reply.
+      if ((e as { code?: string })?.code === 'P2002') {
+        this.logger.debug(`Duplicate inbound ${msg.id} (company ${companyId}) — skipped`);
+        return;
+      }
+      throw e;
+    }
+
+    // Now that the message is really new: window, unread, reopen, preview.
+    // The window and the preview only ever move FORWARD (a late, older
+    // message must not shorten the window or replace the newer preview).
+    const newer = !convo.last_message_at || msgAt.getTime() >= convo.last_message_at.getTime();
+    const extendWindow =
+      !convo.window_expires_at || windowExpiresAt.getTime() > convo.window_expires_at.getTime();
+    convo = await this.prisma.conversation.update({
+      where: { id: convo.id },
+      data: {
+        ...(extendWindow ? { window_expires_at: windowExpiresAt } : {}),
+        // A customer reply reopens a resolved OR "waiting on customer" chat.
+        status: convo.status === 'resolved' || convo.status === 'pending' ? 'open' : convo.status,
+        unread_count: isBlocked ? undefined : { increment: 1 },
+        last_whatsapp_number_id: whatsappNumberId ?? undefined,
+        ...(newer
+          ? {
+              last_message: (textContent ?? `[${messageType}]`).slice(0, 500),
+              last_message_at: msgAt,
+            }
+          : {}),
       },
     });
 
-    await this.prisma.conversation.update({
-      where: { id: convo.id },
-      data: {
-        last_message: (textContent ?? `[${messageType}]`).slice(0, 500),
-        last_message_at: new Date(),
-      },
-    });
+    if (metaMediaUrl) {
+      // One background re-download attempt a couple of minutes later.
+      void this.jobQueue
+        .enqueue(
+          'media-redownload',
+          { companyId, messageId: message.id },
+          { delayMs: 2 * 60_000, maxAttempts: 1, dedupKey: `media-redl:${message.id}` },
+        )
+        .catch(() => undefined);
+    }
 
     await this.metering.incrementMessages(companyId);
     if (isNewConvoThisMonth) {
@@ -852,7 +888,7 @@ export class MetaWebhookService implements OnModuleInit {
         // Inbox-v2: the thread reopens its composer the instant the customer
         // writes (was stuck template-only until a reload) and the list row
         // flips back to open — both need the new window + status.
-        windowExpiresAt: windowExpiresAt.toISOString(),
+        windowExpiresAt: (convo.window_expires_at ?? windowExpiresAt).toISOString(),
         status: convo.status,
         unreadCount: convo.unread_count,
       },

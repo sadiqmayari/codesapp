@@ -111,6 +111,10 @@ export interface Message {
   id: number;
   /** Client-only id for an optimistic (not-yet-confirmed) outbound message. */
   client_id?: string;
+  /** Client-only: upload progress (0-100) of an optimistic media send. */
+  upload_pct?: number;
+  /** "id:<meta media id>" when the inbound file failed to download (retryable). */
+  meta_media_url?: string | null;
   conversation_id: number;
   message_type: MessageType;
   direction: MessageDirection;
@@ -165,6 +169,8 @@ export interface TemplateItem {
       type: string;
       text?: string;
       format?: string;
+      example?: { header_handle?: string[]; header_url?: string };
+      buttons?: Array<{ type?: string; text?: string; url?: string }>;
     }>;
   };
 }

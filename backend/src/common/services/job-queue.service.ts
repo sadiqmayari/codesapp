@@ -259,17 +259,21 @@ export class JobQueueService implements OnModuleInit, OnModuleDestroy {
     this.lastReapAt = nowMs;
     const now = new Date();
     try {
-      const reaped = await this.prisma.job.updateMany({
-        where: {
-          status: 'processing',
-          locked_until: { lt: now },
-          NOT: { locked_by: INSTANCE_ID },
-        },
-        data: { status: 'pending', locked_by: null, locked_until: null },
-      });
-      if (reaped.count > 0) {
+      // Counts as an attempt: a job with no attempts left (send-media = 1) is
+      // FAILED rather than re-run, so a deploy mid-send can't deliver twice.
+      const reaped = await this.prisma.$executeRaw`
+        UPDATE jobs
+           SET status = IF(attempts + 1 >= max_attempts, 'failed', 'pending'),
+               completed_at = IF(attempts + 1 >= max_attempts, NOW(), completed_at),
+               attempts = attempts + 1,
+               last_error = 'orphaned: process restarted',
+               locked_by = NULL, locked_until = NULL
+         WHERE status = 'processing'
+           AND locked_until < ${now}
+           AND (locked_by IS NULL OR locked_by <> ${INSTANCE_ID})`;
+      if (Number(reaped) > 0) {
         this.logger.warn(
-          `Reaped ${reaped.count} orphaned processing job(s) from a prior process incarnation → re-queued`,
+          `Reaped ${Number(reaped)} orphaned processing job(s) from a prior process incarnation`,
         );
       }
     } catch (err) {
@@ -293,6 +297,7 @@ export class JobQueueService implements OnModuleInit, OnModuleDestroy {
       if (available <= 0) continue;
 
       const now = new Date();
+      const orderHold = new Date(Date.now() + 5 * 60_000);
       const leaseExpiry = new Date(Date.now() + worker.leaseSeconds * 1000);
 
       // Per-conversation serial-key single-flight (EXPLAIN-validated on the live
@@ -320,8 +325,14 @@ export class JobQueueService implements OnModuleInit, OnModuleDestroy {
             AND (j.serial_key IS NULL OR NOT EXISTS (
               SELECT 1 FROM jobs p
               WHERE p.serial_key = j.serial_key
-                AND p.status = 'processing'
-                AND p.locked_until > ${now}))
+                AND (
+                  (p.status = 'processing' AND p.locked_until > ${now})
+                  -- An OLDER job of the same chat that failed and is waiting
+                  -- for its retry keeps the lane, so a newer message can't
+                  -- overtake it. Only for a short backoff (<= 5 min): a long
+                  -- backoff must not freeze the chat for half an hour.
+                  OR (p.status = 'pending' AND p.id < j.id AND p.run_at <= ${orderHold})
+                )))
           ORDER BY j.run_at
           LIMIT ${scanLimit}
           FOR UPDATE SKIP LOCKED

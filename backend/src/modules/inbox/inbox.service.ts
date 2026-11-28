@@ -12,6 +12,7 @@ import {
   forwardRef,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { runsBackground } from '../../common/utils/process-role';
 import { FeatureService } from '../../common/services/feature.service';
 import { JobQueueService } from '../../common/services/job-queue.service';
 import {
@@ -32,6 +33,7 @@ import { UsageMeteringService } from '../usage-metering/usage-metering.service';
 import { InboxGateway } from './inbox.gateway';
 import { MetaSocialService } from './meta-social/meta-social.service';
 import { mapMetaSendError } from './meta-send-error';
+import { buildHeaderBody } from './template-components';
 import { MetaApiError, MetaClientService, MetaSendPayload } from './meta-client.service';
 import { WebhookDispatcherService } from '../webhooks/webhook-dispatcher.service';
 import { CompanyStatusService } from '../../common/services/company-status.service';
@@ -408,6 +410,14 @@ export class InboxService implements OnModuleInit {
   }
 
   onModuleInit(): void {
+    // Worker only: outbound rows stuck in `sending` (a crash/deploy between
+    // the upload and Meta's answer, or a social send that never came back)
+    // become FAILED after 15 min so the agent sees Retry instead of a clock
+    // that never ends.
+    if (runsBackground()) {
+      const t = setInterval(() => void this.sweepStuckSending(), 5 * 60_000);
+      t.unref?.();
+    }
     // Outbound media delivery. Concurrency 3 (shared-hosting memory budget);
     // lease 120s covers the disk read + two Meta round-trips. maxAttempts is 1
     // at enqueue time — a real WhatsApp message must never be auto-re-sent (the
@@ -419,6 +429,90 @@ export class InboxService implements OnModuleInit {
       3,
       120,
     );
+    // One automatic retry of an inbound media download that failed.
+    this.jobQueue.registerWorker(
+      'media-redownload',
+      async (p) => {
+        const j = p as { companyId: number; messageId: number };
+        await this.redownloadMedia(j.companyId, j.messageId).catch(() => undefined);
+      },
+      2,
+      120,
+    );
+  }
+
+  private async sweepStuckSending(): Promise<void> {
+    try {
+      const cutoff = new Date(Date.now() - 15 * 60_000);
+      const stuck = await this.prisma.message.findMany({
+        where: { direction: 'outbound', status: 'sending', created_at: { lt: cutoff } },
+        select: { id: true, company_id: true, conversation_id: true },
+        take: 200,
+      });
+      for (const m of stuck) {
+        const reason = 'WhatsApp never confirmed this message. Check the chat before sending it again.';
+        await this.prisma.message
+          .update({ where: { id: m.id }, data: { status: 'failed', error_reason: reason } })
+          .catch(() => undefined);
+        this.gateway.emitToCompany(m.company_id, 'message.status', {
+          messageId: m.id,
+          conversationId: m.conversation_id,
+          status: 'failed',
+          error: reason,
+        });
+      }
+      if (stuck.length) this.logger.warn(`Marked ${stuck.length} stuck 'sending' message(s) as failed`);
+    } catch (e) {
+      this.logger.warn(`stuck-sending sweep failed: ${(e as Error).message}`);
+    }
+  }
+
+  /**
+   * Fetch an inbound file again from Meta when our first download failed
+   * (Meta keeps it ~30 days; its id is kept in meta_media_url as "id:<id>").
+   * Used by the background retry and the bubble's "Download again" button.
+   */
+  async redownloadMedia(companyId: number, messageId: number) {
+    const row = await this.prisma.message.findFirst({
+      where: { id: messageId, company_id: companyId, direction: 'inbound' },
+      select: {
+        id: true,
+        conversation_id: true,
+        media_url: true,
+        meta_media_url: true,
+        message_type: true,
+        whatsapp_number_id: true,
+      },
+    });
+    if (!row) throw new NotFoundException('Message not found');
+    if (row.media_url) return { media_url: row.media_url };
+    const mediaId = row.meta_media_url?.startsWith('id:') ? row.meta_media_url.slice(3) : null;
+    if (!mediaId) throw new BadRequestException('This file can no longer be fetched');
+    const max = row.message_type === 'video' ? 16 * 1024 * 1024 : row.message_type === 'document' ? 100 * 1024 * 1024 : 16 * 1024 * 1024;
+    let downloaded;
+    try {
+      downloaded = await this.metaClient.downloadMedia(companyId, mediaId, STORAGE_ROOT, max, row.whatsapp_number_id);
+    } catch (e) {
+      this.logger.warn(`media re-download failed (msg ${messageId}): ${(e as Error).message}`);
+      throw new BadRequestException('WhatsApp no longer has this file, or it is too large');
+    }
+    const rel = path.relative(STORAGE_ROOT, downloaded.path).split(path.sep).join('/');
+    const mediaUrl = `/storage/media/${rel}`;
+    await this.prisma.message.update({
+      where: { id: row.id },
+      data: {
+        media_url: mediaUrl,
+        media_expires_at: new Date(Date.now() + MEDIA_RETENTION_MS),
+        media_expired: false,
+      },
+    });
+    void generateImageThumbnail(downloaded.path);
+    this.gateway.emitToCompany(companyId, 'message.media', {
+      messageId: row.id,
+      conversationId: row.conversation_id,
+      media_url: mediaUrl,
+    });
+    return { media_url: mediaUrl };
   }
 
   /**
@@ -1881,12 +1975,33 @@ export class InboxService implements OnModuleInit {
       if (!tpl || !tpl.meta_template_id) {
         throw new NotFoundException('Template not found or not approved');
       }
+      if (tpl.status !== 'approved') {
+        throw new BadRequestException(
+          `This template is ${tpl.status} on WhatsApp — only approved templates can be sent`,
+        );
+      }
+      // A customer who replied STOP gets no marketing (utility/auth still go).
+      if (tpl.category === 'marketing') {
+        const c = await this.prisma.contact.findUnique({
+          where: { id: convo.contact_id },
+          select: { opted_out_at: true },
+        });
+        if (c?.opted_out_at) {
+          throw new HttpException(
+            { message: 'This customer opted out of marketing messages (replied STOP).', code: 'OPTED_OUT' },
+            403,
+          );
+        }
+      }
       const components = this.buildTemplateComponents(dto.variables ?? {}, {
         templateContent: tpl.content,
         urlButtonUrl: dto.urlButtonUrl,
+        urlButtonSuffix: dto.urlButtonSuffix,
+        headerVariables: dto.headerVariables,
+        headerMediaUrl: dto.headerMediaUrl,
       });
       messageType = 'template';
-      textContent = this.renderTemplateText(tpl.content, dto.variables ?? {});
+      textContent = this.renderTemplateText(tpl.content, dto.variables ?? {}, dto.headerVariables);
       const langCode = (tpl.content as { language?: string })?.language ?? 'en_US';
       payload = {
         messaging_product: 'whatsapp',
@@ -2590,18 +2705,40 @@ export class InboxService implements OnModuleInit {
 
   private buildTemplateComponents(
     variables: Record<string, string>,
-    opts?: { templateContent?: unknown; urlButtonUrl?: string },
+    opts?: {
+      templateContent?: unknown;
+      urlButtonUrl?: string;
+      urlButtonSuffix?: string;
+      headerVariables?: Record<string, string>;
+      headerMediaUrl?: string;
+    },
   ): unknown[] {
-    const components: unknown[] = [];
+    // Header (text variables / image-video-document link) + body, exactly as
+    // the approved template expects them (template-components.ts).
+    const built = buildHeaderBody(opts?.templateContent, {
+      variables,
+      headerVariables: opts?.headerVariables,
+      headerMediaUrl: opts?.headerMediaUrl,
+    });
+    if (built.missing.length) {
+      throw new BadRequestException(
+        `This template needs: ${built.missing.join(', ')}`,
+      );
+    }
+    const components: unknown[] = [...built.components];
 
-    const entries = Object.entries(variables);
-    if (entries.length > 0) {
-      components.push({
-        type: 'body',
-        parameters: entries
-          .sort(([a], [b]) => Number(a) - Number(b))
-          .map(([, value]) => ({ type: 'text', text: value })),
-      });
+    // A suffix typed by the agent (the part after the button's fixed URL).
+    if (opts?.templateContent && opts.urlButtonSuffix && !opts.urlButtonUrl) {
+      const btn = this.findDynamicUrlButton(opts.templateContent);
+      if (btn) {
+        components.push({
+          type: 'button',
+          sub_type: 'url',
+          index: String(btn.index),
+          parameters: [{ type: 'text', text: opts.urlButtonSuffix.trim() }],
+        });
+        return components;
+      }
     }
 
     // Dynamic URL button. Meta requires a `button` component (sub_type url) with
@@ -2680,6 +2817,7 @@ export class InboxService implements OnModuleInit {
   private renderTemplateText(
     content: unknown,
     variables: Record<string, string>,
+    headerVariables?: Record<string, string>,
   ): string {
     const comps =
       ((content as { components?: Array<Record<string, unknown>> })
@@ -2688,13 +2826,15 @@ export class InboxService implements OnModuleInit {
       comps.find(
         (c) => String(c.type ?? '').toUpperCase() === t,
       );
-    const fill = (s: string) =>
-      s.replace(/\{\{(\d+)\}\}/g, (_, n) => variables[n] ?? `{{${n}}}`);
+    const fillWith = (vars: Record<string, string>) => (s: string) =>
+      s.replace(/\{\{(\d+)\}\}/g, (_, n) => vars[n] ?? `{{${n}}}`);
+    const fill = fillWith(variables);
 
     const out: string[] = [];
     const header = find('HEADER');
     if (header && typeof header.text === 'string') {
-      out.push(fill(header.text));
+      // The header has its OWN {{1}} (it used to be filled with body {{1}}).
+      out.push(fillWith(headerVariables ?? {})(header.text));
     }
     const body = find('BODY');
     if (body && typeof body.text === 'string') {

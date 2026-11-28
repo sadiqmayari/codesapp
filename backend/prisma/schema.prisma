@@ -2052,6 +2052,8 @@ model Message {
   @@unique([company_id, client_id])
   // Thread paging orders by (timestamp, id).
   @@index([conversation_id, timestamp, id])
+  // Worker sweep of outbound rows stuck in `sending`.
+  @@index([status, created_at])
   @@map("messages")
 }
 

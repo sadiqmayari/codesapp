@@ -449,6 +449,16 @@ export class InboxController {
   }
 
   /** Discard a FAILED outbound message (failed bubble → Delete / Retry). */
+  /** "Download again" on an inbound file whose first download failed. */
+  @Post('messages/:messageId/redownload')
+  async redownload(
+    @CurrentUser() user: ReqUser,
+    @Param('messageId', ParseIntPipe) messageId: number,
+  ) {
+    await this.assertMessageAccess(user, messageId);
+    return this.inboxService.redownloadMedia(user.companyId, messageId);
+  }
+
   @Delete('messages/:messageId')
   async discardFailed(
     @CurrentUser() user: ReqUser,

@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import * as fs from 'fs/promises';
 import { PrismaService } from '../../prisma/prisma.service';
-import { mediaWebPathToDisk } from '../../common/utils/media-path';
+import { mediaWebPathToDisk, toThumbPath } from '../../common/utils/media-path';
 
 const BATCH = 100;
 
@@ -38,7 +38,22 @@ export class CronMaintenanceService {
         const diskPath = row.media_url
           ? mediaWebPathToDisk(row.media_url)
           : null;
-        if (diskPath) {
+        // A bot fan-out shares ONE file across many chats sent hours apart:
+        // only delete it once no other, still-live message points at it (the
+        // first chat to expire used to break the image in all the others).
+        const shared =
+          !!row.media_url &&
+          (await this.prisma.message.count({
+            where: {
+              media_url: row.media_url,
+              id: { not: row.id },
+              media_expired: false,
+              media_expires_at: { gte: new Date() },
+            },
+          })) > 0;
+        if (diskPath && !shared) {
+          // The display thumbnail next to it goes too (it stayed public forever).
+          await fs.unlink(toThumbPath(diskPath)).catch(() => undefined);
           try {
             await fs.unlink(diskPath);
             deleted++;
@@ -69,9 +84,18 @@ export class CronMaintenanceService {
   }
 
   async cleanupOrphans() {
+    // An orphan counts as a failed attempt: a job past its max (e.g. a
+    // send-media job, max 1) is FAILED, never re-run — re-running it could
+    // send the customer the same file twice. 5 min grace past the lease so a
+    // still-running long job is not taken from its worker.
     const result = await this.prisma.$executeRawUnsafe(
-      `UPDATE jobs SET status = 'pending', locked_until = NULL, locked_by = NULL
-       WHERE status = 'processing' AND locked_until < NOW()`,
+      `UPDATE jobs
+         SET status = IF(attempts + 1 >= max_attempts, 'failed', 'pending'),
+             completed_at = IF(attempts + 1 >= max_attempts, NOW(), completed_at),
+             attempts = attempts + 1,
+             last_error = 'orphaned: lease expired',
+             locked_until = NULL, locked_by = NULL
+       WHERE status = 'processing' AND locked_until < (NOW() - INTERVAL 5 MINUTE)`,
     );
     return { released: Number(result) };
   }

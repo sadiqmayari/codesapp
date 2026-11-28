@@ -53,6 +53,24 @@ export class SendMessageDto {
   @MaxLength(2048)
   urlButtonUrl?: string;
 
+  // Agent-typed ending of a template's dynamic URL button (the part after the
+  // button's fixed URL, e.g. an order number).
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  urlButtonSuffix?: string;
+
+  // Text-header values of a template, keyed "1", "2", …
+  @IsOptional()
+  @IsObject()
+  headerVariables?: Record<string, string>;
+
+  // Public https link for a template's IMAGE / VIDEO / DOCUMENT header.
+  @IsOptional()
+  @IsString()
+  @MaxLength(2048)
+  headerMediaUrl?: string;
+
   // Client-generated optimistic id. Echoed back on the created message + socket
   // so the inbox reconciles the optimistic bubble by client_id (not the weak
   // type+content match). Must be whitelisted here or the global ValidationPipe
