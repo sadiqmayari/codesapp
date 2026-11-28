@@ -82,6 +82,12 @@ process.on('unhandledRejection', (reason) => {
   console.error('[process] unhandledRejection — keeping process alive:', reason);
 });
 
+
+/** /storage files the browser may render in place; everything else downloads. */
+const INLINE_STORAGE_EXT = new Set([
+  'jpg', 'jpeg', 'png', 'gif', 'webp', 'mp4', 'webm', 'mov', '3gp',
+  'mp3', 'm4a', 'aac', 'ogg', 'opus', 'amr', 'wav', 'pdf',
+]);
 async function bootstrap() {
   logEnvStatus();
 
@@ -167,7 +173,18 @@ async function bootstrap() {
     express.static(storageDir, {
       index: false,
       fallthrough: false,
-      maxAge: '7d',
+      maxAge: '1d',
+      // User files are served from the app's origin, so anything that is not
+      // plain media / PDF downloads instead of rendering, inside a CSP sandbox
+      // (an uploaded .html/.svg must never run script with the session).
+      setHeaders: (res: { setHeader: (k: string, v: string) => void }, filePath: string) => {
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        const ext = (filePath.split('.').pop() || '').toLowerCase();
+        if (!INLINE_STORAGE_EXT.has(ext)) {
+          res.setHeader('Content-Disposition', 'attachment');
+          res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+        }
+      },
     }),
     // A missing media file (e.g. pre-migration media never copied, or expired
     // by the 7-day cleanup) is a normal 404 — answer it quietly instead of

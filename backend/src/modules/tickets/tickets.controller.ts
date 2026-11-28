@@ -48,18 +48,21 @@ export class TicketsController {
   }
 
   @Post()
-  create(
-    @CurrentUser() user: { companyId: number; userId: number },
+  async create(
+    @CurrentUser() user: { companyId: number; userId: number; role: string },
     @Body() dto: CreateTicketDto,
   ) {
+    await this.tickets.assertConversationVisible(user.companyId, dto.conversationId, user);
+    await this.tickets.assertAssignee(user.companyId, dto.assignedUserId);
     return this.tickets.createManual(user.companyId, user.userId, dto);
   }
 
   @Get('conversation/:conversationId')
-  openForConversation(
-    @CurrentUser() user: { companyId: number },
+  async openForConversation(
+    @CurrentUser() user: { companyId: number; userId: number; role: string },
     @Param('conversationId', ParseIntPipe) conversationId: number,
   ) {
+    await this.tickets.assertConversationVisible(user.companyId, conversationId, user);
     return this.tickets.findOpenForConversation(user.companyId, conversationId);
   }
 
@@ -73,20 +76,23 @@ export class TicketsController {
   }
 
   @Patch(':id')
-  update(
-    @CurrentUser() user: { companyId: number; userId: number },
+  async update(
+    @CurrentUser() user: { companyId: number; userId: number; role: string },
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdateTicketDto,
   ) {
+    await this.tickets.assertVisible(user.companyId, id, user);
+    await this.tickets.assertAssignee(user.companyId, dto.assignedUserId);
     return this.tickets.update(user.companyId, id, dto, user.userId);
   }
 
   @Post(':id/events')
-  addNote(
-    @CurrentUser() user: { companyId: number; userId: number },
+  async addNote(
+    @CurrentUser() user: { companyId: number; userId: number; role: string },
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: CreateTicketEventDto,
   ) {
+    await this.tickets.assertVisible(user.companyId, id, user);
     return this.tickets.addNote(user.companyId, id, dto.body, user.userId);
   }
 }

@@ -11,7 +11,7 @@ import { InboxService } from '../inbox/inbox.service';
 import { CreateTeamMemberDto } from './dto/create-team-member.dto';
 import { UpdateTeamMemberDto } from './dto/update-team-member.dto';
 import { resolveEffectiveLimits } from '../../common/utils/effective-limits';
-import { teamManageError } from '../../common/auth/roles';
+import { INBOX_ROLES, teamManageError } from '../../common/auth/roles';
 import { InboxGateway } from '../inbox/inbox.gateway';
 
 const BCRYPT_ROUNDS = 12;
@@ -104,6 +104,15 @@ export class TeamService {
       await this.assertUnderUserLimit(companyId);
     }
 
+    // Suspending here, or moving them to a role that can't open the inbox,
+    // releases their chats to the pool (same as suspend()) — else those chats
+    // stay assigned to someone who can no longer see them.
+    const losesInbox =
+      (dto.status === 'suspended' && target.status !== 'suspended') ||
+      (!!dto.role && dto.role !== target.role && !(INBOX_ROLES as readonly string[]).includes(dto.role));
+    if (losesInbox) {
+      await this.inbox.reassignConversations(companyId, targetId, null);
+    }
     const updated = await this.prisma.user.update({
       where: { id: targetId },
       data: {

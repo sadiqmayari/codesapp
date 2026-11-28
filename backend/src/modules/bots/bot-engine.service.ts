@@ -308,10 +308,18 @@ export class BotEngineService {
         return;
       }
       case 'assign_agent': {
-        await this.prisma.conversation.update({
-          where: { id: msg.conversationId },
-          data: { assigned_user_id: action.userId },
-        });
+        // Through the inbox's own assign: it checks the user is an active
+        // inbox member of THIS company, emits conversation.assigned and tidies
+        // pins. A bot pointing at a removed / locked-role user is skipped.
+        try {
+          await this.inboxService.assign(msg.companyId, msg.conversationId, action.userId);
+        } catch (e) {
+          this.logger.warn(
+            `bot assign_agent skipped (convo ${msg.conversationId}, user ${action.userId}): ${
+              e instanceof Error ? e.message : String(e)
+            }`,
+          );
+        }
         return;
       }
       case 'apply_tag': {

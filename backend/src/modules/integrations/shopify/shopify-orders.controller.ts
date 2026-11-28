@@ -17,6 +17,7 @@ import { WooCommerceService } from '../commerce/woocommerce.service';
 import { CommerceResolverService } from '../commerce/commerce-provider.resolver';
 import { TenantGuard } from '../../../common/guards/tenant.guard';
 import { RolesGuard } from '../../../common/guards/roles.guard';
+import { INBOX_ROLES } from '../../../common/auth/roles';
 import { Roles } from '../../../common/decorators/roles.decorator';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import {
@@ -625,6 +626,10 @@ export class ShopifyOrdersController {
 
   /** A contact's orders from the local mirror — inbox contact panel + header chip. */
   @Get('orders/by-contact')
+  // Inbox, order drawer (fulfillment) and finance lookups only — not every
+  // locked role (a videographer could pull any customer's orders by phone).
+  @UseGuards(RolesGuard)
+  @Roles(...INBOX_ROLES, 'fulfillment', 'finance')
   ordersByContact(
     @CurrentUser() user: { companyId: number },
     @Query('phone') phone?: string,

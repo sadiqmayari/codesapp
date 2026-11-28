@@ -44,9 +44,10 @@ export class WsJwtGuard implements CanActivate {
     }
 
     try {
-      const secret =
-        this.config.get<string>('JWT_SECRET') ??
-        'INSECURE_PLACEHOLDER_JWT_SECRET';
+      // No fallback secret: a guessable one would make socket tokens forgeable
+      // (boot already refuses to start without JWT_SECRET).
+      const secret = this.config.get<string>('JWT_SECRET');
+      if (!secret) throw new Error('JWT_SECRET is not configured');
       const payload = this.jwtService.verify<JwtPayload>(token, { secret });
 
       if (!payload.companyId) {

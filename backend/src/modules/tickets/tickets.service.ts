@@ -83,6 +83,31 @@ export class TicketsService {
     };
   }
 
+  /**
+   * 404 when an agent works on a chat outside their pool (creating a ticket on
+   * another agent's chat also messaged that customer).
+   */
+  async assertConversationVisible(companyId: number, conversationId: number, viewer: TicketViewer) {
+    const convo = await this.prisma.conversation.findFirst({
+      where: { id: conversationId, company_id: companyId, deleted_at: null },
+      select: { assigned_user_id: true },
+    });
+    if (!convo) throw new NotFoundException('Conversation not found');
+    if (isPrivilegedRole(viewer.role)) return;
+    if (convo.assigned_user_id !== null && convo.assigned_user_id !== viewer.userId) {
+      throw new NotFoundException('Conversation not found');
+    }
+  }
+
+  /** A ticket can only be assigned to an active member of the same company. */
+  async assertAssignee(companyId: number, userId: number | null | undefined) {
+    if (userId == null) return;
+    const ok = await this.prisma.user.count({
+      where: { id: userId, company_id: companyId, status: 'active' },
+    });
+    if (!ok) throw new BadRequestException('That teammate cannot be assigned');
+  }
+
   /** 404 (not 403) when an agent opens a ticket outside their pool. */
   async assertVisible(companyId: number, id: number, viewer?: TicketViewer) {
     const scope = this.agentScope(viewer);

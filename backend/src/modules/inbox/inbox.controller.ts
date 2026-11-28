@@ -36,8 +36,10 @@ type ReqUser = { companyId: number; userId: number; role: string };
 
 @Controller('inbox')
 @UseGuards(AuthGuard('jwt'), TenantGuard, RolesGuard)
-// Fulfillment opens a chat from the order drawer (pool-model visibility).
-@Roles(...INBOX_ROLES, 'fulfillment')
+// Fulfillment staff use ONLY the order drawer's chat panel: open the chat,
+// read it, mark it read and send a text (method-level @Roles below). Every
+// other inbox action (assign, resolve, clear, labels, AI, pins…) is inbox-only.
+@Roles(...INBOX_ROLES)
 export class InboxController {
   constructor(private readonly inboxService: InboxService) {}
 
@@ -55,6 +57,7 @@ export class InboxController {
   }
 
   @Get('conversations/:id')
+  @Roles(...INBOX_ROLES, 'fulfillment')
   get(@CurrentUser() user: ReqUser, @Param('id', ParseIntPipe) id: number) {
     return this.inboxService.getConversation(
       user.companyId,
@@ -183,6 +186,7 @@ export class InboxController {
   }
 
   @Get('conversations/:id/messages')
+  @Roles(...INBOX_ROLES, 'fulfillment')
   async messages(
     @CurrentUser() user: ReqUser,
     @Param('id', ParseIntPipe) id: number,
@@ -220,6 +224,7 @@ export class InboxController {
   }
 
   @Post('conversations/:id/send')
+  @Roles(...INBOX_ROLES, 'fulfillment')
   async send(
     @CurrentUser() user: ReqUser,
     @Param('id', ParseIntPipe) id: number,
@@ -362,6 +367,7 @@ export class InboxController {
   }
 
   @Post('conversations/:id/mark-read')
+  @Roles(...INBOX_ROLES, 'fulfillment')
   async markRead(
     @CurrentUser() user: ReqUser,
     @Param('id', ParseIntPipe) id: number,

@@ -27,7 +27,7 @@ export function DrawerChatPanel({
   onBack: () => void;
 }) {
   const toast = useToast();
-  const { on } = useSocket();
+  const { on, emit, reconnectSeq } = useSocket();
   const [messages, setMessages] = useState<Message[]>([]);
   const [loading, setLoading] = useState(true);
   const [text, setText] = useState('');
@@ -67,6 +67,13 @@ export function DrawerChatPanel({
   useEffect(() => {
     load();
   }, [load]);
+
+  // Subscribe to this one chat (fulfillment staff are not in the inbox feed).
+  // Re-sent after every reconnect, since a new socket starts with no rooms.
+  useEffect(() => {
+    emit('chat.watch', { conversationId });
+    return () => emit('chat.unwatch', { conversationId });
+  }, [conversationId, emit, reconnectSeq]);
 
   // Live updates for THIS conversation.
   useEffect(() => {

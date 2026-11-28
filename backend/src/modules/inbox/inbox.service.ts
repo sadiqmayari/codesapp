@@ -46,7 +46,7 @@ import {
   SendMessageType,
 } from './dto/send-message.dto';
 import { ListConversationsDto, ConversationListStatus } from './dto/list-conversations.dto';
-import { isPrivileged as isPrivilegedRole } from '../../common/auth/roles';
+import { INBOX_ROLES, isPrivileged as isPrivilegedRole } from '../../common/auth/roles';
 
 const DEFAULT_PAGE_SIZE = 20;
 const MAX_MESSAGES_PER_PAGE = 50;
@@ -804,8 +804,15 @@ export class InboxService implements OnModuleInit {
     await this.requireConversation(companyId, id);
 
     if (userId !== null) {
+      // Only someone who can open the inbox: a chat assigned to a finance /
+      // creative / HR user disappeared for every agent.
       const user = await this.prisma.user.findFirst({
-        where: { id: userId, company_id: companyId, status: 'active' },
+        where: {
+          id: userId,
+          company_id: companyId,
+          status: 'active',
+          role: { in: [...INBOX_ROLES] as never },
+        },
         select: { id: true },
       });
       if (!user)
@@ -844,7 +851,12 @@ export class InboxService implements OnModuleInit {
         throw new BadRequestException('Pick a different agent to reassign to.');
       }
       const to = await this.prisma.user.findFirst({
-        where: { id: toUserId, company_id: companyId, status: 'active' },
+        where: {
+          id: toUserId,
+          company_id: companyId,
+          status: 'active',
+          role: { in: [...INBOX_ROLES] as never },
+        },
         select: { id: true },
       });
       if (!to) {

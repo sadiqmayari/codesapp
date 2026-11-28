@@ -5,6 +5,13 @@ import * as https from 'https';
 import * as http from 'http';
 import { v4 as uuidv4 } from 'uuid';
 
+/** Uploaded-file extensions we keep when the mime type is unknown. */
+const SAFE_KEEP_EXT = new Set([
+  'pdf', 'txt', 'csv', 'rtf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx',
+  'odt', 'ods', 'odp', 'zip', 'rar', '7z', 'jpg', 'jpeg', 'png', 'gif', 'webp',
+  'heic', 'mp3', 'm4a', 'aac', 'wav', 'ogg', 'opus', 'amr', 'mp4', 'mov', '3gp', 'webm',
+]);
+
 @Injectable()
 export class MediaService {
   private readonly logger = new Logger(MediaService.name);
@@ -68,10 +75,12 @@ export class MediaService {
 
     // Unknown mime → keep the uploaded file's own extension (docx/zip/txt…)
     // instead of saving it as an unopenable ".bin".
+    // Only harmless document/media extensions are kept — never html/svg/xml/js,
+    // which /storage would serve on the app's own origin (stored XSS).
     let ext = this.extFromMime(mime);
     if (ext === 'bin' && originalName) {
       const m = /\.([a-z0-9]{1,8})$/i.exec(originalName.trim());
-      if (m) ext = m[1].toLowerCase();
+      if (m && SAFE_KEEP_EXT.has(m[1].toLowerCase())) ext = m[1].toLowerCase();
     }
     const filename = `${uuidv4()}.${ext}`;
     const fullPath = path.join(dir, filename);
