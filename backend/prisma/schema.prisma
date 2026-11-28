@@ -2047,6 +2047,11 @@ model Message {
   // which is why picking a wider period was slow.
   @@index([company_id, created_at])
   @@index([whatsapp_number_id])
+  // Send idempotency: one row per optimistic client id (double-click / retry /
+  // notification inline reply resend returns the existing row). NULLs repeat.
+  @@unique([company_id, client_id])
+  // Thread paging orders by (timestamp, id).
+  @@index([conversation_id, timestamp, id])
   @@map("messages")
 }
 

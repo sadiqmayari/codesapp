@@ -726,6 +726,12 @@ export class MetaSocialService implements OnModuleInit, OnModuleDestroy {
     opts: { fromSync?: boolean } = {},
   ): Promise<boolean> {
     const companyId = page.company_id;
+    // The super-admin grant is the switch: off = nothing from FB/IG lands in the
+    // inbox, whichever path delivered it (webhook push, pull sync, backfill).
+    if (!(await this.feature.enabled(companyId, 'meta_inbox'))) {
+      this.logger.debug(`meta-social: meta_inbox off for company ${companyId}, ${ev.kind} dropped`);
+      return false;
+    }
     if (ev.kind === 'read' || ev.kind === 'delivery') {
       await this.handleReceipt(page, ev);
       return false;
@@ -979,6 +985,10 @@ export class MetaSocialService implements OnModuleInit, OnModuleDestroy {
 
   private async handleComment(page: MetaPageRow, c: ParsedComment): Promise<boolean> {
     const companyId = page.company_id;
+    if (!(await this.feature.enabled(companyId, 'social_comments'))) {
+      this.logger.debug(`meta-social: social_comments off for company ${companyId}, comment dropped`);
+      return false;
+    }
     const where = {
       company_id_platform_external_id: {
         company_id: companyId,
@@ -1194,6 +1204,7 @@ export class MetaSocialService implements OnModuleInit, OnModuleDestroy {
     text: string,
     userId: number,
   ): Promise<{ conversationId: number }> {
+    await this.assertInboxOn(companyId);
     const page = await this.pageForComment(companyId, c.account_id);
     const res = await this.graph<{ recipient_id?: string; message_id?: string }>(
       'POST',
@@ -1243,7 +1254,15 @@ export class MetaSocialService implements OnModuleInit, OnModuleDestroy {
   // ------------------------------------------------------------- Outbound
 
   /** Page + recipient id for a FB/IG conversation. */
+  /** 403 when the super-admin has switched Facebook & Instagram messaging off. */
+  async assertInboxOn(companyId: number): Promise<void> {
+    if (!(await this.feature.enabled(companyId, 'meta_inbox'))) {
+      throw new ForbiddenException('Facebook & Instagram messaging is turned off for this workspace');
+    }
+  }
+
   private async target(companyId: number, convo: { contact_id: number; meta_page_id: number | null; channel: string }) {
+    await this.assertInboxOn(companyId);
     const channel = convo.channel as SocialChannel;
     const contact = await this.prisma.contact.findUnique({
       where: { id: convo.contact_id },

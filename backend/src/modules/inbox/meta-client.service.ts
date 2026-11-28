@@ -19,6 +19,64 @@ import { PrismaService } from '../../prisma/prisma.service';
 // Meta and caused spurious "timed out" failures on otherwise-fine sends. Most
 // Meta calls finish in <2s; this is just headroom for a slow one.
 const REQUEST_TIMEOUT_MS = 20_000;
+/**
+ * A Graph API failure with Meta's own error fields kept, so callers can turn
+ * a code into the right reply (131047 window closed, 131026 undeliverable,
+ * 130429 rate limit, 132xxx template mismatch, 190 token expired) instead of a
+ * bare 500. `message` keeps the old "Meta API error (code): text" shape.
+ */
+export class MetaApiError extends Error {
+  constructor(
+    message: string,
+    readonly httpStatus: number | undefined,
+    readonly code: number | undefined,
+    readonly subcode: number | undefined,
+    readonly details: string | undefined,
+  ) {
+    super(message);
+    this.name = 'MetaApiError';
+  }
+}
+
+function parseMetaError(raw: string, status: number | undefined, fallback: string): MetaApiError {
+  try {
+    const parsed = JSON.parse(raw) as {
+      error?: {
+        message?: string;
+        code?: number;
+        error_subcode?: number;
+        error_user_msg?: string;
+        error_data?: { details?: string };
+      };
+    };
+    const e = parsed?.error;
+    if (e?.message) {
+      const details = e.error_data?.details ?? e.error_user_msg;
+      return new MetaApiError(
+        `Meta API error${e.code ? ` (${e.code})` : ''}: ${e.message}${details ? ` — ${details}` : ''}`.slice(0, 900),
+        status,
+        e.code,
+        e.error_subcode,
+        details,
+      );
+    }
+  } catch {
+    /* not JSON */
+  }
+  return new MetaApiError(`${fallback} (${status}): ${raw.slice(0, 500)}`, status, undefined, undefined, undefined);
+}
+
+// One pooled agent for every Graph / Meta CDN call. Node's global agent drops an
+// idle socket after 5 s, so agent sends a few seconds apart each paid a fresh
+// DNS + TCP + TLS handshake (200-600 ms) before Meta even saw the message.
+// 30 s idle stays under Meta's own keep-alive window.
+const META_AGENT = new https.Agent({
+  keepAlive: true,
+  keepAliveMsecs: 15_000,
+  maxSockets: 32,
+  maxFreeSockets: 8,
+  timeout: 30_000,
+});
 
 export interface MetaContext {
   message_id: string;
@@ -99,11 +157,50 @@ export class MetaClientService {
     this.graphVersion = this.config.get<string>('META_GRAPH_VERSION') ?? 'v19.0';
   }
 
+  // ---- Send-path cache ----------------------------------------------------
+  // Every agent send used to re-read onboarding, the number rows and the
+  // encrypted token (+ decrypt) from MariaDB: 4-6 sequential queries before
+  // Meta was even called. These rarely change, so keep them 60 s in-process.
+  // Writes in this service / onboarding call invalidateSendCache(); another
+  // process (web vs worker) catches up within the TTL.
+  private static readonly SEND_CACHE_MS = 60_000;
+  private readonly sendCache = new Map<string, { v: unknown; exp: number }>();
+
+  private async cached<T>(key: string, load: () => Promise<T>): Promise<T> {
+    const hit = this.sendCache.get(key);
+    if (hit && hit.exp > Date.now()) return hit.v as T;
+    const v = await load();
+    // Never cache a miss: a just-finished onboarding must work at once.
+    if (v !== null && v !== undefined && v !== false) {
+      this.sendCache.set(key, { v, exp: Date.now() + MetaClientService.SEND_CACHE_MS });
+      if (this.sendCache.size > 2000) {
+        const now = Date.now();
+        for (const [k, e] of this.sendCache) if (e.exp <= now) this.sendCache.delete(k);
+      }
+    }
+    return v;
+  }
+
+  /** Drop the cached onboarding / number / token values for a company. */
+  invalidateSendCache(companyId: number): void {
+    const pre = `${companyId}:`;
+    for (const k of this.sendCache.keys()) if (k.startsWith(pre)) this.sendCache.delete(k);
+  }
+
   /**
    * Resolve a company's access token. Stored encrypted in `onboarding_status.metaAccessToken`
    * (so we don't add a new column for v1). Returns null if not configured.
    */
   async getAccessToken(
+    companyId: number,
+    whatsappNumberId?: number | null,
+  ): Promise<string | null> {
+    return this.cached(`${companyId}:token:${whatsappNumberId ?? 'primary'}`, () =>
+      this.loadAccessToken(companyId, whatsappNumberId),
+    );
+  }
+
+  private async loadAccessToken(
     companyId: number,
     whatsappNumberId?: number | null,
   ): Promise<string | null> {
@@ -171,11 +268,15 @@ export class MetaClientService {
       whatsappNumberId: row.id,
     });
 
+    const byId = (id: number) =>
+      this.cached(`${companyId}:num:${id}`, () =>
+        this.prisma.whatsAppNumber.findFirst({
+          where: { id, company_id: companyId },
+          select: { id: true, phone_number_id: true },
+        }),
+      );
     if (opts.whatsappNumberId) {
-      const row = await this.prisma.whatsAppNumber.findFirst({
-        where: { id: opts.whatsappNumberId, company_id: companyId },
-        select: { id: true, phone_number_id: true },
-      });
+      const row = await byId(opts.whatsappNumberId);
       if (row) return pick(row);
     }
     if (opts.conversationId) {
@@ -184,21 +285,20 @@ export class MetaClientService {
         select: { last_whatsapp_number_id: true },
       });
       if (convo?.last_whatsapp_number_id) {
-        const row = await this.prisma.whatsAppNumber.findFirst({
-          where: { id: convo.last_whatsapp_number_id, company_id: companyId },
-          select: { id: true, phone_number_id: true },
-        });
+        const row = await byId(convo.last_whatsapp_number_id);
         if (row) return pick(row);
       }
     }
-    const primary = (
-      await this.prisma.whatsAppNumber.findMany({
-        where: { company_id: companyId, status: 'active' },
-        orderBy: [{ is_primary: 'desc' }, { id: 'asc' }],
-        select: { id: true, phone_number_id: true },
-        take: 1,
-      })
-    )[0];
+    const primary = await this.cached(`${companyId}:primary`, async () =>
+      (
+        await this.prisma.whatsAppNumber.findMany({
+          where: { company_id: companyId, status: 'active' },
+          orderBy: [{ is_primary: 'desc' }, { id: 'asc' }],
+          select: { id: true, phone_number_id: true },
+          take: 1,
+        })
+      )[0] ?? null,
+    );
     if (primary) return pick(primary);
 
     const company = await this.prisma.company.findUnique({
@@ -294,6 +394,7 @@ export class MetaClientService {
       appSecret?: string;
     },
   ) {
+    this.invalidateSendCache(companyId);
     const phoneNumberId = (dto.phoneNumberId || '').trim();
     if (!phoneNumberId) throw new BadRequestException('A phone number id is required.');
     if (!dto.accessToken || dto.accessToken.trim().length < 8) {
@@ -362,6 +463,7 @@ export class MetaClientService {
       status?: string;
     },
   ) {
+    this.invalidateSendCache(companyId);
     const row = await this.prisma.whatsAppNumber.findFirst({
       where: { id: numberId, company_id: companyId },
     });
@@ -393,6 +495,7 @@ export class MetaClientService {
   }
 
   async setDefaultNumber(companyId: number, numberId: number) {
+    this.invalidateSendCache(companyId);
     const row = await this.prisma.whatsAppNumber.findFirst({
       where: { id: numberId, company_id: companyId },
       select: { id: true },
@@ -412,6 +515,7 @@ export class MetaClientService {
   }
 
   async removeNumber(companyId: number, numberId: number) {
+    this.invalidateSendCache(companyId);
     const row = await this.prisma.whatsAppNumber.findFirst({
       where: { id: numberId, company_id: companyId },
       select: { id: true, is_primary: true },
@@ -440,14 +544,14 @@ export class MetaClientService {
    * before `completed` is stamped true).
    */
   async assertOnboarded(companyId: number): Promise<void> {
-    const company = await this.prisma.company.findUnique({
-      where: { id: companyId },
-      select: { onboarding_status: true },
+    const done = await this.cached(`${companyId}:onboarded`, async () => {
+      const company = await this.prisma.company.findUnique({
+        where: { id: companyId },
+        select: { onboarding_status: true },
+      });
+      return ((company?.onboarding_status ?? {}) as { completed?: boolean }).completed === true;
     });
-    const onboarding = (company?.onboarding_status ?? {}) as {
-      completed?: boolean;
-    };
-    if (onboarding.completed !== true) {
+    if (!done) {
       throw new PreconditionFailedException(
         'WhatsApp Cloud API onboarding is not complete for this company. ' +
           'Finish the onboarding wizard before sending messages.',
@@ -605,8 +709,11 @@ export class MetaClientService {
   async getMedia(
     companyId: number,
     mediaId: string,
+    whatsappNumberId?: number | null,
   ): Promise<{ url: string; mime_type: string; sha256?: string; file_size?: number }> {
-    const token = await this.getAccessToken(companyId);
+    // Use the RECEIVING number's token: a second number on another WABA/token
+    // gets 401 with the primary number's token.
+    const token = await this.getAccessToken(companyId, whatsappNumberId);
     if (!token) throw new Error(`Meta access token missing for company ${companyId}`);
 
     return this.getJson(`/${this.graphVersion}/${mediaId}`, token);
@@ -621,6 +728,7 @@ export class MetaClientService {
     mediaId: string,
     storageRoot: string,
     maxBytes: number,
+    whatsappNumberId?: number | null,
   ): Promise<{ path: string; filename: string; mime: string; bytes: number }> {
     // Meta rate-limits/times-out media fetches when a customer sends a burst of
     // messages at once (concurrent worker downloads). A single failure here used
@@ -636,6 +744,7 @@ export class MetaClientService {
           mediaId,
           storageRoot,
           maxBytes,
+          whatsappNumberId,
         );
       } catch (err) {
         lastErr = err;
@@ -661,9 +770,10 @@ export class MetaClientService {
     mediaId: string,
     storageRoot: string,
     maxBytes: number,
+    whatsappNumberId?: number | null,
   ): Promise<{ path: string; filename: string; mime: string; bytes: number }> {
-    const meta = await this.getMedia(companyId, mediaId);
-    const token = await this.getAccessToken(companyId);
+    const meta = await this.getMedia(companyId, mediaId, whatsappNumberId);
+    const token = await this.getAccessToken(companyId, whatsappNumberId);
     if (!token) throw new Error(`Meta access token missing for company ${companyId}`);
 
     const now = new Date();
@@ -723,6 +833,7 @@ export class MetaClientService {
     return new Promise((resolve, reject) => {
       const req = https.request(
         {
+          agent: META_AGENT,
           host: this.graphHost,
           method,
           path: p,
@@ -751,11 +862,7 @@ export class MetaClientService {
               this.logger.warn(
                 `Meta API ${method} ${p} → ${res.statusCode} ${raw.slice(0, 500)}`,
               );
-              reject(
-                new Error(
-                  `Meta API ${method} ${p} failed (${res.statusCode}): ${raw.slice(0, 500)}`,
-                ),
-              );
+              reject(parseMetaError(raw, res.statusCode, `Meta API ${method} ${p} failed`));
             }
           });
         },
@@ -787,6 +894,7 @@ export class MetaClientService {
     return new Promise((resolve, reject) => {
       const req = https.request(
         {
+          agent: META_AGENT,
           host: this.graphHost,
           method: 'POST',
           path: p,
@@ -838,22 +946,7 @@ export class MetaClientService {
     status: number | undefined,
     p: string,
   ): Error {
-    try {
-      const parsed = JSON.parse(raw) as {
-        error?: { message?: string; code?: number };
-      };
-      if (parsed?.error?.message) {
-        const code = parsed.error.code;
-        return new Error(
-          `Meta API error${code ? ` (${code})` : ''}: ${parsed.error.message}`,
-        );
-      }
-    } catch {
-      /* not JSON — fall through */
-    }
-    return new Error(
-      `Meta API POST ${p} failed (${status}): ${raw.slice(0, 500)}`,
-    );
+    return parseMetaError(raw, status, `Meta API POST ${p} failed`);
   }
 
   private streamUrlToFile(
@@ -866,6 +959,7 @@ export class MetaClientService {
       const u = new URL(url);
       const req = https.get(
         {
+          agent: META_AGENT,
           host: u.host,
           path: `${u.pathname}${u.search}`,
           headers: { authorization: `Bearer ${token}` },
@@ -881,6 +975,15 @@ export class MetaClientService {
           let written = 0;
           let aborted = false;
           const out = fs.createWriteStream(destPath);
+          // A full disk / permission error on the file must reject, not crash
+          // the process with an unhandled 'error' event.
+          out.on('error', (err) => {
+            if (aborted) return;
+            aborted = true;
+            res.destroy();
+            fs.unlink(destPath, () => undefined);
+            reject(err);
+          });
 
           res.on('data', (chunk: Buffer) => {
             if (aborted) return;
@@ -899,7 +1002,11 @@ export class MetaClientService {
               );
               return;
             }
-            out.write(chunk);
+            // Backpressure: pause the download while the disk catches up.
+            if (!out.write(chunk)) {
+              res.pause();
+              out.once('drain', () => res.resume());
+            }
           });
 
           res.on('end', () => {

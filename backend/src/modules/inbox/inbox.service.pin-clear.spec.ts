@@ -77,6 +77,7 @@ function build(
       enqueue: jest.fn(),
       registerWorker: jest.fn(),
     } as unknown as import('../../common/services/job-queue.service').JobQueueService,
+    { enabled: async () => true } as unknown as import('../../common/services/feature.service').FeatureService,
   );
   return {
     service,

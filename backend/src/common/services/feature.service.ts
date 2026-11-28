@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, OnModuleDestroy } from '@nestjs/common';
+import { Redis } from 'ioredis';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PlatformSettingService } from './platform-setting.service';
 import { CacheService } from './cache.service';
@@ -10,6 +11,10 @@ import {
 } from '../features/feature.constants';
 
 const MODULES_TTL_S = 60;
+// Web and worker each keep their own 60 s cache. A super-admin grant change
+// runs in the web process, so it is broadcast here and every process drops its
+// copy at once (a switched-off module must stop in seconds, not a minute).
+const INVALIDATE_CHANNEL = 'codesapp:features:invalidate';
 
 /** Effective module map for a tenant + super-admin limits. */
 export interface CompanyModules {
@@ -28,12 +33,37 @@ export interface CompanyModules {
  * Call `invalidate(companyId)` after any write to those columns.
  */
 @Injectable()
-export class FeatureService {
+export class FeatureService implements OnModuleDestroy {
+  private pub: Redis | null = null;
+  private sub: Redis | null = null;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly platformSetting: PlatformSettingService,
     private readonly cache: CacheService,
-  ) {}
+  ) {
+    const url = process.env.REDIS_URL;
+    if (!url) return;
+    try {
+      const opts = { maxRetriesPerRequest: null, enableOfflineQueue: false } as const;
+      this.pub = new Redis(url, opts);
+      this.pub.on('error', () => undefined);
+      this.sub = new Redis(url, opts);
+      this.sub.on('error', () => undefined);
+      void this.sub.subscribe(INVALIDATE_CHANNEL).catch(() => undefined);
+      this.sub.on('message', (_ch, msg) => {
+        const id = Number(msg);
+        if (Number.isFinite(id)) this.cache.del(this.key(id));
+      });
+    } catch {
+      this.pub = this.sub = null;
+    }
+  }
+
+  onModuleDestroy() {
+    this.pub?.disconnect();
+    this.sub?.disconnect();
+  }
 
   private key(companyId: number) {
     return `features:${companyId}`;
@@ -41,6 +71,7 @@ export class FeatureService {
 
   invalidate(companyId: number): void {
     this.cache.del(this.key(companyId));
+    void this.pub?.publish(INVALIDATE_CHANNEL, String(companyId)).catch(() => undefined);
   }
 
   /** Pure resolution of one company row → effective module map. */

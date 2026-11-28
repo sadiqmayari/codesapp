@@ -50,6 +50,8 @@ function build(opts: { windowOpen: boolean }) {
   } as unknown as InboxGateway;
   const metaClient = {
     assertOnboarded: jest.fn().mockResolvedValue(undefined),
+    resolveSendNumber: jest.fn().mockResolvedValue({ phoneNumberId: 'PNID', whatsappNumberId: null }),
+    invalidateSendCache: jest.fn(),
     uploadMedia: jest.fn().mockResolvedValue({ mediaId: 'MEDIA-1' }),
     sendMessage: jest.fn().mockResolvedValue({ messages: [{ id: 'wamid.X' }] }),
   } as unknown as MetaClientService;
@@ -78,6 +80,7 @@ function build(opts: { windowOpen: boolean }) {
     {} as unknown as import('../ai/ai-metering.service').AiMeteringService,
     {} as unknown as import('../ai/ai-profile.service').AiProfileService,
     jobQueue,
+    { enabled: async () => true } as unknown as import('../../common/services/feature.service').FeatureService,
   );
   return { service, prisma, metaClient, jobQueue, created };
 }

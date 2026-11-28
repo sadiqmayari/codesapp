@@ -37,6 +37,14 @@ const REAP_INTERVAL_MS = 30_000;
 // claim query cheap on the single shared connection.
 const SERIAL_SCAN_MULTIPLIER = 3;
 const SERIAL_SCAN_CAP = 20;
+// Queues an agent is waiting on (a send's ✓, a customer's message, a tick).
+// The poller claims these first each cycle instead of after ~30 other queues.
+const HOT_QUEUES = ['send-media', 'message-status', 'message'];
+
+function hotRank(q: string): number {
+  const i = HOT_QUEUES.indexOf(q);
+  return i === -1 ? HOT_QUEUES.length : i;
+}
 
 @Injectable()
 export class JobQueueService implements OnModuleInit, OnModuleDestroy {
@@ -277,7 +285,10 @@ export class JobQueueService implements OnModuleInit, OnModuleDestroy {
     // the size-capped container logs). Nothing actionable in "polling" anyway.
     // First, recover any lane stranded by a prior process incarnation (deploy/crash).
     await this.reapOrphans();
-    for (const [queueName, worker] of this.workers.entries()) {
+    const ordered = [...this.workers.entries()].sort(
+      ([a], [b]) => hotRank(a) - hotRank(b),
+    );
+    for (const [queueName, worker] of ordered) {
       const available = worker.concurrency - worker.activeSlots;
       if (available <= 0) continue;
 

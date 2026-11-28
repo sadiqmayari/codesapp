@@ -121,35 +121,63 @@ export class MetaWebhookController {
       res.status(HttpStatus.UNAUTHORIZED).json({ ok: false });
       return;
     }
-    res.status(HttpStatus.OK).json({ ok: true });
     try {
       // Per-conversation serialization: when this webhook concerns exactly ONE
       // participant (the common single-message case), key the job so the queue
-      // single-flights it behind any earlier in-flight job for the same chat —
-      // this is what stops two inbound messages from the same customer being
-      // processed in parallel / out of order, and makes redelivered-duplicate
-      // handling race-free. Mixed-participant batches (rare) get no key and keep
-      // the legacy parallel behavior (never worse than before).
+      // single-flights it behind any earlier in-flight job for the same chat.
       const objectName = (req.body as { object?: string } | undefined)?.object;
       const isSocial = objectName === 'page' || objectName === 'instagram';
-      const serialKey = isSocial ? socialSerialKey(req.body) : this.deriveSerialKey(req.body);
+      // Delivery/read receipts only: their own lane, so ticks never wait behind
+      // an inbound media download / bot run for the same chat. Status handling
+      // is idempotent and only moves a message forward, so no serial key.
+      const statusOnly = !isSocial && this.isStatusOnly(req.body);
+      const serialKey = isSocial
+        ? socialSerialKey(req.body)
+        : statusOnly
+          ? undefined
+          : this.deriveSerialKey(req.body);
       await this.jobQueue.enqueue(
-        'message',
+        statusOnly ? 'message-status' : 'message',
         { rawPayload: req.body, keyCompanyId: keyCompanyId ?? null },
         serialKey ? { serialKey } : undefined,
       );
     } catch (err) {
+      // Not saved → answer 500 so Meta retries the delivery (it retries for
+      // days). Answering 200 first used to lose the message for good on a DB blip.
       this.logger.error(
         `Failed to enqueue message job: ${
           err instanceof Error ? err.message : String(err)
         }`,
       );
+      res.status(HttpStatus.INTERNAL_SERVER_ERROR).json({ ok: false });
+      return;
+    }
+    res.status(HttpStatus.OK).json({ ok: true });
+  }
+
+  /** True when the payload carries statuses and no messages (receipts only). */
+  private isStatusOnly(body: unknown): boolean {
+    try {
+      let statuses = 0;
+      const entries = (body as { entry?: unknown[] })?.entry ?? [];
+      for (const entry of entries) {
+        for (const change of (entry as { changes?: unknown[] })?.changes ?? []) {
+          const value = (change as { value?: Record<string, unknown> })?.value;
+          if (!value) continue;
+          if (((value.messages as unknown[]) ?? []).length) return false;
+          statuses += ((value.statuses as unknown[]) ?? []).length;
+        }
+      }
+      return statuses > 0;
+    } catch {
+      return false;
     }
   }
 
   /**
-   * Returns `conv:{phone_number_id}:{participant}` when the webhook payload
-   * concerns a single WhatsApp participant (across messages + statuses), else
+   * Returns `conv:{wa_id}` when the webhook payload concerns a single WhatsApp
+   * participant (keyed on the customer, not the receiving number, so the same
+   * customer writing to two of the tenant's numbers is still serialized) (across messages + statuses), else
    * undefined (→ no serialization, legacy parallel processing).
    */
   private deriveSerialKey(body: unknown): string | undefined {
@@ -163,17 +191,14 @@ export class MetaWebhookController {
         for (const change of changes) {
           const value = (change as { value?: Record<string, unknown> })?.value;
           if (!value) continue;
-          const pnid =
-            (value.metadata as { phone_number_id?: string } | undefined)
-              ?.phone_number_id ?? '';
           const messages = (value.messages as { from?: string }[]) ?? [];
           for (const m of messages) {
-            if (m?.from) participants.add(`${pnid}:${m.from}`);
+            if (m?.from) participants.add(m.from);
           }
           const statuses =
             (value.statuses as { recipient_id?: string }[]) ?? [];
           for (const s of statuses) {
-            if (s?.recipient_id) participants.add(`${pnid}:${s.recipient_id}`);
+            if (s?.recipient_id) participants.add(s.recipient_id);
           }
         }
       }

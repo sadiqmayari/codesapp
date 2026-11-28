@@ -1,5 +1,6 @@
 import {
   Optional,
+  HttpException,
   BadRequestException,
   ForbiddenException,
   Inject,
@@ -11,6 +12,7 @@ import {
   forwardRef,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { FeatureService } from '../../common/services/feature.service';
 import { JobQueueService } from '../../common/services/job-queue.service';
 import {
   mediaWebPathToDisk,
@@ -29,7 +31,8 @@ import { clampQuery } from '../../common/utils/search';
 import { UsageMeteringService } from '../usage-metering/usage-metering.service';
 import { InboxGateway } from './inbox.gateway';
 import { MetaSocialService } from './meta-social/meta-social.service';
-import { MetaClientService, MetaSendPayload } from './meta-client.service';
+import { mapMetaSendError } from './meta-send-error';
+import { MetaApiError, MetaClientService, MetaSendPayload } from './meta-client.service';
 import { WebhookDispatcherService } from '../webhooks/webhook-dispatcher.service';
 import { CompanyStatusService } from '../../common/services/company-status.service';
 import { AiMeteringService } from '../ai/ai-metering.service';
@@ -219,8 +222,14 @@ export class InboxService implements OnModuleInit {
     private readonly aiMetering: AiMeteringService,
     private readonly aiProfile: AiProfileService,
     private readonly jobQueue: JobQueueService,
+    private readonly feature: FeatureService,
     @Optional() private readonly metaSocial?: MetaSocialService,
   ) {}
+
+  /** FB/IG chats are hidden (not deleted) while the `meta_inbox` grant is off. */
+  private async socialHidden(companyId: number): Promise<boolean> {
+    return !(await this.feature.enabled(companyId, 'meta_inbox'));
+  }
 
   /** Facebook Messenger / Instagram chat (not WhatsApp). */
   private isSocial(convo: { channel?: string | null }): boolean {
@@ -530,6 +539,10 @@ export class InboxService implements OnModuleInit {
     if (dto.channel) {
       where.channel = dto.channel;
     }
+    if (await this.socialHidden(companyId)) {
+      // A Messenger/Instagram filter matches nothing; everything else = WhatsApp.
+      where.channel = dto.channel && dto.channel !== 'whatsapp' ? '__off__' : 'whatsapp';
+    }
     if (dto.label) {
       // The label filter is a PICKER of labels in use (inbox/layout LabelFilter),
       // so match the chosen label exactly (case-insensitive via the column
@@ -710,9 +723,12 @@ export class InboxService implements OnModuleInit {
   ): Promise<void> {
     const convo = await this.prisma.conversation.findFirst({
       where: { id, company_id: companyId, deleted_at: null },
-      select: { assigned_user_id: true },
+      select: { assigned_user_id: true, channel: true },
     });
     if (!convo) throw new NotFoundException('Conversation not found');
+    if (this.isSocial(convo) && (await this.socialHidden(companyId))) {
+      throw new NotFoundException('Conversation not found');
+    }
     const isPrivileged = isPrivilegedRole(viewer.role);
     if (isPrivileged) return;
     if (
@@ -1682,6 +1698,79 @@ export class InboxService implements OnModuleInit {
     }
   }
 
+  /**
+   * The one Meta /messages call for agent/AI/bot text + template sends. On a
+   * Meta rejection it stores a FAILED outbound row (reason shown in the thread,
+   * other agents see it) and answers with a clear 4xx + `code` instead of a
+   * bare 500. 131047 also closes the chat's window so the composer switches to
+   * templates.
+   */
+  private async sendToMeta(
+    companyId: number,
+    conversationId: number,
+    sendNumber: { phoneNumberId: string; whatsappNumberId: number | null },
+    payload: MetaSendPayload,
+    row: {
+      messageType: string;
+      textContent: string | null;
+      contextMessageId: number | null;
+      userId?: number;
+      clientId?: string;
+      sentByAi?: boolean;
+    },
+  ): Promise<{ messages?: Array<{ id: string }> }> {
+    try {
+      return await this.metaClient.sendMessage(
+        companyId,
+        sendNumber.phoneNumberId,
+        payload,
+        sendNumber.whatsappNumberId,
+      );
+    } catch (err) {
+      const metaErr = err instanceof MetaApiError ? err : null;
+      const mapped = mapMetaSendError(
+        metaErr?.code,
+        metaErr?.message ?? (err instanceof Error ? err.message : String(err)),
+      );
+      if (mapped.kind === 'token') this.metaClient.invalidateSendCache(companyId);
+      this.logger.warn(
+        `send convo=${conversationId} rejected by Meta (${metaErr?.code ?? '-'}): ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+      try {
+        const failed = await this.prisma.message.create({
+          data: {
+            conversation_id: conversationId,
+            company_id: companyId,
+            message_type: row.messageType as never,
+            direction: 'outbound',
+            content: row.textContent,
+            status: 'failed',
+            error_reason: mapped.message.slice(0, 500),
+            context_message_id: row.contextMessageId,
+            whatsapp_number_id: sendNumber.whatsappNumberId,
+            user_id: row.userId ?? null,
+            client_id: row.clientId ?? null,
+            sent_by_ai: row.sentByAi === true,
+            timestamp: new Date(),
+          },
+          include: MESSAGE_INCLUDE,
+        });
+        this.gateway.emitToCompany(companyId, 'message.sent', { message: failed });
+      } catch {
+        /* the failure itself is still reported below */
+      }
+      if (mapped.kind === 'window_closed') {
+        await this.prisma.conversation
+          .update({ where: { id: conversationId }, data: { window_expires_at: null } })
+          .catch(() => undefined);
+        this.gateway.emitToCompany(companyId, 'conversation.updated', { conversationId });
+      }
+      throw new HttpException({ message: mapped.message, code: mapped.code }, mapped.status);
+    }
+  }
+
   async sendMessage(
     companyId: number,
     conversationId: number,
@@ -1702,7 +1791,21 @@ export class InboxService implements OnModuleInit {
       return this.sendSocialMessage(companyId, convo, dto, userId, opts);
     }
 
-    await this.metaClient.assertOnboarded(companyId);
+    const t0 = Date.now();
+    // Idempotency: the same optimistic client id (double click, network retry,
+    // notification inline reply resent) returns the row already sent instead of
+    // messaging the customer twice. Backed by @@unique([company_id, client_id]).
+    if (dto.clientId) {
+      const existing = await this.prisma.message.findFirst({
+        where: { company_id: companyId, client_id: dto.clientId },
+        include: MESSAGE_INCLUDE,
+      });
+      if (existing && existing.status !== 'failed') return existing;
+      // A retry of a failed send: free the id so this attempt can use it.
+      if (existing) {
+        await this.prisma.message.update({ where: { id: existing.id }, data: { client_id: null } });
+      }
+    }
 
     // 24hr customer service window
     if (dto.type !== SendMessageType.template) {
@@ -1717,19 +1820,23 @@ export class InboxService implements OnModuleInit {
       }
     }
 
-    // Multi-Number: send from the number the customer last used on this chat
-    // (falls back to the company's primary / legacy number).
-    const sendNumber = await this.metaClient.resolveSendNumber(companyId, {
-      conversationId,
-    });
+    // Independent lookups run together (they used to run one after another
+    // before Meta was called). Onboarding / number / token are cached in
+    // MetaClient. Multi-Number: send from the number the customer last used on
+    // this chat (falls back to the company's primary / legacy number).
+    const [, sendNumber, contact] = await Promise.all([
+      this.metaClient.assertOnboarded(companyId),
+      this.metaClient.resolveSendNumber(companyId, {
+        whatsappNumberId: convo.last_whatsapp_number_id ?? undefined,
+      }),
+      this.prisma.contact.findUnique({
+        where: { id: convo.contact_id },
+        select: { phone: true, status: true },
+      }),
+    ]);
     if (!sendNumber) {
       throw new ForbiddenException('WhatsApp phone number not configured');
     }
-
-    const contact = await this.prisma.contact.findUnique({
-      where: { id: convo.contact_id },
-      select: { phone: true, status: true },
-    });
     if (!contact) throw new NotFoundException('Contact not found');
     if (contact.status === 'blocked') {
       throw new ForbiddenException('Contact is blocked — unblock them to send messages');
@@ -1742,7 +1849,7 @@ export class InboxService implements OnModuleInit {
 
     if (dto.type === SendMessageType.text) {
       if (!dto.content) {
-        throw new ForbiddenException('content is required for text messages');
+        throw new BadRequestException('content is required for text messages');
       }
       messageType = 'text';
       textContent = dto.content;
@@ -1754,7 +1861,7 @@ export class InboxService implements OnModuleInit {
       };
     } else if (dto.type === SendMessageType.template) {
       if (!dto.templateId) {
-        throw new ForbiddenException('templateId is required for template messages');
+        throw new BadRequestException('templateId is required for template messages');
       }
       const tpl = await this.prisma.template.findFirst({
         where: { id: dto.templateId, company_id: companyId, deleted_at: null },
@@ -1782,7 +1889,7 @@ export class InboxService implements OnModuleInit {
     } else {
       // media types
       if (!dto.mediaPath) {
-        throw new ForbiddenException('mediaPath is required for media messages');
+        throw new BadRequestException('mediaPath is required for media messages');
       }
       messageType = dto.type as 'image' | 'audio' | 'video' | 'document';
       textContent = dto.content ?? null;
@@ -1801,35 +1908,64 @@ export class InboxService implements OnModuleInit {
       companyId,
       dto.contextMessageId,
       payload,
+      conversationId,
     );
 
-    const response = await this.metaClient.sendMessage(
+    const tMeta = Date.now();
+    const response = await this.sendToMeta(
       companyId,
-      sendNumber.phoneNumberId,
+      conversationId,
+      sendNumber,
       payload,
-      sendNumber.whatsappNumberId,
+      { messageType, textContent, contextMessageId, userId, clientId: dto.clientId, sentByAi: opts?.sentByAi },
     );
+    const tAfter = Date.now();
     const metaMessageId = response.messages?.[0]?.id ?? null;
 
-    const message = await this.prisma.message.create({
-      data: {
-        conversation_id: conversationId,
-        company_id: companyId,
-        message_type: messageType,
-        direction: 'outbound',
-        content: textContent,
-        status: 'sent',
-        meta_message_id: metaMessageId,
-        context_message_id: contextMessageId,
-        whatsapp_number_id: sendNumber.whatsappNumberId,
-        user_id: userId ?? null,
-        // Echo the optimistic client id back so the inbox reconciles by it.
-        client_id: dto.clientId ?? null,
-        sent_by_ai: opts?.sentByAi === true,
-        timestamp: new Date(),
-      },
-      include: MESSAGE_INCLUDE,
-    });
+    let message;
+    try {
+      message = await this.prisma.message.create({
+        data: {
+          conversation_id: conversationId,
+          company_id: companyId,
+          message_type: messageType,
+          direction: 'outbound',
+          content: textContent,
+          status: 'sent',
+          meta_message_id: metaMessageId,
+          context_message_id: contextMessageId,
+          whatsapp_number_id: sendNumber.whatsappNumberId,
+          user_id: userId ?? null,
+          // Echo the optimistic client id back so the inbox reconciles by it.
+          client_id: dto.clientId ?? null,
+          sent_by_ai: opts?.sentByAi === true,
+          media_url: messageType !== 'text' && messageType !== 'template' ? dto.mediaPath ?? null : null,
+          timestamp: new Date(),
+        },
+        include: MESSAGE_INCLUDE,
+      });
+    } catch (e) {
+      // A concurrent request with the same client id won the insert.
+      if (dto.clientId && (e as { code?: string })?.code === 'P2002') {
+        const won = await this.prisma.message.findFirst({
+          where: { company_id: companyId, client_id: dto.clientId },
+          include: MESSAGE_INCLUDE,
+        });
+        if (won) return won;
+      }
+      throw e;
+    }
+
+    // Scoped delivery (pool model): after an auto-assign the chat belongs to
+    // this agent, so the effective assignee is convo's assignee or the sender.
+    // Emitted as soon as the row exists — other agents and the sender's tick
+    // no longer wait for the bookkeeping below.
+    this.gateway.emitToConversationScoped(
+      companyId,
+      convo.assigned_user_id ?? userId ?? null,
+      'message.sent',
+      { message },
+    );
 
     await this.prisma.conversation.update({
       where: { id: conversationId },
@@ -1839,8 +1975,6 @@ export class InboxService implements OnModuleInit {
       },
     });
 
-    await this.metering.incrementMessages(companyId);
-
     // First agent to reply owns the chat (only if it was unassigned).
     await this.autoAssignOnReply(
       companyId,
@@ -1849,20 +1983,22 @@ export class InboxService implements OnModuleInit {
       userId,
     );
 
-    // Scoped delivery (pool model): after an auto-assign the chat now belongs to
-    // this agent, so the effective assignee is convo's assignee or the sender.
-    this.gateway.emitToConversationScoped(
-      companyId,
-      convo.assigned_user_id ?? userId ?? null,
-      'message.sent',
-      { message },
+    // Bookkeeping off the request path (never fails the send).
+    void this.metering
+      .incrementMessages(companyId)
+      .catch((e) => this.logger.warn(`metering failed: ${(e as Error).message}`));
+    void this.webhookDispatcher
+      .dispatch(companyId, 'message.sent', {
+        messageId: message.id,
+        conversationId,
+        contactId: convo.contact_id,
+        messageType,
+      })
+      .catch((e) => this.logger.warn(`message.sent webhook failed: ${(e as Error).message}`));
+
+    this.logger.log(
+      `send convo=${conversationId} type=${messageType} t_pre=${tMeta - t0}ms t_meta=${tAfter - tMeta}ms t_post=${Date.now() - tAfter}ms`,
     );
-    await this.webhookDispatcher.dispatch(companyId, 'message.sent', {
-      messageId: message.id,
-      conversationId,
-      contactId: convo.contact_id,
-      messageType,
-    });
     return message;
   }
 
@@ -1906,16 +2042,24 @@ export class InboxService implements OnModuleInit {
           outPath,
         ]);
         let err = '';
+        // A stuck ffmpeg must not hold the agent's request forever.
+        const killer = setTimeout(() => {
+          ff.kill('SIGKILL');
+          reject(new Error('ffmpeg timed out after 20s'));
+        }, 20_000);
         ff.stderr.on('data', (d) => {
           err += d.toString();
           if (err.length > 4000) err = err.slice(-4000);
         });
-        ff.on('error', reject); // ffmpeg not found / spawn failure
-        ff.on('close', (code) =>
-          code === 0
-            ? resolve()
-            : reject(new Error(`ffmpeg exited ${code}: ${err.slice(-500)}`)),
-        );
+        ff.on('error', (e) => {
+          clearTimeout(killer);
+          reject(e); // ffmpeg not found / spawn failure
+        });
+        ff.on('close', (code) => {
+          clearTimeout(killer);
+          if (code === 0) resolve();
+          else reject(new Error(`ffmpeg exited ${code}: ${err.slice(-500)}`));
+        });
       });
       const out = await fs.promises.readFile(outPath);
       if (!out.length) throw new Error('ffmpeg produced an empty file');
@@ -1984,6 +2128,29 @@ export class InboxService implements OnModuleInit {
 
     const convo = await this.requireConversation(companyId, conversationId);
     const social = this.isSocial(convo);
+
+    // Same client id = the same send (retry / double drop): return that row.
+    if (input.clientId) {
+      const existing = await this.prisma.message.findFirst({
+        where: { company_id: companyId, client_id: input.clientId },
+        include: MESSAGE_INCLUDE,
+      });
+      if (existing && existing.status !== 'failed') return existing;
+      if (existing) {
+        await this.prisma.message.update({ where: { id: existing.id }, data: { client_id: null } });
+      }
+    }
+
+    // A reply may only quote a message of THIS chat (the id comes from the
+    // client; stored raw it hydrated any tenant's message into the reply).
+    let contextMessageId: number | null = null;
+    if (input.contextMessageId) {
+      const ref = await this.prisma.message.findFirst({
+        where: { id: input.contextMessageId, company_id: companyId, conversation_id: conversationId },
+        select: { id: true },
+      });
+      contextMessageId = ref?.id ?? null;
+    }
 
     if (!social) await this.metaClient.assertOnboarded(companyId);
 
@@ -2127,7 +2294,7 @@ export class InboxService implements OnModuleInit {
         media_expired: false,
         status: 'sending',
         meta_message_id: null,
-        context_message_id: input.contextMessageId ?? null,
+        context_message_id: contextMessageId,
         whatsapp_number_id: sendNumber.whatsappNumberId,
         user_id: input.userId ?? null,
         // Echo the optimistic client id back so the inbox reconciles by it —
@@ -2138,6 +2305,16 @@ export class InboxService implements OnModuleInit {
       },
       include: MESSAGE_INCLUDE,
     });
+
+    // Let other agents viewing the chat see the message instantly (the sender
+    // already painted an optimistic bubble). It shows `sending` until the
+    // worker reports the ack.
+    this.gateway.emitToConversationScoped(
+      companyId,
+      convo.assigned_user_id ?? input.userId ?? null,
+      'message.sent',
+      { message },
+    );
 
     await this.prisma.conversation.update({
       where: { id: conversationId },
@@ -2153,16 +2330,6 @@ export class InboxService implements OnModuleInit {
       conversationId,
       convo.assigned_user_id,
       input.userId,
-    );
-
-    // Let other agents viewing the chat see the message instantly (the sender
-    // already painted an optimistic bubble). It shows `sending` until the
-    // worker reports the ack.
-    this.gateway.emitToConversationScoped(
-      companyId,
-      convo.assigned_user_id ?? input.userId ?? null,
-      'message.sent',
-      { message },
     );
 
     if (social) {
@@ -2191,7 +2358,7 @@ export class InboxService implements OnModuleInit {
         filename,
         messageType,
         caption,
-        contextMessageId: input.contextMessageId,
+        contextMessageId: contextMessageId ?? undefined,
         phoneNumberId: sendNumber.phoneNumberId,
         whatsappNumberId: sendNumber.whatsappNumberId,
         toPhone: contact.phone,
@@ -2233,7 +2400,9 @@ export class InboxService implements OnModuleInit {
       if (!mediaId) {
         let buffer: Buffer;
         try {
-          buffer = fs.readFileSync(job.diskPath);
+          // Async read: a multi-MB readFileSync blocked the worker's event loop
+          // (every other job + the socket adapter) for the whole disk read.
+          buffer = await fs.promises.readFile(job.diskPath);
         } catch {
           await this.failQueuedMedia(job, 'media file missing on disk');
           return;
@@ -2277,7 +2446,7 @@ export class InboxService implements OnModuleInit {
         type: job.messageType,
         [job.messageType]: mediaSpec,
       } as MetaSendPayload;
-      await this.resolveContext(job.companyId, job.contextMessageId, payload);
+      await this.resolveContext(job.companyId, job.contextMessageId, payload, job.conversationId);
 
       const response = await this.metaClient.sendMessage(
         job.companyId,
@@ -2291,22 +2460,42 @@ export class InboxService implements OnModuleInit {
         where: { id: job.messageId },
         data: { status: 'sent', meta_message_id: metaMessageId },
       });
-      await this.metering.incrementMessages(job.companyId);
+      // Tick first, bookkeeping after (never delays the ✓ or fails the send).
       this.gateway.emitToCompany(job.companyId, 'message.status', {
         messageId: job.messageId,
         conversationId: job.conversationId,
         status: 'sent',
       });
-      await this.webhookDispatcher.dispatch(job.companyId, 'message.sent', {
-        messageId: job.messageId,
-        conversationId: job.conversationId,
-        contactId: job.contactId,
-        messageType: job.messageType,
-      });
+      void this.metering
+        .incrementMessages(job.companyId)
+        .catch((e) => this.logger.warn(`metering failed: ${(e as Error).message}`));
+      void this.webhookDispatcher
+        .dispatch(job.companyId, 'message.sent', {
+          messageId: job.messageId,
+          conversationId: job.conversationId,
+          contactId: job.contactId,
+          messageType: job.messageType,
+        })
+        .catch((e) => this.logger.warn(`message.sent webhook failed: ${(e as Error).message}`));
       this.logger.log(
         `send-media delivered convo=${job.conversationId} msg=${job.messageId} metaMessageId=${metaMessageId}`,
       );
     } catch (err) {
+      const metaErr = err instanceof MetaApiError ? err : null;
+      if (metaErr?.code !== undefined) {
+        const mapped = mapMetaSendError(metaErr.code, metaErr.message);
+        if (mapped.kind === 'window_closed') {
+          await this.prisma.conversation
+            .update({ where: { id: job.conversationId }, data: { window_expires_at: null } })
+            .catch(() => undefined);
+          this.gateway.emitToCompany(job.companyId, 'conversation.updated', {
+            conversationId: job.conversationId,
+          });
+        }
+        if (mapped.kind === 'token') this.metaClient.invalidateSendCache(job.companyId);
+        await this.failQueuedMedia(job, mapped.message, true);
+        return;
+      }
       await this.failQueuedMedia(
         job,
         err instanceof Error ? err.message : String(err),
@@ -2315,14 +2504,15 @@ export class InboxService implements OnModuleInit {
   }
 
   /** Mark a queued media message failed + notify clients (never throws). */
-  private async failQueuedMedia(job: SendMediaJob, reason: string): Promise<void> {
+  private async failQueuedMedia(job: SendMediaJob, reason: string, plain = false): Promise<void> {
     this.logger.warn(
       `send-media FAILED convo=${job.conversationId} msg=${job.messageId}: ${reason}`,
     );
     // Keep the REAL reason (it used to be replaced by a generic string and
     // never stored). Meta errors read like "(131053) Media upload error".
-    const friendly =
-      reason && reason.length < 400
+    const friendly = plain
+      ? reason
+      : reason && reason.length < 400
         ? `Media could not be sent: ${reason}`
         : 'Media could not be sent. Please try again.';
     await this.prisma.message
@@ -2349,11 +2539,15 @@ export class InboxService implements OnModuleInit {
     companyId: number,
     contextMessageId: number | undefined,
     payload: MetaSendPayload,
+    conversationId: number,
   ): Promise<number | null> {
     if (!contextMessageId) return null;
     try {
+      // Same tenant AND same chat: a reply can only quote a message of the
+      // conversation it is sent in (else an agent could pull a hidden chat's
+      // message into the reply preview).
       const ref = await this.prisma.message.findFirst({
-        where: { id: contextMessageId, company_id: companyId },
+        where: { id: contextMessageId, company_id: companyId, conversation_id: conversationId },
         select: { id: true, meta_message_id: true },
       });
       if (!ref) {

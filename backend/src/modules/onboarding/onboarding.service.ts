@@ -63,6 +63,7 @@ export class OnboardingService {
       where: { id: companyId },
       data: { onboarding_status: status as unknown as Prisma.InputJsonValue },
     });
+    this.metaClient.invalidateSendCache(companyId);
     return status;
   }
 

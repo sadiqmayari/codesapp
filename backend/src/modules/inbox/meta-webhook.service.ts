@@ -138,7 +138,12 @@ interface MetaStatusUpdate {
     message?: string;
     error_data?: { details?: string };
   }>;
+  /** Ours: how many times this status was re-queued waiting for its row. */
+  _retry?: number;
 }
+
+/** Re-queue delays for a status whose message row isn't written yet. */
+const STATUS_RETRY_DELAYS_MS = [1500, 4000, 10000];
 
 /**
  * Best-effort human label for an inbound WhatsApp `interactive` reply of any
@@ -183,7 +188,10 @@ export class MetaWebhookService implements OnModuleInit {
     // 120s lease: an inbound with media triggers a Graph download; a serialized
     // chat's later messages wait on this one, so the lease must outlast it.
     this.jobQueue.registerWorker('message', (p) => this.handle(p), 5, 120);
-    this.logger.log('Registered message worker (concurrency=5, lease=120s)');
+    // Receipts-only webhooks (sent/delivered/read/failed) get their own lane so
+    // a tick never waits behind an inbound media download for the same chat.
+    this.jobQueue.registerWorker('message-status', (p) => this.handle(p), 5, 60);
+    this.logger.log('Registered message + message-status workers (concurrency=5)');
   }
 
   /**
@@ -351,6 +359,18 @@ export class MetaWebhookService implements OnModuleInit {
           );
           continue;
         }
+        // The keyed route verified the signature with THIS tenant's own app
+        // secret, which the tenant supplies. A payload naming another tenant's
+        // number must never reach that tenant (fake chats, bots/AI replying,
+        // statuses flipped). Only the platform route (env secret) may resolve
+        // any number.
+        const keyCompanyId = wrapper.keyCompanyId ?? null;
+        if (keyCompanyId != null && resolved.companyId !== keyCompanyId) {
+          this.logger.warn(
+            `meta-webhook: phone_number_id=${value.metadata.phone_number_id} belongs to company ${resolved.companyId}, webhook signed for ${keyCompanyId} — dropped`,
+          );
+          continue;
+        }
 
         for (const msg of value.messages ?? []) {
           await this.handleInbound(
@@ -361,7 +381,10 @@ export class MetaWebhookService implements OnModuleInit {
           );
         }
         for (const st of value.statuses ?? []) {
-          await this.handleStatus(resolved.companyId, st);
+          await this.handleStatus(resolved.companyId, st, {
+            phoneNumberId: value.metadata.phone_number_id,
+            keyCompanyId,
+          });
         }
       }
     }
@@ -643,6 +666,7 @@ export class MetaWebhookService implements OnModuleInit {
           mediaInfo.id,
           STORAGE_ROOT,
           maxBytes,
+          whatsappNumberId,
         );
         // Store the WEB path (served by the /storage static mount), not the
         // absolute filesystem path — the browser must be able to load it.
@@ -869,20 +893,47 @@ export class MetaWebhookService implements OnModuleInit {
   private async handleStatus(
     companyId: number,
     st: MetaStatusUpdate,
+    origin?: { phoneNumberId: string; keyCompanyId: number | null },
   ): Promise<void> {
-    let message = await this.prisma.message.findFirst({
+    const message = await this.prisma.message.findFirst({
       where: { meta_message_id: st.id, company_id: companyId },
     });
     if (!message) {
-      // sendMessage persists the row only AFTER Meta's send response, so a
-      // very fast `sent`/`delivered` callback can beat the INSERT. Re-check
-      // once after a short pause instead of dropping the status for good.
-      await new Promise((r) => setTimeout(r, 1500));
-      message = await this.prisma.message.findFirst({
-        where: { meta_message_id: st.id, company_id: companyId },
-      });
+      // The row may not be written yet: a send persists its wamid only after
+      // Meta answers (and a media send only after the worker's upload), so a
+      // fast callback can beat it. Re-queue with a delay instead of sleeping
+      // inside a worker slot (that held one of 5 slots for every status of a
+      // message sent outside the app). Gives up after 3 tries.
+      const n = st._retry ?? 0;
+      if (origin && n < STATUS_RETRY_DELAYS_MS.length) {
+        await this.jobQueue
+          .enqueue(
+            'message-status',
+            {
+              rawPayload: {
+                object: 'whatsapp_business_account',
+                entry: [
+                  {
+                    changes: [
+                      {
+                        field: 'messages',
+                        value: {
+                          metadata: { phone_number_id: origin.phoneNumberId },
+                          statuses: [{ ...st, _retry: n + 1 }],
+                        },
+                      },
+                    ],
+                  },
+                ],
+              },
+              keyCompanyId: origin.keyCompanyId,
+            },
+            { delayMs: STATUS_RETRY_DELAYS_MS[n], maxAttempts: 1 },
+          )
+          .catch(() => undefined);
+      }
+      return;
     }
-    if (!message) return;
 
     const prevStatus = message.status;
     // Monotonic status ladder. WhatsApp callbacks are at-least-once and not
