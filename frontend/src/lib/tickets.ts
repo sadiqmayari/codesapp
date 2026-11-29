@@ -355,6 +355,17 @@ export interface ReplacementRow {
   status: string;
   city: string | null;
   createdAt: string;
+  /** Parcel reference, e.g. "#1042-R1". */
+  reference?: string | null;
+  bookedAt?: string | null;
+  deliveredAt?: string | null;
+  /** Set when the parcel (or the collected item) came back to the warehouse. */
+  receivedAt?: string | null;
+  /** From the booking event; null for parcels booked before Nov-2026. */
+  kind?: 'exchange' | 'resend' | null;
+  codAmount?: number | null;
+  contents?: string | null;
+  collect?: string | null;
 }
 
 export interface ReplacementLineItem {

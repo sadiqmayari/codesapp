@@ -326,9 +326,35 @@ export class ReplacementShipmentService {
         courier_tracking_number: true,
         status: true,
         destination_city: true,
+        shopify_order_name: true,
+        booked_at: true,
+        delivered_at: true,
+        received_at: true,
         created_at: true,
       },
     });
+    // Kind / COD / items live on the "replacement_booked" timeline event
+    // (matched by CN): "Replacement booked · Trax · CN … · COD 0 · to City · items: …".
+    const events = rows.length
+      ? await this.prisma.ticketEvent.findMany({
+          where: { company_id: companyId, ticket_id: ticketId, kind: 'replacement_booked' },
+          select: { body: true },
+        })
+      : [];
+    const detailFor = (cn: string | null) => {
+      const ev = cn ? events.find((e) => e.body?.includes(`CN ${cn}`)) : undefined;
+      const body = ev?.body ?? '';
+      if (!body) return { kind: null as 'exchange' | 'resend' | null, codAmount: null as number | null, contents: null as string | null, collect: null as string | null };
+      const cod = body.match(/COD (\d+)/);
+      const items = body.match(/items: (.+?)(?: · collect: |$)/);
+      const collect = body.match(/collect: (.+)$/);
+      return {
+        kind: (/^Re-ship/i.test(body) ? 'resend' : 'exchange') as 'exchange' | 'resend',
+        codAmount: cod ? Number(cod[1]) : null,
+        contents: items ? items[1].trim() : null,
+        collect: collect ? collect[1].trim() : null,
+      };
+    };
     return rows.map((r) => ({
       id: r.id,
       courierType: r.courier_type,
@@ -339,7 +365,12 @@ export class ReplacementShipmentService {
         : null,
       status: r.status,
       city: r.destination_city,
+      reference: r.shopify_order_name,
+      bookedAt: r.booked_at,
+      deliveredAt: r.delivered_at,
+      receivedAt: r.received_at,
       createdAt: r.created_at,
+      ...detailFor(r.courier_tracking_number),
     }));
   }
 
@@ -581,7 +612,9 @@ export class ReplacementShipmentService {
           body:
             `${isExchange ? 'Replacement' : 'Re-ship (missing item)'} booked · ` +
             `${COURIER_DISPLAY_NAME[dto.courierType]} · ` +
-            `CN ${trackingNumber} · COD ${codAmount} · to ${dto.city}`,
+            `CN ${trackingNumber} · COD ${codAmount} · to ${dto.city}` +
+            (dto.contents ? ` · items: ${dto.contents.slice(0, 300)}` : '') +
+            (isExchange && dto.returnItemDescription?.trim() ? ` · collect: ${dto.returnItemDescription.trim().slice(0, 300)}` : ''),
         },
       })
       .catch((e) =>

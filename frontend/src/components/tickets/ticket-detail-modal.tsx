@@ -6,12 +6,9 @@ import {
   MessageSquare,
   Truck,
   Package,
-  Printer,
   Clock,
-  Plus,
   Bot,
   ExternalLink,
-  PackageCheck,
   RotateCcw,
   Undo2,
   Pencil,
@@ -24,7 +21,7 @@ import { useAuth } from '@/context/auth-context';
 import { useSocket } from '@/context/socket-context';
 import { fmtDate, fmtDateTime, cn } from '@/lib/utils';
 import { ApiError, apiFetch } from '@/lib/api';
-import { generateLabels, sendShipperAdvice } from '@/lib/couriers';
+import { sendShipperAdvice } from '@/lib/couriers';
 import type { TeamMember } from '@/lib/crm-types';
 import {
   getContactOrders,
@@ -35,6 +32,7 @@ import {
   type ContactOrder,
 } from '@/lib/contact-orders';
 import { ReplacementShipmentModal } from '@/components/tickets/replacement-shipment-modal';
+import { TicketParcels } from '@/components/tickets/ticket-parcels';
 import {
   addTicketNote,
   durationLabel,
@@ -141,7 +139,7 @@ export function TicketDetailModal({
   const [saving, setSaving] = useState(false);
   const [ctx, setCtx] = useState<ReplacementContext | null>(null);
   const [rsOpen, setRsOpen] = useState(false);
-  const [labelBusy, setLabelBusy] = useState<number | null>(null);
+  const [rsKind, setRsKind] = useState<'exchange' | 'resend' | undefined>(undefined);
   const [order, setOrder] = useState<ContactOrder | null>(null);
   const [orderList, setOrderList] = useState<ContactOrder[]>([]);
   const [ordersLoaded, setOrdersLoaded] = useState(false);
@@ -286,20 +284,6 @@ export function TicketDetailModal({
       toast.error(e instanceof ApiError ? e.userMessage : 'Failed to add note');
     } finally {
       setSaving(false);
-    }
-  };
-
-  const downloadLabel = async (shipmentId: number) => {
-    setLabelBusy(shipmentId);
-    try {
-      const res = await generateLabels([shipmentId]);
-      const url = res.labels[0]?.url;
-      if (url) window.open(url, '_blank');
-      else toast.error('Label not ready yet — try again in a moment.');
-    } catch (e) {
-      toast.error(e instanceof ApiError ? e.userMessage : 'Could not fetch label');
-    } finally {
-      setLabelBusy(null);
     }
   };
 
@@ -649,60 +633,14 @@ export function TicketDetailModal({
               </div>
 
               {/* Replacement / re-ship parcels */}
-              {ctx && (ctx.replacements.length > 0 || ctx.couriers.length > 0) && (
-                <div className="rounded-xl border border-line p-3.5">
-                  <div className="mb-2 flex items-center justify-between">
-                    <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted">
-                      <PackageCheck size={13} /> Replacement / re-ship parcels
-                    </div>
-                    {ctx.couriers.length > 0 && (
-                      <button onClick={() => setRsOpen(true)} className="inline-flex items-center gap-1 text-xs font-semibold text-brand-700 hover:underline">
-                        <Plus size={13} /> New
-                      </button>
-                    )}
-                  </div>
-                  {ctx.replacements.length === 0 ? (
-                    <p className="text-xs text-muted">
-                      None yet. Use <b>Replacement</b> for a wrong / damaged item (deliver new + collect old) or{' '}
-                      <b>Re-ship</b> for a missing item.
-                    </p>
-                  ) : (
-                    <div className="space-y-2">
-                      {ctx.replacements.map((r) => (
-                        <div key={r.id} className="flex items-center gap-2 rounded-md border border-line bg-sunken/60 px-2.5 py-2 text-sm">
-                          <Package size={14} className="shrink-0 text-muted" />
-                          <div className="min-w-0 flex-1">
-                            <div className="font-medium capitalize text-ink">
-                              {r.courierLabel}
-                              <span className="ml-1 text-xs font-normal text-muted">· {r.status}</span>
-                            </div>
-                            {r.trackingNumber && (
-                              <div className="truncate text-xs text-muted">
-                                {r.trackingUrl ? (
-                                  <a href={r.trackingUrl} target="_blank" rel="noopener noreferrer" className="text-brand-700 hover:underline">
-                                    {r.trackingNumber}
-                                  </a>
-                                ) : (
-                                  r.trackingNumber
-                                )}
-                              </div>
-                            )}
-                          </div>
-                          <button
-                            onClick={() => downloadLabel(r.id)}
-                            disabled={labelBusy === r.id}
-                            className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-muted hover:text-ink disabled:opacity-50"
-                            title="Download shipping label"
-                          >
-                            <Printer size={13} />
-                            {labelBusy === r.id ? '…' : 'Label'}
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
+              <TicketParcels
+                ticketType={ticket.type}
+                ctx={ctx}
+                onNew={(k) => {
+                  setRsKind(k);
+                  setRsOpen(true);
+                }}
+              />
 
               {/* Outcome */}
               <div>
@@ -901,6 +839,7 @@ export function TicketDetailModal({
         <ReplacementShipmentModal
           ticketId={id}
           context={ctx}
+          initialKind={rsKind}
           onClose={() => setRsOpen(false)}
           onBooked={() => {
             load();

@@ -4,6 +4,9 @@
 
 ---
 
+## 2026-11-29 — Ticket parcels card upgrade
+- Ticket cockpit "Parcels for this ticket": two choice cards (Re-ship / Replacement, Suggested by ticket type) open the form in that mode; booked parcels show courier logo, kind, status, progress incl. "Old item back", tracking copy, reference, sent/collect/COD, Label/Track/Full tracking; explains when no courier is connected. No migration.
+
 ## 2026-11-29 — Ticket forms redesign
 - New ticket form (type cards + keys 1–8, order cards, open-ticket warning, chat photos, SLA priority, notify switch + message preview), Missing-item re-ship form (tick what was missing), Replacement swap form (Send new / Collect old lanes, photo, Trax rule up front), courier cards with Suggested + coverage, price-difference COD, parcel summary + customer message preview. Backend: `notifyCustomer` + `attachMessageIds` on ticket create, `suggested` courier + line-item photos in the replacement context. No migration.
 

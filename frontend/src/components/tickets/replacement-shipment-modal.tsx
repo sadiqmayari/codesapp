@@ -74,7 +74,7 @@ const totalQty = (items: Line[]) => items.reduce((s, i) => s + i.quantity, 0);
 const valueOf = (items: Line[]) => items.reduce((s, i) => s + (i.price ?? 0) * i.quantity, 0);
 
 /** Inline pictures for the two kinds. */
-function MissingPic() {
+export function MissingPic() {
   return (
     <svg viewBox="0 0 48 48" className="h-11 w-11 shrink-0" aria-hidden>
       <rect x="6" y="14" width="36" height="26" rx="4" fill="#d6b48c" />
@@ -84,7 +84,7 @@ function MissingPic() {
     </svg>
   );
 }
-function SwapPic() {
+export function SwapPic() {
   return (
     <svg viewBox="0 0 48 48" className="h-11 w-11 shrink-0" aria-hidden>
       <rect x="3" y="18" width="18" height="16" rx="3" fill="#12B76A" />
@@ -106,11 +106,14 @@ export function ReplacementShipmentModal({
   context,
   onClose,
   onBooked,
+  initialKind,
 }: {
   ticketId: number;
   context: ReplacementContext;
   onClose: () => void;
   onBooked: (r: BookedReplacement) => void;
+  /** Open in this mode (the cockpit's two choice cards); default from the ticket type. */
+  initialKind?: Kind;
 }) {
   const toast = useToast();
   const { prefill, couriers, orderLineItems } = context;
@@ -123,7 +126,7 @@ export function ReplacementShipmentModal({
     couriers[0]?.courierType ??
     '';
 
-  const [kind, setKind] = useState<Kind>(() => defaultKind(context.ticket.type));
+  const [kind, setKind] = useState<Kind>(() => initialKind ?? defaultKind(context.ticket.type));
   const [courierType, setCourierType] = useState(defaultCourier);
   // Missing mode: which order lines were missing (+ qty). One-line order → pre-ticked.
   const [missing, setMissing] = useState<Record<string, number>>(() =>
