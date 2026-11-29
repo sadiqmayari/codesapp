@@ -1,12 +1,13 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Bot, PauseCircle, Moon, UserRound, Ban, Headphones } from 'lucide-react';
 import { useSocket } from '@/context/socket-context';
 import { useToast } from '@/components/toast';
 import { ConfirmDialog } from '@/components/ui/modal';
 import { getChatAiState, resumeAi, type ChatAiStateResult } from '@/lib/ai-agent';
-import { cn } from '@/lib/utils';
+import { cn, fmtTime } from '@/lib/utils';
 
 const META: Record<
   ChatAiStateResult['state'],
@@ -56,7 +57,7 @@ export function AiStateBadge({ conversationId, iconOnly }: { conversationId: num
   const m = META[st.state];
   if (!m) return null;
   const Icon = m.icon;
-  const until = st.until ? new Date(st.until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : null;
+  const until = st.until ? fmtTime(st.until) : null;
 
   return (
     <>
@@ -84,6 +85,11 @@ export function AiStateBadge({ conversationId, iconOnly }: { conversationId: num
       >
         <Icon size={12} /> {!iconOnly && <span className="hidden sm:inline">{m.label}</span>}
       </span>
+      {/* Portalled: the badge sits inside the header's contact button, and a
+          dialog rendered in place had every click (Cancel, Resume, backdrop)
+          bubble up and toggle the contact panel. */}
+      {confirm && typeof document !== 'undefined' && createPortal(
+      <div onClick={(e) => e.stopPropagation()}>
       <ConfirmDialog
         open={confirm}
         title="Give this chat back to the AI?"
@@ -101,6 +107,9 @@ export function AiStateBadge({ conversationId, iconOnly }: { conversationId: num
         }}
         onCancel={() => setConfirm(false)}
       />
+      </div>,
+      document.body,
+      )}
     </>
   );
 }

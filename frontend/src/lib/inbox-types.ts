@@ -154,6 +154,8 @@ export interface Message {
 export interface ConversationNote {
   id: number;
   user_id: number;
+  /** Author's name (sent by the API for every viewer). */
+  user_name?: string | null;
   body: string;
   created_at: string;
 }

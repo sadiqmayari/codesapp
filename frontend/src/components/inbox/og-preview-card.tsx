@@ -70,6 +70,8 @@ export default function OgPreviewCard({ url }: { url: string }) {
         <img
           src={state.image}
           alt=""
+          // A third-party image: don't tell that site which chat we're on.
+          referrerPolicy="no-referrer"
           loading="lazy"
           className="h-24 w-24 flex-shrink-0 rounded-md object-cover"
         />

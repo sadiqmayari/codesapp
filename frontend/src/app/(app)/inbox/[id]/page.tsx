@@ -1,5 +1,6 @@
 'use client';
 
+import { createPortal } from 'react-dom';
 import {
   memo,
   useCallback,
@@ -85,6 +86,7 @@ import {
   fmtTime,
   mediaUrl,
   windowCountdown,
+  fmtDateTime,
 } from '@/lib/utils';
 import type {
   ConversationDetail,
@@ -2083,7 +2085,18 @@ export default function ThreadPage() {
             />
           </>
         }
-        onBack={() => router.push(`/inbox${typeof window !== 'undefined' ? window.location.search : ''}`)}
+        onBack={() => {
+          // Came here from the list: go BACK (pushing a new entry made the
+          // Android back button bounce list → chat → list).
+          let fromList = false;
+          try {
+            fromList = sessionStorage.getItem('ca_inbox_prev_path') === '/inbox';
+          } catch {
+            /* storage blocked */
+          }
+          if (fromList) router.back();
+          else router.push(`/inbox${typeof window !== 'undefined' ? window.location.search : ''}`);
+        }}
         onTogglePanel={() => setPanelOpen((o) => !o)}
         onAssign={(uid) => void assignTo(uid)}
         onSetStatus={(st) => void setStatus(st)}
@@ -2216,6 +2229,9 @@ export default function ThreadPage() {
           onScroll={onScroll}
           className="chat-wallpaper h-full overflow-y-auto px-3 sm:px-6 lg:px-10 py-3"
           aria-label="Messages"
+          role="log"
+          aria-live="polite"
+          aria-relevant="additions"
         >
           {!loading && nextCursor != null && (
             <div className="flex justify-center py-1">
@@ -3094,6 +3110,31 @@ function senderLabelOf(m: Message, meId: number | undefined): string | null {
   return 'Automation (bot or AI)';
 }
 
+/** A video that can't load shows a clear tile with a download link (was a black box). */
+function VideoWithFallback({ url }: { url: string }) {
+  const [broken, setBroken] = useState(false);
+  if (broken) {
+    return (
+      <div className="flex min-h-[6rem] flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-line bg-sunken px-4 py-3 text-xs text-muted">
+        <span>This video can&apos;t be played here.</span>
+        <a href={url} target="_blank" rel="noopener noreferrer" className="font-medium text-brand-700 hover:underline">
+          Download it
+        </a>
+      </div>
+    );
+  }
+  return (
+    <video
+      src={url}
+      controls
+      preload="metadata"
+      playsInline
+      onError={() => setBroken(true)}
+      className="min-h-[10rem] max-w-full rounded-lg bg-black/90"
+    />
+  );
+}
+
 /** Inbound file whose first download failed: fetch it again from WhatsApp. */
 function RedownloadTile({ messageId }: { messageId: number }) {
   const toast = useToast();
@@ -3497,13 +3538,7 @@ function BubbleImpl({
               </>
             )}
             {m.message_type === 'video' && (
-              <video
-                src={url}
-                controls
-                preload="none"
-                playsInline
-                className="min-h-[10rem] max-w-full rounded-lg bg-black/90"
-              />
+              <VideoWithFallback url={url} />
             )}
             {m.message_type === 'audio' && (
               <>
@@ -3712,6 +3747,16 @@ function BubbleImpl({
         )}
       </div>
       {!out && actionBar}
+      {/* Portalled + click-isolated: rendered inside the bubble, a swipe or
+          long-press in this dialog moved the bubble / opened its menu. */}
+      {infoOpen && typeof document !== 'undefined' && createPortal(
+      <div
+        onClick={(e) => e.stopPropagation()}
+        onTouchStart={(e) => e.stopPropagation()}
+        onTouchMove={(e) => e.stopPropagation()}
+        onTouchEnd={(e) => e.stopPropagation()}
+        onContextMenu={(e) => e.stopPropagation()}
+      >
       <Modal open={infoOpen} onClose={() => setInfoOpen(false)} title="Message info">
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
           <dt className="text-muted">From</dt>
@@ -3721,7 +3766,7 @@ function BubbleImpl({
           <dt className="text-muted">Type</dt>
           <dd className="capitalize text-ink">{m.message_type}</dd>
           <dt className="text-muted">{out ? 'Sent' : 'Received'}</dt>
-          <dd className="text-ink">{new Date(m.timestamp || m.created_at).toLocaleString()}</dd>
+          <dd className="text-ink">{fmtDateTime(m.timestamp || m.created_at)}</dd>
           {out && (
             <>
               <dt className="text-muted">Status</dt>
@@ -3731,7 +3776,7 @@ function BubbleImpl({
           {!out && m.read_at && (
             <>
               <dt className="text-muted">Read by team</dt>
-              <dd className="text-ink">{new Date(m.read_at).toLocaleString()}</dd>
+              <dd className="text-ink">{fmtDateTime(m.read_at)}</dd>
             </>
           )}
           {failReason && (
@@ -3748,6 +3793,9 @@ function BubbleImpl({
           ))}
         </dl>
       </Modal>
+      </div>,
+      document.body,
+      )}
     </div>
   );
 }

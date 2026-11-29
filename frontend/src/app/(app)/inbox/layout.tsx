@@ -172,6 +172,20 @@ export default function InboxLayout({
   const router = useRouter();
   const params = useParams();
   const activeId = params?.id ? Number(params.id) : null;
+  // Remember where the agent was before the current view, so the mobile
+  // thread's Back can use history.back() when they came from the list.
+  const prevViewRef = useRef<string | null>(null);
+  useEffect(() => {
+    const here = activeId == null ? '/inbox' : `/inbox/${activeId}`;
+    try {
+      if (prevViewRef.current && prevViewRef.current !== here) {
+        sessionStorage.setItem('ca_inbox_prev_path', prevViewRef.current);
+      }
+    } catch {
+      /* storage blocked */
+    }
+    prevViewRef.current = here;
+  }, [activeId]);
   const { user } = useAuth();
   const { on, reconnectSeq } = useSocket();
   const toast = useToast();
@@ -1729,6 +1743,7 @@ const ConversationRowItem = memo(function ConversationRowItem({
   const dxRef = useRef(0);
   const touch = useRef<{ x: number; y: number; axis: 'x' | 'y' | null; timer: ReturnType<typeof setTimeout> | null } | null>(null);
   const suppressClick = useRef(false);
+  const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const setOffset = (v: number) => {
     dxRef.current = v;
     setDx(v);
@@ -1862,7 +1877,15 @@ const ConversationRowItem = memo(function ConversationRowItem({
             }
             onOpen(r.id);
           }}
-          onMouseEnter={() => prefetchThread(r.id)}
+          // Prefetch only when the pointer RESTS on a row (~150 ms) — sweeping
+          // down the list fired two requests per row passed over.
+          onMouseEnter={() => {
+            if (hoverTimer.current) clearTimeout(hoverTimer.current);
+            hoverTimer.current = setTimeout(() => prefetchThread(r.id), 150);
+          }}
+          onMouseLeave={() => {
+            if (hoverTimer.current) clearTimeout(hoverTimer.current);
+          }}
           onPointerDown={() => prefetchThread(r.id)}
           onTouchStart={onTouchStart}
           onTouchMove={onTouchMove}

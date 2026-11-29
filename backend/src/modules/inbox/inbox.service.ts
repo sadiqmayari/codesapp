@@ -697,11 +697,6 @@ export class InboxService implements OnModuleInit {
       contact: { select: { id: true, name: true, phone: true, email: true, avatar_url: true } },
       assigned_user: { select: { id: true, name: true, email: true } },
       labels: { select: { label: true } },
-      messages: {
-        select: { id: true, message_type: true, direction: true, status: true },
-        orderBy: { timestamp: 'desc' as const },
-        take: 1,
-      },
     };
 
     const [restTotal, pinnedMatchTotal, restRows, pinnedRows] = await Promise.all([
@@ -736,8 +731,45 @@ export class InboxService implements OnModuleInit {
       (a, b) => (pinAt.get(b.id)?.getTime() ?? 0) - (pinAt.get(a.id)?.getTime() ?? 0),
     );
 
-    const mapRow = ({ messages, ...r }: (typeof restRows)[number]) => {
-      const lm = messages[0];
+    // Latest message per listed chat in ONE indexed query. A nested
+    // `messages: { take: 1 }` include made Prisma read EVERY message of all
+    // listed chats and trim in memory (thousands of rows per list call).
+    const lastById = new Map<
+      number,
+      { id: number; message_type: string; direction: string; status: string }
+    >();
+    const listedIds = [...restRows, ...pinnedRows].map((r) => r.id);
+    if (listedIds.length) {
+      try {
+        const last = await this.prisma.$queryRaw<
+          { conversation_id: number; id: number; message_type: string; direction: string; status: string }[]
+        >`
+          SELECT m.conversation_id, m.id, m.message_type, m.direction, m.status
+          FROM messages m
+          JOIN (
+            SELECT c.id AS cid,
+              (SELECT m2.id FROM messages m2
+                WHERE m2.conversation_id = c.id
+                ORDER BY m2.timestamp DESC, m2.id DESC
+                LIMIT 1) AS mid
+            FROM conversations c
+            WHERE c.company_id = ${companyId} AND c.id IN (${Prisma.join(listedIds)})
+          ) x ON m.id = x.mid`;
+        for (const r of last) {
+          lastById.set(Number(r.conversation_id), {
+            id: Number(r.id),
+            message_type: r.message_type,
+            direction: r.direction,
+            status: r.status,
+          });
+        }
+      } catch (e) {
+        this.logger.warn(`last-message lookup failed: ${(e as Error).message}`);
+      }
+    }
+
+    const mapRow = (r: (typeof restRows)[number]) => {
+      const lm = lastById.get(r.id);
       return {
         ...r,
         pinned_at: pinAt.get(r.id) ?? null,
@@ -1695,11 +1727,22 @@ export class InboxService implements OnModuleInit {
 
   async listNotes(companyId: number, id: number) {
     await this.requireConversation(companyId, id);
-    return this.prisma.conversationNote.findMany({
+    const notes = await this.prisma.conversationNote.findMany({
       where: { company_id: companyId, conversation_id: id },
       orderBy: { created_at: 'desc' },
       take: 100,
     });
+    // Author names for everyone (agents can't load the team list, so they
+    // saw "Teammate" on every note).
+    const ids = [...new Set(notes.map((n) => n.user_id))];
+    const users = ids.length
+      ? await this.prisma.user.findMany({
+          where: { company_id: companyId, id: { in: ids } },
+          select: { id: true, name: true },
+        })
+      : [];
+    const names = new Map(users.map((u) => [u.id, u.name]));
+    return notes.map((n) => ({ ...n, user_name: names.get(n.user_id) ?? null }));
   }
 
   async listMessages(

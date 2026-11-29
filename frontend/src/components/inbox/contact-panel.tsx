@@ -1141,8 +1141,8 @@ function NotesTab({
   const [editId, setEditId] = useState<number | null>(null);
   const [editBody, setEditBody] = useState('');
   const [deleteId, setDeleteId] = useState<number | null>(null);
-  const author = (uid: number) =>
-    uid === meId ? 'You' : members.find((m) => m.id === uid)?.name ?? 'Teammate';
+  const author = (uid: number, name?: string | null) =>
+    uid === meId ? 'You' : name || members.find((m) => m.id === uid)?.name || 'Teammate';
 
   const add = async () => {
     if (!body.trim()) return;
@@ -1255,7 +1255,7 @@ function NotesTab({
                   <p className="whitespace-pre-wrap text-sm text-ink">{n.body}</p>
                   <div className="mt-1 flex items-center gap-2 text-xs text-amber-800/80">
                     <span>
-                      {author(n.user_id)} · {fmtDateTime(n.created_at)}
+                      {author(n.user_id, n.user_name)} · {fmtDateTime(n.created_at)}
                     </span>
                     {mine && (
                       <span className="ml-auto flex gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover/note:opacity-100">
