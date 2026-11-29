@@ -415,7 +415,7 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
         score,
         reasons,
         stage: score >= c.minScore ? 'enriched' : 'skipped',
-        error: score >= c.minScore ? null : reasons[0] ?? 'Low fit',
+        error: score >= c.minScore ? null : score === 0 ? reasons[0] ?? 'Not a fit' : `Low fit (${score}/5)`,
         checked_at: new Date(),
       },
     });
