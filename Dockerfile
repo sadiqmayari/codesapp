@@ -23,8 +23,10 @@ COPY frontend frontend
 # Cap the V8 heap during the build. The VPS is shared with other stacks (n8n,
 # tradefleet) and has limited free RAM; an uncapped nest/next build can balloon
 # to several GB, starving the running containers and thrashing the box into an
-# OOM stall. 2 GB is ample for these builds and keeps peak memory bounded.
-RUN export NODE_OPTIONS="--max-old-space-size=2048" \
+# OOM stall. The backend type-check alone needs ~1.95 GB now (2026-11-29 it
+# crossed the old 2 GB cap and the build died), so 3 GB: still bounded, and the
+# box had ~4.4 GB available with every container running.
+RUN export NODE_OPTIONS="--max-old-space-size=3072" \
  && cd /app/backend  && npm run build:local \
  && cd /app/frontend && npx next build \
  && cd /app/backend  && npm run sync:web \
