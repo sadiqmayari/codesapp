@@ -122,6 +122,7 @@ export function InvoicePrintView({
   const downloadPdf = useCallback(async () => {
     if (!sheetRef.current || !data) return;
     setDownloading(true);
+    let host: HTMLDivElement | null = null;
     try {
       // ESM/CJS interop — the module's default export is the factory.
       const mod = await import('html2pdf.js');
@@ -132,6 +133,20 @@ export function InvoicePrintView({
 
       const filename = `${(data.invoice_number ?? `invoice-${data.id}`)
         .replace(/[^a-z0-9._-]/gi, '-')}.pdf`;
+
+      // Render from a DETACHED copy pinned to the page's top-left. html2canvas
+      // re-lays out the whole document at `windowWidth`; inside a shell with a
+      // sidebar + sticky topbar (super-admin) the sheet landed outside the
+      // captured box and the PDF came out as one blank page.
+      const width = sheetRef.current.offsetWidth || 794;
+      host = document.createElement('div');
+      host.setAttribute('aria-hidden', 'true');
+      host.style.cssText = `position:absolute;left:0;top:0;width:${width}px;background:#ffffff;z-index:-1;pointer-events:none;`;
+      const copy = sheetRef.current.cloneNode(true) as HTMLElement;
+      copy.style.margin = '0';
+      copy.style.boxShadow = 'none';
+      host.appendChild(copy);
+      document.body.appendChild(host);
 
       await html2pdf()
         .set({
@@ -145,7 +160,9 @@ export function InvoicePrintView({
             logging: false,
             // Render at the sheet's natural width so the PDF mirrors the
             // on-screen layout regardless of the viewer's window size.
-            windowWidth: sheetRef.current.scrollWidth,
+            windowWidth: width,
+            scrollX: 0,
+            scrollY: 0,
           },
           jsPDF: {
             unit: 'mm',
@@ -155,7 +172,7 @@ export function InvoicePrintView({
           },
           pagebreak: { mode: ['css', 'legacy'] },
         })
-        .from(sheetRef.current)
+        .from(copy)
         .save();
     } catch (e) {
       // Surfaces if html2canvas hits an OOM on a giant invoice, etc.
@@ -163,6 +180,7 @@ export function InvoicePrintView({
       console.error('[invoice-pdf] download failed:', e);
       setError('Could not generate PDF — please try again.');
     } finally {
+      host?.remove();
       setDownloading(false);
     }
   }, [data]);
