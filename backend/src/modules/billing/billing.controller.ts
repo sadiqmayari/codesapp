@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   ParseIntPipe,
@@ -35,6 +36,13 @@ export class BillingController {
     @Body() dto: RequestPlanChangeDto,
   ) {
     return this.billing.requestPlanChange(user.companyId, user.userId, dto);
+  }
+
+  @Delete('plan-request')
+  @UseGuards(RolesGuard)
+  @Roles('owner', 'admin')
+  cancelPlanRequest(@CurrentUser() user: { companyId: number }) {
+    return this.billing.cancelPlanRequest(user.companyId);
   }
 
   @Get('invoices')

@@ -15,6 +15,8 @@ import {
   ShoppingBag,
   Plus,
   Minus,
+  Pause,
+  Play,
 } from 'lucide-react';
 
 // A self-built carousel (no carousel lib) showcasing hand-built Tailwind
@@ -337,37 +339,47 @@ const SLIDES: Slide[] = [
 
 export default function FeatureSlider() {
   const [idx, setIdx] = useState(0);
-  const [paused, setPaused] = useState(false);
+  // Hover/focus pause + an explicit Pause button (WCAG 2.2.2). Auto-play never
+  // starts for people who ask the OS for less motion.
+  const [hoverPaused, setHoverPaused] = useState(false);
+  const [userPaused, setUserPaused] = useState(false);
+  const [reduceMotion, setReduceMotion] = useState(false);
   const count = SLIDES.length;
+
+  useEffect(() => {
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const on = () => setReduceMotion(mq.matches);
+    on();
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
 
   const go = useCallback((next: number) => setIdx(((next % count) + count) % count), [count]);
   const prev = useCallback(() => go(idx - 1), [go, idx]);
   const next = useCallback(() => go(idx + 1), [go, idx]);
 
-  // auto-advance (paused on hover/focus)
-  const pausedRef = useRef(paused);
-  pausedRef.current = paused;
+  const stopped = hoverPaused || userPaused || reduceMotion;
+  const stoppedRef = useRef(stopped);
+  stoppedRef.current = stopped;
   useEffect(() => {
     const t = setInterval(() => {
-      if (!pausedRef.current) setIdx((i) => (i + 1) % count);
-    }, 4500);
+      if (!stoppedRef.current) setIdx((i) => (i + 1) % count);
+    }, 5000);
     return () => clearInterval(t);
   }, [count]);
 
-  // keyboard support for the swipe region
   const touchX = useRef<number | null>(null);
 
   return (
     <div
       className="relative"
-      onMouseEnter={() => setPaused(true)}
-      onMouseLeave={() => setPaused(false)}
-      onFocus={() => setPaused(true)}
-      onBlur={() => setPaused(false)}
+      onMouseEnter={() => setHoverPaused(true)}
+      onMouseLeave={() => setHoverPaused(false)}
+      onFocus={() => setHoverPaused(true)}
+      onBlur={() => setHoverPaused(false)}
       role="group"
       aria-roledescription="carousel"
-      aria-label="Product feature screenshots"
-      tabIndex={0}
+      aria-label="Product screens"
       onKeyDown={(e) => {
         if (e.key === 'ArrowLeft') prev();
         if (e.key === 'ArrowRight') next();
@@ -381,58 +393,61 @@ export default function FeatureSlider() {
         touchX.current = null;
       }}
     >
-      {/* viewport */}
-      <div className="overflow-hidden">
+      <div className="overflow-hidden rounded-2xl">
         <div
-          className="flex transition-transform duration-500 ease-out"
+          className={`flex ${reduceMotion ? '' : 'transition-transform duration-500 ease-out'}`}
           style={{ transform: `translateX(-${idx * 100}%)` }}
         >
-          {SLIDES.map((s) => (
-            <div key={s.key} className="w-full shrink-0 px-1 sm:px-2">
+          {SLIDES.map((s, i) => (
+            <div
+              key={s.key}
+              className="w-full shrink-0 px-1 sm:px-2"
+              role="group"
+              aria-roledescription="slide"
+              aria-label={`${i + 1} of ${count}: ${s.label}`}
+              aria-hidden={i !== idx}
+              // Off-screen slides must not be read or tabbed into.
+              {...(i !== idx ? { inert: '' as unknown as boolean } : {})}
+            >
               {s.render()}
             </div>
           ))}
         </div>
       </div>
 
-      {/* caption */}
-      <div className="mx-auto mt-5 max-w-xl text-center">
-        <p className="text-sm font-semibold text-green-700">{SLIDES[idx].label}</p>
-        <p className="mt-1 text-sm text-gray-500">{SLIDES[idx].caption}</p>
+      <div className="mx-auto mt-5 max-w-xl text-center" aria-live={stopped ? 'polite' : 'off'}>
+        <p className="text-sm font-semibold text-green-400">{SLIDES[idx].label}</p>
+        <p className="mt-1 text-sm text-slate-300">{SLIDES[idx].caption}</p>
       </div>
 
-      {/* controls */}
-      <button
-        type="button"
-        onClick={prev}
-        aria-label="Previous"
-        className="absolute left-0 top-[40%] -translate-y-1/2 sm:-left-4 grid h-9 w-9 place-items-center rounded-full border border-gray-200 bg-white text-gray-600 shadow-md transition hover:bg-gray-50"
-      >
-        <ChevronLeft size={18} />
-      </button>
-      <button
-        type="button"
-        onClick={next}
-        aria-label="Next"
-        className="absolute right-0 top-[40%] -translate-y-1/2 sm:-right-4 grid h-9 w-9 place-items-center rounded-full border border-gray-200 bg-white text-gray-600 shadow-md transition hover:bg-gray-50"
-      >
-        <ChevronRight size={18} />
-      </button>
-
-      {/* dots */}
-      <div className="mt-5 flex items-center justify-center gap-2">
+      <div className="mt-4 flex items-center justify-center gap-1">
+        <button type="button" onClick={prev} aria-label="Previous screen"
+          className="grid h-11 w-11 place-items-center rounded-full text-slate-200 hover:bg-white/10">
+          <ChevronLeft size={20} aria-hidden />
+        </button>
         {SLIDES.map((s, i) => (
           <button
             key={s.key}
             type="button"
-            aria-label={`Go to ${s.label}`}
+            aria-label={`Show ${s.label}`}
             aria-current={i === idx}
             onClick={() => go(i)}
-            className={`h-2 rounded-full transition-all ${
-              i === idx ? 'w-6 bg-green-500' : 'w-2 bg-gray-300 hover:bg-gray-400'
-            }`}
-          />
+            className="grid h-11 w-8 place-items-center"
+          >
+            <span className={`block h-2 rounded-full transition-all ${i === idx ? 'w-6 bg-green-400' : 'w-2 bg-slate-500 hover:bg-slate-300'}`} />
+          </button>
         ))}
+        <button type="button" onClick={next} aria-label="Next screen"
+          className="grid h-11 w-11 place-items-center rounded-full text-slate-200 hover:bg-white/10">
+          <ChevronRight size={20} aria-hidden />
+        </button>
+        {!reduceMotion && (
+          <button type="button" onClick={() => setUserPaused((p) => !p)}
+            aria-label={userPaused ? 'Play slideshow' : 'Pause slideshow'}
+            className="ml-1 grid h-11 w-11 place-items-center rounded-full text-slate-200 hover:bg-white/10">
+            {userPaused ? <Play size={18} aria-hidden /> : <Pause size={18} aria-hidden />}
+          </button>
+        )}
       </div>
     </div>
   );

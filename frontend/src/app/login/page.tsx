@@ -7,7 +7,7 @@ import { z } from 'zod';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Eye, EyeOff, Lock } from 'lucide-react';
-import { WORK_HOURS_LOCKED, takeWorkLockNote } from '@/lib/api';
+import { WORK_HOURS_LOCKED, api, takeWorkLockNote } from '@/lib/api';
 import { useAuth } from '@/context/auth-context';
 import { CodesAppLogo } from '@/components/brand/codesapp-logo';
 
@@ -26,6 +26,16 @@ export default function LoginPage() {
   // "Lock app after shift end": why the session ended (set by lib/api).
   const [lockNote, setLockNote] = useState<string | null>(null);
   useEffect(() => setLockNote(takeWorkLockNote()), []);
+  // ?reset=1 (after a password reset) / ?verified=1 (after confirming email).
+  const [notice, setNotice] = useState<string | null>(null);
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    if (q.get('reset') === '1') setNotice('Password updated. Sign in with your new password.');
+    else if (q.get('verified') === '1') setNotice("Email confirmed. You can sign in once our team switches your workspace on — we'll email you.");
+  }, []);
+  // Unconfirmed email → offer a new link right here.
+  const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
+  const [resent, setResent] = useState(false);
 
   // Already signed in (silent refresh restored the session) → go straight in.
   useEffect(() => {
@@ -38,10 +48,11 @@ export default function LoginPage() {
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({ resolver: zodResolver(schema) });
 
-  const onSubmit = async (data: FormValues) => {
+  const onSubmit = async (form: FormValues) => {
     setError('');
+    setUnverifiedEmail(null);
     try {
-      await login(data.email, data.password);
+      await login(form.email, form.password);
       router.push('/dashboard');
     } catch (err) {
       // Backend returns 401 "Account not active. Contact support." only when
@@ -55,6 +66,13 @@ export default function LoginPage() {
       if (data?.code === WORK_HOURS_LOCKED) {
         takeWorkLockNote();
         setLockNote(msg ?? 'Outside your working hours.');
+      } else if (data?.code === 'EMAIL_NOT_VERIFIED') {
+        setUnverifiedEmail(form.email.trim().toLowerCase());
+        setError(msg ?? 'Confirm your email first.');
+      } else if (data?.code === 'AWAITING_APPROVAL') {
+        setError(msg ?? "Your workspace is waiting for approval. We'll email you when it's on.");
+      } else if (data?.code === 'RATE_LIMITED') {
+        setError(msg ?? 'Too many attempts. Please wait a few minutes.');
       } else if (msg && /not active/i.test(msg)) {
         setError(
           'Your account is pending admin approval. You will be able to sign in once an administrator activates it.',
@@ -75,6 +93,12 @@ export default function LoginPage() {
           <p className="text-gray-500 mt-1">Sign in to your account</p>
         </div>
 
+        {notice && (
+          <div role="status" className="mb-4 rounded-xl border border-green-200 bg-green-50 p-3 text-sm text-green-900">
+            {notice}
+          </div>
+        )}
+
         {lockNote && (
           <div role="status" className="mb-4 flex gap-3 rounded-xl border border-orange-200 bg-orange-50 p-3 text-sm text-orange-900">
             <Lock size={18} className="mt-0.5 shrink-0 text-orange-700" aria-hidden />
@@ -84,10 +108,11 @@ export default function LoginPage() {
 
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
+            <label htmlFor="l-email" className="block text-sm font-medium text-gray-700 mb-1">
               Email
             </label>
             <input
+              id="l-email"
               {...register('email')}
               type="email"
               autoComplete="email"
@@ -100,11 +125,12 @@ export default function LoginPage() {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">
+            <label htmlFor="l-pw" className="block text-sm font-medium text-gray-700 mb-1">
               Password
             </label>
             <div className="relative">
               <input
+                id="l-pw"
                 {...register('password')}
                 type={showPw ? 'text' : 'password'}
                 autoComplete="current-password"
@@ -135,7 +161,26 @@ export default function LoginPage() {
           </div>
 
           {error && (
-            <p className="text-red-500 text-sm text-center">{error}</p>
+            <div role="alert" className="text-red-600 text-sm text-center">
+              <p>{error}</p>
+              {unverifiedEmail && (
+                <button
+                  type="button"
+                  disabled={resent}
+                  onClick={async () => {
+                    try {
+                      await api.post('/auth/resend-verification', { email: unverifiedEmail });
+                    } catch {
+                      /* same answer either way */
+                    }
+                    setResent(true);
+                  }}
+                  className="mt-2 font-semibold text-green-700 underline disabled:no-underline disabled:text-gray-500"
+                >
+                  {resent ? 'New link sent — check your inbox' : 'Send a new confirmation link'}
+                </button>
+              )}
+            </div>
           )}
 
           <button
@@ -150,7 +195,11 @@ export default function LoginPage() {
         <p className="text-center text-sm text-gray-500 mt-6">
           No account?{' '}
           <Link href="/register" className="text-green-600 hover:underline">
-            Register
+            Create a workspace
+          </Link>
+          {' · '}
+          <Link href="/" className="text-green-600 hover:underline">
+            Home
           </Link>
         </p>
         <p className="text-center text-xs text-gray-400 mt-6">

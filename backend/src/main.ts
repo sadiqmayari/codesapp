@@ -130,6 +130,26 @@ async function bootstrap() {
   // it runs first in the Express stack. Page routes never reach Nest's
   // JSON 404; API/webhook/cron paths fall through to Nest untouched.
   const server = express();
+  server.disable('x-powered-by');
+
+  // Security headers on EVERY response (pages, API, media). Nothing set these
+  // before: the app could be framed by any site (clickjacking on login and
+  // billing) and sent no HSTS / referrer policy.
+  const isProd = process.env.NODE_ENV === 'production';
+  server.use((_req: any, res: any, next: any) => {
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'geolocation=(), payment=()');
+    // frame-ancestors only — a full CSP would need per-page script hashes.
+    if (!res.getHeader('Content-Security-Policy')) {
+      res.setHeader('Content-Security-Policy', "frame-ancestors 'self'");
+    }
+    if (isProd) {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+    next();
+  });
 
   // Serve downloaded WhatsApp media. Files are written by MediaService to
   // <cwd>/../storage/media/<companyId>/<yyyy>/<mm>/<uuid>.<ext> and stored
@@ -277,8 +297,10 @@ async function bootstrap() {
     new ResponseInterceptor(),
   );
 
+  // ONE allowed origin. Without APP_URL the cors package would fall back to
+  // `*`, so no APP_URL = no cross-origin access at all.
   app.enableCors({
-    origin: config.get('APP_URL'),
+    origin: config.get<string>('APP_URL') || false,
     credentials: true,
   });
 

@@ -37,17 +37,33 @@ function ResetPasswordInner() {
     }
   };
 
+  if (!token) {
+    return (
+      <main className="min-h-screen flex items-center justify-center bg-gray-50 px-4">
+        <div className="w-full max-w-md bg-white rounded-2xl shadow p-8 text-center">
+          <h1 className="text-xl font-bold mb-2">This link is incomplete</h1>
+          <p className="text-gray-600 text-sm">Open the full link from your email, or ask for a new one.</p>
+          <Link href="/forgot-password" className="mt-5 inline-block font-semibold text-green-700 hover:underline">
+            Send a new reset link
+          </Link>
+        </div>
+      </main>
+    );
+  }
+
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50">
+    <div className="min-h-screen flex items-center justify-center bg-gray-50 px-4">
       <div className="w-full max-w-md bg-white rounded-2xl shadow p-8">
         <h1 className="text-xl font-bold mb-1">Reset Password</h1>
         <p className="text-gray-500 text-sm mb-6">Enter your new password.</p>
 
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">New Password</label>
+            <label htmlFor="rp-pw" className="block text-sm font-medium text-gray-700 mb-1">New Password</label>
             <input
+              id="rp-pw"
               {...register('password')}
+              autoComplete="new-password"
               type="password"
               className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-green-500"
               placeholder="••••••••"
@@ -55,7 +71,11 @@ function ResetPasswordInner() {
             {errors.password && <p className="text-red-500 text-sm mt-1">{errors.password.message}</p>}
           </div>
 
-          {error && <p className="text-red-500 text-sm">{error}</p>}
+          {error && (
+            <p role="alert" className="text-red-600 text-sm">
+              {error} <Link href="/forgot-password" className="underline">Get a new link</Link>
+            </p>
+          )}
 
           <button
             type="submit"

@@ -6,6 +6,7 @@ import { ArrowLeft, Download, ShieldCheck } from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
 import { cn, fmtDate, mediaUrl } from '@/lib/utils';
 import type { Invoice, InvoiceStatus } from '@/lib/crm-types';
+import { formatMoney } from '@/lib/money';
 
 // html2pdf.js has no first-party TS types — minimal shape we use.
 type Html2PdfWorker = {
@@ -38,23 +39,9 @@ interface InvoiceWithJoin extends Invoice {
     timezone: string | null;
     activated_at: string | null;
     owner: { name: string; email: string } | null;
-    plan: {
-      plan_name: string;
-      monthly_price: string | number;
-      setup_fee: string | number;
-    } | null;
+    /** Invoice currency (snapshot ?? live plan). */
+    currency?: string;
   } | null;
-}
-
-function moneyUSD(v: string | number | null | undefined): string {
-  const n = typeof v === 'string' ? Number(v) : (v ?? 0);
-  if (!Number.isFinite(n)) return '$0.00';
-  return new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: 'USD',
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(n);
 }
 
 function StatusBadge({ status }: { status: InvoiceStatus }) {
@@ -196,7 +183,10 @@ export default function InvoicePrintPage() {
   const issued = fmtDate(data.created_at);
   const due = fmtDate(data.due_date);
   const paidOn = data.paid_at ? fmtDate(data.paid_at) : null;
-  const amountUSD = moneyUSD(data.amount);
+  // Every amount is in the invoice's own currency (snapshotted at invoice time).
+  const currency =
+    ((data.plan_snapshot ?? {}) as Record<string, string>).currency ?? c?.currency ?? 'PKR';
+  const amountUSD = formatMoney(data.amount, currency);
 
   // The cycle window for line-item presentation. We try the plan_snapshot
   // first (new invoices include cycle_start), fall back to the period or
@@ -209,7 +199,6 @@ export default function InvoicePrintPage() {
 
   const planName =
     (snapshot as Record<string, string>).plan_name ??
-    c?.plan?.plan_name ??
     'Subscription';
 
   const lineDescription =

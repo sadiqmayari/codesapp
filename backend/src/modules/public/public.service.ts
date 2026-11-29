@@ -2,6 +2,8 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CacheService } from '../../common/services/cache.service';
 import { numifyDecimals } from '../../common/utils/decimal';
+import { MODULE_REGISTRY } from '../../common/features/feature.constants';
+import { planModuleKeys } from '../../common/features/resolve-modules';
 
 /** Single cache key for the public pricing catalog (no tenant scope). */
 export const PUBLIC_PRICING_CACHE_KEY = 'public:pricing';
@@ -18,6 +20,18 @@ export interface PublicPlan {
   is_highlighted: boolean;
   cta_label: string | null;
   features: string[];
+  /** True for the plan new signups land on. */
+  is_default: boolean;
+  /** Real limits (0 = unlimited) — so cards can't drift from what's enforced. */
+  limits: {
+    contacts: number;
+    templates: number;
+    users: number;
+    stores: number;
+    numbers: number;
+  };
+  /** Built-in features + included modules, as display labels. */
+  included: string[];
 }
 
 /**
@@ -37,7 +51,7 @@ export class PublicService {
     if (cached) return cached;
 
     const plans = await this.prisma.subscription.findMany({
-      where: { is_public: true },
+      where: { is_public: true, archived_at: null },
       orderBy: [{ display_order: 'asc' }, { monthly_price: 'asc' }],
     });
 
@@ -57,6 +71,23 @@ export class PublicService {
               (f): f is string => typeof f === 'string',
             )
           : [],
+        is_default: p.is_default,
+        limits: {
+          contacts: p.contact_limit,
+          templates: p.template_limit,
+          users: p.user_limit,
+          stores: p.shopify_store_limit,
+          numbers: p.whatsapp_number_limit,
+        },
+        included: [
+          ...(p.broadcasts_enabled ? ['Broadcasts'] : []),
+          ...(p.ai_enabled ? ['AI assistant'] : []),
+          ...(p.proactive_notifications ? ['Automatic delivery updates'] : []),
+          ...(p.webhook_enabled ? ['Webhooks'] : []),
+          ...planModuleKeys(p.modules).map(
+            (k) => MODULE_REGISTRY.find((m) => m.key === k)?.label ?? k,
+          ),
+        ],
       })),
     ) as unknown as PublicPlan[];
 

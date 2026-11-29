@@ -415,6 +415,12 @@ function usageEmailSubject(
   return `[CodesApp] ${companyName} — ${threshold}% of ${label} quota used`;
 }
 
+/** The tenant Billing page on THIS deployment (APP_URL), not a hardcoded host. */
+function billingUrl(): string {
+  const base = (process.env.APP_URL || 'https://apps.codentra.pk').replace(/\/$/, '');
+  return `${base}/billing`;
+}
+
 function usageEmailHtml(
   ownerName: string,
   companyName: string,
@@ -442,7 +448,7 @@ function usageEmailHtml(
         <tr><td style="color:#6b7280;padding:4px 12px 4px 0;">Used</td><td style="font-weight:600;">${current.toLocaleString()} / ${limit.toLocaleString()}</td></tr>
       </table>
       <p style="margin-top:18px;">
-        <a href="https://apps.codentra.pk/billing" style="background:#16a34a;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;">View usage</a>
+        <a href="${billingUrl()}" style="background:#16a34a;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;">View usage</a>
       </p>
       <p style="margin-top:18px;font-size:12px;color:#9ca3af;">
         Need help? Email admin@codentra.pk

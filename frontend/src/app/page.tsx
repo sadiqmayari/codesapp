@@ -1,277 +1,290 @@
-'use client';
-
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import {
-  MessagesSquare,
   Inbox,
-  Megaphone,
   Bot,
-  FileText,
-  BarChart3,
-  ShoppingBag,
+  ClipboardCheck,
+  Truck,
+  Boxes,
+  TrendingUp,
+  LifeBuoy,
+  Users,
   ShieldCheck,
-  Clock,
+  MessagesSquare,
   Building2,
-  ArrowRight,
+  Clock,
 } from 'lucide-react';
-import { useAuth } from '@/context/auth-context';
 import { CodesAppLogo } from '@/components/brand/codesapp-logo';
+import { BrandMark, CourierLogo, type CourierBrand, type MarkBrand } from '@/components/icons/brand-logo';
 import FeatureSlider from '@/components/landing/feature-slider';
-import PricingSection from '@/components/landing/pricing-section';
+import PricingSection, { type PublicPlan } from '@/components/landing/pricing-section';
+import { HeroCta, NavCta } from '@/components/landing/landing-cta';
+
+// Rendered per request: prices come live from Super-admin → Plans and must be
+// in the HTML (search engines + no layout jump). Never baked at build time.
+export const dynamic = 'force-dynamic';
+
+const TITLE = 'CodesApp — WhatsApp CRM for online stores';
+const DESCRIPTION =
+  'One inbox for WhatsApp, Messenger and Instagram, joined to your Shopify orders, couriers, stock and ads. Confirm, book and answer customers without switching tabs.';
+
+export const metadata: Metadata = {
+  title: TITLE,
+  description: DESCRIPTION,
+  alternates: { canonical: '/' },
+  openGraph: { title: TITLE, description: DESCRIPTION, url: '/', type: 'website', siteName: 'CodesApp' },
+  twitter: { card: 'summary_large_image', title: TITLE, description: DESCRIPTION },
+};
+
+/** Server-side read of the public pricing API (same process). Fails soft → the cards load in the browser. */
+async function loadPlans(): Promise<PublicPlan[] | null> {
+  const base = process.env.INTERNAL_API_URL || `http://127.0.0.1:${process.env.PORT || 3001}`;
+  try {
+    const res = await fetch(`${base}/api/public/pricing`, {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(2500),
+    });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { data?: PublicPlan[] };
+    return Array.isArray(body.data) ? body.data : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Sales contact: WhatsApp when SALES_WHATSAPP (digits) is set on the server, else email. */
+function contactHref(): string {
+  const wa = (process.env.SALES_WHATSAPP || '').replace(/\D/g, '');
+  if (wa) {
+    return `https://wa.me/${wa}?text=${encodeURIComponent('Hi, I would like to see CodesApp for my store.')}`;
+  }
+  return 'mailto:admin@codentra.pk?subject=CodesApp%20demo';
+}
 
 const FEATURES = [
+  { icon: Inbox, title: 'Shared inbox', desc: 'WhatsApp, Messenger and Instagram in one list, with assignment, pins, notes, quick replies and voice notes.' },
+  { icon: Bot, title: 'AI agent', desc: 'Answers from your own products and policies, builds the cart and hands the chat to a person when it should.' },
+  { icon: ClipboardCheck, title: 'Order confirmation', desc: 'A template asks the customer to confirm; the reply tags the Shopify order. Agents create orders right from the chat.' },
+  { icon: Truck, title: 'Couriers', desc: 'Book TCS, Leopards, M&P, PostEx, Trax, Rocket and RapidXpk. Labels, loadsheets, tracking, returns and COD statements.' },
+  { icon: Boxes, title: 'Inventory', desc: 'One stock count across all your stores, purchase orders, stock counts and a scan-to-pack station.' },
+  { icon: TrendingUp, title: 'Growth', desc: 'Meta, Google and TikTok spend set against delivered sales — by campaign, ad and creative.' },
+  { icon: LifeBuoy, title: 'Tickets', desc: 'Missing items and exchanges with replacement parcels, response-time targets and a report.' },
+  { icon: Users, title: 'Team', desc: 'Team chat, attendance, payroll and commissions based on the work each person actually did.' },
+];
+
+const MARKS: { brand: MarkBrand; label: string }[] = [
+  { brand: 'whatsapp', label: 'WhatsApp' },
+  { brand: 'messenger', label: 'Messenger' },
+  { brand: 'instagram', label: 'Instagram' },
+  { brand: 'shopify', label: 'Shopify' },
+  { brand: 'woocommerce', label: 'WooCommerce' },
+  { brand: 'meta', label: 'Meta Ads' },
+];
+const COURIERS: CourierBrand[] = ['tcs', 'leopards', 'mnp', 'postex', 'trax', 'rocket', 'rapidxpk'];
+
+const FAQ: { q: string; a: string }[] = [
   {
-    icon: Inbox,
-    title: 'Shared Team Inbox',
-    desc: 'A real-time, multi-agent WhatsApp inbox. Assign conversations, reply with media, voice notes and quick replies — together.',
+    q: 'How fast is my workspace ready?',
+    a: 'Sign up and confirm your email. Our team then reviews the workspace, usually within one working day, and emails you as soon as it is switched on.',
   },
   {
-    icon: Megaphone,
-    title: 'Broadcast Campaigns',
-    desc: 'Build campaigns with a guided wizard, segment your audience and personalize every message. Watch delivery progress live.',
+    q: 'Do I need the WhatsApp Business API?',
+    a: 'Yes. CodesApp uses the official Meta WhatsApp Cloud API with your own number. The setup guide walks you through connecting it, and our team can do it with you.',
   },
   {
-    icon: Bot,
-    title: 'Keyword Automation',
-    desc: 'Set up keyword bots that auto-reply, tag, assign and trigger webhooks — so routine questions answer themselves.',
+    q: 'Which stores and couriers work with it?',
+    a: 'Shopify and WooCommerce stores, and the couriers TCS, Leopards, M&P, PostEx, Trax, Rocket and RapidXpk.',
   },
   {
-    icon: FileText,
-    title: 'WhatsApp Templates',
-    desc: 'Create message templates in-app and sync approval status straight from Meta. Reach customers outside the 24-hour window.',
+    q: 'What currency am I billed in?',
+    a: 'Each plan shows its own currency. AI usage, if your plan includes it, is added to the next invoice in that same currency.',
   },
   {
-    icon: BarChart3,
-    title: 'Analytics Dashboard',
-    desc: 'Track messages, reply rates, response times and agent performance with a clean, range-aware dashboard.',
+    q: 'Can I change plan later?',
+    a: 'Yes. Ask for a new plan from Billing inside the app. Once our team approves it, the new limits and modules switch on straight away.',
   },
   {
-    icon: ShoppingBag,
-    title: 'Shopify Orders',
-    desc: 'Create and confirm Shopify orders right inside the chat — COD or prepaid — and auto-tag orders from customer replies.',
+    q: 'How is my data protected?',
+    a: 'Each workspace is kept separate, and your Meta and Shopify keys are encrypted. See the Privacy policy for what we store and how to delete it.',
   },
 ];
 
 const VALUES = [
-  {
-    icon: ShieldCheck,
-    title: 'Secure by design',
-    desc: 'Your Meta and Shopify tokens are encrypted at rest with AES-256-GCM. Each tenant is fully isolated.',
-  },
-  {
-    icon: Clock,
-    title: '24-hour window aware',
-    desc: 'The composer knows the WhatsApp service window and switches to templates automatically — no failed sends.',
-  },
-  {
-    icon: MessagesSquare,
-    title: 'Built on the official API',
-    desc: 'Powered by the Meta WhatsApp Cloud API — reliable delivery, real-time webhooks, no unofficial workarounds.',
-  },
-  {
-    icon: Building2,
-    title: 'Made by Codentra',
-    desc: 'A Pakistan-based product team building practical automation for growing businesses.',
-  },
+  { icon: MessagesSquare, title: 'Official Meta API', desc: 'Real WhatsApp Cloud API delivery and webhooks. No unofficial workarounds that get numbers banned.' },
+  { icon: Clock, title: 'Knows the 24-hour window', desc: 'The composer switches to approved templates when the customer service window closes, so sends don’t fail.' },
+  { icon: ShieldCheck, title: 'Separate and encrypted', desc: 'Every workspace is isolated; access keys are stored encrypted (AES-256-GCM).' },
+  { icon: Building2, title: 'Built in Pakistan', desc: 'Made by Codentra for stores that sell on WhatsApp and ship cash on delivery.' },
 ];
 
-function Brand() {
-  return (
-    <CodesAppLogo size={34} />
-  );
-}
-
-export default function LandingPage() {
-  // Read the session only to adapt the CTAs — never block render on `loading`
-  // (this is a public page; logged-out visitors are the common case).
-  const { user } = useAuth();
+export default async function LandingPage() {
+  const [plans, contact] = [await loadPlans(), contactHref()];
+  const appUrl = (process.env.APP_URL || 'https://apps.codentra.pk').replace(/\/$/, '');
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'Organization',
+        name: 'Codentra',
+        legalName: 'Code Enterprise',
+        url: 'https://codentra.pk',
+        logo: `${appUrl}/logo/codesapp-mark.svg`,
+      },
+      {
+        '@type': 'SoftwareApplication',
+        name: 'CodesApp',
+        applicationCategory: 'BusinessApplication',
+        operatingSystem: 'Web',
+        url: appUrl,
+        description: DESCRIPTION,
+        ...(plans && plans.length
+          ? {
+              offers: plans.map((p) => ({
+                '@type': 'Offer',
+                name: p.plan_name,
+                price: String(p.monthly_price),
+                priceCurrency: p.currency,
+              })),
+            }
+          : {}),
+      },
+    ],
+  };
 
   return (
     <div className="min-h-screen bg-white text-gray-900">
-      {/* ───────────── Nav ───────────── */}
-      <header className="sticky top-0 z-30 border-b border-gray-100 bg-white/80 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3 sm:px-6">
-          <Brand />
-          <nav className="flex items-center gap-2 sm:gap-3">
-            {user ? (
-              <Link
-                href="/dashboard"
-                className="inline-flex items-center gap-1.5 rounded-lg bg-green-500 px-4 py-2 text-sm font-semibold text-white transition hover:bg-green-600"
-              >
-                Go to Dashboard <ArrowRight size={16} />
-              </Link>
-            ) : (
-              <>
-                <Link
-                  href="/login"
-                  className="rounded-lg px-3 py-2 text-sm font-medium text-gray-600 transition hover:text-gray-900"
-                >
-                  Sign In
-                </Link>
-                <Link
-                  href="/register"
-                  className="rounded-lg bg-green-500 px-4 py-2 text-sm font-semibold text-white transition hover:bg-green-600"
-                >
-                  Get Started
-                </Link>
-              </>
-            )}
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-white focus:px-3 focus:py-2 focus:shadow">
+        Skip to content
+      </a>
+
+      <header className="sticky top-0 z-30 border-b border-gray-100 bg-white/90 backdrop-blur">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 sm:px-6">
+          <Link href="/" aria-label="CodesApp home">
+            <CodesAppLogo size={32} />
+          </Link>
+          <nav aria-label="Sections" className="order-3 flex w-full flex-wrap gap-x-5 gap-y-1 text-sm font-semibold text-gray-600 sm:order-none sm:w-auto sm:flex-1">
+            <a href="#features" className="hover:text-gray-900">Features</a>
+            <a href="#pricing" className="hover:text-gray-900">Pricing</a>
+            <a href="#faq" className="hover:text-gray-900">FAQ</a>
+            <a href="#contact" className="hover:text-gray-900">Contact</a>
           </nav>
+          <div className="ml-auto flex items-center gap-2">
+            <NavCta />
+          </div>
         </div>
       </header>
 
-      {/* ───────────── Hero ───────────── */}
-      <section className="relative overflow-hidden">
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-green-50 via-white to-white" />
-        <div className="relative mx-auto max-w-6xl px-4 pb-16 pt-16 text-center sm:px-6 sm:pt-24">
-          <span className="inline-flex items-center gap-2 rounded-full border border-green-200 bg-green-50 px-3 py-1 text-xs font-medium text-green-700">
-            <MessagesSquare size={14} /> WhatsApp CRM & Automation
-          </span>
-          <h1 className="mx-auto mt-6 max-w-3xl text-4xl font-extrabold leading-tight tracking-tight text-gray-900 sm:text-5xl">
-            Turn WhatsApp into your
-            <span className="text-green-600"> sales & support engine</span>
-          </h1>
-          <p className="mx-auto mt-5 max-w-2xl text-lg text-gray-600">
-            CodesApp is a multi-tenant WhatsApp CRM for growing teams — a shared inbox, broadcast
-            campaigns, automation bots, analytics and Shopify orders, all in one place.
-          </p>
-          <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
-            {user ? (
-              <Link
-                href="/dashboard"
-                className="inline-flex items-center gap-2 rounded-xl bg-green-500 px-6 py-3 text-base font-semibold text-white shadow-sm transition hover:bg-green-600"
-              >
-                Go to Dashboard <ArrowRight size={18} />
-              </Link>
-            ) : (
-              <>
-                <Link
-                  href="/register"
-                  className="inline-flex items-center gap-2 rounded-xl bg-green-500 px-6 py-3 text-base font-semibold text-white shadow-sm transition hover:bg-green-600"
-                >
-                  Get Started Free <ArrowRight size={18} />
-                </Link>
-                <Link
-                  href="/login"
-                  className="inline-flex items-center gap-2 rounded-xl border border-gray-300 px-6 py-3 text-base font-semibold text-gray-700 transition hover:bg-gray-50"
-                >
-                  Sign In
-                </Link>
-              </>
-            )}
-          </div>
-        </div>
-      </section>
-
-      {/* ───────────── Feature grid ───────────── */}
-      <section className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
-        <div className="mx-auto max-w-2xl text-center">
-          <h2 className="text-3xl font-bold tracking-tight text-gray-900">Everything your team needs</h2>
-          <p className="mt-3 text-gray-600">
-            One platform to message, automate and grow — no more juggling tools.
-          </p>
-        </div>
-        <div className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {FEATURES.map((f) => (
-            <div
-              key={f.title}
-              className="group rounded-2xl border border-gray-100 bg-white p-6 shadow-sm transition hover:border-green-200 hover:shadow-md"
-            >
-              <span className="grid h-11 w-11 place-items-center rounded-xl bg-green-50 text-green-600 transition group-hover:bg-green-500 group-hover:text-white">
-                <f.icon size={22} />
-              </span>
-              <h3 className="mt-4 text-lg font-semibold text-gray-900">{f.title}</h3>
-              <p className="mt-2 text-sm leading-relaxed text-gray-600">{f.desc}</p>
+      <main id="main">
+        <section className="bg-[#0E1A2B] text-white">
+          <div className="mx-auto grid max-w-6xl items-center gap-12 px-4 py-16 sm:px-6 sm:py-20 lg:grid-cols-2">
+            <div className="flex flex-col gap-6">
+              <h1 className="text-4xl font-extrabold leading-[1.05] tracking-tight sm:text-5xl" style={{ textWrap: 'balance' }}>
+                Sell, ship and support from one WhatsApp inbox
+              </h1>
+              <p className="max-w-xl text-lg leading-relaxed text-slate-300">{DESCRIPTION}</p>
+              <HeroCta contactHref={contact} />
+              <p className="text-sm text-slate-400">Every new workspace is reviewed by our team, usually within one working day.</p>
             </div>
-          ))}
-        </div>
-      </section>
-
-      {/* ───────────── Features slider ───────────── */}
-      <section className="border-y border-gray-100 bg-gray-50">
-        <div className="mx-auto max-w-5xl px-4 py-16 sm:px-6">
-          <div className="mx-auto max-w-2xl text-center">
-            <h2 className="text-3xl font-bold tracking-tight text-gray-900">See it in action</h2>
-            <p className="mt-3 text-gray-600">A closer look at the screens your team will live in.</p>
-          </div>
-          <div className="mt-12">
-            <FeatureSlider />
-          </div>
-        </div>
-      </section>
-
-      {/* ───────────── Pricing (dynamic, super-admin controlled) ───────────── */}
-      <PricingSection />
-
-      {/* ───────────── Why band ───────────── */}
-      <section className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
-        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-          {VALUES.map((v) => (
-            <div key={v.title} className="text-center sm:text-left">
-              <span className="mx-auto grid h-11 w-11 place-items-center rounded-xl bg-green-50 text-green-600 sm:mx-0">
-                <v.icon size={22} />
-              </span>
-              <h3 className="mt-4 text-base font-semibold text-gray-900">{v.title}</h3>
-              <p className="mt-2 text-sm leading-relaxed text-gray-600">{v.desc}</p>
+            <div className="min-w-0">
+              <FeatureSlider />
             </div>
-          ))}
-        </div>
-      </section>
-
-      {/* ───────────── Final CTA ───────────── */}
-      <section className="px-4 pb-20 sm:px-6">
-        <div className="mx-auto max-w-5xl overflow-hidden rounded-3xl bg-gradient-to-br from-green-500 to-emerald-600 px-6 py-14 text-center shadow-xl sm:px-12">
-          <h2 className="text-3xl font-bold tracking-tight text-white sm:text-4xl">
-            Start automating your WhatsApp today
-          </h2>
-          <p className="mx-auto mt-4 max-w-xl text-green-50">
-            Join businesses using CodesApp to reply faster, sell more and keep every conversation in
-            one place.
-          </p>
-          <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
-            {user ? (
-              <Link
-                href="/dashboard"
-                className="inline-flex items-center gap-2 rounded-xl bg-white px-6 py-3 text-base font-semibold text-green-700 shadow-sm transition hover:bg-green-50"
-              >
-                Go to Dashboard <ArrowRight size={18} />
-              </Link>
-            ) : (
-              <>
-                <Link
-                  href="/register"
-                  className="inline-flex items-center gap-2 rounded-xl bg-white px-6 py-3 text-base font-semibold text-green-700 shadow-sm transition hover:bg-green-50"
-                >
-                  Get Started Free <ArrowRight size={18} />
-                </Link>
-                <Link
-                  href="/login"
-                  className="inline-flex items-center gap-2 rounded-xl border border-white/40 px-6 py-3 text-base font-semibold text-white transition hover:bg-white/10"
-                >
-                  Sign In
-                </Link>
-              </>
-            )}
           </div>
-        </div>
-      </section>
+        </section>
 
-      {/* ───────────── Footer ───────────── */}
-      <footer className="border-t border-gray-100">
-        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 py-8 sm:flex-row sm:px-6">
-          <Brand />
-          <p className="text-sm text-gray-500">
-            © {new Date().getFullYear()} CodesApp. A{' '}
-            <a
-              href="https://codentra.pk"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="font-medium text-green-600 hover:underline"
-            >
-              Codentra
-            </a>{' '}
-            product.
-          </p>
+        <section aria-label="Works with" className="border-b border-gray-100">
+          <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-4 px-4 py-6 sm:px-6">
+            <span className="text-sm font-semibold text-gray-500">Works with</span>
+            {MARKS.map((m) => (
+              <span key={m.brand} className="inline-flex items-center gap-2 text-sm font-semibold text-gray-700">
+                <BrandMark brand={m.brand} size="sm" />
+                {m.label}
+              </span>
+            ))}
+            {COURIERS.map((c) => (
+              <CourierLogo key={c} courier={c} />
+            ))}
+          </div>
+        </section>
+
+        <section id="features" aria-labelledby="features-title" className="scroll-mt-20 bg-gray-50">
+          <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
+            <h2 id="features-title" className="max-w-2xl text-3xl font-bold tracking-tight sm:text-4xl">
+              One workspace from first message to delivered parcel
+            </h2>
+            <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {FEATURES.map((f) => (
+                <div key={f.title} className="rounded-2xl border border-gray-200 bg-white p-5">
+                  <f.icon size={26} className="text-green-700" aria-hidden />
+                  <h3 className="mt-3 text-lg font-bold">{f.title}</h3>
+                  <p className="mt-1.5 text-[15px] leading-relaxed text-gray-600">{f.desc}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <PricingSection initial={plans} contactHref={contact} />
+
+        <section aria-labelledby="why-title" className="border-t border-gray-100">
+          <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
+            <h2 id="why-title" className="text-2xl font-bold tracking-tight sm:text-3xl">Why teams pick CodesApp</h2>
+            <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+              {VALUES.map((v) => (
+                <div key={v.title}>
+                  <v.icon size={24} className="text-green-700" aria-hidden />
+                  <h3 className="mt-2 font-bold">{v.title}</h3>
+                  <p className="mt-1 text-[15px] leading-relaxed text-gray-600">{v.desc}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section id="faq" aria-labelledby="faq-title" className="scroll-mt-20 bg-gray-50">
+          <div className="mx-auto max-w-3xl px-4 py-16 sm:px-6">
+            <h2 id="faq-title" className="text-3xl font-bold tracking-tight sm:text-4xl">Questions</h2>
+            <div className="mt-8 space-y-3">
+              {FAQ.map((f, i) => (
+                <details key={f.q} className="group rounded-xl border border-gray-200 bg-white" open={i === 0}>
+                  <summary className="flex min-h-[56px] cursor-pointer list-none items-center justify-between gap-4 px-5 py-4 text-[17px] font-semibold">
+                    {f.q}
+                    <span aria-hidden className="text-xl text-gray-500 group-open:rotate-45 transition-transform">+</span>
+                  </summary>
+                  <p className="px-5 pb-5 text-[16px] leading-relaxed text-gray-600">{f.a}</p>
+                </details>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section id="contact" aria-labelledby="contact-title" className="scroll-mt-20 bg-[#0E1A2B] text-white">
+          <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-6 px-4 py-14 sm:px-6">
+            <div className="max-w-2xl">
+              <h2 id="contact-title" className="text-3xl font-bold tracking-tight">See it with your own store</h2>
+              <p className="mt-2 text-lg text-slate-300">Message our team for a short walkthrough with your products and couriers.</p>
+            </div>
+            <div className="flex flex-wrap gap-3">
+              <a href={contact} className="inline-flex min-h-[48px] items-center rounded-xl bg-green-500 px-6 font-bold text-[#06281A] hover:bg-green-400">
+                Talk to our team
+              </a>
+              <Link href="/register" className="inline-flex min-h-[48px] items-center rounded-xl border border-white/25 px-6 font-semibold hover:bg-white/10">
+                Request access
+              </Link>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer className="bg-[#0A1422] text-sm text-slate-400">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-8 gap-y-3 px-4 py-8 sm:px-6">
+          <span>© {new Date().getFullYear()} Code Enterprise · CodesApp is a Codentra product</span>
+          <nav aria-label="Legal" className="flex flex-wrap gap-x-5 gap-y-2">
+            <Link href="/privacy" className="hover:text-white">Privacy</Link>
+            <Link href="/terms" className="hover:text-white">Terms</Link>
+            <Link href="/data-deletion" className="hover:text-white">Data deletion</Link>
+            <a href="mailto:admin@codentra.pk" className="hover:text-white">admin@codentra.pk</a>
+            <a href="https://codentra.pk" target="_blank" rel="noopener noreferrer" className="hover:text-white">codentra.pk</a>
+          </nav>
         </div>
       </footer>
     </div>

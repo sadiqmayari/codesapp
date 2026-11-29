@@ -49,7 +49,9 @@ export class PlanGuard implements CanActivate {
 
     const { limit, current } = this.getLimit(limitField, subscription, usage);
 
-    if (current >= limit) {
+    // 0 = unlimited — the same rule as TeamService.assertUnderUserLimit and
+    // the super-admin plan editor ("0 means unlimited, everywhere").
+    if (limit > 0 && current >= limit) {
       const action = await this.resolveAction(companyId);
       if (action === 'block') {
         throw new ForbiddenException(

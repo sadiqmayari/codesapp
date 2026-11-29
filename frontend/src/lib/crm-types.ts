@@ -97,6 +97,8 @@ export interface Subscription {
   template_limit: number;
   user_limit: number;
   monthly_price: string | number;
+  currency?: string;
+  billing_period?: string;
 }
 
 export type UsageLimitAction = 'block' | 'warn_only';
@@ -111,13 +113,22 @@ export interface ClientCompany {
   grace_until?: string | null;
   usage_limit_action?: UsageLimitAction | null;
   subscription: Subscription | null;
+  /** List endpoint: the owner only ({email, email_verified_at}). */
   users?: Array<{
-    id: number;
-    name: string;
+    id?: number;
+    name?: string;
     email: string;
-    role: string;
-    status: string;
+    role?: string;
+    status?: string;
+    email_verified_at?: string | null;
   }>;
+  signup_meta?: {
+    plan?: number;
+    phone?: string;
+    utm?: { source?: string; medium?: string; campaign?: string };
+    referrer?: string;
+    landingPage?: string;
+  } | null;
 }
 
 /** GET /billing/account-status — JWT-only, works while suspended. */
@@ -357,7 +368,19 @@ export interface AdminAuditLog {
 
 export interface BillingSubscription {
   plan: string;
+  planId?: number;
   monthlyPrice: number;
+  setupFee?: number;
+  /** The plan's ISO currency — format every amount with lib/money formatMoney. */
+  currency?: string;
+  billingPeriod?: string;
+  features?: {
+    webhookEnabled?: boolean;
+    broadcastsEnabled?: boolean;
+    aiEnabled?: boolean;
+    contentEnabled?: boolean;
+    prEnabled?: boolean;
+  };
   limits: { contactLimit: number; templateLimit: number; userLimit: number };
   period: string;
   usage: {
@@ -414,8 +437,6 @@ export interface Plan {
   webhook_enabled: boolean;
   ai_enabled?: boolean;
   proactive_notifications?: boolean;
-  content_enabled?: boolean;
-  pr_enabled?: boolean;
   // Multi-Store allowances + per-extra pricing
   shopify_store_limit?: number;
   whatsapp_number_limit?: number;
@@ -430,6 +451,14 @@ export interface Plan {
   cta_label: string | null;
   currency: string;
   billing_period: string;
+  // Plans audit (Nov-2026)
+  broadcasts_enabled?: boolean;
+  is_default?: boolean;
+  archived_at?: string | null;
+  /** MODULE_REGISTRY keys this plan includes. */
+  modules?: string[];
+  /** Workspaces currently on this plan. */
+  client_count?: number;
 }
 
 export type TeamRole =

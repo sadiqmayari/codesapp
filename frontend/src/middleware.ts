@@ -21,6 +21,17 @@ const PROTECTED_PREFIXES = [
   // '/pr' (authed PR module). NOTE: matches '/pr' and '/pr/...' only — the
   // public influencer form at '/pr-apply/<token>' is deliberately NOT caught.
   '/pr',
+  // Every other (app) route — without these a signed-out visitor got a
+  // client-side "Redirecting…" spinner instead of a server redirect.
+  '/orders',
+  '/inventory',
+  '/finance',
+  '/growth',
+  '/ad-report',
+  '/tickets',
+  '/comments',
+  '/leaderboard',
+  '/team-chat',
 ];
 
 export function middleware(req: NextRequest) {

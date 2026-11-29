@@ -8,10 +8,17 @@ import { apiFetch, ApiError } from '@/lib/api';
 import { useDebouncedValue } from '@/lib/use-list-query';
 import { ConfirmDialog } from '@/components/ui/modal';
 import { fmtDate } from '@/lib/utils';
+import { formatMoney } from '@/lib/money';
 import type { ActivationStatus, ClientCompany, Paged } from '@/lib/crm-types';
 import { SaCard, SaAvatar, SaPageHeader, SaStatusPill, SaSpinner } from '../_components/sa-ui';
 
 export const dynamic = 'force-dynamic';
+
+/** Pending workspace whose owner never confirmed their email — activate from the profile (needs an explicit override). */
+function unverified(c: ClientCompany): boolean {
+  const owner = c.users?.[0];
+  return c.activation_status === 'pending' && !!owner && !owner.email_verified_at;
+}
 
 const FILTERS: Array<{ key: ActivationStatus | 'all'; label: string }> = [
   { key: 'all', label: 'All' },
@@ -191,15 +198,23 @@ export default function SuperAdminClientsPage() {
                       </div>
                     </td>
                     <td className="sa-muted" style={{ textTransform: 'capitalize' }}>{c.subscription?.plan_name ?? '—'}</td>
-                    <td className="n">{c.subscription ? `$${Number(c.subscription.monthly_price).toLocaleString()}` : '—'}</td>
-                    <td><SaStatusPill status={c.activation_status} /></td>
+                    <td className="n">{c.subscription ? formatMoney(c.subscription.monthly_price, c.subscription.currency) : '—'}</td>
+                    <td>
+                      <SaStatusPill status={c.activation_status} />
+                      {unverified(c) && (
+                        <span className="sa-pill warn" style={{ marginLeft: 4 }}>Email not confirmed</span>
+                      )}
+                      {c.signup_meta?.utm?.source && (
+                        <span className="sub" style={{ display: 'block' }}>via {c.signup_meta.utm.source}</span>
+                      )}
+                    </td>
                     <td className="sa-muted">{fmtDate(c.created_at)}</td>
                     <td className="n">
                       <div style={{ display: 'inline-flex', gap: 8, justifyContent: 'flex-end' }}>
                         <Link href={`/super-admin/clients/${c.id}`} className="sa-btn" style={{ padding: '6px 11px', fontSize: 12 }}>
                           View profile
                         </Link>
-                        {c.activation_status === 'pending' && (
+                        {c.activation_status === 'pending' && !unverified(c) && (
                           <button className="sa-btn primary" style={{ padding: '6px 11px', fontSize: 12 }}
                             onClick={() => setConfirm({ id: c.id, action: 'activate', name: c.company_name })}>
                             Activate

@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -19,7 +20,9 @@ import { SuperAdminIpGuard } from '../../common/guards/super-admin-ip.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { RateLimit, RateLimitGuard } from '../../common/guards/rate-limit.guard';
 import { LoginDto } from '../auth/dto/login.dto';
+import { MODULE_REGISTRY } from '../../common/features/feature.constants';
 
 @Controller('super-admin')
 export class SuperAdminController {
@@ -27,6 +30,8 @@ export class SuperAdminController {
 
   // Super admin login — IP guard only
   @Post('auth/login')
+  @UseGuards(RateLimitGuard)
+  @RateLimit('sa-login', 10, 900)
   @UseGuards(SuperAdminIpGuard)
   login(
     @Body() dto: LoginDto,
@@ -114,8 +119,28 @@ export class SuperAdminController {
   @Patch('clients/:id/activate')
   @UseGuards(AuthGuard('jwt'), SuperAdminIpGuard, RolesGuard)
   @Roles('super_admin')
-  activateClient(@Param('id', ParseIntPipe) id: number) {
-    return this.superAdminService.activateClient(id);
+  activateClient(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: { force?: boolean } = {},
+  ) {
+    // force = activate even though the owner hasn't confirmed their email.
+    return this.superAdminService.activateClient(id, { force: body?.force === true });
+  }
+
+  // Move a workspace to another plan directly. body: { subscriptionId }
+  @Patch('clients/:id/plan')
+  @UseGuards(AuthGuard('jwt'), SuperAdminIpGuard, RolesGuard)
+  @Roles('super_admin')
+  assignPlan(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: { subscriptionId?: number },
+    @CurrentUser() actor: { userId: number },
+  ) {
+    const sid = Number(body?.subscriptionId);
+    if (!Number.isInteger(sid) || sid <= 0) {
+      throw new BadRequestException('subscriptionId is required');
+    }
+    return this.superAdminService.assignPlan(id, sid, actor?.userId);
   }
 
   @Patch('clients/:id/suspend')
@@ -153,12 +178,17 @@ export class SuperAdminController {
   @Roles('super_admin')
   resolvePlanRequest(
     @Param('id', ParseIntPipe) id: number,
-    @Body() body: { action: 'approve' | 'reject'; note?: string },
+    @Body() body: { action: 'approve' | 'reject'; note?: string; planId?: number | null },
   ) {
+    if (body?.action !== 'approve' && body?.action !== 'reject') {
+      throw new BadRequestException("action must be 'approve' or 'reject'");
+    }
+    const planId = Number(body?.planId);
     return this.superAdminService.resolvePlanRequest(
       id,
-      body?.action === 'approve' ? 'approve' : 'reject',
-      body?.note,
+      body.action,
+      typeof body?.note === 'string' ? body.note : undefined,
+      Number.isInteger(planId) && planId > 0 ? planId : null,
     );
   }
 
@@ -354,6 +384,20 @@ export class SuperAdminController {
     res.send(csv);
   }
 
+  // Module list for the plan editor's "Included modules" checklist.
+  @Get('module-registry')
+  @UseGuards(AuthGuard('jwt'), SuperAdminIpGuard, RolesGuard)
+  @Roles('super_admin')
+  moduleRegistry() {
+    return MODULE_REGISTRY.map((m) => ({
+      key: m.key,
+      label: m.label,
+      description: m.description,
+      group: m.group,
+      parent: m.parent ?? null,
+    }));
+  }
+
   @Get('plans')
   @UseGuards(AuthGuard('jwt'), SuperAdminIpGuard, RolesGuard)
   @Roles('super_admin')
@@ -373,6 +417,25 @@ export class SuperAdminController {
   @Roles('super_admin')
   updatePlan(@Param('id', ParseIntPipe) id: number, @Body() body: any) {
     return this.superAdminService.updatePlan(id, body);
+  }
+
+  // The plan new signups land on (exactly one).
+  @Post('plans/:id/default')
+  @UseGuards(AuthGuard('jwt'), SuperAdminIpGuard, RolesGuard)
+  @Roles('super_admin')
+  setDefaultPlan(@Param('id', ParseIntPipe) id: number) {
+    return this.superAdminService.setDefaultPlan(id);
+  }
+
+  // body: { archived: boolean }. Archived = hidden from pricing + requests.
+  @Post('plans/:id/archive')
+  @UseGuards(AuthGuard('jwt'), SuperAdminIpGuard, RolesGuard)
+  @Roles('super_admin')
+  archivePlan(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: { archived?: boolean },
+  ) {
+    return this.superAdminService.setPlanArchived(id, body?.archived !== false);
   }
 
   @Get('invoices')

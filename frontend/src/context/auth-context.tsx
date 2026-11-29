@@ -10,6 +10,25 @@ import {
 import { SESSION_ENDED_EVENT, api, apiFetch, setAccessToken } from '@/lib/api';
 import { setActiveTimeZone } from '@/lib/utils';
 
+/** Marketing pages where an anonymous visitor shouldn't trigger /auth/refresh. */
+const PUBLIC_MARKETING_PATHS = new Set(['/', '/privacy', '/terms', '/data-deletion']);
+const SESSION_HINT_KEY = 'ca_has_session';
+function hasSessionHint(): boolean {
+  try {
+    return window.localStorage.getItem(SESSION_HINT_KEY) === '1';
+  } catch {
+    return true; // storage blocked → behave as before (try the refresh)
+  }
+}
+function setSessionHint(on: boolean) {
+  try {
+    if (on) window.localStorage.setItem(SESSION_HINT_KEY, '1');
+    else window.localStorage.removeItem(SESSION_HINT_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
 interface Company {
   id: number;
   name: string;
@@ -139,10 +158,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     }
 
+    // Public marketing pages: a first-time visitor has no session, so don't
+    // fire a /auth/refresh that can only 401. The (non-secret) hint is set on
+    // every successful sign-in / refresh and cleared on sign-out.
+    if (PUBLIC_MARKETING_PATHS.has(window.location.pathname) && !hasSessionHint()) {
+      setState({ user: null, loading: false });
+      return;
+    }
+
     api
       .post<{ data: { accessToken: string; user: User } }>('/auth/refresh')
       .then(async (res) => {
         setAccessToken(res.data.data.accessToken);
+        setSessionHint(true);
         const user = res.data.data.user ?? null;
         const company = user ? await fetchMe() : undefined;
         setState({
@@ -151,6 +179,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         });
       })
       .catch(() => {
+        setSessionHint(false);
         setState({ user: null, loading: false });
       });
   }, []);
@@ -161,6 +190,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       { email, password },
     );
     setAccessToken(res.data.data.accessToken);
+    setSessionHint(true);
     const company = await fetchMe();
     setState({
       user: { ...res.data.data.user, company: company ?? null },
@@ -218,6 +248,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(async () => {
     await api.post('/auth/logout').catch(() => {});
+    setSessionHint(false);
     // Reset global formatter back to the viewer's browser timezone so the
     // login screen doesn't stay stuck on the previous tenant's clock.
     setActiveTimeZone(null);

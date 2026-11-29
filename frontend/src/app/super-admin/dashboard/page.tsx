@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
 import { fmtDate } from '@/lib/utils';
+import { formatMoney } from '@/lib/money';
 import {
   SaCard,
   SaTile,
@@ -26,6 +27,8 @@ import {
 } from '../_components/sa-ui';
 
 interface Dashboard {
+  /** Shared plan currency, or null when plans bill in several currencies. */
+  currency?: string | null;
   kpis: {
     totalClients: number;
     activeClients: number;
@@ -201,6 +204,10 @@ export default function SuperAdminDashboard() {
   }
   if (!data) return null;
   const k = data.kpis;
+  // Plan prices + invoices are in the plans' currency (one shared currency, or
+  // "mixed" when plans bill in several). AI spend stays in US dollars.
+  const money = (v: number) =>
+    data.currency ? formatMoney(Math.round(v), data.currency) : `${Math.round(v).toLocaleString()} (mixed)`;
   const attention = k.pendingClients + k.suspendedClients + data.overdueInvoices.length;
 
   return (
@@ -226,11 +233,11 @@ export default function SuperAdminDashboard() {
           tone="green"
           foot={<span className="sa-faint">{k.pendingClients} pending · {k.suspendedClients} suspended</span>}
         />
-        <SaTile label="MRR" value={usd(k.mrrUsd)} icon={DollarSign} tone="green"
+        <SaTile label="MRR" value={money(k.mrrUsd)} icon={DollarSign} tone="green"
           foot={<span className="sa-faint">{k.totalUsers} users across tenants</span>} />
         <SaTile
           label="Outstanding"
-          value={usd(k.outstandingUsd)}
+          value={money(k.outstandingUsd)}
           icon={AlertCircle}
           tone={k.outstandingUsd > 0 ? 'red' : 'slate'}
           href="/super-admin/billing"
@@ -292,9 +299,9 @@ export default function SuperAdminDashboard() {
                       <td><SaStatusPill status={t.status} graceUntil={t.graceUntil} /></td>
                       <td className="n">{t.users}</td>
                       <td className="n">{t.convosToday.toLocaleString()}</td>
-                      <td className="n">{usd(t.monthlyPriceUsd)}</td>
+                      <td className="n">{money(t.monthlyPriceUsd)}</td>
                       <td className="n" style={{ color: t.outstandingUsd > 0 ? 'var(--sa-crit)' : 'var(--sa-fg-faint)', fontWeight: t.outstandingUsd > 0 ? 600 : 400 }}>
-                        {t.outstandingUsd > 0 ? usd(t.outstandingUsd) : '—'}
+                        {t.outstandingUsd > 0 ? money(t.outstandingUsd) : '—'}
                       </td>
                     </tr>
                   ))
@@ -372,7 +379,7 @@ export default function SuperAdminDashboard() {
           )}
         </SaCard>
 
-        <SaCard title="Overdue invoices" right={usd(k.outstandingUsd)} bodyClassName="">
+        <SaCard title="Overdue invoices" right={money(k.outstandingUsd)} bodyClassName="">
           {data.overdueInvoices.length === 0 ? (
             <div className="sa-card-body sa-faint" style={{ textAlign: 'center', padding: 24 }}>Nothing overdue.</div>
           ) : (
@@ -384,7 +391,7 @@ export default function SuperAdminDashboard() {
                     <div className="t">{i.companyName}</div>
                     <div className="s">{i.invoiceNumber ?? `#${i.id}`} · due {fmtDate(i.dueDate)}</div>
                   </div>
-                  <span style={{ fontWeight: 600, color: 'var(--sa-crit)', fontVariantNumeric: 'tabular-nums' }}>{usd(i.amount)}</span>
+                  <span style={{ fontWeight: 600, color: 'var(--sa-crit)', fontVariantNumeric: 'tabular-nums' }}>{money(i.amount)}</span>
                 </div>
               ))}
             </div>

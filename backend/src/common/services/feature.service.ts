@@ -9,8 +9,11 @@ import {
   ModuleKey,
   PlatformFeature,
 } from '../features/feature.constants';
+import { resolveModules, ModuleRow, ModuleSource } from '../features/resolve-modules';
 
 const MODULES_TTL_S = 60;
+// Mirrors PUBLIC_PRICING_CACHE_KEY in modules/public/public.service.ts.
+const PUBLIC_PRICING_KEY = 'public:pricing';
 // Web and worker each keep their own 60 s cache. A super-admin grant change
 // runs in the web process, so it is broadcast here and every process drops its
 // copy at once (a switched-off module must stop in seconds, not a minute).
@@ -19,6 +22,8 @@ const INVALIDATE_CHANNEL = 'codesapp:features:invalidate';
 /** Effective module map for a tenant + super-admin limits. */
 export interface CompanyModules {
   modules: Record<ModuleKey, boolean>;
+  /** Where each module's value comes from (override / plan / legacy / off). */
+  source: Record<ModuleKey, ModuleSource>;
   /** Super-admin seat cap for WhatsApp calling (null = no cap). */
   callsMaxAgents: number | null;
 }
@@ -52,8 +57,12 @@ export class FeatureService implements OnModuleDestroy {
       this.sub.on('error', () => undefined);
       void this.sub.subscribe(INVALIDATE_CHANNEL).catch(() => undefined);
       this.sub.on('message', (_ch, msg) => {
+        if (msg === 'pricing') {
+          this.cache.del(PUBLIC_PRICING_KEY);
+          return;
+        }
         const id = Number(msg);
-        if (Number.isFinite(id)) this.cache.del(this.key(id));
+        if (Number.isFinite(id)) this.dropLocal(id);
       });
     } catch {
       this.pub = this.sub = null;
@@ -69,40 +78,47 @@ export class FeatureService implements OnModuleDestroy {
     return `features:${companyId}`;
   }
 
-  invalidate(companyId: number): void {
+  /**
+   * Drop EVERY per-company cache that depends on the plan, overrides or
+   * modules, in this process. The plan-limit, usage-action, webhook and
+   * broadcast gates all cache 5 min and used to stay stale after a plan edit
+   * (and only the process that made the change ever cleared anything).
+   */
+  private dropLocal(companyId: number) {
     this.cache.del(this.key(companyId));
+    this.cache.del(this.cache.subscriptionKey(companyId));
+    this.cache.del(`webhook-feature:${companyId}`);
+    this.cache.del(`broadcast-plan:${companyId}`);
+    this.cache.del(`usage-action:${companyId}`);
+  }
+
+  /**
+   * Call after ANY write to a company's plan, overrides, limits, usage-limit
+   * action or modules. Clears web + worker (Redis broadcast).
+   */
+  invalidate(companyId: number): void {
+    this.dropLocal(companyId);
     void this.pub?.publish(INVALIDATE_CHANNEL, String(companyId)).catch(() => undefined);
   }
 
+  /** A plan row changed: every company on it + the public pricing cache. */
+  async invalidatePlan(planId: number): Promise<void> {
+    this.invalidatePricing();
+    const rows = await this.prisma.company.findMany({
+      where: { subscription_id: planId },
+      select: { id: true },
+    });
+    for (const r of rows) this.invalidate(r.id);
+  }
+
+  invalidatePricing(): void {
+    this.cache.del(PUBLIC_PRICING_KEY);
+    void this.pub?.publish(INVALIDATE_CHANNEL, 'pricing').catch(() => undefined);
+  }
+
   /** Pure resolution of one company row → effective module map. */
-  static resolve(row: {
-    feature_overrides: unknown;
-    content_enabled?: boolean | null;
-    pr_enabled?: boolean | null;
-    inventory_enabled?: boolean | null;
-  }): CompanyModules {
-    const ov = (row.feature_overrides && typeof row.feature_overrides === 'object'
-      ? row.feature_overrides
-      : {}) as Record<string, unknown>;
-    const modules = {} as Record<ModuleKey, boolean>;
-    for (const def of MODULE_REGISTRY) {
-      const v = ov[def.key];
-      if (def.legacyColumn) {
-        modules[def.key] =
-          v === 'on' ? true : v === 'off' ? false : !!row[def.legacyColumn];
-      } else {
-        modules[def.key] = v === 'on';
-      }
-    }
-    // A sub-switch is only on while its parent module is on.
-    for (const def of MODULE_REGISTRY) {
-      if (def.parent && !modules[def.parent]) modules[def.key] = false;
-    }
-    const cap = Number(ov['calls_max_agents']);
-    return {
-      modules,
-      callsMaxAgents: Number.isFinite(cap) && cap > 0 ? Math.floor(cap) : null,
-    };
+  static resolve(row: ModuleRow): CompanyModules {
+    return resolveModules(row);
   }
 
   async companyModules(companyId: number): Promise<CompanyModules> {
@@ -115,10 +131,11 @@ export class FeatureService implements OnModuleDestroy {
         content_enabled: true,
         pr_enabled: true,
         inventory_enabled: true,
+        subscription: { select: { modules: true } },
       },
     });
     const out = row
-      ? FeatureService.resolve(row)
+      ? FeatureService.resolve({ ...row, planModules: row.subscription?.modules })
       : FeatureService.resolve({ feature_overrides: null });
     this.cache.set(this.key(companyId), out, MODULES_TTL_S);
     return out;
@@ -144,11 +161,12 @@ export class FeatureService implements OnModuleDestroy {
         content_enabled: true,
         pr_enabled: true,
         inventory_enabled: true,
+        subscription: { select: { modules: true } },
       },
     });
     const out = new Set<number>();
     for (const r of rows) {
-      if (FeatureService.resolve(r).modules[key]) out.add(r.id);
+      if (FeatureService.resolve({ ...r, planModules: r.subscription?.modules }).modules[key]) out.add(r.id);
     }
     return out;
   }

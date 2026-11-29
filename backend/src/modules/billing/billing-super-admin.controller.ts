@@ -29,6 +29,15 @@ export class BillingSuperAdminController {
     return this.billing.markPaid(id);
   }
 
+  /**
+   * Free-plan suspension repair: cancel unpaid 0-amount invoices + reactivate
+   * the companies the cron suspended over them. body { dryRun?: boolean } (default true).
+   */
+  @Post('invoices/void-zero')
+  voidZero(@Body() body: { dryRun?: boolean }) {
+    return this.billing.voidZeroInvoices({ dryRun: body?.dryRun !== false });
+  }
+
   @Post('invoices/generate')
   generate() {
     return this.billing.generateInvoices();

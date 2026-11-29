@@ -15,6 +15,7 @@ import { numifyDecimals } from '../../common/utils/decimal';
 import { resolveEffectiveLimits } from '../../common/utils/effective-limits';
 import { CompanyStatusService } from '../../common/services/company-status.service';
 import { MailService } from '../../common/services/mail.service';
+import { escapeHtml } from '../../common/utils/escape-html';
 
 const DEFAULT_PAGE_SIZE = 20;
 
@@ -72,13 +73,7 @@ export class BillingService {
               select: { name: true, email: true },
               take: 1,
             },
-            subscription: {
-              select: {
-                plan_name: true,
-                monthly_price: true,
-                setup_fee: true,
-              },
-            },
+            subscription: { select: { currency: true } },
           },
         },
       },
@@ -95,7 +90,12 @@ export class BillingService {
         timezone: company.timezone,
         activated_at: company.activated_at,
         owner: company.users[0] ?? null,
-        plan: company.subscription,
+        // Historical invoices describe themselves via plan_snapshot; only the
+        // currency falls back to the live plan (legacy rows have none).
+        currency:
+          ((rest.plan_snapshot as Record<string, unknown> | null)?.currency as string | undefined) ??
+          company.subscription?.currency ??
+          'PKR',
       },
     });
   }
@@ -168,7 +168,11 @@ export class BillingService {
 
     return numifyDecimals({
       plan: sub.plan_name,
+      planId: sub.id,
       monthlyPrice: sub.monthly_price,
+      setupFee: sub.setup_fee,
+      currency: (sub.currency || 'PKR').toUpperCase(),
+      billingPeriod: sub.billing_period,
       limits: {
         contactLimit: eff.contact_limit,
         templateLimit: eff.template_limit,
@@ -193,7 +197,9 @@ export class BillingService {
       // ai = plan allows AND the company hasn't turned it off.
       features: {
         webhookEnabled: sub.webhook_enabled,
-        aiEnabled: sub.ai_enabled && company.ai_enabled,
+        broadcastsEnabled: sub.broadcasts_enabled,
+        // Same gate order as AiMeteringService.blockReason (plan → admin → tenant).
+        aiEnabled: sub.ai_enabled && !company.ai_admin_disabled && company.ai_enabled,
         // Content/PR are per-tenant (super-admin grants on the client), not
         // plan-gated — so the company flag is the gate.
         contentEnabled: company.content_enabled,
@@ -215,27 +221,36 @@ export class BillingService {
   async overview() {
     const [byPlan, overdue] = await Promise.all([
       this.prisma.$queryRawUnsafe<
-        { plan_name: string; companies: bigint; mrr: string }[]
+        { plan_name: string; currency: string; companies: bigint; mrr: string }[]
       >(
         `SELECT s.plan_name plan_name,
+                s.currency currency,
                 COUNT(c.id) companies,
                 SUM(s.monthly_price) mrr
          FROM companies c
          JOIN subscriptions s ON s.id = c.subscription_id
          WHERE c.activation_status = 'active'
-         GROUP BY s.plan_name`,
+         GROUP BY s.plan_name, s.currency`,
       ),
       this.prisma.invoice.count({ where: { status: 'overdue' } }),
     ]);
 
     const revenueByPlan = byPlan.map((r) => ({
       plan: r.plan_name,
+      currency: (r.currency || 'PKR').toUpperCase(),
       companies: Number(r.companies),
       mrr: Number(r.mrr ?? 0),
     }));
-    const mrr = revenueByPlan.reduce((sum, r) => sum + r.mrr, 0);
+    // Plans can bill in different currencies — never add them together.
+    const mrrByCurrency: Record<string, number> = {};
+    for (const r of revenueByPlan) {
+      mrrByCurrency[r.currency] = (mrrByCurrency[r.currency] ?? 0) + r.mrr;
+    }
+    const currencies = Object.keys(mrrByCurrency);
+    // Legacy single number kept only when every plan shares one currency.
+    const mrr = currencies.length <= 1 ? (mrrByCurrency[currencies[0]] ?? 0) : null;
 
-    return { mrr, revenueByPlan, overdueCount: overdue };
+    return { mrr, mrrCurrency: currencies.length === 1 ? currencies[0] : null, mrrByCurrency, revenueByPlan, overdueCount: overdue };
   }
 
   async markPaid(invoiceId: number) {
@@ -254,7 +269,41 @@ export class BillingService {
     if (wasUnpaid) {
       await this.maybeReactivate(inv.company_id);
     }
-    return updated;
+    return numifyDecimals(updated);
+  }
+
+  /**
+   * One-off repair for the free-plan suspension bug: every unpaid 0-amount
+   * invoice is cancelled (nothing was ever owed) and any company the billing
+   * cron suspended over them is reactivated. Dry-run by default.
+   */
+  async voidZeroInvoices(opts: { dryRun: boolean }) {
+    const rows = await this.prisma.invoice.findMany({
+      where: { status: { in: ['pending', 'overdue'] }, amount: { lte: 0 } },
+      select: { id: true, company_id: true, invoice_number: true, status: true },
+    });
+    const companyIds = [...new Set(rows.map((r) => r.company_id))];
+    const suspended = await this.prisma.company.findMany({
+      where: {
+        id: { in: companyIds.length ? companyIds : [-1] },
+        activation_status: 'suspended',
+        suspended_at: { not: null },
+      },
+      select: { id: true, company_name: true },
+    });
+    if (!opts.dryRun && rows.length) {
+      await this.prisma.invoice.updateMany({
+        where: { id: { in: rows.map((r) => r.id) } },
+        data: { status: 'cancelled' },
+      });
+      for (const c of suspended) await this.maybeReactivate(c.id);
+    }
+    return {
+      dryRun: opts.dryRun,
+      invoices: rows.length,
+      invoiceNumbers: rows.map((r) => r.invoice_number),
+      companiesToReactivate: suspended,
+    };
   }
 
   /**
@@ -277,7 +326,11 @@ export class BillingService {
       return;
     }
     const stillOwes = await this.prisma.invoice.count({
-      where: { company_id: companyId, status: { in: ['pending', 'overdue'] } },
+      where: {
+        company_id: companyId,
+        status: { in: ['pending', 'overdue'] },
+        amount: { gt: 0 },
+      },
     });
     if (stillOwes > 0) return;
 
@@ -469,7 +522,8 @@ export class BillingService {
     const now = new Date();
 
     const flagged = await this.prisma.invoice.updateMany({
-      where: { status: 'pending', due_date: { lt: now } },
+      // A 0-amount invoice is never "owed" — it must not suspend anyone.
+      where: { status: 'pending', due_date: { lt: now }, amount: { gt: 0 } },
       data: { status: 'overdue' },
     });
 
@@ -477,7 +531,11 @@ export class BillingService {
       now.getTime() - SUSPEND_GRACE_DAYS * 86_400_000,
     );
     const delinquent = await this.prisma.invoice.findMany({
-      where: { status: 'overdue', due_date: { lt: suspendThreshold } },
+      where: {
+        status: 'overdue',
+        due_date: { lt: suspendThreshold },
+        amount: { gt: 0 },
+      },
       select: { company_id: true },
       distinct: ['company_id'],
     });
@@ -526,6 +584,7 @@ export class BillingService {
       where: {
         company_id: companyId,
         status: { in: ['pending', 'overdue'] },
+        amount: { gt: 0 },
       },
       orderBy: { due_date: 'asc' },
     });
@@ -574,41 +633,52 @@ export class BillingService {
     userId: number | null,
     dto: RequestPlanChangeDto,
   ) {
-    const existing = await this.prisma.planChangeRequest.findFirst({
-      where: { company_id: companyId, status: 'pending' },
-    });
-    if (existing) {
-      throw new BadRequestException(
-        'You already have a plan-change request pending review.',
-      );
-    }
-
     const company = await this.prisma.company.findUnique({
       where: { id: companyId },
       select: { company_name: true, subscription_id: true },
     });
     if (!company) throw new NotFoundException('Company not found');
 
-    // Validate the requested plan (if any) is a real, public plan.
+    // A requested plan must be one the tenant can actually see: public, not
+    // archived, and not the plan they are already on.
     let requestedName: string | null = null;
     if (dto.requestedSubscriptionId != null) {
+      if (dto.requestedSubscriptionId === company.subscription_id) {
+        throw new BadRequestException("You're already on that plan.");
+      }
       const plan = await this.prisma.subscription.findUnique({
         where: { id: dto.requestedSubscriptionId },
-        select: { plan_name: true },
+        select: { plan_name: true, is_public: true, archived_at: true },
       });
-      if (!plan) throw new BadRequestException('Unknown plan selected.');
+      if (!plan || !plan.is_public || plan.archived_at) {
+        throw new BadRequestException('That plan is not available.');
+      }
       requestedName = plan.plan_name;
     }
 
-    const request = await this.prisma.planChangeRequest.create({
-      data: {
-        company_id: companyId,
-        requested_subscription_id: dto.requestedSubscriptionId ?? null,
-        current_subscription_id: company.subscription_id,
-        note: dto.note?.trim() || null,
-        created_by_user_id: userId,
-        status: 'pending',
-      },
+    // One pending request per company — checked under a row lock on the
+    // company so two clicks can't both insert.
+    const request = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM companies WHERE id = ${companyId} FOR UPDATE`;
+      const existing = await tx.planChangeRequest.findFirst({
+        where: { company_id: companyId, status: 'pending' },
+        select: { id: true },
+      });
+      if (existing) {
+        throw new BadRequestException(
+          'You already have a plan-change request pending review.',
+        );
+      }
+      return tx.planChangeRequest.create({
+        data: {
+          company_id: companyId,
+          requested_subscription_id: dto.requestedSubscriptionId ?? null,
+          current_subscription_id: company.subscription_id,
+          note: dto.note?.trim().slice(0, 1000) || null,
+          created_by_user_id: userId,
+          status: 'pending',
+        },
+      });
     });
 
     // Notify the super-admin (best-effort; MailService never throws).
@@ -618,13 +688,23 @@ export class BillingService {
       void this.mail.send(
         adminEmail,
         `Plan-change request — ${company.company_name}`,
-        `<p><strong>${company.company_name}</strong> requested a plan change.</p>` +
-          `<p>Requested plan: ${requestedName ?? '(wants to discuss)'}</p>` +
-          (dto.note ? `<p>Note: ${dto.note}</p>` : '') +
+        `<p><strong>${escapeHtml(company.company_name)}</strong> requested a plan change.</p>` +
+          `<p>Requested plan: ${escapeHtml(requestedName ?? '(wants to discuss)')}</p>` +
+          (dto.note ? `<p>Note: ${escapeHtml(dto.note)}</p>` : '') +
           `<p>Review it in the super-admin → Upgrade requests screen.</p>`,
       );
     }
 
     return { request: { ...request, requestedPlanName: requestedName } };
+  }
+
+  /** Tenant withdraws its own pending request. */
+  async cancelPlanRequest(companyId: number) {
+    const res = await this.prisma.planChangeRequest.updateMany({
+      where: { company_id: companyId, status: 'pending' },
+      data: { status: 'cancelled', resolved_at: new Date() },
+    });
+    if (!res.count) throw new BadRequestException('No pending request to cancel.');
+    return this.getMyPlanRequest(companyId);
   }
 }

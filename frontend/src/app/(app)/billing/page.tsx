@@ -7,6 +7,7 @@ import { apiFetch, apiFetchEnvelope, ApiError } from '@/lib/api';
 import { useToast } from '@/components/toast';
 import { Modal } from '@/components/ui/modal';
 import { cn, fmtDateTime } from '@/lib/utils';
+import { formatMoney, perPeriod } from '@/lib/money';
 import type {
   Invoice,
   InvoiceStatus,
@@ -30,9 +31,10 @@ const STATUS_STYLE: Record<InvoiceStatus, string> = {
 
 const LIMIT = 20;
 
-function money(v: string | number) {
-  const n = typeof v === 'string' ? parseFloat(v) : v;
-  return `$${(Number.isFinite(n) ? n : 0).toFixed(2)}`;
+/** An invoice's own currency (snapshotted at invoice time), else the plan's. */
+function invoiceCurrency(inv: Invoice, fallback?: string): string {
+  const c = (inv.plan_snapshot as { currency?: string } | null | undefined)?.currency;
+  return c || fallback || 'PKR';
 }
 
 export default function BillingPage() {
@@ -99,7 +101,7 @@ export default function BillingPage() {
                 {sub.plan}
               </p>
               <p className="text-sm text-gray-500 mt-1">
-                {money(sub.monthlyPrice)} / month · {sub.period}
+                {formatMoney(sub.monthlyPrice, sub.currency)} {perPeriod(sub.billingPeriod)}
               </p>
             </div>
             <div className="md:col-span-2 grid grid-cols-2 gap-4">
@@ -128,7 +130,7 @@ export default function BillingPage() {
         ) : (
           <p className="text-sm text-gray-400">Loading subscription…</p>
         )}
-        <PlanChangePanel currentPlan={sub?.plan ?? null} />
+        <PlanChangePanel currentPlan={sub?.plan ?? null} currentPlanId={sub?.planId ?? null} />
       </div>
 
       {/* AI usage accruing this cycle (post-paid → next invoice) */}
@@ -139,7 +141,7 @@ export default function BillingPage() {
               AI usage this billing cycle
             </p>
             <p className="text-xs text-violet-700 mt-0.5">
-              Added to your next invoice
+              Metered in US dollars; converted to your plan currency on your next invoice
               {sub.aiUsage.nextInvoiceDate
                 ? ` (≈ ${new Date(
                     sub.aiUsage.nextInvoiceDate,
@@ -149,7 +151,7 @@ export default function BillingPage() {
             </p>
           </div>
           <p className="text-2xl font-bold text-violet-700 shrink-0">
-            {money(sub.aiUsage.billedCents / 100)}
+            {formatMoney(sub.aiUsage.billedCents / 100, 'USD')}
           </p>
         </div>
       )}
@@ -216,7 +218,7 @@ export default function BillingPage() {
                     <td className="px-4 py-3 text-gray-600">
                       {inv.period || '—'}
                     </td>
-                    <td className="px-4 py-3">{money(inv.amount)}</td>
+                    <td className="px-4 py-3 whitespace-nowrap">{formatMoney(inv.amount, invoiceCurrency(inv, sub?.currency))}</td>
                     <td className="px-4 py-3">
                       <span
                         className={cn(
@@ -283,18 +285,25 @@ export default function BillingPage() {
       >
         {detail && (
           <div className="space-y-3 text-sm">
-            <Row k="Amount" v={money(detail.amount)} />
+            <Row k="Amount" v={formatMoney(detail.amount, invoiceCurrency(detail, sub?.currency))} />
             {(() => {
-              const ai = detail.plan_snapshot?.ai_usage as
-                | { billed_cents?: number }
-                | null
-                | undefined;
-              if (!ai?.billed_cents) return null;
+              const snap = (detail.plan_snapshot ?? {}) as {
+                setup_fee?: string;
+                currency?: string;
+                ai_usage?: { billed_cents?: number; amount?: string; currency?: string } | null;
+              };
+              const cur = invoiceCurrency(detail, sub?.currency);
+              const ai = snap.ai_usage;
               return (
-                <Row
-                  k="— incl. AI usage"
-                  v={money(ai.billed_cents / 100)}
-                />
+                <>
+                  {snap.setup_fee && <Row k="— incl. setup fee" v={formatMoney(snap.setup_fee, cur)} />}
+                  {ai?.billed_cents ? (
+                    <Row
+                      k="— incl. AI usage"
+                      v={ai.amount ? formatMoney(ai.amount, ai.currency ?? cur) : formatMoney(ai.billed_cents / 100, 'USD')}
+                    />
+                  ) : null}
+                </>
               );
             })()}
             <Row k="Status" v={detail.status} />
@@ -387,6 +396,7 @@ function Row({ k, v }: { k: string; v: string }) {
 interface PublicPlan {
   id: number;
   plan_name: string;
+  tagline?: string | null;
   currency: string;
   billing_period: string;
   monthly_price: number;
@@ -396,11 +406,13 @@ interface PlanRequest {
   status: string;
   requestedPlanName: string | null;
   note: string | null;
+  resolution_note?: string | null;
+  resolved_at?: string | null;
   created_at: string;
 }
 
 /** Tenant-initiated plan-change request (no payment gateway — super-admin reviews). */
-function PlanChangePanel({ currentPlan }: { currentPlan: string | null }) {
+function PlanChangePanel({ currentPlan, currentPlanId }: { currentPlan: string | null; currentPlanId: number | null }) {
   const toast = useToast();
   const [req, setReq] = useState<PlanRequest | null>(null);
   const [open, setOpen] = useState(false);
@@ -408,6 +420,7 @@ function PlanChangePanel({ currentPlan }: { currentPlan: string | null }) {
   const [planId, setPlanId] = useState<number | null>(null);
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
+  const [plansLoaded, setPlansLoaded] = useState(false);
 
   const loadReq = useCallback(() => {
     apiFetch<{ request: PlanRequest | null }>('/billing/plan-request')
@@ -422,8 +435,9 @@ function PlanChangePanel({ currentPlan }: { currentPlan: string | null }) {
     setOpen(true);
     if (!plans.length) {
       apiFetch<PublicPlan[]>('/public/pricing')
-        .then((p) => setPlans(Array.isArray(p) ? p : []))
-        .catch(() => undefined);
+        .then((p) => setPlans(Array.isArray(p) ? p.filter((x) => x.id !== currentPlanId) : []))
+        .catch(() => undefined)
+        .finally(() => setPlansLoaded(true));
     }
   };
 
@@ -453,12 +467,34 @@ function PlanChangePanel({ currentPlan }: { currentPlan: string | null }) {
 
   const pending = req?.status === 'pending';
 
+  const cancel = async () => {
+    setSaving(true);
+    try {
+      const r = await apiFetch<{ request: PlanRequest | null }>('/billing/plan-request', { method: 'DELETE' });
+      setReq(r.request);
+      toast.success('Request withdrawn');
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.userMessage : 'Could not withdraw the request');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <div className="mt-5 pt-5 border-t border-gray-100 flex items-center justify-between gap-3 flex-wrap">
       {pending ? (
-        <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-          Plan-change request pending review
-          {req?.requestedPlanName ? ` → ${req.requestedPlanName}` : ''}.
+        <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 flex flex-wrap items-center gap-2">
+          <span>
+            Plan-change request pending review
+            {req?.requestedPlanName ? ` → ${req.requestedPlanName}` : ''}.
+          </span>
+          <button onClick={cancel} disabled={saving} className="underline font-medium disabled:opacity-50">
+            Withdraw
+          </button>
+        </p>
+      ) : req && (req.status === 'approved' || req.status === 'rejected') && req.resolution_note ? (
+        <p className="text-sm text-gray-600">
+          Your last request was <b>{req.status}</b>: {req.resolution_note}
         </p>
       ) : (
         <p className="text-sm text-gray-500">
@@ -486,8 +522,10 @@ function PlanChangePanel({ currentPlan }: { currentPlan: string | null }) {
               (no online payment).
             </p>
             <div className="space-y-2">
-              {plans.length === 0 ? (
+              {!plansLoaded ? (
                 <p className="text-sm text-gray-400">Loading plans…</p>
+              ) : plans.length === 0 ? (
+                <p className="text-sm text-gray-500">No other plans are listed right now. Leave a note and our team will get back to you.</p>
               ) : (
                 plans.map((p) => (
                   <label
@@ -510,13 +548,19 @@ function PlanChangePanel({ currentPlan }: { currentPlan: string | null }) {
                         {p.plan_name}
                       </span>
                     </span>
-                    <span className="text-sm text-gray-500">
-                      {p.currency} {p.monthly_price}/{p.billing_period}
+                    <span className="text-sm text-gray-500 whitespace-nowrap">
+                      {formatMoney(p.monthly_price, p.currency)} {perPeriod(p.billing_period)}
                     </span>
                   </label>
                 ))
               )}
             </div>
+            {plans.length > 0 && (
+              <label className="flex items-center gap-2 text-sm text-gray-600 cursor-pointer">
+                <input type="radio" name="plan" checked={planId === null} onChange={() => setPlanId(null)} />
+                Not sure — I&apos;d like to talk it through
+              </label>
+            )}
             <div>
               <label className="text-xs text-gray-500">Note (optional)</label>
               <textarea

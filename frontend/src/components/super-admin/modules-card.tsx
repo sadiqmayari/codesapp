@@ -12,11 +12,14 @@ interface ModuleRow {
   parent: string | null;
   enabled: boolean;
   granted: boolean;
+  /** override = set on this workspace · plan = included in its plan · legacy · off */
+  source?: 'override' | 'plan' | 'legacy' | 'off';
 }
 
 interface ModulesResponse {
   modules: ModuleRow[];
   callsMaxAgents: number | null;
+  planName?: string | null;
 }
 
 const GROUPS: ModuleRow['group'][] = ['Commerce', 'Growth', 'Team', 'Communication'];
@@ -64,8 +67,9 @@ export function ModulesCard({ companyId }: { companyId: number }) {
     <section className="rounded-xl border border-gray-200 bg-white p-5">
       <h2 className="text-base font-semibold text-gray-900">Modules</h2>
       <p className="mb-4 mt-1 text-xs text-gray-500">
-        Switch modules on or off for this workspace. Off hides the module in the tenant&apos;s menu, the API
-        answers &ldquo;not enabled&rdquo; and its background jobs stop. Data is kept. Every change is audited.
+        Modules come from the plan{data?.planName ? ` (${data.planName})` : ''}. A switch here overrides the plan for this
+        workspace only. Off hides the module in the tenant&apos;s menu, the API answers &ldquo;not enabled&rdquo; and its
+        background jobs stop. Data is kept. Every change is audited.
       </p>
       {!data ? (
         <p className="text-sm text-gray-400">Loading…</p>
@@ -90,13 +94,26 @@ export function ModulesCard({ companyId }: { companyId: number }) {
                           <span className="block text-xs text-gray-500">
                             {parentOff ? `Needs ${data.modules.find((p) => p.key === m.parent)?.label} on` : m.description}
                           </span>
+                          {m.source === 'plan' && (
+                            <span className="mt-0.5 inline-block rounded bg-green-50 px-1.5 text-xs font-medium text-green-700">From plan</span>
+                          )}
+                          {m.source === 'override' && (
+                            <span className="mt-0.5 inline-flex items-center gap-1 rounded bg-violet-50 px-1.5 text-xs font-medium text-violet-700">
+                              Set for this workspace
+                              <button type="button" disabled={busy !== null}
+                                onClick={(e) => { e.preventDefault(); void save(m.key, null); }}
+                                className="underline disabled:opacity-40">
+                                Follow plan
+                              </button>
+                            </span>
+                          )}
                         </label>
                         <input
                           id={`mod-${m.key}`}
                           type="checkbox"
                           role="switch"
-                          aria-checked={m.granted}
-                          checked={m.granted}
+                          aria-checked={m.enabled}
+                          checked={m.enabled}
                           disabled={busy !== null || parentOff}
                           onChange={(e) => void save(m.key, e.target.checked)}
                           className="h-4 w-4 shrink-0 rounded border-gray-300 text-green-600 focus:ring-green-500 disabled:opacity-40"

@@ -16,6 +16,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { FeatureService } from '../../common/services/feature.service';
 import { WorkHoursLockService } from '../../common/services/work-hours-lock.service';
 import { RegisterDto } from './dto/register.dto';
+import { escapeHtml } from '../../common/utils/escape-html';
 import { LoginDto } from './dto/login.dto';
 
 const BCRYPT_ROUNDS = 12;
@@ -59,60 +60,114 @@ export class AuthService {
   }
 
   async register(dto: RegisterDto) {
-    const existing = await this.prisma.user.findUnique({
-      where: { email: dto.email },
-    });
+    const email = dto.email.trim().toLowerCase();
+    const existing = await this.prisma.user.findUnique({ where: { email } });
     if (existing) throw new ConflictException('Email already registered');
 
-    // Use the starter plan as default
-    let subscription = await this.prisma.subscription.findFirst({
-      where: { plan_name: 'starter' },
-    });
+    // New workspaces land on the super-admin's DEFAULT plan (Plans → "Make
+    // default for signup"). Legacy fallback: the plan named starter. Signup
+    // never creates a plan any more (it used to create a hidden one on a rename).
+    const subscription =
+      (await this.prisma.subscription.findFirst({
+        where: { is_default: true, archived_at: null },
+        orderBy: { id: 'asc' },
+      })) ??
+      (await this.prisma.subscription.findFirst({
+        where: { plan_name: 'starter', archived_at: null },
+        orderBy: { id: 'asc' },
+      }));
     if (!subscription) {
-      subscription = await this.prisma.subscription.create({
-        data: {
-          plan_name: 'starter',
-          contact_limit: 500,
-          template_limit: 10,
-          user_limit: 3,
-          monthly_price: 0,
-          setup_fee: 0,
-        },
-      });
+      this.logger.error('register: no default signup plan configured');
+      throw new BadRequestException(
+        'Sign-ups are closed right now. Please contact us on WhatsApp.',
+      );
     }
+
+    // The plan the visitor clicked on the pricing card → a pending plan
+    // request the super-admin sees while reviewing the signup.
+    let requestedPlanId: number | null = null;
+    const planNum = Number(dto.plan);
+    if (Number.isInteger(planNum) && planNum > 0 && planNum !== subscription.id) {
+      const wanted = await this.prisma.subscription.findFirst({
+        where: { id: planNum, is_public: true, archived_at: null },
+        select: { id: true },
+      });
+      requestedPlanId = wanted?.id ?? null;
+    }
+
+    const clip = (v: string | undefined, n: number) => (v ? v.trim().slice(0, n) || undefined : undefined);
+    const signupMeta = {
+      plan: requestedPlanId ?? subscription.id,
+      phone: clip(dto.phone, 32),
+      utm: {
+        source: clip(dto.utmSource, 120),
+        medium: clip(dto.utmMedium, 120),
+        campaign: clip(dto.utmCampaign, 160),
+        content: clip(dto.utmContent, 160),
+        term: clip(dto.utmTerm, 160),
+      },
+      referrer: clip(dto.referrer, 500),
+      landingPage: clip(dto.landingPage, 500),
+      at: new Date().toISOString(),
+    };
 
     const hash = await bcrypt.hash(dto.password, BCRYPT_ROUNDS);
     const verifyToken = uuidv4();
-
-    const company = await this.prisma.company.create({
-      data: {
-        company_name: dto.companyName,
-        address: dto.address,
-        subscription_id: subscription.id,
-        activation_status: 'pending',
-        onboarding_status: { completed: false },
-      },
-    });
-
     const verifyExpiresAt = Date.now() + VERIFY_TOKEN_TTL_MS;
 
-    await this.prisma.user.create({
-      data: {
-        company_id: company.id,
-        name: dto.name,
-        email: dto.email,
-        password_hash: hash,
-        role: 'owner',
-        status: 'pending',
-        // temporarily reuse for the email token; expiry is embedded so the
-        // emailed link ("valid for 24 hours") is actually enforced
-        totp_secret: `${verifyToken}:${verifyExpiresAt}`,
-      },
-    });
+    // Company + owner (+ requested plan) in ONE transaction — a failure in
+    // between used to leave an orphan company with no user.
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        const company = await tx.company.create({
+          data: {
+            company_name: dto.companyName.trim(),
+            address: dto.address?.trim() || undefined,
+            subscription_id: subscription.id,
+            activation_status: 'pending',
+            onboarding_status: { completed: false },
+            signup_meta: signupMeta,
+          },
+        });
+        const user = await tx.user.create({
+          data: {
+            company_id: company.id,
+            name: dto.name.trim(),
+            email,
+            password_hash: hash,
+            role: 'owner',
+            status: 'pending',
+            // Email token + expiry (so the "valid for 24 hours" link is enforced).
+            totp_secret: `${verifyToken}:${verifyExpiresAt}`,
+          },
+        });
+        if (requestedPlanId) {
+          await tx.planChangeRequest.create({
+            data: {
+              company_id: company.id,
+              requested_subscription_id: requestedPlanId,
+              current_subscription_id: subscription.id,
+              note: 'Picked on the pricing page at signup',
+              created_by_user_id: user.id,
+              status: 'pending',
+            },
+          });
+        }
+      });
+    } catch (e) {
+      // Two signups with the same email at once → the unique index wins.
+      if ((e as { code?: string }).code === 'P2002') {
+        throw new ConflictException('Email already registered');
+      }
+      throw e;
+    }
 
-    await this.sendVerificationEmail(dto.email, dto.name, verifyToken);
+    await this.sendVerificationEmail(email, dto.name, verifyToken);
 
-    return { message: 'Registration successful. Check your email to verify your account.' };
+    return {
+      message:
+        'Check your email to confirm your address. Our team then reviews your workspace, usually within one working day.',
+    };
   }
 
   async verifyEmail(token: string) {
@@ -120,15 +175,49 @@ export class AuthService {
       where: { totp_secret: { startsWith: `${token}:` }, status: 'pending' },
     });
     if (!user || !this.isTokenLive(user.totp_secret)) {
-      throw new BadRequestException('Invalid or expired verification token');
+      throw new BadRequestException({
+        message: 'This link is invalid or has expired.',
+        code: 'VERIFY_LINK_INVALID',
+      });
     }
 
     await this.prisma.user.update({
       where: { id: user.id },
-      data: { totp_secret: null, status: 'pending' }, // stays pending until super admin activates
+      // Stays pending until the super-admin activates the workspace.
+      data: { totp_secret: null, email_verified_at: new Date() },
     });
 
-    return { message: 'Email verified. Your account is pending admin approval.' };
+    const company = await this.prisma.company.findUnique({
+      where: { id: user.company_id ?? 0 },
+      select: { company_name: true },
+    });
+    await this.send(
+      user.email,
+      'We got your CodesApp signup',
+      `<h2>Thanks, ${escapeHtml(user.name)}</h2>` +
+        `<p>Your email is confirmed. Our team is reviewing <strong>${escapeHtml(company?.company_name ?? 'your workspace')}</strong> and usually switches it on within one working day.</p>` +
+        `<p>We'll email you the moment it's ready.</p>`,
+    );
+
+    return { message: 'Email confirmed. Our team is reviewing your workspace.' };
+  }
+
+  /**
+   * Send a fresh confirmation link. Same answer whether or not the email
+   * exists / is already confirmed (no account enumeration).
+   */
+  async resendVerification(rawEmail: string) {
+    const email = rawEmail.trim().toLowerCase();
+    const answer = { message: 'If that account still needs confirming, a new link is on its way.' };
+    const user = await this.prisma.user.findUnique({ where: { email } });
+    if (!user || user.status !== 'pending' || user.email_verified_at) return answer;
+    const token = uuidv4();
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: { totp_secret: `${token}:${Date.now() + VERIFY_TOKEN_TTL_MS}` },
+    });
+    await this.sendVerificationEmail(email, user.name, token);
+    return answer;
   }
 
   async login(dto: LoginDto, res: { cookie: Function }) {
@@ -151,6 +240,19 @@ export class AuthService {
     }
 
     if (user.status !== 'active') {
+      // Tell the person what's actually blocking them.
+      if (user.status === 'pending' && !user.email_verified_at) {
+        throw new UnauthorizedException({
+          message: 'Confirm your email first. We sent you a link when you signed up.',
+          code: 'EMAIL_NOT_VERIFIED',
+        });
+      }
+      if (user.status === 'pending' || user.company?.activation_status === 'pending') {
+        throw new UnauthorizedException({
+          message: "Your workspace is waiting for approval. We'll email you when it's on.",
+          code: 'AWAITING_APPROVAL',
+        });
+      }
       throw new UnauthorizedException('Account not active. Contact support.');
     }
     await this.workLock.assertMayUseApp(user);
@@ -243,7 +345,7 @@ export class AuthService {
   }
 
   async forgotPassword(email: string) {
-    const user = await this.prisma.user.findUnique({ where: { email } });
+    const user = await this.prisma.user.findUnique({ where: { email: email.trim().toLowerCase() } });
     // Always return the same message to prevent email enumeration
     if (!user) return { message: 'If that email exists, a reset link has been sent.' };
 
@@ -271,7 +373,13 @@ export class AuthService {
     const hash = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);
     await this.prisma.user.update({
       where: { id: user.id },
-      data: { password_hash: hash, totp_secret: null, token_version: { increment: 1 } },
+      // Using an emailed link also proves the address is theirs.
+      data: {
+        password_hash: hash,
+        totp_secret: null,
+        token_version: { increment: 1 },
+        email_verified_at: user.email_verified_at ?? new Date(),
+      },
     });
 
     return { message: 'Password reset successfully' };
@@ -531,8 +639,8 @@ export class AuthService {
       email,
       'Verify your CodesApp account',
       `
-        <h2>Hello ${name},</h2>
-        <p>Thanks for registering with CodesApp. Please verify your email address:</p>
+        <h2>Hello ${escapeHtml(name)},</h2>
+        <p>Thanks for signing up for CodesApp. Please confirm your email address:</p>
         <p><a href="${link}" style="background:#25D366;color:#fff;padding:10px 20px;border-radius:5px;text-decoration:none;">Verify Email</a></p>
         <p>Or copy this link: ${link}</p>
         <p>This link is valid for 24 hours.</p>
@@ -548,7 +656,7 @@ export class AuthService {
       email,
       'Reset your CodesApp password',
       `
-        <h2>Hello ${name},</h2>
+        <h2>Hello ${escapeHtml(name)},</h2>
         <p>You requested a password reset. Click the link below:</p>
         <p><a href="${link}" style="background:#25D366;color:#fff;padding:10px 20px;border-radius:5px;text-decoration:none;">Reset Password</a></p>
         <p>Or copy this link: ${link}</p>

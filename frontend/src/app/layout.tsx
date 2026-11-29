@@ -13,8 +13,11 @@ const fontSans = Manrope({
 });
 
 export const metadata: Metadata = {
-  title: 'CodesApp — WhatsApp CRM',
-  description: 'Multi-tenant SaaS WhatsApp CRM & Automation by Codentra',
+  // Absolute OG/canonical URLs. APP_URL is read at build time; the fallback is prod.
+  metadataBase: new URL(process.env.APP_URL || 'https://apps.codentra.pk'),
+  title: { default: 'CodesApp — WhatsApp CRM', template: '%s' },
+  description:
+    'One inbox for WhatsApp, Messenger and Instagram, joined to your orders, couriers, stock and ads. By Codentra.',
   manifest: '/manifest.webmanifest',
   applicationName: 'CodesApp',
   appleWebApp: {

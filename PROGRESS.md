@@ -4,6 +4,15 @@
 
 ---
 
+## 2026-11-29 — Plans, signup, landing + codentra.pk audit
+- Billing: free plans no longer get Rs 0 invoices that auto-suspend them (repair endpoint `void-zero`); every amount shown in the plan's own currency (AI converted at invoice time); setup fee charged on the first invoice; MRR per currency.
+- Plans: validated editor (currency picker, 0 = unlimited, readable errors), included modules per plan (tenant override still wins), default signup plan, archive, client count, broadcasts as a plan flag, direct "Change plan" on the client page, plan-request approve with plan picker + note, tenant can withdraw a request; caches cleared everywhere on any change.
+- Signup: default plan + transaction, plan picked on pricing carried through, UTM/referrer saved, email-verified stamp, resend link, clear login messages, activation blocked until the email is confirmed (Activate anyway option), "account is on" email; rate limits on all auth routes; security headers.
+- Landing: server-rendered with live pricing, nav anchors, current module list, works-with strip, FAQ, contact, legal footer; new /privacy, /terms, robots, sitemap, OG image, 404/error pages.
+- codentra.pk: /codesapp product page with live pricing + signup links, CodesApp in header/footer, contact-form leads copied into Codentra's CodesApp workspace (signed), legal pages point to the app's policies.
+- Migration `20261206000000_plans_signup_audit` (auto-applies). Preview: https://claude.ai/artifact/8D5ZRh3Q61SL1CFd4VK5A6
+- PENDING (ops): set `PUBLIC_LEADS_SECRET` + `PUBLIC_LEADS_COMPANY_ID` (+ optional `SALES_WHATSAPP`) in the VPS `.env`, same secret as `CODESAPP_LEADS_SECRET` in codentra.pk's `.env`; point the Meta app privacy/terms URLs at apps.codentra.pk/privacy + /terms; run `void-zero` dry-run then apply; deploy the codentra.pk repo.
+
 ## 2026-11-29 — Ticket parcels card upgrade
 - Ticket cockpit "Parcels for this ticket": two choice cards (Re-ship / Replacement, Suggested by ticket type) open the form in that mode; booked parcels show courier logo, kind, status, progress incl. "Old item back", tracking copy, reference, sent/collect/COD, Label/Track/Full tracking; explains when no courier is connected. No migration.
 

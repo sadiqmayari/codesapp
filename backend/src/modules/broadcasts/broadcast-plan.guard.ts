@@ -7,8 +7,12 @@ import {
 import { PrismaService } from '../../prisma/prisma.service';
 import { CacheService } from '../../common/services/cache.service';
 
-const ALLOWED_PLANS = new Set(['growth', 'pro', 'enterprise']);
-
+/**
+ * Broadcasts are a PLAN flag (`subscriptions.broadcasts_enabled`, set in
+ * Super-admin → Plans). It used to match the plan NAME (growth/pro/enterprise),
+ * so renaming a plan silently granted or removed broadcasts. Cached 5 min;
+ * FeatureService.invalidate drops `broadcast-plan:{id}` on any plan change.
+ */
 @Injectable()
 export class BroadcastPlanGuard implements CanActivate {
   constructor(
@@ -22,21 +26,20 @@ export class BroadcastPlanGuard implements CanActivate {
     if (!companyId) throw new ForbiddenException('No company context');
 
     const cacheKey = `broadcast-plan:${companyId}`;
-    const cached = this.cache.get<string>(cacheKey);
-    let planName = cached;
+    let allowed = this.cache.get<boolean>(cacheKey);
 
-    if (!planName) {
+    if (allowed === undefined) {
       const company = await this.prisma.company.findUnique({
         where: { id: companyId },
-        include: { subscription: { select: { plan_name: true } } },
+        select: { subscription: { select: { broadcasts_enabled: true } } },
       });
-      planName = company?.subscription.plan_name.toLowerCase() ?? '';
-      this.cache.set(cacheKey, planName, 300);
+      allowed = company?.subscription?.broadcasts_enabled === true;
+      this.cache.set(cacheKey, allowed, 300);
     }
 
-    if (!ALLOWED_PLANS.has(planName)) {
+    if (!allowed) {
       throw new ForbiddenException(
-        'Broadcasts require Growth, Pro, or Enterprise plan',
+        "Broadcasts aren't included in your plan. Ask to upgrade from Billing.",
       );
     }
     return true;

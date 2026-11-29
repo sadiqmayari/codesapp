@@ -10,6 +10,7 @@ export const metadata: Metadata = {
   title: 'Data Deletion Instructions — CodesApp',
   description:
     'How to request deletion of your data from CodesApp, the Codentra customer-engagement platform.',
+  alternates: { canonical: '/data-deletion' },
 };
 
 const CONTACT = 'admin@codentra.pk';
@@ -99,11 +100,14 @@ export default function DataDeletionPage() {
         </Section>
 
         <div className="mt-10 flex flex-wrap gap-x-5 gap-y-2 border-t border-line pt-5 text-sm">
-          <a href="https://codentra.pk/privacy" className="text-brand-600 hover:underline">
+          <a href="/privacy" className="text-brand-600 hover:underline">
             Privacy Policy
           </a>
-          <a href="https://codentra.pk/terms" className="text-brand-600 hover:underline">
+          <a href="/terms" className="text-brand-600 hover:underline">
             Terms of Service
+          </a>
+          <a href="/" className="text-brand-600 hover:underline">
+            CodesApp home
           </a>
         </div>
       </article>

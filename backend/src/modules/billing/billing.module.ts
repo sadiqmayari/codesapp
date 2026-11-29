@@ -10,6 +10,7 @@ import { BillingService } from './billing.service';
 import { InvoiceGeneratorService } from './invoice-generator.service';
 import { LimitWarningService } from './limit-warning.service';
 import { LimitNotifierService } from './limit-notifier.service';
+import { FxService } from '../growth/services/fx.service';
 
 @Module({
   imports: [
@@ -48,6 +49,8 @@ import { LimitNotifierService } from './limit-notifier.service';
     InvoiceGeneratorService,
     LimitWarningService,
     LimitNotifierService,
+    // Standalone (Prisma only) — converts AI USD cost into the plan currency.
+    FxService,
   ],
   exports: [LimitWarningService, LimitNotifierService],
 })

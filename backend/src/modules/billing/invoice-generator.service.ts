@@ -2,6 +2,13 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AiMeteringService } from '../ai/ai-metering.service';
+import { FxService } from '../growth/services/fx.service';
+import { formatMoney } from '../../common/utils/money';
+import {
+  aiChargeInPlanCurrency,
+  round2,
+  shouldRaiseInvoice,
+} from './billing-math';
 
 const CYCLE_DAYS = 30;
 const DUE_DAYS = 7;
@@ -25,12 +32,8 @@ export class InvoiceGeneratorService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly aiMetering: AiMeteringService,
+    private readonly fx: FxService,
   ) {}
-
-  /** Legacy helper kept for callers/tests — current calendar period. */
-  static currentPeriod(): string {
-    return new Date().toISOString().slice(0, 7);
-  }
 
   /** Zero-based cycle index for `now` relative to the activation anchor. */
   static cycleIndex(activatedAt: Date, now: Date): number {
@@ -151,13 +154,36 @@ export class InvoiceGeneratorService {
         );
       }
 
-      let amount = aiBilledCents
-        ? new Prisma.Decimal(sub.monthly_price).plus(aiBilledCents / 100)
-        : new Prisma.Decimal(sub.monthly_price);
+      // Everything on the invoice is in the PLAN's currency. AI is metered in
+      // USD cents → converted at today's rate (snapshotted below).
+      const currency = (sub.currency || 'PKR').toUpperCase();
+      let fxRate = 1;
+      if (aiBilledCents > 0 && currency !== 'USD') {
+        try {
+          fxRate = await this.fx.rate('USD', currency, now.toISOString().slice(0, 10));
+        } catch {
+          fxRate = 1;
+        }
+      }
+      const aiAmount = aiChargeInPlanCurrency(aiBilledCents, fxRate);
+      // One-time setup fee goes on the first (cycle 0) invoice — it was
+      // advertised on pricing cards but never charged.
+      const setupFee = index === 0 ? round2(Number(sub.setup_fee ?? 0)) : 0;
+
+      let amount = new Prisma.Decimal(sub.monthly_price);
+      if (aiAmount > 0) amount = amount.plus(aiAmount);
+      if (setupFee > 0) amount = amount.plus(setupFee);
       if (overageAmount.greaterThan(0)) amount = amount.plus(overageAmount);
-      const aiDescr = aiBilledCents
-        ? ` + AI usage $${(aiBilledCents / 100).toFixed(2)}`
-        : '';
+
+      // Nothing owed (free plan, no AI/overage) → no invoice. A 0 invoice used
+      // to go overdue and auto-suspend the tenant (see ERRORS.md).
+      if (!shouldRaiseInvoice(amount.toNumber())) {
+        skipped++;
+        continue;
+      }
+
+      const aiDescr = aiAmount > 0 ? ` + AI usage ${formatMoney(aiAmount, currency)}` : '';
+      const setupDescr = setupFee > 0 ? ` + setup fee ${formatMoney(setupFee, currency)}` : '';
       const overageParts: string[] = [];
       if (extraStores > 0)
         overageParts.push(
@@ -182,10 +208,12 @@ export class InvoiceGeneratorService {
             period,
             description: `${sub.plan_name} plan — cycle starting ${cycleStart
               .toISOString()
-              .slice(0, 10)}${aiDescr}${overageDescr}`,
+              .slice(0, 10)}${setupDescr}${aiDescr}${overageDescr}`,
             plan_snapshot: {
               plan_name: sub.plan_name,
+              currency,
               monthly_price: sub.monthly_price.toString(),
+              setup_fee: setupFee > 0 ? setupFee.toFixed(2) : undefined,
               contact_limit: sub.contact_limit,
               template_limit: sub.template_limit,
               user_limit: sub.user_limit,
@@ -205,7 +233,10 @@ export class InvoiceGeneratorService {
               ai_usage: aiBilledCents
                 ? {
                     cost_micros: aiCostMicros,
-                    billed_cents: aiBilledCents,
+                    billed_cents: aiBilledCents, // USD cents (metering unit)
+                    amount: aiAmount.toFixed(2), // in `currency`
+                    currency,
+                    fx_rate: fxRate,
                     window_start: InvoiceGeneratorService.cycleStart(
                       activatedAt,
                       index - 1,

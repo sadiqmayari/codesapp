@@ -28,7 +28,9 @@ import {
 } from '../../common/features/feature.constants';
 import { ActivationStatus, Prisma } from '@prisma/client';
 import { clampQuery } from '../../common/utils/search';
-import { PUBLIC_PRICING_CACHE_KEY } from '../public/public.service';
+import { normalizePlanInput } from './plan-input';
+import { planModuleKeys } from '../../common/features/resolve-modules';
+import { escapeHtml } from '../../common/utils/escape-html';
 import { COURIER_DISPLAY_NAME } from '../couriers/couriers.constants';
 import { ModuleRef } from '@nestjs/core';
 import { FeatureService } from '../../common/services/feature.service';
@@ -397,7 +399,17 @@ export class SuperAdminService {
     const dec = (rows: Money[]) =>
       Math.round(Number(rows?.[0]?.v ?? 0) * 100) / 100;
 
+    // Money tiles sum plan prices — only meaningful when every active plan
+    // bills in ONE currency. `currency` null = mixed (UI shows a note).
+    const curRows = await this.prisma.$queryRawUnsafe<{ currency: string }[]>(
+      `SELECT DISTINCT UPPER(s.currency) currency FROM companies c
+         JOIN subscriptions s ON s.id = c.subscription_id
+        WHERE c.activation_status = 'active'`,
+    );
+    const currency = curRows.length === 1 ? curRows[0].currency : curRows.length === 0 ? 'PKR' : null;
+
     return numifyDecimals({
+      currency,
       kpis: {
         totalClients:
           n(counts[0]?.active) +
@@ -834,7 +846,11 @@ export class SuperAdminService {
         where,
         skip,
         take: limit,
-        include: { subscription: true },
+        include: {
+          subscription: true,
+          // Owner email-confirmed state drives the Activate button.
+          users: { where: { role: 'owner' }, select: { email: true, email_verified_at: true }, take: 1 },
+        },
         orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
       }),
       this.prisma.company.count({ where }),
@@ -878,6 +894,7 @@ export class SuperAdminService {
             role: true,
             status: true,
             created_at: true,
+            email_verified_at: true,
           },
           orderBy: { created_at: 'asc' },
         },
@@ -1006,6 +1023,9 @@ export class SuperAdminService {
         address: company.address,
         activation_status: company.activation_status,
         activated_at: company.activated_at,
+        // What the signup came with (requested plan, UTM, referrer, phone).
+        signup_meta: company.signup_meta,
+        owner_email_verified: company.users.some((u) => u.role === 'owner' && !!u.email_verified_at),
         suspended_at: company.suspended_at,
         grace_until: company.grace_until,
         usage_limit_action: company.usage_limit_action,
@@ -1076,7 +1096,9 @@ export class SuperAdminService {
       users: company.users,
       snapshot: {
         period,
+        // Name kept for old clients — the value is in `currency`, not USD.
         mrrUsd,
+        currency: (company.subscription?.currency || 'PKR').toUpperCase(),
         activeContacts,
         totalContacts,
         templates: templatesCount,
@@ -1111,7 +1133,23 @@ export class SuperAdminService {
     });
   }
 
-  async activateClient(id: number) {
+  async activateClient(id: number, opts: { force?: boolean } = {}) {
+    const owner = await this.prisma.user.findFirst({
+      where: { company_id: id, role: 'owner' },
+      select: { email: true, name: true, email_verified_at: true },
+    });
+    // A workspace whose owner never confirmed their email can't be switched on
+    // (unless the super-admin explicitly overrides, e.g. verified by phone).
+    if (owner && !owner.email_verified_at && !opts.force) {
+      throw new BadRequestException({
+        message: `The owner (${owner.email}) hasn't confirmed their email yet.`,
+        code: 'EMAIL_NOT_VERIFIED',
+      });
+    }
+    const before = await this.prisma.company.findUnique({
+      where: { id },
+      select: { activation_status: true, company_name: true },
+    });
     return this.prisma.$transaction(async (tx) => {
       const existing = await tx.company.findUnique({
         where: { id },
@@ -1129,15 +1167,34 @@ export class SuperAdminService {
         },
       });
 
-      // Activate the owner user
+      // Activate the owner user (a forced activation counts as verified).
       await tx.user.updateMany({
         where: { company_id: id, role: 'owner' },
         data: { status: 'active' },
       });
+      if (opts.force) {
+        await tx.user.updateMany({
+          where: { company_id: id, role: 'owner', email_verified_at: null },
+          data: { email_verified_at: new Date() },
+        });
+      }
 
       return company;
     }).then((company) => {
       this.companyStatus.invalidate(id); // resume outbound immediately
+      this.feature.invalidate(id);
+      // Tell the owner the workspace is on (first activation only — not on
+      // every reactivation after a billing suspension).
+      if (owner?.email && before?.activation_status === 'pending') {
+        const appUrl = (this.config.get<string>('APP_URL') ?? '').replace(/\/$/, '');
+        void this.mail.send(
+          owner.email,
+          'Your CodesApp workspace is on',
+          `<p>Hi ${escapeHtml(owner.name)},</p>` +
+            `<p><strong>${escapeHtml(before.company_name)}</strong> is now active on CodesApp.</p>` +
+            `<p><a href="${appUrl}/login">Sign in</a> and connect your WhatsApp number to get started.</p>`,
+        );
+      }
       return company;
     });
   }
@@ -1224,7 +1281,7 @@ export class SuperAdminService {
       data,
     });
     // Invalidate cached effective subscription so PlanGuard sees new caps now.
-    this.cache.del(this.cache.subscriptionKey(id));
+    this.feature.invalidate(id);
     return updated;
   }
 
@@ -1306,6 +1363,7 @@ export class SuperAdminService {
     id: number,
     action: 'approve' | 'reject',
     note?: string,
+    planId?: number | null,
   ) {
     const req = await this.prisma.planChangeRequest.findUnique({
       where: { id },
@@ -1315,22 +1373,36 @@ export class SuperAdminService {
       throw new BadRequestException('Request is already resolved.');
     }
 
-    if (action === 'approve' && req.requested_subscription_id) {
-      await this.prisma.company.update({
-        where: { id: req.company_id },
-        data: { subscription_id: req.requested_subscription_id },
-      });
-      this.cache.del(this.cache.subscriptionKey(req.company_id));
+    // "Let's discuss" requests carry no plan — approving one needs a plan picked.
+    const targetId = req.requested_subscription_id ?? planId ?? null;
+    if (action === 'approve') {
+      if (!targetId) throw new BadRequestException('Pick the plan to move this workspace to.');
+      const plan = await this.prisma.subscription.findUnique({ where: { id: targetId } });
+      if (!plan) throw new BadRequestException('That plan no longer exists.');
+      if (plan.archived_at) throw new BadRequestException('That plan is archived.');
     }
 
-    const updated = await this.prisma.planChangeRequest.update({
-      where: { id },
-      data: {
-        status: action === 'approve' ? 'approved' : 'rejected',
-        resolved_at: new Date(),
-        resolution_note: note?.trim() || null,
-      },
+    const updated = await this.prisma.$transaction(async (tx) => {
+      if (action === 'approve' && targetId) {
+        await tx.company.update({
+          where: { id: req.company_id },
+          data: { subscription_id: targetId },
+        });
+      }
+      return tx.planChangeRequest.update({
+        where: { id },
+        data: {
+          status: action === 'approve' ? 'approved' : 'rejected',
+          requested_subscription_id: targetId ?? req.requested_subscription_id,
+          resolved_at: new Date(),
+          resolution_note: note?.trim().slice(0, 500) || null,
+        },
+      });
     });
+    if (action === 'approve') {
+      this.feature.invalidate(req.company_id);
+      this.emitModulesUpdated(req.company_id, { plan: targetId });
+    }
 
     // Notify the company owner (best-effort).
     const owner = await this.prisma.user.findFirst({
@@ -1342,7 +1414,7 @@ export class SuperAdminService {
         owner.email,
         `Your plan-change request was ${updated.status}`,
         `<p>Your plan-change request has been <strong>${updated.status}</strong>.</p>` +
-          (note ? `<p>${note}</p>` : '') +
+          (note ? `<p>${escapeHtml(note)}</p>` : '') +
           `<p>You can review your plan in Billing.</p>`,
       );
     }
@@ -1354,10 +1426,12 @@ export class SuperAdminService {
     id: number,
     action: 'block' | 'warn_only' | null,
   ) {
-    return this.prisma.company.update({
+    const updated = await this.prisma.company.update({
       where: { id },
       data: { usage_limit_action: action },
     });
+    this.feature.invalidate(id); // PlanGuard caches usage-action 5 min
+    return updated;
   }
 
   /**
@@ -1395,10 +1469,11 @@ export class SuperAdminService {
         content_enabled: true,
         pr_enabled: true,
         inventory_enabled: true,
+        subscription: { select: { plan_name: true, modules: true } },
       },
     });
     if (!company) throw new NotFoundException('Company not found');
-    const eff = FeatureService.resolve(company);
+    const eff = FeatureService.resolve({ ...company, planModules: company.subscription?.modules });
     const raw = (company.feature_overrides ?? {}) as Record<string, unknown>;
     return {
       modules: MODULE_REGISTRY.map((m) => ({
@@ -1408,11 +1483,15 @@ export class SuperAdminService {
         group: m.group,
         parent: m.parent ?? null,
         enabled: eff.modules[m.key],
+        // override = set on this workspace · plan = included in its plan ·
+        // legacy = old per-company column · off
+        source: eff.source[m.key],
         granted: m.legacyColumn
           ? raw[m.key] === 'on' || (raw[m.key] !== 'off' && !!company[m.legacyColumn])
           : raw[m.key] === 'on',
       })),
       callsMaxAgents: eff.callsMaxAgents,
+      planName: company.subscription?.plan_name ?? null,
     };
   }
 
@@ -1449,11 +1528,18 @@ export class SuperAdminService {
         changed[k] = n;
         continue;
       }
-      if (!isModuleKey(k) || typeof v !== 'boolean') continue;
+      if (!isModuleKey(k) || (typeof v !== 'boolean' && v !== null)) continue;
       const def = MODULE_REGISTRY.find((m) => m.key === k)!;
-      if (def.legacyColumn) {
-        data[def.legacyColumn] = v;
+      if (v === null) {
+        // "Follow the plan": drop the per-workspace setting (and the legacy
+        // column, so the plan's modules decide).
         delete overrides[k];
+        if (def.legacyColumn) data[def.legacyColumn] = false;
+      } else if (def.legacyColumn) {
+        // Keep the legacy column in step AND store the override — a plan that
+        // includes the module must not switch it back on after an explicit off.
+        data[def.legacyColumn] = v;
+        overrides[k] = v ? 'on' : 'off';
       } else {
         overrides[k] = v ? 'on' : 'off';
       }
@@ -1467,7 +1553,6 @@ export class SuperAdminService {
       data: { ...data, feature_overrides: overrides as never },
     });
     this.feature.invalidate(id);
-    this.cache.del(this.cache.subscriptionKey(id));
     await this.prisma.auditLog
       .create({
         data: {
@@ -1518,7 +1603,7 @@ export class SuperAdminService {
     });
     // PlanGuard caches the subscription; AI gate reads the company row live, but
     // bust the sub cache to be consistent with the other per-company overrides.
-    this.cache.del(this.cache.subscriptionKey(id));
+    this.feature.invalidate(id);
     return updated;
   }
 
@@ -1718,82 +1803,121 @@ export class SuperAdminService {
     return lines.join('\n');
   }
 
+  /** Every plan + how many workspaces are on it (archived plans included). */
   async getPlans() {
+    const [plans, counts] = await Promise.all([
+      this.prisma.subscription.findMany({ orderBy: [{ display_order: 'asc' }, { id: 'asc' }] }),
+      this.prisma.company.groupBy({ by: ['subscription_id'], _count: { _all: true } }),
+    ]);
+    const byPlan = new Map(counts.map((c) => [c.subscription_id, c._count._all]));
     return numifyDecimals(
-      await this.prisma.subscription.findMany({ orderBy: { id: 'asc' } }),
+      plans.map((p) => ({ ...p, modules: planModuleKeys(p.modules), client_count: byPlan.get(p.id) ?? 0 })),
     );
   }
 
-  /**
-   * Whitelist the editable plan fields (the controller passes `@Body() any`, so
-   * the service is the mass-assignment boundary). Includes the public
-   * pricing-card fields. Used by both create + update.
-   */
-  private mapPlanData(input: Record<string, unknown>, partial: boolean) {
-    const data: Record<string, unknown> = {};
-    const num = (v: unknown) => (v === undefined || v === null ? undefined : Number(v));
-    const str = (v: unknown) =>
-      v === undefined ? undefined : v === null ? null : String(v);
-    const bool = (v: unknown) => (v === undefined ? undefined : !!v);
-
-    const set = (k: string, v: unknown) => {
-      if (v !== undefined) data[k] = v;
-    };
-
-    set('plan_name', str(input.plan_name));
-    set('contact_limit', num(input.contact_limit));
-    set('template_limit', num(input.template_limit));
-    set('user_limit', num(input.user_limit));
-    set('monthly_price', num(input.monthly_price));
-    set('setup_fee', num(input.setup_fee));
-    set('webhook_enabled', bool(input.webhook_enabled));
-    set('ai_enabled', bool(input.ai_enabled));
-    set('proactive_notifications', bool(input.proactive_notifications));
-    // Multi-Store allowances + per-extra pricing.
-    set('shopify_store_limit', num(input.shopify_store_limit));
-    set('whatsapp_number_limit', num(input.whatsapp_number_limit));
-    set('extra_store_price', num(input.extra_store_price));
-    set('extra_number_price', num(input.extra_number_price));
-    set('store_setup_fee', num(input.store_setup_fee));
-    set('number_setup_fee', num(input.number_setup_fee));
-    // Public pricing-card fields
-    set('is_public', bool(input.is_public));
-    set('display_order', num(input.display_order));
-    set('is_highlighted', bool(input.is_highlighted));
-    set('tagline', str(input.tagline));
-    set('cta_label', str(input.cta_label));
-    set('currency', str(input.currency));
-    set('billing_period', str(input.billing_period));
-    if (input.features !== undefined) {
-      data.features = Array.isArray(input.features)
-        ? (input.features as unknown[])
-            .filter((f): f is string => typeof f === 'string')
-            .map((f) => f.trim())
-            .filter((f) => f.length > 0)
-        : [];
-    }
-
-    if (!partial && data.plan_name === undefined) {
-      throw new BadRequestException('plan_name is required');
-    }
-    return data;
+  /** Validate via the ONE plan validator (plan-input.ts); 400 lists every problem. */
+  private planData(input: Record<string, unknown>, partial: boolean) {
+    const r = normalizePlanInput(input, partial);
+    if (!r.ok) throw new BadRequestException(r.errors.join(' · '));
+    return r.data;
   }
 
   async createPlan(input: Record<string, unknown>) {
-    const data = this.mapPlanData(input, false);
-    const created = await this.prisma.subscription.create({ data: data as any });
-    this.cache.del(PUBLIC_PRICING_CACHE_KEY);
+    const data = this.planData(input, false);
+    const created = await this.prisma.subscription.create({ data: data as Prisma.SubscriptionCreateInput });
+    this.feature.invalidatePricing();
     return numifyDecimals(created);
   }
 
   async updatePlan(id: number, input: Record<string, unknown>) {
-    const data = this.mapPlanData(input, true);
+    const existing = await this.prisma.subscription.findUnique({ where: { id }, select: { id: true } });
+    if (!existing) throw new NotFoundException('Plan not found');
+    const data = this.planData(input, true);
     const updated = await this.prisma.subscription.update({
       where: { id },
-      data: data as any,
+      data: data as Prisma.SubscriptionUpdateInput,
     });
-    this.cache.del(PUBLIC_PRICING_CACHE_KEY);
+    // Limits, flags, modules and price apply to every workspace on the plan
+    // right away — drop their cached gates in web AND worker.
+    await this.feature.invalidatePlan(id);
     return numifyDecimals(updated);
+  }
+
+  /** Make `id` the plan every new signup is put on (exactly one default). */
+  async setDefaultPlan(id: number) {
+    const plan = await this.prisma.subscription.findUnique({ where: { id } });
+    if (!plan) throw new NotFoundException('Plan not found');
+    if (plan.archived_at) throw new BadRequestException('Unarchive the plan before making it the default.');
+    await this.prisma.$transaction([
+      this.prisma.subscription.updateMany({ where: { is_default: true }, data: { is_default: false } }),
+      this.prisma.subscription.update({ where: { id }, data: { is_default: true } }),
+    ]);
+    return this.getPlans();
+  }
+
+  /**
+   * Archive = hidden from pricing + plan requests; workspaces already on it
+   * keep it. Plans are never deleted (companies FK RESTRICT + invoice history).
+   */
+  async setPlanArchived(id: number, archived: boolean) {
+    const plan = await this.prisma.subscription.findUnique({ where: { id } });
+    if (!plan) throw new NotFoundException('Plan not found');
+    if (archived && plan.is_default) {
+      throw new BadRequestException('This is the default signup plan. Make another plan the default first.');
+    }
+    await this.prisma.subscription.update({
+      where: { id },
+      data: archived
+        ? { archived_at: new Date(), is_public: false, is_highlighted: false }
+        : { archived_at: null },
+    });
+    this.feature.invalidatePricing();
+    return this.getPlans();
+  }
+
+  /** Move a workspace to another plan directly (no tenant request needed). Audited. */
+  async assignPlan(companyId: number, subscriptionId: number, actorId?: number) {
+    const [company, plan] = await Promise.all([
+      this.prisma.company.findUnique({ where: { id: companyId }, select: { id: true, subscription_id: true } }),
+      this.prisma.subscription.findUnique({ where: { id: subscriptionId } }),
+    ]);
+    if (!company) throw new NotFoundException('Company not found');
+    if (!plan) throw new NotFoundException('Plan not found');
+    if (plan.archived_at) throw new BadRequestException('That plan is archived.');
+    if (company.subscription_id === subscriptionId) return { ok: true, unchanged: true };
+    await this.prisma.$transaction(async (tx) => {
+      await tx.company.update({ where: { id: companyId }, data: { subscription_id: subscriptionId } });
+      // Any pending tenant request is now moot.
+      await tx.planChangeRequest.updateMany({
+        where: { company_id: companyId, status: 'pending' },
+        data: { status: 'cancelled', resolved_at: new Date(), resolution_note: 'Plan changed by CodesApp' },
+      });
+    });
+    this.feature.invalidate(companyId);
+    this.emitModulesUpdated(companyId, { plan: plan.plan_name });
+    await this.prisma.auditLog
+      .create({
+        data: {
+          user_id: actorId ?? null,
+          company_id: null,
+          action: 'super_admin.plan_assigned',
+          entity: 'company',
+          entity_id: companyId,
+          metadata: { from: company.subscription_id, to: subscriptionId, plan: plan.plan_name } as never,
+        },
+      })
+      .catch((err: Error) => this.logger.warn(`plan-assign audit log failed (non-fatal): ${err.message}`));
+    return { ok: true, unchanged: false };
+  }
+
+  private emitModulesUpdated(companyId: number, changed: Record<string, unknown>) {
+    try {
+      const { InboxGateway } = require('../inbox/inbox.gateway');
+      const gw = this.moduleRef.get(InboxGateway, { strict: false });
+      gw?.emitToCompany(companyId, 'company.modules.updated', { changed });
+    } catch {
+      /* socket push is best-effort */
+    }
   }
 
   /** Server-side status/search filter (was a per-page client filter). */

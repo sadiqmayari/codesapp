@@ -38,6 +38,8 @@ import type {
   UsageLimitAction,
 } from '@/lib/crm-types';
 import { ModulesCard } from '@/components/super-admin/modules-card';
+import { formatMoney } from '@/lib/money';
+import type { Plan } from '@/lib/crm-types';
 
 export const dynamic = 'force-dynamic';
 
@@ -52,6 +54,16 @@ interface ClientDetail {
     address: string | null;
     activation_status: ActivationStatus;
     activated_at: string | null;
+    /** What the signup came with (requested plan, UTM, referrer, phone). */
+    signup_meta?: {
+      plan?: number;
+      phone?: string;
+      utm?: { source?: string; medium?: string; campaign?: string; content?: string; term?: string };
+      referrer?: string;
+      landingPage?: string;
+      at?: string;
+    } | null;
+    owner_email_verified?: boolean;
     suspended_at: string | null;
     grace_until: string | null;
     usage_limit_action: UsageLimitAction | null;
@@ -111,6 +123,7 @@ interface ClientDetail {
   snapshot: {
     period: string;
     mrrUsd: number;
+    currency?: string;
     activeContacts: number;
     totalContacts: number;
     templates: number;
@@ -287,6 +300,12 @@ export default function SuperAdminClientProfilePage() {
     try {
       await apiFetch(`/super-admin/clients/${id}/${confirmStatus}`, {
         method: 'PATCH',
+        // The owner hasn't confirmed their email: activating anyway is an
+        // explicit override (the dialog says so).
+        body:
+          confirmStatus === 'activate' && data.company.owner_email_verified === false
+            ? { force: true }
+            : undefined,
         noOnboardingRedirect: true,
       });
       toast.success(
@@ -696,6 +715,11 @@ export default function SuperAdminClientProfilePage() {
             </h1>
             <div className="flex flex-wrap items-center gap-2 mt-1">
               <StatusPill status={c.activation_status} />
+              {c.owner_email_verified === false && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200 px-2 py-0.5 text-xs font-medium">
+                  <AlertTriangle size={11} /> Email not confirmed
+                </span>
+              )}
               {sub && (
                 <span className="inline-block rounded-full bg-blue-50 text-blue-700 border border-blue-200 px-2.5 py-0.5 text-xs font-medium capitalize">
                   {sub.plan_name}
@@ -720,7 +744,7 @@ export default function SuperAdminClientProfilePage() {
               MRR
             </div>
             <div className="text-xl font-bold text-green-700 tabular-nums">
-              ${s.mrrUsd.toLocaleString()}
+              {formatMoney(s.mrrUsd, s.currency ?? sub?.currency)}
             </div>
           </div>
           {c.activation_status === 'pending' && (
@@ -809,7 +833,7 @@ export default function SuperAdminClientProfilePage() {
         />
         <Tile
           label="Outstanding"
-          value={`$${s.outstandingUsd.toLocaleString()}`}
+          value={formatMoney(s.outstandingUsd, s.currency ?? sub?.currency)}
           icon={CircleDollarSign}
           tone={s.outstandingUsd > 0 ? 'red' : 'slate'}
         />
@@ -1026,7 +1050,7 @@ export default function SuperAdminClientProfilePage() {
         )}
         {sub && (
           <div className="mt-4 pt-4 border-t border-gray-100 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-            <KV label="Monthly price" value={`$${num(sub.monthly_price).toFixed(2)}`} />
+            <KV label="Price" value={formatMoney(num(sub.monthly_price), sub.currency)} />
             <KV label="Webhook calls (mo)" value={(u?.webhook_calls ?? 0).toLocaleString()} />
             <KV label="Messages sent (mo)" value={(u?.messages_sent ?? 0).toLocaleString()} />
             <KV label="Convos opened (mo)" value={(u?.conversations_opened ?? 0).toLocaleString()} />
@@ -1072,6 +1096,10 @@ export default function SuperAdminClientProfilePage() {
       </Card>
 
       {/* Module grants — registry-driven, audited, pushed live to the tenant */}
+      <PlanSwitchCard companyId={Number(id)} currentPlanId={sub?.id ?? null} onChanged={load} />
+
+      {c.signup_meta && <SignupCard meta={c.signup_meta} />}
+
       <ModulesCard companyId={Number(id)} />
 
       {/* AI capabilities — kill-switch (the rest is tenant-controlled) */}
@@ -1419,9 +1447,11 @@ export default function SuperAdminClientProfilePage() {
         message={
           confirmStatus === 'suspend'
             ? `Suspend "${c.name}"? The tenant owner will be unable to sign in until reactivated.`
-            : `Activate "${c.name}"? The tenant owner will be able to sign in immediately.`
+            : c.owner_email_verified === false
+              ? `The owner of "${c.name}" hasn't confirmed their email yet. Activate anyway? Only do this if you've confirmed who they are another way. They get an "account is on" email.`
+              : `Activate "${c.name}"? The owner can sign in straight away and gets an "account is on" email.`
         }
-        confirmLabel={confirmStatus === 'suspend' ? 'Suspend' : 'Activate'}
+        confirmLabel={confirmStatus === 'suspend' ? 'Suspend' : c.owner_email_verified === false ? 'Activate anyway' : 'Activate'}
         danger={confirmStatus === 'suspend'}
         busy={statusBusy}
         onConfirm={setStatus}
@@ -1555,7 +1585,7 @@ export default function SuperAdminClientProfilePage() {
             <div className="mt-4 space-y-3">
               <div>
                 <label className="block text-xs text-gray-600 mb-1">
-                  Amount (USD)
+                  Amount ({sub?.currency ?? "PKR"})
                 </label>
                 <input
                   type="number"
@@ -1943,5 +1973,87 @@ function CopyChip({
         <Copy size={14} />
       </button>
     </div>
+  );
+}
+
+
+/** Super-admin: move this workspace to another plan directly. */
+function PlanSwitchCard({ companyId, currentPlanId, onChanged }: { companyId: number; currentPlanId: number | null; onChanged: () => void }) {
+  const toast = useToast();
+  const [plans, setPlans] = useState<Plan[]>([]);
+  const [pick, setPick] = useState<string>('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    apiFetch<Plan[]>('/super-admin/plans', { noOnboardingRedirect: true })
+      .then((p) => setPlans(p.filter((x) => !x.archived_at)))
+      .catch(() => undefined);
+  }, []);
+  const save = async () => {
+    if (!pick) return;
+    setBusy(true);
+    try {
+      await apiFetch(`/super-admin/clients/${companyId}/plan`, {
+        method: 'PATCH',
+        body: { subscriptionId: Number(pick) },
+        noOnboardingRedirect: true,
+      });
+      toast.success('Plan changed — limits and modules apply now');
+      setPick('');
+      onChanged();
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.userMessage : 'Failed to change plan');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card title="Change plan">
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="text-sm text-gray-600 flex-1 min-w-[200px]">
+          <span className="block mb-1">Move this workspace to</span>
+          <select value={pick} onChange={(e) => setPick(e.target.value)}
+            className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm bg-white">
+            <option value="">Pick a plan…</option>
+            {plans.filter((p) => p.id !== currentPlanId).map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.plan_name} · {formatMoney(p.monthly_price, p.currency)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button onClick={save} disabled={!pick || busy}
+          className="rounded-lg bg-green-600 hover:bg-green-700 text-white text-sm px-3 py-2 disabled:opacity-50">
+          {busy ? 'Saving…' : 'Change plan'}
+        </button>
+      </div>
+      <p className="mt-2 text-xs text-gray-500">Any pending upgrade request from this workspace is closed. The next invoice uses the new price.</p>
+    </Card>
+  );
+}
+
+function SignupCard({ meta }: { meta: NonNullable<ClientDetail['company']['signup_meta']> }) {
+  const utm = meta.utm ?? {};
+  const rows: [string, string | undefined][] = [
+    ['Source', [utm.source, utm.medium].filter(Boolean).join(' / ') || undefined],
+    ['Campaign', utm.campaign],
+    ['Content', utm.content],
+    ['Referrer', meta.referrer],
+    ['Landing page', meta.landingPage],
+    ['Phone', meta.phone],
+    ['Signed up', meta.at ? fmtDate(meta.at) : undefined],
+  ];
+  const shown = rows.filter(([, v]) => !!v);
+  if (!shown.length) return null;
+  return (
+    <Card title="Signup source">
+      <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 text-sm">
+        {shown.map(([k, v]) => (
+          <div key={k} className="flex gap-2 min-w-0">
+            <dt className="text-gray-500 shrink-0 w-28">{k}</dt>
+            <dd className="text-gray-900 truncate" title={v}>{v}</dd>
+          </div>
+        ))}
+      </dl>
+    </Card>
   );
 }

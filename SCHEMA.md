@@ -172,10 +172,21 @@ plan_name         String    starter | growth | pro | enterprise
 contact_limit     Int
 template_limit    Int
 user_limit        Int
-monthly_price     Decimal
-setup_fee         Decimal
+monthly_price     Decimal   in `currency`
+setup_fee         Decimal   charged on the first (cycle 0) invoice
 webhook_enabled   Boolean   default true
+currency          String    VarChar(8) default PKR — ISO code, every amount uses it
+billing_period    String    month | year (display; cycles are 30 days)
+ai_enabled / proactive_notifications / broadcasts_enabled   Boolean plan flags
+shopify_store_limit / whatsapp_number_limit                 Int (0 = unlimited)
+extra_store_price / extra_number_price                       Decimal per extra unit / cycle
+is_public / display_order / is_highlighted / tagline / features / cta_label   pricing card
+is_default        Boolean   the ONE plan new signups land on
+archived_at       DateTime? hidden from pricing + requests; existing tenants keep it
+modules           Json?     MODULE_REGISTRY keys included (tenant override still wins)
+content_enabled / pr_enabled / store_setup_fee / number_setup_fee   UNUSED legacy columns
 ```
+**Plans audit (2026-11-29) — migration `20261206000000_plans_signup_audit`** (additive, auto-applies): `subscriptions.{is_default, broadcasts_enabled, archived_at, modules}`, `users.email_verified_at DATETIME(3)`, `companies.signup_meta JSON` ({plan, phone, utm, referrer, landingPage, at}). Plans are never deleted (companies FK RESTRICT) — archive instead.
 
 ### contacts
 ```

@@ -19,6 +19,21 @@
 
 ## Entries
 
+### [Billing] Free (Rs 0) tenants auto-suspended ~10 days after activation — FIXED Nov-2026
+- **Symptom:** a workspace on the free starter plan was suspended "for non-payment" with nothing owed.
+- **Cause:** `InvoiceGeneratorService` raised an invoice every cycle even when the amount was 0; `enforceCron` marked it overdue after 7 days and suspended 3 days later — it never checked the amount.
+- **Fix:** 0-total cycles raise no invoice (`billing-math.ts shouldRaiseInvoice`); enforce/reactivate/account-status ignore `amount <= 0`. Repair old rows with `POST /api/super-admin/billing/invoices/void-zero` (dry-run first).
+
+### [Billing] Plan edits / approvals took up to 5 min (and longer on the worker) — FIXED Nov-2026
+- **Cause:** only `subscription:{id}` (or only `public:pricing`) was deleted, and only in the web process; `webhook-feature:`, `broadcast-plan:`, `usage-action:` were never cleared.
+- **Fix:** `FeatureService.invalidate / invalidatePlan` clears all of them and broadcasts over Redis. Use it after any plan/override write.
+
+### [Billing] Mark-paid returned `amount` as `{s,e,d}` — FIXED Nov-2026
+- `BillingService.markPaid` returned the raw Prisma row (Decimal). Now `numifyDecimals`.
+
+### [Signup] Unverified emails could be activated; verify page offered "Register again" (409 dead end) — FIXED Nov-2026
+- `activateClient` now requires `users.email_verified_at` (or `force:true`); the verify page offers "Send a new link" (`POST /auth/resend-verification`). In dev, React StrictMode used to POST the one-time token twice and show "failed" — the page now guards with a ref.
+
 ### [Orders] Returned / cancelled orders printed with NO items (returns sheet, restock picklist) (2026-11-27)
 **Cause:** the 2026-11-26 order-edit fix made every mirror writer keep only lines with current quantity > 0. Receiving a return cancels the Shopify order with refund + restock, which sets EVERY line's current quantity to 0 → the next webhook/reconcile mirrored `line_items = []` and the Returns Received sheet, restock picklist and order drawer showed no items.
 **Fix:** `order-lines.ts` `mirrorLines()` — when every line is at current 0 (cancelled / fully refunded; Shopify never lets an edit remove the last line) keep the ORIGINAL lines and quantities, same as the money rule. Used by the webhook, import/reconcile, backfill and `refreshOrderMirror`. One-shot heal on worker boot: Shopify orders updated since 2026-11-25 with empty `line_items` are re-read from Shopify (`healEmptyLines` shopify job, 60 per job, chained).
