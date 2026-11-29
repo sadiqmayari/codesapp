@@ -20,6 +20,7 @@ import {
   Menu,
   ShoppingBag,
   Sparkles,
+  Target,
 } from 'lucide-react';
 import { api, getAccessToken, setAccessToken } from '@/lib/api';
 import { SaThemeProvider, SaThemeToggle, useSaTheme } from './_components/sa-theme';
@@ -45,6 +46,7 @@ const NAV_GROUPS: {
       { href: '/super-admin/plans', label: 'Plans', icon: CreditCard },
       { href: '/super-admin/billing', label: 'Billing', icon: Receipt },
       { href: '/super-admin/plan-requests', label: 'Upgrades', icon: ArrowUpCircle },
+      { href: '/super-admin/sales', label: 'Sales autopilot', icon: Target },
     ],
   },
   {

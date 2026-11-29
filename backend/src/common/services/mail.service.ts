@@ -15,6 +15,13 @@ import * as https from 'https';
  * AuthService is deliberately NOT migrated to this service in the same
  * commit — keep the working verification-email path untouched.
  */
+export interface MailOptions {
+  from?: string;
+  replyTo?: string;
+  text?: string;
+  headers?: Record<string, string>;
+}
+
 @Injectable()
 export class MailService {
   private readonly logger = new Logger(MailService.name);
@@ -32,16 +39,9 @@ export class MailService {
     });
   }
 
-  async send(to: string, subject: string, html: string): Promise<void> {
-    const from =
-      this.config.get<string>('SMTP_FROM') ?? 'no-reply@codentra.pk';
-    const resendKey = this.config.get<string>('RESEND_API_KEY');
+  async send(to: string, subject: string, html: string, opts: MailOptions = {}): Promise<void> {
     try {
-      if (resendKey) {
-        await this.sendViaResend(resendKey, from, to, subject, html);
-      } else {
-        await this.mailer.sendMail({ from, to, subject, html });
-      }
+      await this.sendOrThrow(to, subject, html, opts);
     } catch (e) {
       this.logger.error(
         `Email to ${to} ("${subject}") failed: ${
@@ -51,14 +51,43 @@ export class MailService {
     }
   }
 
+  /** Same as send() but throws — for callers that record delivery (sales autopilot). */
+  async sendOrThrow(to: string, subject: string, html: string, opts: MailOptions = {}): Promise<void> {
+    const from =
+      opts.from ?? this.config.get<string>('SMTP_FROM') ?? 'no-reply@codentra.pk';
+    const resendKey = this.config.get<string>('RESEND_API_KEY');
+    if (resendKey) {
+      await this.sendViaResend(resendKey, from, to, subject, html, opts);
+    } else {
+      await this.mailer.sendMail({
+        from,
+        to,
+        subject,
+        html,
+        text: opts.text,
+        replyTo: opts.replyTo,
+        headers: opts.headers,
+      });
+    }
+  }
+
   private sendViaResend(
     apiKey: string,
     from: string,
     to: string,
     subject: string,
     html: string,
+    opts: MailOptions = {},
   ): Promise<void> {
-    const payload = JSON.stringify({ from, to: [to], subject, html });
+    const payload = JSON.stringify({
+      from,
+      to: [to],
+      subject,
+      html,
+      ...(opts.text ? { text: opts.text } : {}),
+      ...(opts.replyTo ? { reply_to: opts.replyTo } : {}),
+      ...(opts.headers ? { headers: opts.headers } : {}),
+    });
     return new Promise<void>((resolve, reject) => {
       const req = https.request(
         {

@@ -1414,3 +1414,9 @@ Full audit of the contacts module (backend 11 files + frontend pages/components)
 - Tests: `npx jest -c jest.unit.config.js meta-send-error template-components send-media pin-clear bot-engine meta-webhook.controller`.
 - **NOT built (open):** signed/authenticated `/storage` URLs; snooze; bulk list actions; SLA timers + handoff SLA follow-up; per-agent unread; round-robin/online-aware assignment; scheduled send; server-side message search; Web Push; virtualized thread + composer extraction; bots/AI on Messenger/Instagram; keyset list pagination; message-content FULLTEXT search.
 
+
+## Sales autopilot (2026-11-29)
+- Super-admin → **Sales autopilot** (`/super-admin/sales`): finds Pakistani Shopify/Woo stores (Brave Search), checks each site (platform, product count, COD, WhatsApp, email, Instagram, couriers), scores fit 0–5, AI-drafts a first email + WhatsApp + 2 follow-ups. Owner approves first messages ("one click a day"); approved emails send within a daily cap with unsubscribe; follow-ups auto-send and stop on reply/unsubscribe. WhatsApp = click-to-send `wa.me` links only (never automated). Leads mirror into Codentra's own workspace contacts.
+- Migration `20261208000000_sales_agent` (auto-applied). Tests: `npx jest -c jest.unit.config.js sales-math`.
+- Needs env: `BRAVE_SEARCH_API_KEY` (search), Resend/SMTP able to send as `SALES_FROM_EMAIL` (default sadiq@codentra.pk), `PUBLIC_LEADS_COMPANY_ID` (CRM mirror). Off by default (`config.enabled=false`).
+- **NOT built (open):** automatic reply detection (Gmail/IMAP) — operator marks Replied by hand; bounce handling; Instagram DM drafts.

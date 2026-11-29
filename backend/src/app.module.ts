@@ -28,6 +28,7 @@ import { TicketsModule } from './modules/tickets/tickets.module';
 import { SocialCommentsModule } from './modules/social-comments/social-comments.module';
 import { SocialPublishModule } from './modules/social-publish/social-publish.module';
 import { PublicModule } from './modules/public/public.module';
+import { SalesAgentModule } from './modules/sales-agent/sales-agent.module';
 import { AiModule } from './modules/ai/ai.module';
 import { GamificationModule } from './modules/gamification/gamification.module';
 import { CouriersModule } from './modules/couriers/couriers.module';
@@ -77,6 +78,7 @@ import { AppController } from './app.controller';
     SocialCommentsModule,
     SocialPublishModule,
     PublicModule,
+    SalesAgentModule,
     AiModule,
     GamificationModule,
     CouriersModule,

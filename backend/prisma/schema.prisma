@@ -3638,3 +3638,82 @@ model YoutubeVideo {
   @@index([channel_id])
   @@map("youtube_videos")
 }
+
+// ── Sales autopilot (super-admin, Dec-2026) ─────────────────────────────────
+// CodesApp's OWN prospecting data — platform-level like `customers`, so no
+// company_id. One row per prospect store (unique host). Rules live in
+// modules/sales-agent/sales-math.ts.
+model SalesLead {
+  id              Int       @id @default(autoincrement())
+  host            String    @unique @db.VarChar(191)
+  url             String    @db.VarChar(500)
+  name            String?   @db.VarChar(191)
+  platform        String?   @db.VarChar(16)
+  product_count   Int?
+  emails          Json      @default("[]")
+  whatsapp        Json      @default("[]")
+  instagram       String?   @db.VarChar(64)
+  couriers        Json      @default("[]")
+  cod             Boolean   @default(false)
+  score           Int       @default(0)
+  reasons         Json      @default("[]")
+  stage           String    @default("new") @db.VarChar(16)
+  source_query    String?   @db.VarChar(191)
+  error           String?   @db.VarChar(255)
+  notes           String?   @db.Text
+  contact_id      Int?
+  first_sent_at   DateTime?
+  last_sent_at    DateTime?
+  followup_step   Int       @default(0)
+  checked_at      DateTime?
+  created_at      DateTime  @default(now())
+  updated_at      DateTime  @updatedAt
+  messages        SalesMessage[]
+
+  @@index([stage, score])
+  @@index([created_at])
+  @@map("sales_leads")
+}
+
+// One outreach message. step 0 = first message, 1/2 = follow-ups.
+// channel email = sent by the worker after approval; whatsapp = a wa.me
+// click-to-send link only (never sent automatically).
+model SalesMessage {
+  id          Int       @id @default(autoincrement())
+  lead_id     Int
+  lead        SalesLead @relation(fields: [lead_id], references: [id], onDelete: Cascade)
+  channel     String    @db.VarChar(16)
+  step        Int       @default(0)
+  to_address  String    @db.VarChar(191)
+  subject     String?   @db.VarChar(191)
+  body        String    @db.Text
+  status      String    @default("draft") @db.VarChar(16)
+  approved_at DateTime?
+  sent_at     DateTime?
+  error       String?   @db.VarChar(255)
+  created_at  DateTime  @default(now())
+  updated_at  DateTime  @updatedAt
+
+  @@index([status, channel])
+  @@index([lead_id, step])
+  @@map("sales_messages")
+}
+
+// Addresses that unsubscribed or bounced — never contacted again.
+model SalesSuppression {
+  id         Int      @id @default(autoincrement())
+  address    String   @unique @db.VarChar(191)
+  reason     String   @db.VarChar(32)
+  created_at DateTime @default(now())
+
+  @@map("sales_suppressions")
+}
+
+// Single-row settings blob (platform_settings.value is only 255 chars).
+model SalesConfig {
+  id         Int      @id
+  data       Json
+  updated_at DateTime @updatedAt
+
+  @@map("sales_config")
+}

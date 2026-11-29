@@ -931,3 +931,10 @@ Additive, real Prisma migration (auto-applies on container start).
 - `support_tickets`: + `first_response_at DATETIME(3) NULL` (first human reply in the chat after the ticket opened), + index `(company_id, assigned_user_id)`. `type` ∈ refund|return|exchange|damaged|wrong_item|missing|complaint|other (normalized on every write). `linked_order_name` stored as `#1042` for plain numbers. `resolution_code` adds `reshipped_missing`.
 - `ticket_events.kind` vocabulary: created, note, customer_message, photo_received, status_change, assigned, priority, type, outcome, reason, order_linked, resolution_note, description, replacement_booked, replacement_returned, ack_failed, auto_closed (+ legacy v1 photo_requested, handoff).
 - `companies.ticket_settings JSON NULL` — `{ackEnabled, ackText, replacementText, resendText, slaHours:{normal,high}, autoCloseDays}`; read only via `tickets/ticket-rules.ts resolveTicketSettings`.
+
+## Sales autopilot (super-admin · 2026-11-29, migration `20261208000000_sales_agent`)
+Platform-level prospecting tables — CodesApp's own data, NO `company_id` (like `customers`).
+- `sales_leads`: one row per prospect store, `host` UNIQUE. `platform` shopify|woocommerce|other, `product_count`, `emails`/`whatsapp`/`couriers`/`reasons` JSON arrays, `instagram`, `cod`, `score` 0–5, `stage` (new|enriched|drafted|contacted|replied|demo|signed_up|won|lost|unsubscribed|skipped), `source_query`, `error`, `notes`, `contact_id` (contact in `PUBLIC_LEADS_COMPANY_ID`, no FK), `first_sent_at`, `last_sent_at`, `followup_step`, `checked_at`. Indexes `(stage, score)`, `(created_at)`.
+- `sales_messages`: FK `lead_id` (cascade). `channel` email|whatsapp, `step` 0 first / 1–2 follow-ups, `to_address`, `subject`, `body`, `status` draft|pending|approved|sent|skipped|failed, `approved_at`, `sent_at`, `error`. Indexes `(status, channel)`, `(lead_id, step)`.
+- `sales_suppressions`: `address` UNIQUE, `reason` (unsubscribed|bounced). Never contacted again.
+- `sales_config`: single row `id=1`, `data` JSON settings (see `SalesConfigData`).
