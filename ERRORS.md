@@ -1245,3 +1245,7 @@ The old `/ad-report` had these defects; each is fixed by the Growth module (see 
 - Cause: `AnalyticsService.ordersTrend` day buckets used `DATE(...)`; Prisma returns a JS `Date`, so `String(r.bucket)` became "Sun Nov 22 2026 …" and the frontend's `slice(0,10)` produced garbage.
 - Fix: bucket = `DATE_FORMAT(..., '%Y-%m-%d')` (a string); the hero chart also parses any format. Rule: raw-SQL date buckets sent to the frontend must be `DATE_FORMAT` strings, never `DATE()`.
 - Also: brief money now carries the currency; "oldest unread waited" only counts chats inside the 24 h reply window (week-old unread chats showed 159 h).
+
+## [Dashboard] "Today −32.8% vs previous period" while today was ahead (2026-11-29)
+- Cause: `/analytics/orders` compared a partial window with the equal-length window just before it — "today 00:00–15:00" vs "yesterday 09:00–24:00" (yesterday's busiest hours).
+- Fix: `DashboardDto.prevFrom/prevTo` (explicit compare window, must end ≤ `from`). The dashboard sends like-for-like windows (`compareRangeFor` in `manager-home.tsx`): Today = yesterday to the same time, Month = same days last month, 7D/30D = equal window before. Any new "partial period" compare must pass an explicit window.
