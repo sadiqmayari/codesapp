@@ -209,6 +209,29 @@ export class ReplacementShipmentService {
 
     const replacements = await this.listForTicket(companyId, ticketId);
 
+    // Suggested courier for the destination (tenant default for that city first).
+    let suggested: CourierType | null = null;
+    if (city && active.length) {
+      try {
+        const sug = await this.cityMapping.suggestCourier(companyId, city, active);
+        suggested = sug[0]?.courierType ?? null;
+      } catch {
+        suggested = null;
+      }
+    }
+
+    // Product photos for the line items (form thumbnails). Best-effort.
+    const lineItems = this.parseLineItems(mirror?.line_items ?? null);
+    const gids = lineItems.map((l) => l.variantId).filter((v): v is string => !!v && v.startsWith('gid://shopify/ProductVariant/'));
+    let images = new Map<string, string>();
+    if (gids.length) {
+      try {
+        images = await this.shopify.getVariantImages(companyId, gids.slice(0, 30));
+      } catch {
+        images = new Map();
+      }
+    }
+
     return {
       ticket: {
         id: ticket.id,
@@ -229,8 +252,9 @@ export class ReplacementShipmentService {
       },
       // The order's line items, for the modal's pickers (both legs pre-fill from
       // these; the "sending" leg can also search Shopify for an exchange).
-      orderLineItems: this.parseLineItems(mirror?.line_items ?? null),
+      orderLineItems: lineItems.map((l) => ({ ...l, image: (l.variantId && images.get(l.variantId)) || null })),
       couriers,
+      suggested,
       replacements,
     };
   }

@@ -167,6 +167,10 @@ export function createTicket(body: {
   linkedOrderName?: string;
   assignedUserId?: number;
   priority?: 'normal' | 'high';
+  /** false = don't send the ticket number to the customer. */
+  notifyCustomer?: boolean;
+  /** Inbound chat photo message ids to put on the ticket. */
+  attachMessageIds?: number[];
 }): Promise<TicketDetail> {
   return apiFetch('/tickets', { method: 'POST', body });
 }
@@ -359,6 +363,8 @@ export interface ReplacementLineItem {
   variantId: string | null;
   quantity: number;
   price: number | null;
+  /** Product photo (Shopify), when known. */
+  image?: string | null;
 }
 
 export interface ReplacementContext {
@@ -382,6 +388,8 @@ export interface ReplacementContext {
   /** The linked order's line items — pickers on both legs pre-fill from these. */
   orderLineItems: ReplacementLineItem[];
   couriers: ReplacementCourierOption[];
+  /** Best courier for the destination city (tenant default first), if any. */
+  suggested?: string | null;
   replacements: ReplacementRow[];
 }
 
@@ -474,4 +482,30 @@ export function ticketTypeLabel(t: string): string {
     other: 'Other',
   };
   return map[t] ?? t;
+}
+
+/** One-line meaning per ticket type (New ticket form). */
+export const TICKET_TYPE_HINT: Record<string, string> = {
+  damaged: 'Arrived broken or stained',
+  wrong_item: 'Different size, colour or product',
+  missing: 'Item not in the parcel',
+  exchange: 'Wants a different one',
+  return: 'Sending it back',
+  refund: 'Wants money back',
+  complaint: 'Late, rude rider, other',
+  other: 'Anything else',
+};
+
+/** Order of the type cards (keys 1–8). */
+export const TICKET_TYPE_ORDER = ['damaged', 'wrong_item', 'missing', 'exchange', 'return', 'refund', 'complaint', 'other'] as const;
+
+/** Fill {var} placeholders; a line that only held an empty var is dropped. Backend twin: ticket-rules fillTemplate. */
+export function fillTicketTemplate(tpl: string, vars: Record<string, string | null | undefined>): string {
+  return tpl
+    .split(/\r?\n/)
+    .map((line) => ({ had: line.trim() !== '', line: line.replace(/\{(\w+)\}/g, (_, k: string) => vars[k] ?? '') }))
+    .filter((l) => !(l.had && l.line.trim() === ''))
+    .map((l) => l.line)
+    .join(String.fromCharCode(10))
+    .trim();
 }

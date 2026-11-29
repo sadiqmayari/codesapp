@@ -4,6 +4,9 @@
 
 ---
 
+## 2026-11-29 — Ticket forms redesign
+- New ticket form (type cards + keys 1–8, order cards, open-ticket warning, chat photos, SLA priority, notify switch + message preview), Missing-item re-ship form (tick what was missing), Replacement swap form (Send new / Collect old lanes, photo, Trax rule up front), courier cards with Suggested + coverage, price-difference COD, parcel summary + customer message preview. Backend: `notifyCustomer` + `attachMessageIds` on ticket create, `suggested` courier + line-item photos in the replacement context. No migration.
+
 ## 2026-11-29 — Support tickets audit + overhaul
 - Security: replacement booking/context routes were open to every role (member/finance/HR could read customer addresses and book parcels) — now inbox roles + fulfillment, tickets module required, agent pool rule enforced. Agents no longer see tickets assigned to another agent. Assignee must be an inbox teammate.
 - Bugs: double-click on Book replacement no longer books two parcels; ticket order "1042" now matches "#1042" (prefill, items, inventory); AI can't open tickets when the module is off and only uses valid types; inbox chip hidden when the module is off; "added to the open ticket" instead of a false "Ticket created"; high priority sorts first; replacement returns no longer blacklist the customer.

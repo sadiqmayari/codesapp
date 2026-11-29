@@ -607,6 +607,7 @@ export class TicketsService {
       if (dto.description?.trim()) {
         await this.addEvent(companyId, existing.id, { kind: 'note', actor: 'agent', body: dto.description.trim(), userId });
       }
+      await this.attachPhotos(companyId, existing.id, convo.id, dto.attachMessageIds, userId);
       if (orderName && !existing.linked_order_name) {
         await this.update(companyId, existing.id, { linkedOrderName: orderName }, userId);
       }
@@ -638,9 +639,41 @@ export class TicketsService {
       body: dto.description?.trim() || null,
       userId,
     });
-    await this.sendTicketAck(companyId, ticket);
+    await this.attachPhotos(companyId, ticket.id, convo.id, dto.attachMessageIds, userId);
+    if (dto.notifyCustomer !== false) await this.sendTicketAck(companyId, ticket);
     this.announceCreated(companyId, ticket, 'agent', userId);
     return { ...(await this.get(companyId, ticket.id)), reused: false };
+  }
+
+  /** Put chosen inbound chat photos on the ticket timeline (this chat + company only). */
+  private async attachPhotos(
+    companyId: number,
+    ticketId: number,
+    conversationId: number,
+    ids: number[] | undefined,
+    userId: number,
+  ) {
+    if (!ids?.length) return;
+    const msgs = await this.prisma.message.findMany({
+      where: {
+        id: { in: ids.slice(0, 10) },
+        company_id: companyId,
+        conversation_id: conversationId,
+        direction: 'inbound',
+        message_type: { in: ['image', 'sticker'] },
+        media_url: { not: null },
+      },
+      select: { media_url: true, content: true },
+      orderBy: { id: 'asc' },
+    });
+    for (const m of msgs) {
+      await this.addEvent(companyId, ticketId, {
+        kind: 'photo_received',
+        actor: 'customer',
+        body: [m.content?.trim(), `[photo] ${m.media_url}`].filter(Boolean).join(' '),
+        userId,
+      });
+    }
   }
 
   // ── Auto-close (worker) ─────────────────────────────────────────────────

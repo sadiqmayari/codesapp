@@ -1,37 +1,31 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Truck,
-  Loader2,
-  AlertTriangle,
-  PackageCheck,
-  Undo2,
-  ImagePlus,
-  X,
-  Search,
-  Plus,
-  Copy,
-} from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Copy, ImagePlus, Loader2, PackageCheck, Plus, Search, Undo2, X } from 'lucide-react';
 import { Modal } from '@/components/ui/modal';
+import { Button } from '@/components/ui/button';
 import { AnchoredPopover } from '@/components/ui/popover';
+import { CityAutocomplete } from '@/components/ui/city-autocomplete';
+import { CourierLogo, type CourierBrand } from '@/components/icons/brand-logo';
 import { useToast } from '@/components/toast';
 import { apiFetch, ApiError } from '@/lib/api';
+import { cn } from '@/lib/utils';
 import {
   bookReplacementShipment,
+  fillTicketTemplate,
+  getTicketSettings,
   type BookedReplacement,
   type ReplacementContext,
   type ReplacementLineItem,
+  type TicketSettings,
 } from '@/lib/tickets';
+import { FieldLabel, Segmented, Stepper, SummaryCard, SummaryRow, Thumb, WhatsAppPreview, fieldCls } from './form-parts';
 
-type CodMode = 'free' | 'diff' | 'custom';
+type CodMode = 'free' | 'diff' | 'total' | 'custom';
 type Kind = 'exchange' | 'resend';
 
-/** Default the reason from the ticket type: a "missing" ticket is a plain
- *  re-send; everything else defaults to an exchange (deliver new + pick up old).
- *  The agent can always flip it. */
-const defaultKind = (ticketType: string | undefined): Kind =>
-  ticketType === 'missing' ? 'resend' : 'exchange';
+/** A "missing" ticket is a plain re-ship; everything else defaults to a swap. */
+const defaultKind = (ticketType: string | undefined): Kind => (ticketType === 'missing' ? 'resend' : 'exchange');
 
 interface ProductVariant {
   variantId: string;
@@ -49,39 +43,63 @@ interface Line {
   variantTitle: string | null;
   variantId: string | null;
   quantity: number;
+  price: number | null;
+  image: string | null;
 }
 
 let lineSeq = 0;
+const cleanVariant = (v: string | null | undefined) => (v && v !== 'Default Title' ? v : null);
 const variantLine = (v: ProductVariant): Line => ({
   key: v.variantId || `p${++lineSeq}`,
   title: v.productTitle,
-  variantTitle: v.variantTitle && v.variantTitle !== 'Default Title' ? v.variantTitle : null,
+  variantTitle: cleanVariant(v.variantTitle),
   variantId: v.variantId,
   quantity: 1,
+  price: Number.isFinite(Number(v.price)) ? Number(v.price) : null,
+  image: v.image,
 });
-
 const fromContext = (items: ReplacementLineItem[]): Line[] =>
   items.map((i, idx) => ({
     key: i.variantId || `o${idx}`,
     title: i.title,
-    variantTitle:
-      i.variantTitle && i.variantTitle !== 'Default Title' ? i.variantTitle : null,
+    variantTitle: cleanVariant(i.variantTitle),
     variantId: i.variantId,
     quantity: i.quantity,
+    price: i.price,
+    image: i.image ?? null,
   }));
-
-const summarize = (items: Line[]): string =>
-  items
-    .map((i) => `${i.quantity}x ${i.title}${i.variantTitle ? ` (${i.variantTitle})` : ''}`)
-    .join(', ');
-
+const summarize = (items: Line[]) =>
+  items.map((i) => `${i.quantity}x ${i.title}${i.variantTitle ? ` (${i.variantTitle})` : ''}`).join(', ');
 const totalQty = (items: Line[]) => items.reduce((s, i) => s + i.quantity, 0);
+const valueOf = (items: Line[]) => items.reduce((s, i) => s + (i.price ?? 0) * i.quantity, 0);
+
+/** Inline pictures for the two kinds. */
+function MissingPic() {
+  return (
+    <svg viewBox="0 0 48 48" className="h-11 w-11 shrink-0" aria-hidden>
+      <rect x="6" y="14" width="36" height="26" rx="4" fill="#d6b48c" />
+      <path d="M6 20h36" stroke="#a5784b" strokeWidth="2" />
+      <circle cx="34" cy="12" r="9" fill="#12B76A" />
+      <path d="M34 8v8M30 12h8" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" />
+    </svg>
+  );
+}
+function SwapPic() {
+  return (
+    <svg viewBox="0 0 48 48" className="h-11 w-11 shrink-0" aria-hidden>
+      <rect x="3" y="18" width="18" height="16" rx="3" fill="#12B76A" />
+      <rect x="27" y="18" width="18" height="16" rx="3" fill="#f59e0b" />
+      <path d="M12 12h22l-4-4M36 40H14l4 4" stroke="#667085" strokeWidth="2.2" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
 
 /**
- * Book a replacement parcel (PostEx / Trax / …) for a support ticket. Two legs —
- * the item(s) SENT and the item(s) TAKEN BACK — both pre-fill from the Shopify
- * order and are fully editable (search Shopify to add/swap, or "same as sending").
- * Trax requires the return leg + accepts a photo of it.
+ * Book a parcel for a support ticket. Two kinds:
+ *  - Missing item (re-ship): tick exactly what was missing → plain delivery.
+ *  - Replacement (swap): Send new + Collect old in the same visit (courier
+ *    Replacement order type; Trax needs the collect leg + accepts a photo).
+ * Right side: parcel summary + the exact WhatsApp message the customer gets.
  */
 export function ReplacementShipmentModal({
   ticketId,
@@ -96,14 +114,24 @@ export function ReplacementShipmentModal({
 }) {
   const toast = useToast();
   const { prefill, couriers, orderLineItems } = context;
+  const orderLines = useMemo(() => fromContext(orderLineItems), [orderLineItems]);
 
+  const firstServing = couriers.find((c) => c.serves)?.courierType;
   const defaultCourier =
-    couriers.find((c) => c.serves)?.courierType ?? couriers[0]?.courierType ?? '';
+    (context.suggested && couriers.some((c) => c.courierType === context.suggested) ? context.suggested : null) ??
+    firstServing ??
+    couriers[0]?.courierType ??
+    '';
 
   const [kind, setKind] = useState<Kind>(() => defaultKind(context.ticket.type));
   const [courierType, setCourierType] = useState(defaultCourier);
-  const [sentItems, setSentItems] = useState<Line[]>(() => fromContext(orderLineItems));
-  const [returnItems, setReturnItems] = useState<Line[]>(() => fromContext(orderLineItems));
+  // Missing mode: which order lines were missing (+ qty). One-line order → pre-ticked.
+  const [missing, setMissing] = useState<Record<string, number>>(() =>
+    orderLines.length === 1 ? { [orderLines[0].key]: orderLines[0].quantity } : {},
+  );
+  const [extra, setExtra] = useState<Line[]>([]);
+  const [sentItems, setSentItems] = useState<Line[]>(() => orderLines);
+  const [returnItems, setReturnItems] = useState<Line[]>(() => orderLines);
   const [name, setName] = useState(prefill.name);
   const [phone, setPhone] = useState(prefill.phone);
   const [email, setEmail] = useState(prefill.email);
@@ -116,29 +144,59 @@ export function ReplacementShipmentModal({
   const [codMode, setCodMode] = useState<CodMode>('free');
   const [customCod, setCustomCod] = useState('');
   const [busy, setBusy] = useState(false);
+  const [booked, setBooked] = useState<BookedReplacement | null>(null);
+  const [settings, setSettings] = useState<TicketSettings | null>(null);
   // Synchronous guard: a fast double-click fires twice before `busy` re-renders.
   const submitting = useRef(false);
 
-  const isTrax = courierType === 'trax';
-  const isExchange = kind === 'exchange';
+  useEffect(() => {
+    getTicketSettings().then(setSettings).catch(() => undefined);
+  }, []);
+  useEffect(
+    () => () => {
+      if (imgPreview) URL.revokeObjectURL(imgPreview);
+    },
+    [imgPreview],
+  );
 
+  const isExchange = kind === 'exchange';
+  const isTrax = courierType === 'trax';
+  const selected = couriers.find((c) => c.courierType === courierType);
+  const cur = prefill.currency || 'PKR';
+
+  // What actually ships.
+  const sending: Line[] = isExchange
+    ? sentItems
+    : [
+        ...orderLines.filter((l) => missing[l.key]).map((l) => ({ ...l, quantity: missing[l.key] })),
+        ...extra,
+      ];
+  const collecting = isExchange ? returnItems : [];
+
+  const priceDiff = Math.max(0, Math.round(valueOf(sentItems) - (prefill.orderTotal ?? 0)));
   const codAmount = useMemo(() => {
     if (codMode === 'free') return 0;
-    if (codMode === 'diff') return prefill.orderTotal ?? 0;
+    if (codMode === 'diff') return priceDiff;
+    if (codMode === 'total') return prefill.orderTotal ?? 0;
     const n = Number(customCod);
-    return Number.isFinite(n) && n > 0 ? n : 0;
-  }, [codMode, customCod, prefill.orderTotal]);
+    return Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
+  }, [codMode, customCod, prefill.orderTotal, priceDiff]);
 
-  const selected = couriers.find((c) => c.courierType === courierType);
-  const cityUnserved = !!courierType && selected && !selected.serves && !!city;
-  const canSubmit =
-    !!courierType &&
-    !!name.trim() &&
-    !!phone.trim() &&
-    !!city.trim() &&
-    !!address1.trim() &&
-    sentItems.length > 0 &&
-    (!isExchange || !isTrax || returnItems.length > 0);
+  // City coverage is only known for the order's own city (server check); a
+  // changed city is re-checked by the server at booking.
+  const cityChanged = city.trim().toLowerCase() !== (prefill.city || '').trim().toLowerCase();
+  const servesCity = !!selected && (selected.serves || cityChanged);
+
+  const reason = (() => {
+    if (!couriers.length) return 'Connect a courier in Settings → Couriers first';
+    if (!sending.length) return isExchange ? 'Add the item you are sending' : 'Tick at least one missing item';
+    if (isExchange && isTrax && !collecting.length) return 'Trax needs the item the rider must collect';
+    if (!servesCity) return `${selected?.label ?? 'This courier'} does not serve ${city || 'this city'}`;
+    if (!name.trim() || !phone.trim()) return 'Add the customer name and phone';
+    if (!city.trim() || !address1.trim()) return 'Add the city and address';
+    if (codMode === 'custom' && !customCod.trim()) return 'Enter the cash to collect';
+    return null;
+  })();
 
   const pickImage = (f: File | null) => {
     if (imgPreview) URL.revokeObjectURL(imgPreview);
@@ -154,7 +212,7 @@ export function ReplacementShipmentModal({
   };
 
   const submit = async () => {
-    if (!canSubmit || submitting.current) return;
+    if (reason || submitting.current || booked) return;
     submitting.current = true;
     setBusy(true);
     try {
@@ -167,29 +225,24 @@ export function ReplacementShipmentModal({
         city: city.trim(),
         address1: address1.trim(),
         address2: address2.trim() || undefined,
-        contents: summarize(sentItems) || 'Replacement item',
-        sentQuantity: totalQty(sentItems) || 1,
-        sentItems: sentItems
+        contents: summarize(sending) || 'Replacement item',
+        sentQuantity: totalQty(sending) || 1,
+        sentItems: sending
           .filter((i) => i.variantId && i.quantity > 0)
           .map((i) => ({ variantId: i.variantId as string, quantity: i.quantity })),
         codAmount,
         email: email.trim() || undefined,
-        // A re-send collects nothing — only an exchange carries the return leg.
-        returnItemDescription:
-          isExchange && returnItems.length ? summarize(returnItems) : undefined,
-        returnItemQuantity: isExchange ? totalQty(returnItems) || undefined : undefined,
-        returnItemVariantId: isExchange
-          ? returnItems.find((i) => i.variantId)?.variantId ?? undefined
-          : undefined,
+        returnItemDescription: isExchange && collecting.length ? summarize(collecting) : undefined,
+        returnItemQuantity: isExchange ? totalQty(collecting) || undefined : undefined,
+        returnItemVariantId: isExchange ? collecting.find((i) => i.variantId)?.variantId ?? undefined : undefined,
         returnImage: isExchange ? returnImage : null,
       });
+      setBooked(shipment);
       toast.success(
-        shipment.trackingNumber
-          ? `${isExchange ? 'Replacement' : 'Re-ship'} booked — CN ${shipment.trackingNumber}`
-          : `${isExchange ? 'Replacement' : 'Re-ship'} booked`,
+        `${isExchange ? 'Replacement' : 'Re-ship'} booked${shipment.trackingNumber ? ` — CN ${shipment.trackingNumber}` : ''}`,
       );
       onBooked(shipment);
-      onClose();
+      setTimeout(onClose, 1500);
     } catch (e) {
       toast.error(e instanceof ApiError ? e.userMessage : 'Booking failed — try again.');
     } finally {
@@ -198,213 +251,376 @@ export function ReplacementShipmentModal({
     }
   };
 
-  const cur = prefill.currency || 'PKR';
+  const preview = settings
+    ? fillTicketTemplate(isExchange ? settings.replacementText : settings.resendText, {
+        courier: selected?.label ?? 'Courier',
+        tracking: booked?.trackingNumber ?? '(added when booked)',
+        tracking_url: booked?.trackingUrl ?? '',
+        ticket_number: context.ticket.ticketNumber,
+        order: context.ticket.linkedOrderName,
+      })
+    : '';
+  const orderRef = `${context.ticket.linkedOrderName || `TICKET-${context.ticket.ticketNumber}`}-R${context.replacements.length + 1}`;
 
   return (
-    <Modal
-      open
-      onClose={onClose}
-      size="lg"
-      title={isExchange ? 'Replacement shipment' : 'Re-ship missing item'}
-    >
-      <div className="p-5 space-y-5">
-        <div className="flex items-start gap-2 text-xs bg-blue-50 text-blue-800 rounded-lg px-3 py-2">
-          <Truck size={15} className="shrink-0 mt-0.5" />
-          <span>
-            A new parcel for{' '}
-            <b>{context.ticket.linkedOrderName || 'the order'}</b> —{' '}
-            {isExchange ? (
-              <>the courier delivers the new item and <b>picks up the old one</b>.</>
-            ) : (
-              <>the courier <b>delivers the item the customer didn’t receive</b> (nothing to collect).</>
-            )}{' '}
-            Items pre-fill from the order; adjust or search to add.
-          </span>
-        </div>
+    <Modal open onClose={onClose} size="xl" title={isExchange ? 'Replacement parcel' : 'Re-ship missing item'}>
+      <div className="grid md:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
+        <div className="grid content-start gap-5 p-5">
+          <p className="-mt-2 text-sm text-muted">
+            {context.ticket.ticketNumber} · {context.ticket.linkedOrderName || 'no order linked'}
+          </p>
 
-        {couriers.length === 0 ? (
-          <div className="flex items-center gap-2 text-sm text-amber-700 bg-amber-50 rounded-lg px-3 py-3">
-            <AlertTriangle size={16} /> No courier is configured. Add one in
-            Settings → Courier first.
-          </div>
-        ) : (
-          <>
-            <Section title="Reason">
-              <div className="flex gap-2">
-                <KindOpt
-                  on={kind === 'exchange'}
-                  onClick={() => setKind('exchange')}
-                  title="Wrong / damaged item"
-                  sub="Exchange — pick up the old one"
-                />
-                <KindOpt
-                  on={kind === 'resend'}
-                  onClick={() => setKind('resend')}
-                  title="Missing item"
-                  sub="Re-send only — nothing to collect"
-                />
-              </div>
-            </Section>
-
-            <Section title="Courier">
-              <div className="flex flex-wrap gap-2">
-                {couriers.map((c) => (
+          {couriers.length === 0 ? (
+            <div className="flex items-center gap-2 rounded-xl bg-amber-50 px-3 py-3 text-sm text-amber-800">
+              <AlertTriangle size={16} /> No courier is connected. Add one in Settings → Couriers first.
+            </div>
+          ) : (
+            <>
+              {/* Kind */}
+              <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Parcel type">
+                {(
+                  [
+                    ['resend', 'Missing item', 'Re-ship only · nothing to collect', <MissingPic key="m" />],
+                    ['exchange', 'Replacement', 'Deliver new + collect old, same visit', <SwapPic key="s" />],
+                  ] as const
+                ).map(([k, title, sub, pic]) => (
                   <button
-                    key={c.courierType}
+                    key={k}
                     type="button"
-                    onClick={() => setCourierType(c.courierType)}
-                    className={`px-3 py-1.5 rounded-lg text-sm font-semibold border transition ${
-                      courierType === c.courierType
-                        ? 'border-green-600 bg-green-50 text-green-800'
-                        : 'border-gray-200 text-gray-600 hover:border-gray-300'
-                    }`}
-                  >
-                    {c.label}
-                    {!c.serves && (
-                      <span className="ml-1 text-xs font-medium text-amber-600">· city?</span>
+                    role="radio"
+                    aria-checked={kind === k}
+                    onClick={() => setKind(k)}
+                    disabled={!!booked}
+                    className={cn(
+                      'flex items-center gap-3 rounded-xl border-[1.5px] p-3 text-left transition',
+                      kind === k ? 'border-brand-600 bg-brand-50' : 'border-line bg-surface hover:border-muted/40',
                     )}
+                  >
+                    {pic}
+                    <span>
+                      <span className={cn('block text-sm font-bold', kind === k ? 'text-brand-800' : 'text-ink')}>{title}</span>
+                      <span className="text-xs text-muted">{sub}</span>
+                    </span>
                   </button>
                 ))}
               </div>
-              {cityUnserved && (
-                <p className="mt-1.5 text-xs text-amber-600">
-                  {selected?.label} may not serve “{city}” for replacements — pick
-                  another courier or fix the city.
-                </p>
-              )}
-            </Section>
 
-            <div className={isExchange ? 'grid sm:grid-cols-2 gap-4' : ''}>
-              <ItemsLeg
-                accent="send"
-                label="Sending to customer"
-                items={sentItems}
-                setItems={setSentItems}
-              />
-              {isExchange && (
-              <ItemsLeg
-                accent="take"
-                label="Taking back"
-                items={returnItems}
-                setItems={setReturnItems}
-                required={isTrax}
-                noteWhenOptional={!isTrax}
-                sameAs={sentItems}
-              >
-                <input
-                  ref={fileRef}
-                  type="file"
-                  accept="image/png,image/jpeg"
-                  hidden
-                  onChange={(e) => pickImage(e.target.files?.[0] ?? null)}
-                />
-                {imgPreview ? (
-                  <div className="flex items-center gap-2 mt-2">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={imgPreview} alt="Return item" className="w-10 h-10 rounded-lg object-cover border border-gray-200" />
-                    <span className="text-xs text-gray-500 truncate flex-1">{returnImage?.name}</span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        pickImage(null);
-                        if (fileRef.current) fileRef.current.value = '';
-                      }}
-                      className="text-gray-400 hover:text-rose-600"
-                      aria-label="Remove photo"
-                    >
-                      <X size={14} />
-                    </button>
-                  </div>
-                ) : (
-                  <div className="mt-2">
-                    <button
-                      type="button"
-                      onClick={() => fileRef.current?.click()}
-                      className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-600 border border-dashed border-gray-300 rounded-lg px-3 py-1.5 hover:border-gray-400"
-                    >
-                      <ImagePlus size={13} /> Add photo of item
-                    </button>
-                    <p className="text-xs text-gray-400 mt-1">
-                      Optional — the product photo is auto-pulled from Shopify (and
-                      converted for the courier) if you leave this empty.
-                    </p>
-                  </div>
-                )}
-              </ItemsLeg>
-              )}
-            </div>
-
-            <Section title="Deliver to">
-              <div className="grid grid-cols-2 gap-3">
-                <Field label="Name"><input className={inp} value={name} onChange={(e) => setName(e.target.value)} /></Field>
-                <Field label="Phone"><input className={inp} value={phone} onChange={(e) => setPhone(e.target.value)} /></Field>
-                <Field label="City"><input className={inp} value={city} onChange={(e) => setCity(e.target.value)} /></Field>
-                <Field label="Email (optional)"><input className={inp} value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
-              </div>
-              <div className="mt-3">
-                <Field label="Address"><input className={inp} value={address1} onChange={(e) => setAddress1(e.target.value)} placeholder="Street address" /></Field>
-              </div>
-              {(address2 || prefill.address2) && (
-                <div className="mt-3">
-                  <Field label="Address line 2 (optional)"><input className={inp} value={address2} onChange={(e) => setAddress2(e.target.value)} /></Field>
+              {/* Items */}
+              {isExchange ? (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <ItemsLeg accent="send" label="Send new" items={sentItems} setItems={setSentItems} />
+                  <ItemsLeg
+                    accent="take"
+                    label="Collect old"
+                    items={returnItems}
+                    setItems={setReturnItems}
+                    required={isTrax}
+                    sameAs={sentItems}
+                  >
+                    <input ref={fileRef} type="file" accept="image/png,image/jpeg" hidden onChange={(e) => pickImage(e.target.files?.[0] ?? null)} />
+                    {imgPreview ? (
+                      <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-surface p-1.5">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={imgPreview} alt="Item to collect" className="h-9 w-9 rounded object-cover" />
+                        <span className="flex-1 truncate text-xs text-muted">{returnImage?.name}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            pickImage(null);
+                            if (fileRef.current) fileRef.current.value = '';
+                          }}
+                          className="p-1 text-muted hover:text-rose-600"
+                          aria-label="Remove photo"
+                        >
+                          <X size={14} />
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => fileRef.current?.click()}
+                        className="flex w-full items-center gap-2 rounded-lg border border-dashed border-amber-400 px-2.5 py-2 text-left text-xs text-amber-800"
+                      >
+                        <ImagePlus size={14} /> Photo of the item to collect · auto from Shopify if empty
+                      </button>
+                    )}
+                  </ItemsLeg>
+                </div>
+              ) : (
+                <div className="grid gap-2 rounded-xl border border-line p-3">
+                  <FieldLabel required>Tick what was missing{context.ticket.linkedOrderName ? ` from ${context.ticket.linkedOrderName}` : ''}</FieldLabel>
+                  {orderLines.length === 0 && <p className="text-sm text-muted">No items on record for this order — search below.</p>}
+                  {orderLines.map((l) => {
+                    const on = missing[l.key] != null;
+                    return (
+                      <div key={l.key} className={cn('flex items-center gap-3 rounded-lg border border-line bg-surface px-2.5 py-2', !on && 'opacity-60')}>
+                        <input
+                          type="checkbox"
+                          checked={on}
+                          onChange={() =>
+                            setMissing((m) => {
+                              const n = { ...m };
+                              if (on) delete n[l.key];
+                              else n[l.key] = l.quantity;
+                              return n;
+                            })
+                          }
+                          className="h-5 w-5 shrink-0 accent-brand-600"
+                          aria-label={`Missing: ${l.title}`}
+                        />
+                        <Thumb src={l.image} title={l.title} size={36} />
+                        <span className="min-w-0 flex-1 text-sm">
+                          <span className="block truncate font-semibold text-ink">{l.title}</span>
+                          {l.variantTitle && <span className="block truncate text-xs text-muted">{l.variantTitle}</span>}
+                        </span>
+                        {on && (
+                          <Stepper
+                            label={l.title}
+                            value={missing[l.key]}
+                            onChange={(n) => setMissing((m) => ({ ...m, [l.key]: Math.max(1, n) }))}
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
+                  {extra.map((l) => (
+                    <div key={l.key} className="flex items-center gap-3 rounded-lg border border-line bg-surface px-2.5 py-2">
+                      <Thumb src={l.image} title={l.title} size={36} />
+                      <span className="min-w-0 flex-1 text-sm">
+                        <span className="block truncate font-semibold text-ink">{l.title}</span>
+                        {l.variantTitle && <span className="block truncate text-xs text-muted">{l.variantTitle}</span>}
+                      </span>
+                      <Stepper
+                        label={l.title}
+                        min={0}
+                        value={l.quantity}
+                        onChange={(n) =>
+                          setExtra((cur2) => cur2.map((x) => (x.key === l.key ? { ...x, quantity: n } : x)).filter((x) => x.quantity > 0))
+                        }
+                      />
+                    </div>
+                  ))}
+                  <ProductSearch
+                    placeholder="Something else? Search products…"
+                    onPick={(v) =>
+                      setExtra((cur2) => {
+                        const i = cur2.findIndex((x) => x.variantId === v.variantId);
+                        return i >= 0 ? cur2.map((x, idx) => (idx === i ? { ...x, quantity: x.quantity + 1 } : x)) : [...cur2, variantLine(v)];
+                      })
+                    }
+                  />
                 </div>
               )}
-            </Section>
 
-            <Section title="COD amount">
-              <div className="flex gap-2">
-                <CodOpt on={codMode === 'free'} onClick={() => setCodMode('free')}>Free · 0</CodOpt>
-                <CodOpt on={codMode === 'diff'} onClick={() => setCodMode('diff')} disabled={prefill.orderTotal == null}>
-                  Order total{prefill.orderTotal != null ? ` · ${cur} ${prefill.orderTotal.toLocaleString()}` : ''}
-                </CodOpt>
-                <CodOpt on={codMode === 'custom'} onClick={() => setCodMode('custom')}>Custom</CodOpt>
+              {/* Courier */}
+              <div>
+                <FieldLabel hint={prefill.city ? `for ${prefill.city}` : undefined}>Courier</FieldLabel>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  {couriers.map((c) => {
+                    const on = courierType === c.courierType;
+                    return (
+                      <button
+                        key={c.courierType}
+                        type="button"
+                        onClick={() => setCourierType(c.courierType)}
+                        aria-pressed={on}
+                        className={cn(
+                          'grid gap-1.5 rounded-xl border p-2.5 text-left transition',
+                          on ? 'border-brand-600 bg-brand-50' : 'border-line bg-surface hover:border-muted/40',
+                        )}
+                      >
+                        <CourierLogo courier={c.courierType as CourierBrand} size="xs" />
+                        <span className="flex flex-wrap gap-1">
+                          {c.serves ? (
+                            <span className="rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-700">Serves {prefill.city || 'city'}</span>
+                          ) : (
+                            <span className="rounded-full bg-rose-50 px-2 py-0.5 text-xs font-semibold text-rose-700">Not in {prefill.city || 'city'}</span>
+                          )}
+                          {context.suggested === c.courierType && (
+                            <span className="rounded-full bg-violet-100 px-2 py-0.5 text-xs font-semibold text-violet-700">Suggested</span>
+                          )}
+                        </span>
+                        <span className="text-xs text-muted">{isExchange ? 'Replacement order (deliver + collect)' : 'Normal delivery'}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-              {codMode === 'custom' && (
-                <input className={`${inp} mt-2`} type="number" min={0} value={customCod} onChange={(e) => setCustomCod(e.target.value)} placeholder={`Amount in ${cur}`} />
-              )}
-              <p className="mt-1.5 text-xs text-gray-400">Collecting <b>{cur} {codAmount.toLocaleString()}</b> on delivery.</p>
-            </Section>
 
-            <div className="flex gap-2 pt-1">
-              <button
-                onClick={submit}
-                disabled={!canSubmit || busy}
-                className="flex-1 inline-flex items-center justify-center gap-2 bg-green-600 hover:bg-green-700 text-white rounded-lg px-4 py-2.5 text-sm font-semibold disabled:opacity-50"
-              >
-                {busy && <Loader2 size={15} className="animate-spin" />}
-                {busy ? 'Booking…' : `Book on ${selected?.label || 'courier'}`}
-              </button>
-              <button onClick={onClose} disabled={busy} className="px-4 py-2.5 text-sm text-gray-600 rounded-lg border border-gray-200 hover:bg-gray-50">
-                Cancel
-              </button>
+              {/* Deliver to */}
+              <div>
+                <FieldLabel>Deliver to</FieldLabel>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <input className={fieldCls} value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" aria-label="Name" />
+                  <input className={fieldCls} value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Phone" aria-label="Phone" inputMode="tel" />
+                  <CityAutocomplete value={city} onChange={setCity} invalid={!servesCity} placeholder="City" />
+                  <input className={fieldCls} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email (optional)" aria-label="Email" />
+                </div>
+                <div className="mt-2 grid gap-2">
+                  <input className={fieldCls} value={address1} onChange={(e) => setAddress1(e.target.value)} placeholder="Street address" aria-label="Address" />
+                  <input className={fieldCls} value={address2} onChange={(e) => setAddress2(e.target.value)} placeholder="Landmark / address line 2 (optional)" aria-label="Address line 2" />
+                </div>
+              </div>
+
+              {/* COD */}
+              <div>
+                <FieldLabel>Cash to collect</FieldLabel>
+                <Segmented
+                  label="Cash to collect"
+                  value={codMode}
+                  onChange={setCodMode}
+                  options={[
+                    { value: 'free', label: `Free · ${cur} 0` },
+                    ...(isExchange && priceDiff > 0
+                      ? [{ value: 'diff' as const, label: `Price difference · ${cur} ${priceDiff.toLocaleString()}` }]
+                      : []),
+                    { value: 'total', label: `Order total${prefill.orderTotal != null ? ` · ${cur} ${prefill.orderTotal.toLocaleString()}` : ''}`, disabled: prefill.orderTotal == null },
+                    { value: 'custom', label: 'Custom' },
+                  ]}
+                />
+                {codMode === 'custom' && (
+                  <input
+                    className={cn(fieldCls, 'mt-2')}
+                    type="number"
+                    min={0}
+                    value={customCod}
+                    onChange={(e) => setCustomCod(e.target.value)}
+                    placeholder={`Amount in ${cur}`}
+                    aria-label="Custom cash to collect"
+                  />
+                )}
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* Side: parcel summary + customer message */}
+        <div className="grid content-start gap-4 border-line bg-sunken/60 p-5 max-md:border-t md:border-l">
+          <div>
+            <FieldLabel>Parcel summary</FieldLabel>
+            <SummaryCard>
+              <SummaryRow label="Type">{isExchange ? 'Replacement (swap)' : 'Re-ship'}</SummaryRow>
+              <SummaryRow label="Courier">{selected?.label ?? '—'}</SummaryRow>
+              <SummaryRow label="Sending">{sending.length ? summarize(sending) : '—'}</SummaryRow>
+              {isExchange && <SummaryRow label="Collecting">{collecting.length ? summarize(collecting) : '—'}</SummaryRow>}
+              <SummaryRow label="Cash to collect">
+                {cur} {codAmount.toLocaleString()}
+              </SummaryRow>
+              <SummaryRow label="Reference">{orderRef}</SummaryRow>
+              <SummaryRow label="Ticket after booking">{isExchange ? 'Replacement shipped' : 'Re-shipped missing item'}</SummaryRow>
+            </SummaryCard>
+          </div>
+          <div>
+            <FieldLabel>Customer gets</FieldLabel>
+            <WhatsAppPreview text={preview || 'Loading…'} />
+          </div>
+          {booked && (
+            <div className="flex items-center gap-2 rounded-xl bg-brand-50 p-3 text-sm font-semibold text-brand-800">
+              <CheckCircle2 size={16} /> Booked{booked.trackingNumber ? ` · CN ${booked.trackingNumber}` : ''}
             </div>
-            {isExchange && isTrax && returnItems.length === 0 && (
-              <p className="text-xs text-rose-500 text-center -mt-2">
-                Trax needs the item being taken back — add it above (or “same as sending”).
-              </p>
-            )}
-            <p className="text-xs text-gray-400 text-center -mt-1">
-              On success: tracking # saved to the ticket + auto-sent to the customer on WhatsApp.
-            </p>
-          </>
-        )}
+          )}
+        </div>
+      </div>
+
+      <div className="sticky bottom-0 flex flex-wrap items-center gap-3 border-t border-line bg-surface px-5 py-3">
+        <span className="min-w-[180px] flex-1 text-sm">
+          {reason ? <span className="font-semibold text-rose-600">{reason}</span> : <span className="text-muted">One parcel only — a second click is ignored.</span>}
+        </span>
+        <Button variant="secondary" onClick={onClose} disabled={busy}>
+          {booked ? 'Close' : 'Cancel'}
+        </Button>
+        <Button onClick={submit} disabled={!!reason || !!booked} loading={busy}>
+          {booked ? 'Booked' : `Book ${isExchange ? 'replacement' : 're-ship'} on ${selected?.label ?? 'courier'}`}
+        </Button>
       </div>
     </Modal>
   );
 }
 
-const inp =
-  'block w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:ring-1 focus:ring-green-400 outline-none';
+/** Debounced Shopify product search with a portalled results list. */
+function ProductSearch({ placeholder, onPick }: { placeholder: string; onPick: (v: ProductVariant) => void }) {
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState<ProductVariant[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [open, setOpen] = useState(false);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const seq = useRef(0);
 
-/** One leg's item list: pre-filled rows with qty steppers, a Shopify product
- *  search to add/swap, and an optional "same as sending" copy. Always fillable. */
+  const run = useCallback(async (q: string) => {
+    const my = ++seq.current;
+    if (!q.trim()) {
+      setResults([]);
+      return;
+    }
+    setSearching(true);
+    try {
+      const res = await apiFetch<ProductVariant[]>('/shopify/products', { params: { query: q } });
+      if (my === seq.current) setResults(Array.isArray(res) ? res : []);
+    } catch {
+      if (my === seq.current) setResults([]);
+    } finally {
+      if (my === seq.current) setSearching(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const t = setTimeout(() => run(query.trim()), 350);
+    return () => clearTimeout(t);
+  }, [query, run]);
+
+  return (
+    <div>
+      <div ref={boxRef} className="flex items-center gap-2 rounded-lg border border-dashed border-line bg-surface px-2.5 py-2">
+        <Search size={14} className="text-muted" />
+        <input
+          value={query}
+          onFocus={() => setOpen(true)}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setOpen(true);
+          }}
+          placeholder={placeholder}
+          className="flex-1 bg-transparent text-sm text-ink outline-none placeholder:text-muted"
+          aria-label={placeholder}
+        />
+        {searching && <Loader2 size={13} className="animate-spin text-muted" />}
+      </div>
+      <AnchoredPopover open={open && results.length > 0} onClose={() => setOpen(false)} anchorRef={boxRef} align="start" gap={4} className="rounded-lg border border-line bg-surface shadow-lg">
+        <div className="max-h-56 overflow-y-auto" style={{ width: boxRef.current?.offsetWidth }}>
+          {results.map((v) => (
+            <button
+              key={v.variantId}
+              type="button"
+              onClick={() => {
+                onPick(v);
+                setQuery('');
+                setResults([]);
+                setOpen(false);
+              }}
+              className="flex w-full items-center gap-2 px-2.5 py-2 text-left text-sm hover:bg-sunken"
+            >
+              <Thumb src={v.image} title={v.productTitle} size={28} />
+              <span className="min-w-0 flex-1 truncate">
+                {v.productTitle}
+                {cleanVariant(v.variantTitle) ? <span className="text-muted"> — {v.variantTitle}</span> : null}
+              </span>
+              <span className="shrink-0 text-xs text-muted">{v.price}</span>
+              <Plus size={13} className="shrink-0 text-brand-600" />
+            </button>
+          ))}
+        </div>
+      </AnchoredPopover>
+    </div>
+  );
+}
+
+/** One lane of a swap: rows with qty steppers + product search (+ "Same as sending"). */
 function ItemsLeg({
   accent,
   label,
   items,
   setItems,
   required,
-  noteWhenOptional,
   sameAs,
   children,
 }: {
@@ -413,219 +629,57 @@ function ItemsLeg({
   items: Line[];
   setItems: React.Dispatch<React.SetStateAction<Line[]>>;
   required?: boolean;
-  noteWhenOptional?: boolean;
   sameAs?: Line[];
   children?: React.ReactNode;
 }) {
-  const [query, setQuery] = useState('');
-  const [results, setResults] = useState<ProductVariant[]>([]);
-  const [searching, setSearching] = useState(false);
-  const [open, setOpen] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const searchBoxRef = useRef<HTMLDivElement>(null);
-
-  const run = useCallback(async (q: string) => {
-    if (!q.trim()) {
-      setResults([]);
-      return;
-    }
-    setSearching(true);
-    try {
-      const res = await apiFetch<ProductVariant[]>('/shopify/products', { params: { query: q } });
-      setResults(Array.isArray(res) ? res : []);
-    } catch {
-      setResults([]);
-    } finally {
-      setSearching(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => run(query.trim()), 350);
-    return () => {
-      if (timer.current) clearTimeout(timer.current);
-    };
-  }, [query, run]);
-
-  const add = (v: ProductVariant) => {
-    setItems((cur) => {
-      const i = cur.findIndex((x) => x.variantId === v.variantId);
-      if (i >= 0) return cur.map((x, idx) => (idx === i ? { ...x, quantity: x.quantity + 1 } : x));
-      return [...cur, variantLine(v)];
-    });
-    setQuery('');
-    setResults([]);
-    setOpen(false);
-  };
-
-  const bump = (key: string, delta: number) =>
-    setItems((cur) =>
-      cur.map((i) => (i.key === key ? { ...i, quantity: i.quantity + delta } : i)).filter((i) => i.quantity > 0),
-    );
-
   const isTake = accent === 'take';
+  const bump = (key: string, n: number) =>
+    setItems((cur) => cur.map((i) => (i.key === key ? { ...i, quantity: n } : i)).filter((i) => i.quantity > 0));
   return (
-    <div className={`rounded-xl border p-3.5 ${isTake && required ? 'border-amber-200 bg-amber-50/40' : 'border-gray-200'}`}>
-      <div className={`flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide mb-2.5 ${isTake ? 'text-amber-700' : 'text-green-700'}`}>
+    <div
+      className={cn(
+        'grid content-start gap-2 rounded-xl border p-3',
+        isTake ? 'border-amber-200 bg-amber-50/60 dark:border-amber-900' : 'border-line',
+      )}
+    >
+      <div className={cn('flex items-center gap-1.5 text-xs font-bold', isTake ? 'text-amber-800' : 'text-brand-700')}>
         {isTake ? <Undo2 size={14} /> : <PackageCheck size={14} />} {label}
-        {required && <span className="text-rose-500">*</span>}
-        {noteWhenOptional && (
-          <span className="ml-1 text-xs font-medium text-gray-400 normal-case tracking-normal">(Trax only)</span>
-        )}
+        {isTake && (required ? <span className="text-rose-600">* Trax</span> : <span className="font-semibold text-muted">(optional)</span>)}
         {sameAs && sameAs.length > 0 && (
           <button
             type="button"
-            onClick={() =>
-              setItems(sameAs.map((i) => ({ ...i, key: i.variantId || `s${i.title}` })))
-            }
-            className="ml-auto inline-flex items-center gap-1 text-xs font-semibold text-green-700 hover:underline normal-case tracking-normal"
+            onClick={() => setItems(sameAs.map((i) => ({ ...i, key: `t-${i.key}` })))}
+            className="ml-auto inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2 py-0.5 text-xs font-semibold text-ink"
           >
             <Copy size={11} /> Same as sending
           </button>
         )}
       </div>
-
       {items.map((it) => (
-        <div key={it.key} className="flex items-center gap-2 bg-white border border-gray-100 rounded-lg px-2 py-1.5 mb-1.5">
-          <div className="min-w-0 flex-1">
-            <div className="text-xs font-semibold text-gray-800 truncate">{it.title}</div>
-            {it.variantTitle && <div className="text-xs text-gray-500 truncate">{it.variantTitle}</div>}
-          </div>
-          <div className="flex items-center border border-gray-200 rounded-lg overflow-hidden shrink-0">
-            <button type="button" onClick={() => bump(it.key, -1)} className="w-6 h-6 bg-gray-50 text-gray-500 font-bold">−</button>
-            <span className="w-7 text-center text-xs font-bold tabular-nums">{it.quantity}</span>
-            <button type="button" onClick={() => bump(it.key, 1)} className="w-6 h-6 bg-gray-50 text-gray-500 font-bold">+</button>
-          </div>
+        <div key={it.key} className="flex items-center gap-2 rounded-lg border border-line bg-surface px-2 py-1.5">
+          <Thumb src={it.image} title={it.title} size={32} />
+          <span className="min-w-0 flex-1 text-sm">
+            <span className="block truncate font-semibold text-ink">{it.title}</span>
+            {it.variantTitle && <span className="block truncate text-xs text-muted">{it.variantTitle}</span>}
+          </span>
+          <Stepper label={it.title} min={0} value={it.quantity} onChange={(n) => bump(it.key, n)} />
         </div>
       ))}
       {items.length === 0 && (
-        <p className={`text-xs mb-1 ${required ? 'text-rose-500' : 'text-gray-400'}`}>
-          {required ? 'Required — add the item being collected.' : 'Nothing to collect.'}
+        <p className={cn('text-xs', required ? 'font-semibold text-rose-600' : 'text-muted')}>
+          {required ? 'Add the item the rider must collect.' : isTake ? 'Nothing to collect yet.' : 'Add what you are sending.'}
         </p>
       )}
-
-      {/* Product search */}
-      <div className="relative mt-1">
-        <div ref={searchBoxRef} className="flex items-center gap-2 border border-dashed border-gray-300 rounded-lg px-2.5 py-1.5">
-          <Search size={13} className="text-gray-400" />
-          <input
-            value={query}
-            onFocus={() => setOpen(true)}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setOpen(true);
-            }}
-            placeholder="Search products to add…"
-            className="flex-1 text-xs outline-none bg-transparent"
-          />
-          {searching && <Loader2 size={12} className="animate-spin text-gray-400" />}
-        </div>
-        {/* Portalled + clamped so the modal body's scroll can't clip it. */}
-        <AnchoredPopover
-          open={open && results.length > 0}
-          onClose={() => setOpen(false)}
-          anchorRef={searchBoxRef}
-          align="start"
-          gap={4}
-          className="bg-white border border-gray-200 rounded-lg shadow-lg"
-        >
-          <div className="max-h-48 overflow-y-auto" style={{ width: searchBoxRef.current?.offsetWidth }}>
-            {results.map((v) => (
-              <button
-                key={v.variantId}
-                type="button"
-                onClick={() => add(v)}
-                className="w-full text-left px-2.5 py-1.5 hover:bg-gray-50 flex items-center gap-1.5 text-xs"
-              >
-                <Plus size={12} className="text-green-600 shrink-0" />
-                <span className="truncate flex-1">
-                  {v.productTitle}
-                  {v.variantTitle && v.variantTitle !== 'Default Title' ? ` — ${v.variantTitle}` : ''}
-                </span>
-                <span className="text-gray-400">{v.price}</span>
-              </button>
-            ))}
-          </div>
-        </AnchoredPopover>
-      </div>
-
+      <ProductSearch
+        placeholder={isTake ? 'Search the item to collect…' : 'Search to swap size / colour…'}
+        onPick={(v) =>
+          setItems((cur) => {
+            const i = cur.findIndex((x) => x.variantId === v.variantId);
+            return i >= 0 ? cur.map((x, idx) => (idx === i ? { ...x, quantity: x.quantity + 1 } : x)) : [...cur, variantLine(v)];
+          })
+        }
+      />
       {children}
     </div>
-  );
-}
-
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <div>
-      <div className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">{title}</div>
-      {children}
-    </div>
-  );
-}
-
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div>
-      <label className="text-xs font-semibold text-gray-500">{label}</label>
-      <div className="mt-1">{children}</div>
-    </div>
-  );
-}
-
-/** Reason toggle (exchange vs re-send) — a two-up segmented control with a
- *  title + sub-label so the agent sees exactly what the courier will be told. */
-function KindOpt({
-  on,
-  onClick,
-  title,
-  sub,
-}: {
-  on: boolean;
-  onClick: () => void;
-  title: string;
-  sub: string;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={on}
-      className={`flex-1 text-left rounded-lg border px-3 py-2.5 transition ${
-        on
-          ? 'border-green-600 bg-green-50'
-          : 'border-gray-200 hover:border-gray-300'
-      }`}
-    >
-      <div className={`text-sm font-semibold ${on ? 'text-green-800' : 'text-gray-700'}`}>
-        {title}
-      </div>
-      <div className={`text-xs ${on ? 'text-green-700' : 'text-gray-400'}`}>{sub}</div>
-    </button>
-  );
-}
-
-function CodOpt({
-  on,
-  onClick,
-  disabled,
-  children,
-}: {
-  on: boolean;
-  onClick: () => void;
-  disabled?: boolean;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      className={`flex-1 text-center rounded-lg border px-2 py-2 text-xs font-semibold transition disabled:opacity-40 ${
-        on ? 'border-green-600 bg-green-50 text-green-800' : 'border-gray-200 text-gray-600 hover:border-gray-300'
-      }`}
-    >
-      {children}
-    </button>
   );
 }
