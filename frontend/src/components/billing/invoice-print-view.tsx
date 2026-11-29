@@ -145,6 +145,9 @@ export function InvoicePrintView({
       const copy = sheetRef.current.cloneNode(true) as HTMLElement;
       copy.style.margin = '0';
       copy.style.boxShadow = 'none';
+      // The on-screen sheet has a 1100px min-height (paper look); in the PDF
+      // that spilled a near-empty second page.
+      copy.style.minHeight = '0';
       host.appendChild(copy);
       document.body.appendChild(host);
 
