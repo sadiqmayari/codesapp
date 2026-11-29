@@ -41,6 +41,36 @@ function rangeFor(p: PeriodKey) {
   return zonedMonthRange(0);
 }
 
+/**
+ * Like-for-like comparison window. Today → yesterday up to the same time;
+ * Month → the same days of last month; 7D/30D → the equal window just before.
+ */
+function compareRangeFor(p: PeriodKey, r: { from: string; to: string }) {
+  const from = new Date(r.from).getTime();
+  const to = new Date(r.to).getTime();
+  const elapsed = to - from;
+  if (p === 'today') {
+    const y = new Date(zonedYesterdayRange().from).getTime();
+    return { prevFrom: new Date(y).toISOString(), prevTo: new Date(y + elapsed).toISOString() };
+  }
+  if (p === 'mtd') {
+    const last = zonedMonthRange(-1);
+    const lf = new Date(last.from).getTime();
+    const lt = new Date(last.to).getTime();
+    return { prevFrom: new Date(lf).toISOString(), prevTo: new Date(Math.min(lf + elapsed, lt)).toISOString() };
+  }
+  const pt = from - 1;
+  return { prevFrom: new Date(pt - elapsed).toISOString(), prevTo: new Date(pt).toISOString() };
+}
+
+/** Short words for the compare chip + chart legend. */
+export const COMPARE_LABEL: Record<PeriodKey, { chip: string; legend: string }> = {
+  today: { chip: 'vs yesterday by this time', legend: 'Yesterday' },
+  '7d': { chip: 'vs previous 7 days', legend: 'Previous 7 days' },
+  '30d': { chip: 'vs previous 30 days', legend: 'Previous 30 days' },
+  mtd: { chip: 'vs same days last month', legend: 'Last month' },
+};
+
 interface Kpi {
   value: number;
   prev: number | null;
@@ -85,6 +115,7 @@ export function ManagerHome({
   const seq = useRef(0);
 
   const range = useMemo(() => rangeFor(period), [period]);
+  const cmpRange = useMemo(() => compareRangeFor(period, range), [period, range]);
 
   const loadPeriod = useCallback(
     async (silent = false) => {
@@ -98,7 +129,7 @@ export function ManagerHome({
       };
       const tasks: Promise<unknown>[] = [
         apiFetch<OrdersAnalytics>('/analytics/orders', {
-          params: { ...range, compare: 'true', ...(period === 'today' ? { granularity: 'hour' } : {}) },
+          params: { ...range, ...cmpRange, compare: 'true', ...(period === 'today' ? { granularity: 'hour' } : {}) },
         })
           .then((o) => fresh() && setOrders(o))
           .catch(() => undefined)
@@ -112,16 +143,22 @@ export function ManagerHome({
           .catch(() => undefined)
           .finally(mark(setAgentsFor)),
       ];
-      if (period === 'today') {
-        tasks.push(
-          apiFetch<OrdersAnalytics>('/analytics/orders', { params: { ...zonedYesterdayRange(), compare: 'false', granularity: 'hour' } })
-            .then((y) => fresh() && setYesterday(y.trend))
-            .catch(() => undefined),
-        );
-      } else setYesterday(null);
+      // The chart's dashed line: all of yesterday (hourly) for Today, else the
+      // comparison window by day.
+      setYesterday(null);
+      tasks.push(
+        apiFetch<OrdersAnalytics>('/analytics/orders', {
+          params:
+            period === 'today'
+              ? { ...zonedYesterdayRange(), compare: 'false', granularity: 'hour' }
+              : { from: cmpRange.prevFrom, to: cmpRange.prevTo, compare: 'false', granularity: 'day' },
+        })
+          .then((y) => fresh() && setYesterday(y.trend))
+          .catch(() => undefined),
+      );
       await Promise.allSettled(tasks);
     },
-    [range, period],
+    [range, cmpRange, period],
   );
 
   const loadLive = useCallback(async () => {
@@ -263,6 +300,8 @@ export function ManagerHome({
           sales={heroSales}
           trend={ordersStale ? [] : orders?.trend ?? []}
           yesterday={yesterday}
+          compareChip={COMPARE_LABEL[period].chip}
+          compareLegend={COMPARE_LABEL[period].legend}
           target={mgr?.target ?? null}
           brief={mgrStale ? [] : mgr?.brief ?? []}
           loading={loading}

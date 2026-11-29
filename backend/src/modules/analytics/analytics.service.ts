@@ -472,8 +472,17 @@ export class AnalyticsService {
   async ordersAnalytics(companyId: number, dto: DashboardDto) {
     const { from, to } = this.resolveOrdersRange(dto);
     const spanMs = to.getTime() - from.getTime();
-    const prevTo = new Date(from.getTime() - 1);
-    const prevFrom = new Date(prevTo.getTime() - spanMs);
+    let prevTo = new Date(from.getTime() - 1);
+    let prevFrom = new Date(prevTo.getTime() - spanMs);
+    // Explicit like-for-like comparison window (both bounds, must end before `from`).
+    if (dto.prevFrom && dto.prevTo) {
+      const pf = new Date(dto.prevFrom);
+      const pt = new Date(dto.prevTo);
+      if (!Number.isNaN(pf.getTime()) && !Number.isNaN(pt.getTime()) && pf < pt && pt <= from) {
+        prevFrom = pf;
+        prevTo = pt;
+      }
+    }
     const granularity: 'hour' | 'day' =
       dto.granularity === 'hour' || spanMs <= 2 * 86_400_000 ? 'hour' : 'day';
     const compare = dto.compare !== 'false';
@@ -489,7 +498,7 @@ export class AnalyticsService {
       from.toISOString(),
       to.toISOString(),
       granularity,
-      compare ? 'cmp' : 'nocmp',
+      compare ? `cmp${prevFrom.toISOString()}-${prevTo.toISOString()}` : 'nocmp',
       storeId ? `store${storeId}` : 'allstores',
     ].join('|');
 

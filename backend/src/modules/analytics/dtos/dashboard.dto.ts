@@ -23,6 +23,20 @@ export class DashboardDto {
   @IsDateString()
   to?: string;
 
+  /**
+   * Optional explicit comparison window (both or neither). Used for
+   * like-for-like compares: "today so far" vs "yesterday to the same time",
+   * "this month so far" vs "the same days last month". Omitted = the window of
+   * the same length ending at `from`.
+   */
+  @IsOptional()
+  @IsDateString()
+  prevFrom?: string;
+
+  @IsOptional()
+  @IsDateString()
+  prevTo?: string;
+
   @IsOptional()
   @IsIn(['hour', 'day'])
   granularity?: 'hour' | 'day';

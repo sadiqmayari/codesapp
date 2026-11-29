@@ -135,6 +135,8 @@ export function Hero({
   brief,
   loading,
   hideBrief,
+  compareChip,
+  compareLegend,
 }: {
   periodKey: string;
   periodLabel: string;
@@ -145,6 +147,9 @@ export function Hero({
   brief: BriefItem[];
   loading: boolean;
   hideBrief?: boolean;
+  /** "vs yesterday by this time" etc. */
+  compareChip?: string;
+  compareLegend?: string;
 }) {
   const [mode] = useNumberMode();
   const cur = sales?.currency ?? null;
@@ -164,22 +169,23 @@ export function Hero({
         series: cumulativeByHour(trend, until),
         compare: yesterday ? cumulativeByHour(yesterday, 23) : null,
         labels: Array.from({ length: 24 }, (_, h) => hourLabel(h)),
-        legendCompare: 'Yesterday',
+        legendCompare: compareLegend ?? 'Yesterday',
       };
     }
     return {
       title: 'Net sales by day',
       series: trend.map((t) => t.net),
-      compare: null,
+      // Previous window by day, lined up by position (day 1 vs day 1).
+      compare: yesterday && yesterday.length > 1 ? yesterday.slice(0, Math.max(trend.length, 2)).map((t) => t.net) : null,
       labels: trend.map((t) => {
         const ymd = /^\d{4}-\d{2}-\d{2}/.test(t.bucket) ? t.bucket.slice(0, 10) : null;
         const dt = ymd ? new Date(`${ymd}T12:00:00Z`) : new Date(t.bucket);
         if (Number.isNaN(dt.getTime())) return '';
         return dt.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
       }),
-      legendCompare: null as string | null,
+      legendCompare: yesterday && yesterday.length > 1 ? compareLegend ?? 'Previous period' : (null as string | null),
     };
-  }, [periodKey, trend, yesterday]);
+  }, [periodKey, trend, yesterday, compareLegend]);
 
   return (
     <section
@@ -207,7 +213,7 @@ export function Hero({
                     d >= 0 ? 'bg-emerald-500/20 text-[#6CE9A6]' : 'bg-red-500/20 text-[#FDA29B]',
                   )}
                 >
-                  {d >= 0 ? '▲' : '▼'} {Math.abs(d)}% vs previous period
+                  {d >= 0 ? '▲' : '▼'} {Math.abs(d)}% {compareChip ?? 'vs previous period'}
                 </span>
               )}
               <span title={GROSS_HELP}>Gross {money(sales?.gross ?? 0, cur, mode)}</span>
