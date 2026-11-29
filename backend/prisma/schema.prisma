@@ -812,6 +812,16 @@ model Customer {
   last_order_at             DateTime?
   last_order_name           String?   @db.VarChar(64)
   currency                  String?   @db.VarChar(8)
+  // Registry v2 (Dec-2026): the rest of "how gross becomes net" per person.
+  gross_value               Decimal   @default(0) @db.Decimal(14, 2)
+  returned_count            Int       @default(0)
+  cancelled_count           Int       @default(0)
+  first_order_at            DateTime?
+  // Mirrored from the tenant contact: active | blocked | deleted, + STOP opt-out.
+  contact_status            String?   @db.VarChar(16)
+  opted_out_at              DateTime?
+  // Erased on request: identity wiped, phone replaced by erasedPhone(key).
+  erased_at                 DateTime?
   first_seen_at             DateTime  @default(now())
   last_seen_at              DateTime?
   created_at                DateTime  @default(now())
@@ -2735,6 +2745,7 @@ model ShopifyOrder {
   @@index([payment_settlement_id])
   @@index([company_id, shopify_store_id])
   @@index([company_id, utm_campaign])
+  @@index([company_id, phone])
   @@map("shopify_orders")
 }
 

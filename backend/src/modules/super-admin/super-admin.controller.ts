@@ -16,6 +16,8 @@ import {
 import { AuthGuard } from '@nestjs/passport';
 import { Request, Response } from 'express';
 import { SuperAdminService } from './super-admin.service';
+import { CustomerAdminService, type CustomerFilters } from './customer-admin.service';
+import { CustomerRegistryService } from '../../common/services/customer-registry.service';
 import { SuperAdminIpGuard } from '../../common/guards/super-admin-ip.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
@@ -26,7 +28,11 @@ import { MODULE_REGISTRY } from '../../common/features/feature.constants';
 
 @Controller('super-admin')
 export class SuperAdminController {
-  constructor(private readonly superAdminService: SuperAdminService) {}
+  constructor(
+    private readonly superAdminService: SuperAdminService,
+    private readonly customerAdmin: CustomerAdminService,
+    private readonly customerRegistry: CustomerRegistryService,
+  ) {}
 
   // Super admin login — IP guard only
   @Post('auth/login')
@@ -353,35 +359,107 @@ export class SuperAdminController {
   }
 
   // CodesApp-owned customer registry (platform asset; survives tenant delete).
+  // Registry v2: filters + summary + person view + erase + rebuild.
   @Get('customers')
   @UseGuards(AuthGuard('jwt'), SuperAdminIpGuard, RolesGuard)
   @Roles('super_admin')
   listCustomers(
-    @Query('q') q?: string,
-    @Query('sort') sort?: string,
+    @Query() f: CustomerFilters & { companyId?: string },
     @Query('page', new ParseIntPipe({ optional: true })) page = 1,
     @Query('limit', new ParseIntPipe({ optional: true })) limit = 25,
   ) {
-    return this.superAdminService.listCustomers({ q, sort, page, limit });
+    return this.customerAdmin.list(this.custFilters(f), page, limit);
+  }
+
+  @Get('customers/stats')
+  @UseGuards(AuthGuard('jwt'), SuperAdminIpGuard, RolesGuard)
+  @Roles('super_admin')
+  customerStats(@Query() f: CustomerFilters & { companyId?: string }) {
+    return this.customerAdmin.stats(this.custFilters(f));
+  }
+
+  @Get('customers/tenants')
+  @UseGuards(AuthGuard('jwt'), SuperAdminIpGuard, RolesGuard)
+  @Roles('super_admin')
+  customerTenants() {
+    return this.customerAdmin.tenants();
+  }
+
+  @Get('customers/person/:phone')
+  @UseGuards(AuthGuard('jwt'), SuperAdminIpGuard, RolesGuard)
+  @Roles('super_admin')
+  customerPerson(@Param('phone') phone: string) {
+    return this.customerAdmin.person(phone);
+  }
+
+  @Post('customers/erase')
+  @UseGuards(AuthGuard('jwt'), SuperAdminIpGuard, RolesGuard)
+  @Roles('super_admin')
+  eraseCustomer(@Body() body: { phone?: string }, @CurrentUser() actor: { userId: number }) {
+    return this.customerAdmin.erase(String(body?.phone ?? ''), actor?.userId ?? null);
+  }
+
+  @Get('customers/rebuild')
+  @UseGuards(AuthGuard('jwt'), SuperAdminIpGuard, RolesGuard)
+  @Roles('super_admin')
+  customerRebuildStatus() {
+    return this.customerRegistry.rebuildStatus();
+  }
+
+  @Post('customers/rebuild')
+  @UseGuards(AuthGuard('jwt'), SuperAdminIpGuard, RolesGuard)
+  @Roles('super_admin')
+  async customerRebuild(
+    @Body() body: { dryRun?: boolean; companyId?: number | null },
+    @CurrentUser() actor: { userId: number },
+  ) {
+    const dryRun = body?.dryRun !== false;
+    const companyId = body?.companyId ? Number(body.companyId) : null;
+    await this.customerAdmin.audit(actor?.userId ?? null, 'super_admin.customers_rebuild', { dryRun, companyId });
+    return this.customerRegistry.requestRebuild({ dryRun, companyId });
   }
 
   @Get('customers/export')
-  @UseGuards(AuthGuard('jwt'), SuperAdminIpGuard, RolesGuard)
+  @UseGuards(AuthGuard('jwt'), SuperAdminIpGuard, RolesGuard, RateLimitGuard)
   @Roles('super_admin')
+  @RateLimit('sa-customers-export', 5, 600)
   async exportCustomers(
     // No `passthrough` — send the raw CSV directly so the global
     // ResponseInterceptor doesn't wrap it in the { success, data } envelope.
     @Res() res: Response,
-    @Query('q') q?: string,
-    @Query('sort') sort?: string,
+    @Query() f: CustomerFilters & { companyId?: string },
+    @CurrentUser() actor: { userId: number },
   ) {
-    const csv = await this.superAdminService.exportCustomers({ q, sort });
+    const filters = this.custFilters(f);
+    const out = await this.customerAdmin.exportCsv(filters);
+    await this.customerAdmin.audit(actor?.userId ?? null, 'super_admin.customers_export', {
+      rows: out.rows,
+      truncated: out.truncated,
+      filters: { ...filters, q: filters.q ? '(search)' : undefined },
+    });
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader(
-      'Content-Disposition',
-      'attachment; filename="codesapp-customers.csv"',
-    );
-    res.send(csv);
+    res.setHeader('Content-Disposition', 'attachment; filename="codesapp-customers.csv"');
+    res.setHeader('X-Row-Count', String(out.rows));
+    res.setHeader('X-Truncated', out.truncated ? '1' : '0');
+    res.setHeader('Access-Control-Expose-Headers', 'X-Row-Count, X-Truncated');
+    res.send(out.csv);
+  }
+
+  private custFilters(f: CustomerFilters & { companyId?: string | number }): CustomerFilters {
+    const str = (v: unknown) => (typeof v === 'string' ? v : undefined);
+    const cid = Number(f?.companyId);
+    return {
+      q: str(f?.q),
+      companyId: Number.isInteger(cid) && cid > 0 ? cid : undefined,
+      deleted: str(f?.deleted),
+      hasOrders: str(f?.hasOrders),
+      returns: str(f?.returns),
+      city: str(f?.city),
+      lastOrderFrom: str(f?.lastOrderFrom),
+      lastOrderTo: str(f?.lastOrderTo),
+      sort: str(f?.sort),
+      dir: str(f?.dir),
+    };
   }
 
   // Module list for the plan editor's "Included modules" checklist.

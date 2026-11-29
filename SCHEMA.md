@@ -383,6 +383,20 @@ created_at        DateTime  default now()
 @@unique(invoice_number)                               (Phase 3, idx_invoices_number)
 ```
 
+### customers  (Customer registry — super-admin asset, no FK)
+| Column | Notes |
+|---|---|
+| phone | Registry key = `registryKey()` (international digits, no `+`); `erased:<hash>` after Erase |
+| origin_company_id / origin_company_name / origin_company_deleted_at | Plain columns (no FK) — row survives tenant delete |
+| orders_count | KEPT orders (not cancelled, not returned) |
+| total_order_value / avg_order_value | NET LTV / net ÷ kept |
+| gross_value, returned_count, cancelled_count, first_order_at | v2 (migration `20261207000000_customer_registry_v2`) |
+| last_order_at, last_order_name, currency | Newest order |
+| contact_status, opted_out_at | Mirrored from the tenant contact (active/blocked/archived/deleted) |
+| erased_at | Set by super-admin Erase |
+| first_seen_at, last_seen_at | Contact created / last chat |
+Unique `(origin_company_id, phone)`. `shopify_orders` gained index `(company_id, phone)` in the same migration.
+
 ### audit_logs
 ```
 id                Int       PK auto

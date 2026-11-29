@@ -3,7 +3,7 @@
 //   npx jest -c jest.unit.config.js
 module.exports = {
   rootDir: 'src',
-  testRegex: '(team-v4|memory|roles-modules|inventory-core|completed-entities|tcs.adapter|order-lines|external-bookings|tiktok.adapter|tiktok-comments.client|tiktok.writer|google-ads|youtube.client|dashboard-math|meta-social-parse|publish-plan|pin-clear|meta-send-error|send-media|template-components|ticket-rules|money|billing-math|plan-dto|module-precedence)\\.spec\\.ts$',
+  testRegex: '(team-v4|memory|roles-modules|inventory-core|completed-entities|tcs.adapter|order-lines|external-bookings|tiktok.adapter|tiktok-comments.client|tiktok.writer|google-ads|youtube.client|dashboard-math|meta-social-parse|publish-plan|pin-clear|meta-send-error|send-media|template-components|ticket-rules|money|billing-math|plan-dto|module-precedence|registry-phone)\\.spec\\.ts$',
   moduleFileExtensions: ['js', 'json', 'ts'],
   transform: { '^.+\\.ts$': ['ts-jest', { isolatedModules: true }] },
   testEnvironment: 'node',

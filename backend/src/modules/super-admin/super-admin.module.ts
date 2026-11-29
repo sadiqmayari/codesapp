@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import { BillingModule } from '../billing/billing.module';
+import { CustomerAdminService } from './customer-admin.service';
 import { SuperAdminService } from './super-admin.service';
 import { SuperAdminController } from './super-admin.controller';
 import { SuperAdminBootstrap } from './super-admin.bootstrap';
@@ -21,7 +22,7 @@ import { SuperAdminBootstrap } from './super-admin.bootstrap';
     // of SuperAdminService"). See ERRORS.md.
     BillingModule,
   ],
-  providers: [SuperAdminService, SuperAdminBootstrap],
+  providers: [SuperAdminService, SuperAdminBootstrap, CustomerAdminService],
   controllers: [SuperAdminController],
 })
 export class SuperAdminModule {}

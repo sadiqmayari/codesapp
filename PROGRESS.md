@@ -4,6 +4,14 @@
 
 ---
 
+## 2026-11-29 — Super-admin Customers (registry v2) audit + fixes
+- Data: one phone key per person using each workspace's own country (foreign numbers no longer get +92); LTV/orders sum every phone spelling with the shared net/kept rule (+ gross, returns, cancels, first order); returns/cancels re-snapshot via a 15-min worker sweep; empty values never overwrite known ones; bulk contact writes synced; `shopify_orders (company_id, phone)` index (snapshots were full-tenant scans). Snapshots now run on queue `customer-registry`.
+- Rebuild in the panel (check first) replaces the retired backfill/dedupe scripts (backfill used the old key + gross).
+- List/export: stable paging (id tie-break), phone search finds 0300…, filters (workspace, deleted, has orders/repeat, returns, city, last order), stats endpoint, CSV with BOM + formula guard + truncation flag + audit + rate limit.
+- New: person view across workspaces + Erase (data-deletion requests). Page redesigned (KPIs, filters in URL, sortable headers, returns, side sheet).
+- Migration `20261207000000_customer_registry_v2` (auto-applies). Audit page: https://claude.ai/artifact/7cdvSsyivGdc5mVhk73vyD
+- After deploy: run Rebuild → Check, then Rebuild (re-keys old `+92…` rows to digits and merges).
+
 ## 2026-11-29 — Plans, signup, landing + codentra.pk audit
 - Billing: free plans no longer get Rs 0 invoices that auto-suspend them (repair endpoint `void-zero`); every amount shown in the plan's own currency (AI converted at invoice time); setup fee charged on the first invoice; MRR per currency.
 - Plans: validated editor (currency picker, 0 = unlimited, readable errors), included modules per plan (tenant override still wins), default signup plan, archive, client count, broadcasts as a plan flag, direct "Change plan" on the client page, plan-request approve with plan picker + note, tenant can withdraw a request; caches cleared everywhere on any change.
