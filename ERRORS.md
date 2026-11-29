@@ -1240,3 +1240,8 @@ The old `/ad-report` had these defects; each is fixed by the Growth module (see 
 ## [Tickets] Customer replies never reached the ticket after AI v2 (fixed 2026-11-29)
 - **Cause:** only the legacy v1 agent wrote customer turns/photos to the ticket timeline; v2 and human-run chats wrote nothing, so `awaiting_customer` tickets sat until someone looked.
 - **Fix:** `TicketHooksService.onCustomerMessage` from both inbound paths (WhatsApp + FB/IG).
+
+## [Dashboard] Hero chart + Orders analytics chart showed "Invalid Date" (2026-11-29)
+- Cause: `AnalyticsService.ordersTrend` day buckets used `DATE(...)`; Prisma returns a JS `Date`, so `String(r.bucket)` became "Sun Nov 22 2026 …" and the frontend's `slice(0,10)` produced garbage.
+- Fix: bucket = `DATE_FORMAT(..., '%Y-%m-%d')` (a string); the hero chart also parses any format. Rule: raw-SQL date buckets sent to the frontend must be `DATE_FORMAT` strings, never `DATE()`.
+- Also: brief money now carries the currency; "oldest unread waited" only counts chats inside the 24 h reply window (week-old unread chats showed 159 h).
