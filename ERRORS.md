@@ -1208,3 +1208,8 @@ The old `/ad-report` had these defects; each is fixed by the Growth module (see 
 - **Cause:** no code anywhere built HEADER parameters; only body variables were sent, so Meta rejected media-header / header-variable templates (132012) and the inbox picker had no URL-button field.
 - **Fix:** `template-components.ts buildHeaderBody` + picker fields for header link / header variables / button link ending.
 
+
+## [UI] Avatars (and other helper colours) rendered with no background (fixed 2026-11-29)
+- **Symptom:** inbox list / Team pins avatars showed white initials on nothing (light) or bare initials (dark); only green ones worked.
+- **Cause:** `tailwind.config.ts content` scanned only `src/app`, `src/components`, `src/pages`. Class names that live only in `src/lib` (avatar palette in `lib/avatar.ts`, status tones in `lib/tickets.ts`, `lib/pr.ts`, `lib/content.ts`, …) were purged; `bg-green-700` survived only because it is also used in a component.
+- **Fix:** content now also scans `src/lib`, `src/context`, `src/hooks`. Keep Tailwind class strings inside scanned folders.
