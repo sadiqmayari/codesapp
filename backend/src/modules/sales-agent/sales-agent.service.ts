@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as https from 'https';
+import * as nodemailer from 'nodemailer';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { MailService } from '../../common/services/mail.service';
@@ -34,6 +35,8 @@ export interface SalesConfigData {
   /** Search queries rotated through, a few per day. */
   queries: string[];
   queriesPerDay: number;
+  /** Common Crawl index pages scanned per day (free, ~13 .pk stores per page). */
+  ccPagesPerDay: number;
   /** Max outreach emails per PKT day (first messages + follow-ups). */
   dailyCap: number;
   /** Drafts are written only for leads at or above this score. */
@@ -47,6 +50,11 @@ export interface SalesConfigData {
   signature: string;
   // bookkeeping
   queryCursor?: number;
+  ccCollection?: string;
+  ccPage?: number;
+  ccPages?: number;
+  ccDay?: string;
+  ccDone?: number;
   lastDiscoverDay?: string;
   lastSummaryDay?: string;
 }
@@ -68,6 +76,7 @@ const DEFAULT_CONFIG: SalesConfigData = {
     'abaya hijab online store Pakistan',
   ],
   queriesPerDay: 4,
+  ccPagesPerDay: 24,
   dailyCap: 20,
   minScore: 3,
   followupDays: [3, 7],
@@ -100,6 +109,7 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(SalesAgentService.name);
   private timer?: NodeJS.Timeout;
   private running = false;
+  private salesMailer?: nodemailer.Transporter;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -144,6 +154,7 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
     }
     const int = (v: unknown, lo: number, hi: number) => Math.min(hi, Math.max(lo, Math.round(Number(v))));
     if (input.queriesPerDay != null) p.queriesPerDay = int(input.queriesPerDay, 0, 20);
+    if (input.ccPagesPerDay != null) p.ccPagesPerDay = int(input.ccPagesPerDay, 0, 96);
     if (input.dailyCap != null) p.dailyCap = int(input.dailyCap, 0, 50);
     if (input.minScore != null) p.minScore = int(input.minScore, 1, 5);
     if (Array.isArray(input.followupDays)) {
@@ -165,7 +176,8 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
 
   readiness() {
     return {
-      search: !!this.config.get<string>('BRAVE_SEARCH_API_KEY'),
+      search: true,
+      brave: !!this.config.get<string>('BRAVE_SEARCH_API_KEY'),
       email: !!(this.config.get<string>('RESEND_API_KEY') || this.config.get<string>('SMTP_HOST')),
       crmWorkspace: Number(this.config.get<string>('PUBLIC_LEADS_COMPANY_ID')) || null,
       appUrl: !!this.config.get<string>('APP_URL'),
@@ -181,7 +193,8 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
     try {
       const cfg = await this.getConfig();
       if (!cfg.enabled && !force) return out;
-      if (force || cfg.lastDiscoverDay !== pktDay()) out.found = await this.discover(cfg);
+      if (this.config.get<string>('BRAVE_SEARCH_API_KEY') && (force || cfg.lastDiscoverDay !== pktDay())) out.found = await this.discover(cfg);
+      out.found += await this.discoverCommonCrawl(await this.getConfig(), force);
       out.checked = await this.enrichBatch(cfg, 25);
       out.drafted = await this.draftBatch(cfg, 15);
       if (cfg.enabled) out.sent = await this.sendDue(await this.getConfig());
@@ -244,6 +257,79 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
     await this.saveConfig({ queryCursor: cursor, lastDiscoverDay: pktDay() });
     if (found) this.logger.log(`sales: ${found} new leads`);
     return found;
+  }
+
+  // ── 1b. discover via Common Crawl (free, no key) ────────────────────────
+  // The public Common Crawl URL index lists every crawled .pk page. A host
+  // with /products/, /collections/ or /product/ URLs is almost always a
+  // Shopify or WooCommerce store. One index page per tick, gently (the index
+  // is a shared free service and returns 502/504 under load — retried next tick).
+
+  private httpGetText(url: string, timeoutMs: number): Promise<{ status: number; body: string }> {
+    return new Promise((resolve) => {
+      const req = https.get(url, { headers: { 'User-Agent': 'CodesApp-lead-finder/1.0' }, timeout: timeoutMs }, (res) => {
+        const chunks: Buffer[] = [];
+        let size = 0;
+        res.on('data', (d: Buffer) => {
+          size += d.length;
+          if (size <= 20_000_000) chunks.push(d);
+        });
+        res.on('end', () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString('utf8') }));
+      });
+      req.on('timeout', () => req.destroy(new Error('timeout')));
+      req.on('error', () => resolve({ status: 0, body: '' }));
+    });
+  }
+
+  private async discoverCommonCrawl(cfg: SalesConfigData, force: boolean): Promise<number> {
+    const day = pktDay();
+    const done = cfg.ccDay === day ? cfg.ccDone ?? 0 : 0;
+    if (!force && done >= cfg.ccPagesPerDay) return 0;
+    try {
+      let collection = cfg.ccCollection;
+      let page = cfg.ccPage ?? 0;
+      let pages = cfg.ccPages ?? 0;
+      // Pick up a newer monthly crawl once the current one is finished (or on first run).
+      if (!collection || page >= pages) {
+        const info = await this.httpGetText('https://index.commoncrawl.org/collinfo.json', 30_000);
+        const latest = (JSON.parse(info.body) as Array<{ id: string }>)[0]?.id;
+        if (!latest) return 0;
+        if (latest !== collection) {
+          const np = await this.httpGetText(`https://index.commoncrawl.org/${latest}-index?url=*.pk&output=json&showNumPages=true`, 60_000);
+          const n = Number((JSON.parse(np.body) as { pages?: number }).pages) || 0;
+          if (!n) return 0;
+          collection = latest;
+          page = 0;
+          pages = n;
+          await this.saveConfig({ ccCollection: collection, ccPage: 0, ccPages: n });
+        } else {
+          return 0; // finished this crawl; wait for the next monthly one
+        }
+      }
+      const r = await this.httpGetText(
+        `https://index.commoncrawl.org/${collection}-index?url=*.pk&output=json&fl=url&page=${page}`,
+        110_000,
+      );
+      if (r.status !== 200) {
+        this.logger.warn(`common crawl page ${page} HTTP ${r.status}; retry next tick`);
+        return 0;
+      }
+      const stores = new Set<string>();
+      for (const line of r.body.split('\n')) {
+        const m = line.match(/"url":\s*"([^"]+)"/);
+        if (!m || !/\/(products|collections|product)\//i.test(m[1])) continue;
+        const h = hostOf(m[1]);
+        if (h && !isExcludedHost(h)) stores.add(h);
+      }
+      let found = 0;
+      for (const h of stores) if ((await this.addLead(`https://${h}`, `commoncrawl ${collection}`)) != null) found++;
+      await this.saveConfig({ ccPage: page + 1, ccDay: day, ccDone: done + 1 });
+      if (found) this.logger.log(`sales: common crawl page ${page}/${pages} → ${found} new stores`);
+      return found;
+    } catch (e) {
+      this.logger.warn(`common crawl discovery failed: ${errMsg(e)}`);
+      return 0;
+    }
   }
 
   /** Add a store URL as a lead (null when excluded or already known). */
@@ -570,12 +656,17 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
       `<div style="font:15px/1.55 Arial,sans-serif;color:#111">${textToHtml(text)}` +
       `<p style="margin:18px 0 0;font-size:12px;color:#777">Not relevant? <a href="${unsub}" style="color:#777">Unsubscribe</a> and we won't email again.</p></div>`;
     try {
-      await this.mail.sendOrThrow(to, m.subject ?? 'CodesApp', html, {
-        from: `${cfg.fromName} <${cfg.fromEmail}>`,
+      const opts = {
         replyTo: cfg.fromEmail,
         text: `${text}\n\nUnsubscribe: ${unsub}`,
         headers: { 'List-Unsubscribe': `<${unsub}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
-      });
+      };
+      const sender = this.senderFor(cfg);
+      if (sender.mailer) {
+        await sender.mailer.sendMail({ from: sender.from, to, subject: m.subject ?? 'CodesApp', html, ...opts });
+      } else {
+        await this.mail.sendOrThrow(to, m.subject ?? 'CodesApp', html, { from: sender.from, ...opts });
+      }
     } catch (e) {
       await this.prisma.salesMessage.update({ where: { id: m.id }, data: { status: 'failed', error: errMsg(e) } });
       this.logger.warn(`sales email to ${to} failed: ${errMsg(e)}`);
@@ -586,6 +677,38 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
     if (m.step === 0) await this.markContacted(m.lead, now, 'email');
     else await this.prisma.salesLead.update({ where: { id: m.lead_id }, data: { followup_step: m.step, last_sent_at: now } });
     return true;
+  }
+
+  /**
+   * Who the email is sent as. SMTP providers (Hostinger) only send as the
+   * logged-in mailbox, so: own SALES_SMTP_USER/PASS mailbox when set →
+   * Resend (any verified address) → the platform SMTP mailbox with the
+   * sales address as Reply-To.
+   */
+  private senderFor(cfg: SalesConfigData): { from: string; mailer?: nodemailer.Transporter } {
+    const user = this.config.get<string>('SALES_SMTP_USER');
+    const pass = this.config.get<string>('SALES_SMTP_PASS');
+    if (user && pass) {
+      if (!this.salesMailer) {
+        const port = Number(this.config.get<string>('SALES_SMTP_PORT') ?? this.config.get<string>('SMTP_PORT') ?? 465);
+        this.salesMailer = nodemailer.createTransport({
+          host: this.config.get<string>('SALES_SMTP_HOST') ?? this.config.get<string>('SMTP_HOST'),
+          port,
+          secure: port === 465,
+          auth: { user, pass },
+        });
+      }
+      return { from: `${cfg.fromName} <${user}>`, mailer: this.salesMailer };
+    }
+    if (this.config.get<string>('RESEND_API_KEY')) return { from: `${cfg.fromName} <${cfg.fromEmail}>` };
+    const platform = this.config.get<string>('SMTP_FROM') ?? this.config.get<string>('SMTP_USER') ?? cfg.fromEmail;
+    return { from: `${cfg.fromName} <${platform.replace(/^.*<|>.*$/g, '')}>` };
+  }
+
+  /** Which mailbox the outreach goes out from (shown on the page). */
+  senderInfo(cfg: SalesConfigData) {
+    const own = !!(this.config.get<string>('SALES_SMTP_USER') && this.config.get<string>('SALES_SMTP_PASS'));
+    return { from: this.senderFor(cfg).from, replyTo: cfg.fromEmail, ownMailbox: own || !!this.config.get<string>('RESEND_API_KEY') };
   }
 
   private unsubSecret(): string {
@@ -724,9 +847,10 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
     const stages = Object.fromEntries(LEAD_STAGES.map((s) => [s, 0])) as Record<string, number>;
     for (const r of byStage) stages[r.stage] = r._count._all;
     const waApproved = await this.prisma.salesMessage.count({ where: { channel: 'whatsapp', status: 'approved' } });
-    const { queryCursor, lastDiscoverDay, lastSummaryDay, ...config } = cfg;
-    void queryCursor; void lastSummaryDay;
-    return { stages, queue, waToSend: waApproved, sentToday, sentWeek, config, lastDiscoverDay: lastDiscoverDay ?? null, readiness: this.readiness() };
+    const { queryCursor, lastDiscoverDay, lastSummaryDay, ccCollection, ccPage, ccPages, ccDay, ccDone, ...config } = cfg;
+    void queryCursor; void lastSummaryDay; void ccCollection; void ccDay;
+    const crawl = { page: ccPage ?? 0, pages: ccPages ?? null, today: ccDay === pktDay() ? ccDone ?? 0 : 0 };
+    return { stages, queue, waToSend: waApproved, sentToday, sentWeek, config, sender: this.senderInfo(cfg), crawl, lastDiscoverDay: lastDiscoverDay ?? null, readiness: this.readiness() };
   }
 
   async whatsappToSend() {

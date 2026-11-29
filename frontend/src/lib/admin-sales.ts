@@ -61,6 +61,7 @@ export interface SalesConfig {
   enabled: boolean;
   queries: string[];
   queriesPerDay: number;
+  ccPagesPerDay: number;
   dailyCap: number;
   minScore: number;
   followupDays: number[];
@@ -77,8 +78,10 @@ export interface SalesOverview {
   sentToday: number;
   sentWeek: number;
   config: SalesConfig;
+  sender: { from: string; replyTo: string; ownMailbox: boolean };
   lastDiscoverDay: string | null;
-  readiness: { search: boolean; email: boolean; crmWorkspace: number | null; appUrl: boolean };
+  crawl: { page: number; pages: number | null; today: number };
+  readiness: { search: boolean; brave: boolean; email: boolean; crmWorkspace: number | null; appUrl: boolean };
 }
 
 const json = (method: 'POST' | 'PATCH' | 'PUT', body?: unknown) => ({ method, body });

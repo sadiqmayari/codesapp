@@ -63,7 +63,6 @@ export default function SalesAutopilotPage() {
   const s = ov.stages;
   const r = ov.readiness;
   const missing = [
-    !r.search && 'BRAVE_SEARCH_API_KEY (store search)',
     !r.email && 'RESEND_API_KEY or SMTP (sending)',
     !r.crmWorkspace && 'PUBLIC_LEADS_COMPANY_ID (leads into your CodesApp contacts)',
   ].filter(Boolean) as string[];
@@ -90,6 +89,11 @@ export default function SalesAutopilotPage() {
           Not set on the server yet: {missing.join(' · ')}.
         </div>
       )}
+
+      <p className="sa-muted" style={{ margin: 0, fontSize: 13 }}>
+        Store search: Common Crawl web index{ov.crawl.pages ? ` (page ${ov.crawl.page} of ${ov.crawl.pages}, ${ov.crawl.today} today)` : ''}{r.brave ? ' + Brave' : ''}. Emails go out as <b>{ov.sender.from}</b>, replies go to <b>{ov.sender.replyTo}</b>.
+        {!ov.sender.ownMailbox && ' To send from your own address, add that mailbox to the server as SALES_SMTP_USER and SALES_SMTP_PASS.'}
+      </p>
 
       <div className="sa-kpis">
         <SaTile label="Waiting your OK" value={ov.queue} icon={Inbox} tone={ov.queue ? 'amber' : 'slate'} />
@@ -323,6 +327,7 @@ function SettingsTab({ cfg, onSaved, fail }: { cfg: SalesConfig; onSaved: () => 
   const [f, setF] = useState({
     queries: cfg.queries.join('\n'),
     queriesPerDay: String(cfg.queriesPerDay),
+    ccPagesPerDay: String(cfg.ccPagesPerDay),
     dailyCap: String(cfg.dailyCap),
     minScore: String(cfg.minScore),
     followupDays: cfg.followupDays.join(', '),
@@ -344,6 +349,7 @@ function SettingsTab({ cfg, onSaved, fail }: { cfg: SalesConfig; onSaved: () => 
       await saveSalesConfig({
         queries: f.queries.split('\n').map((x) => x.trim()).filter(Boolean),
         queriesPerDay: Number(f.queriesPerDay),
+        ccPagesPerDay: Number(f.ccPagesPerDay),
         dailyCap: Number(f.dailyCap),
         minScore: Number(f.minScore),
         followupDays: f.followupDays.split(/[,\s]+/).map(Number).filter((n) => n > 0),
@@ -360,7 +366,8 @@ function SettingsTab({ cfg, onSaved, fail }: { cfg: SalesConfig; onSaved: () => 
     <SaCard title="Autopilot settings" right={<button className="sa-btn primary" onClick={save} disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>}>
       <div style={{ display: 'grid', gap: 14, gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,240px),1fr))' }}>
         {field('Emails per day', <input className="sa-input" type="number" min={0} max={50} value={f.dailyCap} onChange={(e) => setF({ ...f, dailyCap: e.target.value })} />, 'Keep it at 20–30 so codentra.pk stays out of spam.')}
-        {field('Searches per day', <input className="sa-input" type="number" min={0} max={20} value={f.queriesPerDay} onChange={(e) => setF({ ...f, queriesPerDay: e.target.value })} />, 'Each search finds up to 20 stores.')}
+        {field('Web index pages per day', <input className="sa-input" type="number" min={0} max={96} value={f.ccPagesPerDay} onChange={(e) => setF({ ...f, ccPagesPerDay: e.target.value })} />, 'Free Common Crawl index. Each page finds about 10–15 Pakistani stores.')}
+        {field('Brave searches per day (needs key)', <input className="sa-input" type="number" min={0} max={20} value={f.queriesPerDay} onChange={(e) => setF({ ...f, queriesPerDay: e.target.value })} />, 'Only used when BRAVE_SEARCH_API_KEY is set.')}
         {field('Minimum score to draft', <input className="sa-input" type="number" min={1} max={5} value={f.minScore} onChange={(e) => setF({ ...f, minScore: e.target.value })} />)}
         {field('Follow-up after (days)', <input className="sa-input" value={f.followupDays} onChange={(e) => setF({ ...f, followupDays: e.target.value })} />, 'e.g. 3, 7')}
         {field('Send from hour (PKT)', <input className="sa-input" type="number" min={0} max={23} value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} />)}
@@ -370,7 +377,7 @@ function SettingsTab({ cfg, onSaved, fail }: { cfg: SalesConfig; onSaved: () => 
       </div>
       <div style={{ display: 'grid', gap: 14, marginTop: 14 }}>
         {field('Signature', <textarea className="sa-input" rows={3} value={f.signature} onChange={(e) => setF({ ...f, signature: e.target.value })} />)}
-        {field('Search queries (one per line)', <textarea className="sa-input" rows={10} value={f.queries} onChange={(e) => setF({ ...f, queries: e.target.value })} />, 'Rotated a few per day. Marketplaces and blogs are filtered out automatically.')}
+        {field('Brave search queries (one per line)', <textarea className="sa-input" rows={10} value={f.queries} onChange={(e) => setF({ ...f, queries: e.target.value })} />, 'Rotated a few per day. Marketplaces and blogs are filtered out automatically.')}
       </div>
     </SaCard>
   );
