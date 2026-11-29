@@ -1,3 +1,4 @@
+import { resolveTicketSettings } from '../tickets/ticket-rules';
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -139,12 +140,19 @@ export class DashboardService {
     );
     let overdueTickets: number | null = null;
     if (ticketsOn) {
+      // Past the tenant's SLA for its priority (Settings → Tickets; default 48 h / 24 h high).
+      const co = await this.prisma.company.findUnique({
+        where: { id: companyId },
+        select: { ticket_settings: true, default_country_code: true },
+      });
+      const sla = resolveTicketSettings(co?.ticket_settings, co?.default_country_code).slaHours;
       const [t] = await this.prisma.$queryRawUnsafe<{ c: bigint }[]>(
         `SELECT COUNT(*) c FROM support_tickets
           WHERE company_id = ? AND status IN ('open','in_progress','awaiting_customer')
-            AND created_at < ?`,
+            AND ((priority = 'high' AND created_at < ?) OR ((priority IS NULL OR priority <> 'high') AND created_at < ?))`,
         companyId,
-        new Date(Date.now() - 2 * DAY),
+        new Date(Date.now() - sla.high * 3600_000),
+        new Date(Date.now() - sla.normal * 3600_000),
       );
       overdueTickets = n(t?.c);
     }

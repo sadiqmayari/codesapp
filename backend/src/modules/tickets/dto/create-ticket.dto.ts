@@ -1,21 +1,7 @@
-import {
-  IsIn,
-  IsInt,
-  IsOptional,
-  IsString,
-  MaxLength,
-} from 'class-validator';
+import { IsIn, IsInt, IsOptional, IsString, MaxLength } from 'class-validator';
+import { TICKET_TYPES } from '../ticket-rules';
 
-export const TICKET_TYPES = [
-  'refund',
-  'return',
-  'exchange',
-  'damaged',
-  'wrong_item',
-  'missing',
-  'complaint',
-  'other',
-] as const;
+export { TICKET_TYPES };
 
 /** Agent-created (manual) ticket — always tied to a conversation. */
 export class CreateTicketDto {

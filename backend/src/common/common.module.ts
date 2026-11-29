@@ -18,6 +18,7 @@ import { CallingReadinessService } from './services/calling-readiness.service';
 import { SharedStateService } from './services/shared-state.service';
 import { OrderAttributionService } from './services/order-attribution.service';
 import { WorkHoursLockService } from './services/work-hours-lock.service';
+import { TicketHooksService } from './services/ticket-hooks.service';
 import { InventoryLedgerService } from '../modules/inventory/core/inventory-ledger.service';
 
 @Global()
@@ -43,6 +44,7 @@ import { InventoryLedgerService } from '../modules/inventory/core/inventory-ledg
     OrderAttributionService,
     InventoryLedgerService,
     WorkHoursLockService,
+    TicketHooksService,
   ],
   exports: [
     EncryptionService,
@@ -65,6 +67,7 @@ import { InventoryLedgerService } from '../modules/inventory/core/inventory-ledg
     OrderAttributionService,
     InventoryLedgerService,
     WorkHoursLockService,
+    TicketHooksService,
   ],
 })
 export class CommonModule {}

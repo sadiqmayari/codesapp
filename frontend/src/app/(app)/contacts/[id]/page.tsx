@@ -34,6 +34,8 @@ import { Dropdown, DropdownItem } from '@/components/ui/dropdown';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Skeleton, SkeletonRows } from '@/components/ui/skeleton';
 import { ContactFormModal } from '@/components/contacts/contact-form-modal';
+import { TicketDetailModal } from '@/components/tickets/ticket-detail-modal';
+import { ticketStatusLabel, ticketTypeLabel } from '@/lib/tickets';
 import { TagEditor } from '@/components/contacts/tag-editor';
 import {
   CustomFieldsEditor,
@@ -91,6 +93,7 @@ export default function ContactDetailPage() {
   const canManage = isManagerRole(user?.role);
 
   const [ov, setOv] = useState<ContactOverview | null>(null);
+  const [ticketId, setTicketId] = useState<number | null>(null);
   const [loading, setLoading] = useState(validId);
   const [notFound, setNotFound] = useState(!validId);
   const [orders, setOrders] = useState<ContactOrders | null>(null);
@@ -273,7 +276,7 @@ export default function ContactDetailPage() {
         at: t.created_at,
         icon: LifeBuoy,
         tone: 'bg-amber-50 text-amber-700',
-        title: `Ticket ${t.ticket_number} · ${t.type}`,
+        title: `Ticket ${t.ticket_number} · ${ticketTypeLabel(t.type)}`,
         detail: `${t.status}${t.linked_order_name ? ` · order ${t.linked_order_name}` : ''}`,
       });
     for (const c of ov.calls)
@@ -662,11 +665,16 @@ export default function ContactDetailPage() {
                 (ov.tickets.length ? (
                   <ul className="divide-y divide-line">
                     {ov.tickets.map((t) => (
-                      <li key={t.id} className="flex flex-wrap items-center gap-3 py-3">
+                      <li key={t.id}>
+                        <button
+                          type="button"
+                          onClick={() => setTicketId(t.id)}
+                          className="flex w-full flex-wrap items-center gap-3 rounded-lg py-3 text-left hover:bg-sunken"
+                        >
                         <LifeBuoy size={16} className="text-amber-600 shrink-0" />
                         <span className="min-w-0 flex-1">
                           <span className="block text-sm font-semibold text-ink">
-                            {t.ticket_number} · {t.type}
+                            {t.ticket_number} · {ticketTypeLabel(t.type)}
                           </span>
                           <span className="block text-xs text-muted">
                             Opened {fmtDate(t.created_at)}
@@ -674,8 +682,9 @@ export default function ContactDetailPage() {
                             {t.closed_at ? ` · closed ${fmtDate(t.closed_at)}` : ''}
                           </span>
                         </span>
-                        {t.priority && <Badge tone={t.priority === 'high' ? 'danger' : 'neutral'}>{t.priority}</Badge>}
-                        <Badge tone={t.closed_at ? 'neutral' : 'warn'}>{t.status}</Badge>
+                        {t.priority === 'high' && <Badge tone="danger">High</Badge>}
+                        <Badge tone={t.closed_at ? 'neutral' : 'warn'}>{ticketStatusLabel(t.status)}</Badge>
+                        </button>
                       </li>
                     ))}
                   </ul>
@@ -799,6 +808,9 @@ export default function ContactDetailPage() {
         onConfirm={doDelete}
         onCancel={() => setConfirm(null)}
       />
+      {ticketId != null && (
+        <TicketDetailModal id={ticketId} onClose={() => setTicketId(null)} onChanged={() => void load(true)} />
+      )}
     </div>
   );
 }

@@ -470,6 +470,9 @@ model Company {
   // afterEndMin, maxHours} (resolved by attendance/auto-checkout.ts), weekly off
   // days JSON [0..6] (0 = Sunday; NULL = [0]) and the default annual paid-leave quota.
   attendance_auto_checkout          Json?
+  // Support-ticket settings (ack + replacement message templates, SLA hours,
+  // auto-close). Read ONLY via tickets/ticket-rules.ts resolveTicketSettings.
+  ticket_settings                   Json?
   attendance_weekly_off             Json?
   attendance_annual_paid_leave      Int?
   // Follow-ups (Nov-2026): lock the app for tracked staff after their shift end
@@ -1839,6 +1842,8 @@ model SupportTicket {
   reason_code       String?   @db.VarChar(48)
   // 'normal' | 'high' (null = normal). Set at creation; drives the SLA sort.
   priority          String?   @db.VarChar(16)
+  // First agent reply in the chat after the ticket opened (first-response SLA).
+  first_response_at DateTime? @db.DateTime(3)
   created_at        DateTime  @default(now())
   updated_at        DateTime  @updatedAt
   closed_at         DateTime?
@@ -1851,6 +1856,7 @@ model SupportTicket {
 
   @@unique([company_id, ticket_number])
   @@index([company_id, status])
+  @@index([company_id, assigned_user_id])
   @@index([conversation_id])
   @@map("support_tickets")
 }
@@ -1860,7 +1866,9 @@ model TicketEvent {
   id         Int      @id @default(autoincrement())
   company_id Int
   ticket_id  Int
-  // created|note|photo_requested|photo_received|status_change|handoff
+  // created|note|customer_message|photo_received|status_change|assigned|priority|type|
+  // outcome|reason|order_linked|resolution_note|description|replacement_booked|
+  // replacement_returned|ack_failed|auto_closed (+ legacy v1 photo_requested|handoff)
   kind       String   @db.VarChar(24)
   body       String?  @db.Text
   // 'ai' | 'agent' | 'customer'

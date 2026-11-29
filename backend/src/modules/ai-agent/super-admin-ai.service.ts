@@ -474,6 +474,7 @@ export class SuperAdminAiService {
         orderPlaced: null,
         bookingMade: null,
         leadSaved: false,
+        ticketsEnabled: true, // evals: dry run, golden cases may test open_ticket
       };
       const r = await this.runtime.think(st, {
         transcript: c.messages.map((m) => `${m.role === 'customer' ? 'Customer' : 'Agent'}: ${m.text}`).join('\n'),

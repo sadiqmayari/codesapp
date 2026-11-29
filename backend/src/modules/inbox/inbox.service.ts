@@ -1,3 +1,4 @@
+import { TicketHooksService } from '../../common/services/ticket-hooks.service';
 import {
   Optional,
   HttpException,
@@ -225,6 +226,7 @@ export class InboxService implements OnModuleInit {
     private readonly aiProfile: AiProfileService,
     private readonly jobQueue: JobQueueService,
     private readonly feature: FeatureService,
+    private readonly ticketHooks: TicketHooksService,
     @Optional() private readonly metaSocial?: MetaSocialService,
   ) {}
 
@@ -2236,6 +2238,8 @@ export class InboxService implements OnModuleInit {
       convo.assigned_user_id,
       userId,
     );
+    // First human reply on a chat with an open ticket = its first response.
+    if (userId && !opts?.sentByAi) void this.ticketHooks.onAgentReply(companyId, conversationId);
 
     // Bookkeeping off the request path (never fails the send).
     void this.metering

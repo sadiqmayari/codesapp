@@ -9,7 +9,8 @@ import { showMessageNotification } from '@/lib/notify';
 
 /**
  * Headless: tells an agent when a chat lands on them — a teammate / bot
- * assigned it, or the AI handed it over. Before, `conversation.assigned` only
+ * assigned it, or the AI handed it over — and when a support ticket is
+ * assigned to them, opened by the AI, or the customer replied on it. Before, `conversation.assigned` only
  * refreshed lists, so nobody noticed a handoff until they scanned the inbox.
  */
 export function AssignmentAlerts() {
@@ -46,10 +47,26 @@ export function AssignmentAlerts() {
       'note.mention',
       (p) => alert(p.conversationId, `${p.byName} mentioned you in a note`, p.excerpt),
     );
+    // Support tickets (sent only to the people concerned by the server).
+    type TicketPing = { ticketId: number; ticketNumber: string; conversationId: number; byUserId?: number; by?: string; type?: string };
+    const offTicketAssigned = on<TicketPing>('ticket.assigned', (p) => {
+      if (p.byUserId === me) return;
+      alert(p.conversationId, `Ticket ${p.ticketNumber} assigned to you`, 'Open Tickets to work on it');
+    });
+    const offTicketReply = on<TicketPing>('ticket.customer_replied', (p) =>
+      alert(p.conversationId, `Customer replied on ${p.ticketNumber}`, 'It is back to In progress'),
+    );
+    const offTicketAi = on<TicketPing>('ticket.created', (p) => {
+      if (p.by !== 'ai') return;
+      alert(p.conversationId, `AI opened ticket ${p.ticketNumber}`, 'A customer reported a problem with an order');
+    });
     return () => {
       offAssigned();
       offHandoff();
       offMention();
+      offTicketAssigned();
+      offTicketReply();
+      offTicketAi();
     };
   }, [on, me, toast]);
 

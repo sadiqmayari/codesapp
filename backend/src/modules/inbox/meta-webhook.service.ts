@@ -1,3 +1,4 @@
+import { TicketHooksService } from '../../common/services/ticket-hooks.service';
 import {
   Inject,
   Injectable,
@@ -185,6 +186,7 @@ export class MetaWebhookService implements OnModuleInit {
     private readonly webhookDispatcher: WebhookDispatcherService,
     private readonly moduleRef: ModuleRef,
     private readonly metaSocial: MetaSocialService,
+    private readonly ticketHooks: TicketHooksService,
   ) {}
 
   onModuleInit(): void {
@@ -918,6 +920,14 @@ export class MetaWebhookService implements OnModuleInit {
       contactId: contact.id,
       isNewContact,
       messageType,
+    });
+
+    // Open support ticket on this chat → the reply / photo goes on its
+    // timeline and "awaiting customer" flips back to "in progress".
+    await this.ticketHooks.onCustomerMessage(companyId, convo.id, {
+      type: messageType,
+      content: textContent,
+      mediaUrl,
     });
 
     // Fire bots. For an order-template Confirm/Cancel tap we still run the bot

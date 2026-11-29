@@ -901,3 +901,8 @@ Additive, real Prisma migration (auto-applies on container start).
 
 ## social_posts (migration 20261203000000_social_posts · Dec-2026)
 - `id, company_id, content_item_id NULL, caption TEXT, media JSON [{webPath,type,mime}], targets JSON [{metaPageId,platform}], status VARCHAR(16) (draft|scheduled|publishing|published|partial|failed|cancelled), scheduled_at, published_at, results JSON [{metaPageId,platform,externalId,permalink,error,at}], last_error, created_by_user_id, created_at, updated_at`. Indexes `(company_id,status,scheduled_at)`, `(company_id,content_item_id)`.
+
+## Support tickets (audit · 2026-11-29, migration `20261205000000_ticket_audit`)
+- `support_tickets`: + `first_response_at DATETIME(3) NULL` (first human reply in the chat after the ticket opened), + index `(company_id, assigned_user_id)`. `type` ∈ refund|return|exchange|damaged|wrong_item|missing|complaint|other (normalized on every write). `linked_order_name` stored as `#1042` for plain numbers. `resolution_code` adds `reshipped_missing`.
+- `ticket_events.kind` vocabulary: created, note, customer_message, photo_received, status_change, assigned, priority, type, outcome, reason, order_linked, resolution_note, description, replacement_booked, replacement_returned, ack_failed, auto_closed (+ legacy v1 photo_requested, handoff).
+- `companies.ticket_settings JSON NULL` — `{ackEnabled, ackText, replacementText, resendText, slaHours:{normal,high}, autoCloseDays}`; read only via `tickets/ticket-rules.ts resolveTicketSettings`.

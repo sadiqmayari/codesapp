@@ -19,7 +19,7 @@ import { INBOX_ROLES, isPrivileged as isPrivilegedRole } from '../../common/auth
  * room (owner/admin/agent sockets) — never to finance, HR, creative or other
  * locked roles, who share the company room for presence/orders/attendance.
  */
-const INBOX_EVENT = /^(message\.|messages\.|conversation\.|conversations\.|note\.|typing\.|agent\.(viewing|left|viewers)|call\.|contact\.)/;
+const INBOX_EVENT = /^(ticket\.|message\.|messages\.|conversation\.|conversations\.|note\.|typing\.|agent\.(viewing|left|viewers)|call\.|contact\.)/;
 
 /** conversationId carried by a chat event payload (top level or on `message`). */
 function conversationIdOf(payload: unknown): number | null {

@@ -31,6 +31,7 @@ import {
 import { KnowledgeSection } from '@/components/settings/knowledge';
 import { IntegrationsSection } from '@/components/settings/integrations';
 import { InventorySection } from '@/components/settings/inventory';
+import { TicketsSection } from '@/components/settings/tickets';
 
 /**
  * `/settings/<section>` — one page per section (deep-linkable, survives a
@@ -98,6 +99,8 @@ export default function SettingsSectionPage() {
       return <KnowledgeSection />;
     case 'inventory':
       return <InventorySection />;
+    case 'tickets':
+      return <TicketsSection />;
     case 'integrations':
       return <IntegrationsSection />;
     default:

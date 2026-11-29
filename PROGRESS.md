@@ -4,6 +4,13 @@
 
 ---
 
+## 2026-11-29 — Support tickets audit + overhaul
+- Security: replacement booking/context routes were open to every role (member/finance/HR could read customer addresses and book parcels) — now inbox roles + fulfillment, tickets module required, agent pool rule enforced. Agents no longer see tickets assigned to another agent. Assignee must be an inbox teammate.
+- Bugs: double-click on Book replacement no longer books two parcels; ticket order "1042" now matches "#1042" (prefill, items, inventory); AI can't open tickets when the module is off and only uses valid types; inbox chip hidden when the module is off; "added to the open ticket" instead of a false "Ticket created"; high priority sorts first; replacement returns no longer blacklist the customer.
+- Wiring: full activity log for every change; customer replies/photos land on the ticket and flip Awaiting customer → In progress; live updates (`ticket.updated`) + alerts (assigned to you / AI opened / customer replied); customer messages from per-workspace templates (ack, replacement, re-ship); booking sets the outcome per kind; outcome required to close; first-response time.
+- UI: Tickets page (Mine/Unassigned + counts, priority/AI/channel, filters, bulk, CSV, Report tab), cockpit (assignee dropdown, editable fields, recent chat + photos), Contacts 360 rows open tickets, Settings → Tickets (messages, SLA per priority, auto-close).
+- Migration `20261205000000_ticket_audit` (additive, auto-applies). Preview: https://claude.ai/artifact/RzwFtpZYQHAs7Pkrajm3Y2
+
 ## 2026-11-29 — App lock countdown banner
 - Members with "Lock app after shift end" now get warned before the logout: amber banner 10 min before (Check out now / Hide), red from 5 min, centre countdown box in the last minute (Check out & log out / Log out now), then the existing server lock logs them out. `myToday` returns `appReopensLabel`. No migration.
 

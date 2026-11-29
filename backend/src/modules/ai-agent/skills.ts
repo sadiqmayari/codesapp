@@ -10,6 +10,7 @@ import { ToolDef } from '../ai/providers/llm-provider.interface';
 import { AgentProfileBundle } from '../ai/ai-profile.service';
 import { InboxService } from '../inbox/inbox.service';
 import { TicketsService } from '../tickets/tickets.service';
+import { TICKET_TYPES, normalizeTicketType } from '../tickets/ticket-rules';
 import { WebhookDispatcherService } from '../webhooks/webhook-dispatcher.service';
 import { ShopifyService } from '../integrations/shopify/shopify.service';
 import { CommerceResolverService } from '../integrations/commerce/commerce-provider.resolver';
@@ -61,6 +62,8 @@ export interface TurnState {
   orderPlaced: string | null;
   bookingMade: number | null;
   leadSaved: boolean;
+  /** Tickets module granted to this tenant (open_ticket is offered only then). */
+  ticketsEnabled: boolean;
 }
 
 const AI_ORDER_LABEL = 'ai-order';
@@ -251,7 +254,7 @@ export const TOOL_DEFS: Record<string, ToolDef> = {
       {
         issue: { type: 'string' },
         order_number: { type: 'string' },
-        type: { type: 'string', enum: ['return', 'refund', 'exchange', 'damaged', 'wrong_item', 'missing', 'billing', 'other'] },
+        type: { type: 'string', enum: [...TICKET_TYPES] },
       },
       ['issue'],
     ),
@@ -357,7 +360,10 @@ export class AgentSkills {
     if (hasStore && sk.orders.enabled) {
       names.push('extract_order', 'set_cart', 'update_customer', 'set_payment', 'get_shipping', 'review_order', 'place_order');
     }
-    if (hasStore && sk.order_status.enabled) names.push('get_order_status', 'get_customer_history', 'open_ticket');
+    if (hasStore && sk.order_status.enabled) names.push('get_order_status', 'get_customer_history');
+    // Tickets work for every industry pack, but only when the module is granted
+    // (it used to create tickets nobody could see on tenants without it).
+    if (st.ticketsEnabled && (sk.order_status.enabled || sk.handoff.enabled)) names.push('open_ticket');
     if (sk.payments.enabled) names.push('get_payment_details');
     if (sk.bookings.enabled && sk.bookings.services.length) {
       names.push('get_slots', 'book_slot', 'cancel_booking', 'my_bookings');
@@ -1099,7 +1105,7 @@ export class AgentSkills {
     if (!st.contactId || !st.conversationId) return 'Cannot register a ticket here.';
     const issue = str(i.issue, 1000) || st.latestTurnText || 'Customer complaint';
     const orderNumber = str(i.order_number, 40);
-    const type = str(i.type, 20) || 'other';
+    const type = normalizeTicketType(i.type);
     if (st.dryRun) return JSON.stringify({ ticketNumber: 'SIM-T-1', note: 'simulation' });
     const { ticket } = await this.tickets.createOrReuseForConversation(st.companyId, {
       conversationId: st.conversationId,

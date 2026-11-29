@@ -1,3 +1,4 @@
+import { TicketHooksService } from '../../../common/services/ticket-hooks.service';
 import {
   BadRequestException,
   ConflictException,
@@ -124,6 +125,7 @@ export class MetaSocialService implements OnModuleInit, OnModuleDestroy {
     private readonly gateway: InboxGateway,
     private readonly metaClient: MetaClientService,
     private readonly feature: FeatureService,
+    private readonly ticketHooks: TicketHooksService,
   ) {
     this.version = this.config.get<string>('META_GRAPH_VERSION') ?? 'v19.0';
   }
@@ -925,6 +927,13 @@ export class MetaSocialService implements OnModuleInit, OnModuleDestroy {
           channel: ev.channel,
         })
         .catch(() => undefined);
+      for (const m of created) {
+        await this.ticketHooks.onCustomerMessage(companyId, convo.id, {
+          type: m.message_type,
+          content: m.content,
+          mediaUrl: m.media_url,
+        });
+      }
     }
     return true;
   }

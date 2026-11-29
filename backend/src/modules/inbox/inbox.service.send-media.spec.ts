@@ -81,6 +81,7 @@ function build(opts: { windowOpen: boolean }) {
     {} as unknown as import('../ai/ai-profile.service').AiProfileService,
     jobQueue,
     { enabled: async () => true } as unknown as import('../../common/services/feature.service').FeatureService,
+    { onAgentReply: async () => undefined } as unknown as import('../../common/services/ticket-hooks.service').TicketHooksService,
   );
   return { service, prisma, metaClient, jobQueue, created };
 }

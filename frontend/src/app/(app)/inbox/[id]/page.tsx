@@ -112,6 +112,7 @@ import {
 } from '@/lib/contact-orders';
 import {
   createTicket,
+  normalizeOrderInput,
   getOpenTicketForConversation,
   ticketStatusColor,
   ticketStatusLabel,
@@ -246,6 +247,8 @@ export default function ThreadPage() {
   const [panelTab, setPanelTab] = useState<'overview' | 'orders' | 'notes' | 'media'>('overview');
   // Bumped by the mobile kebab to open the (desktop-only) ticket control.
   const [ticketOpenSignal, setTicketOpenSignal] = useState(0);
+  // Tickets module granted (super-admin). Unknown (old session) = assume on.
+  const ticketsOn = user?.company?.modules ? user.company.modules.tickets === true : true;
   // Order whose courier tracking timeline is open (from the chip / panel).
   const [trackOrder, setTrackOrder] = useState<ContactOrder | null>(null);
   const [contactOrders, setContactOrders] = useState<ContactOrders | null>(null);
@@ -2084,13 +2087,13 @@ export default function ThreadPage() {
         assignSignal={assignSignal}
         chips={
           <>
-            <OpenTicketChip
+            {ticketsOn && <OpenTicketChip
               conversationId={id}
               openSignal={ticketOpenSignal}
               orders={contactOrders}
               members={members}
               lastInboundText={lastInboundText}
-            />
+            />}
             <ContactOrderChip
               orders={contactOrders}
               onClick={() => {
@@ -2129,7 +2132,7 @@ export default function ThreadPage() {
           setPanelTab('notes');
           setPanelOpen(true);
         }}
-        onTicket={() => setTicketOpenSignal((n) => n + 1)}
+        onTicket={ticketsOn ? () => setTicketOpenSignal((n) => n + 1) : undefined}
         onSendTemplate={socialChannel ? undefined : () => setTplOpen(true)}
         onAddLabel={addLabel}
         onRemoveLabel={removeLabel}
@@ -4396,6 +4399,16 @@ function OpenTicketChip({
       .catch(() => undefined);
   }, [conversationId]);
 
+  // Live: the AI (or a teammate) opened / changed / closed this chat's ticket.
+  const { on: onSocket } = useSocket();
+  useEffect(
+    () =>
+      onSocket<{ conversationId?: number | null }>('ticket.updated', (p) => {
+        if (p.conversationId === conversationId) reload();
+      }),
+    [onSocket, conversationId, reload],
+  );
+
   useEffect(() => {
     let alive = true;
     if (!Number.isFinite(conversationId)) return;
@@ -4413,11 +4426,11 @@ function OpenTicketChip({
     if (!type) return;
     setSaving(true);
     try {
-      await createTicket({
+      const created = await createTicket({
         conversationId,
         type,
         description: desc.trim() || undefined,
-        linkedOrderName: order.trim() || undefined,
+        linkedOrderName: normalizeOrderInput(order) || undefined,
         assignedUserId: assignId ?? undefined,
         priority,
       });
@@ -4428,7 +4441,13 @@ function OpenTicketChip({
       setType('');
       setPriority('normal');
       reload();
-      toast.success('Ticket created');
+      if (created.reused) {
+        // The chat already had an open ticket: nothing new was created.
+        toast.info(`This chat already has ticket ${created.ticket_number} — your note was added to it`);
+        setDetailOpen(true);
+      } else {
+        toast.success(`Ticket ${created.ticket_number} created`);
+      }
     } catch (e) {
       toast.error(e instanceof ApiError ? e.userMessage : 'Failed to create ticket');
     } finally {
@@ -4467,6 +4486,7 @@ function OpenTicketChip({
           id={ticket.id}
           onClose={() => setDetailOpen(false)}
           onChanged={reload}
+          members={members}
         />
       )}
 
@@ -4559,6 +4579,7 @@ function OpenTicketChip({
                   <input
                     value={order}
                     onChange={(e) => setOrder(e.target.value)}
+                    onBlur={() => setOrder((o) => normalizeOrderInput(o))}
                     placeholder="Order # (optional) — e.g. 1042"
                     className="block w-full rounded-lg border border-gray-200 px-3 py-2 text-sm"
                   />
@@ -4603,7 +4624,7 @@ function OpenTicketChip({
                 >
                   <option value={user?.id ?? ''}>Me{user?.name ? ` (${user.name})` : ''}</option>
                   {(members ?? [])
-                    .filter((m) => m.status === 'active' && m.id !== user?.id)
+                    .filter((m) => m.status === 'active' && m.id !== user?.id && ['owner', 'admin', 'agent'].includes(m.role))
                     .map((m) => (
                       <option key={m.id} value={m.id}>{m.name}</option>
                     ))}

@@ -25,6 +25,7 @@ import {
   Headphones,
   Bot,
   BarChart3,
+  LifeBuoy,
 } from 'lucide-react';
 
 /**
@@ -63,6 +64,7 @@ export type SettingsSectionId =
   | 'ai-performance'
   | 'knowledge'
   | 'inventory'
+  | 'tickets'
   | 'integrations';
 
 type Access = 'all' | 'manage' | 'kb' | 'hr';
@@ -108,6 +110,7 @@ export const SETTINGS_NAV: SettingsNavGroup[] = [
     items: [
       { id: 'whatsapp', label: 'WhatsApp', icon: MessageCircle, access: 'manage', keywords: 'numbers meta webhook verify token waba calling sip phone' },
       { id: 'facebook-instagram', label: 'Facebook & Instagram', icon: MessagesSquare, access: 'manage', keywords: 'messenger instagram dm direct messages page comments meta facebook' },
+      { id: 'tickets', label: 'Tickets', icon: LifeBuoy, access: 'manage', keywords: 'support tickets complaints sla overdue auto close acknowledgement replacement re-ship message' },
     ],
   },
   {

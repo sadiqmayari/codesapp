@@ -1,5 +1,7 @@
 import {
   BadRequestException,
+  ConflictException,
+  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
@@ -14,6 +16,21 @@ import { SendMessageType } from '../inbox/dto/send-message.dto';
 import { ShopifyService } from '../integrations/shopify/shopify.service';
 import { COURIER_DISPLAY_NAME, COURIER_TRACKING_URL } from './couriers.constants';
 import type { CreateReplacementDto } from './dto/create-replacement.dto';
+import { isPrivileged } from '../../common/auth/roles';
+import { TicketHooksService } from '../../common/services/ticket-hooks.service';
+import { FeatureService } from '../../common/services/feature.service';
+import {
+  agentTicketWhere,
+  fillTemplate,
+  isOpenStatus,
+  orderNameVariants,
+  resolveTicketSettings,
+} from '../tickets/ticket-rules';
+
+export type ReplacementViewer = { userId: number; role: string };
+
+/** A second booking for the same ticket inside this window is a double-submit. */
+const DUPLICATE_WINDOW_MS = 60_000;
 
 /**
  * Ticket-driven replacement shipments (Option A).
@@ -41,7 +58,12 @@ export class ReplacementShipmentService {
     private readonly inbox: InboxService,
     private readonly shopify: ShopifyService,
     private readonly jobQueue: JobQueueService,
+    private readonly ticketHooks: TicketHooksService,
+    private readonly features: FeatureService,
   ) {}
+
+  /** Tickets with a booking in flight in this process (double-submit guard). */
+  private readonly inFlight = new Set<string>();
 
   /**
    * Auto-fetch the return item's product photo from Shopify (no manual upload)
@@ -82,10 +104,17 @@ export class ReplacementShipmentService {
     }
   }
 
-  /** Tenant-scoped ticket load (with contact), or 404. */
-  private async requireTicket(companyId: number, ticketId: number) {
+  /**
+   * Tenant-scoped ticket load (with contact), or 404. Agents only reach tickets
+   * in their pool (same rule as the Tickets API - ticket-rules agentTicketWhere).
+   */
+  private async requireTicket(companyId: number, ticketId: number, viewer?: ReplacementViewer) {
+    if (!(await this.features.enabled(companyId, 'tickets'))) {
+      throw new ForbiddenException('Support tickets are not enabled for this workspace');
+    }
+    const scope = viewer && !isPrivileged(viewer.role) ? agentTicketWhere(viewer.userId) : null;
     const ticket = await this.prisma.supportTicket.findFirst({
-      where: { id: ticketId, company_id: companyId },
+      where: { id: ticketId, company_id: companyId, ...(scope ? { AND: [scope as never] } : {}) },
       include: { contact: { select: { id: true, name: true, phone: true } } },
     });
     if (!ticket) throw new NotFoundException('Ticket not found');
@@ -94,9 +123,16 @@ export class ReplacementShipmentService {
 
   /** The order mirror behind a ticket's linked order (name → mirror row), if any. */
   private async loadOrderMirror(companyId: number, orderName: string | null) {
-    if (!orderName) return null;
+    // The ticket may hold "1042" while the mirror has "#1042" (or the other way
+    // round) - match every spelling + the numeric order_number, newest first.
+    const { names, number } = orderNameVariants(orderName);
+    if (!names.length) return null;
     return this.prisma.shopifyOrder.findFirst({
-      where: { company_id: companyId, order_name: orderName },
+      where: {
+        company_id: companyId,
+        OR: [{ order_name: { in: names } }, ...(number != null ? [{ order_number: number }] : [])],
+      },
+      orderBy: { id: 'desc' },
     });
   }
 
@@ -148,8 +184,8 @@ export class ReplacementShipmentService {
    * couriers with per-courier city serviceability, and any replacements already
    * booked for this ticket.
    */
-  async context(companyId: number, ticketId: number) {
-    const ticket = await this.requireTicket(companyId, ticketId);
+  async context(companyId: number, ticketId: number, viewer?: ReplacementViewer) {
+    const ticket = await this.requireTicket(companyId, ticketId, viewer);
     const mirror = await this.loadOrderMirror(
       companyId,
       ticket.linked_order_name,
@@ -293,8 +329,44 @@ export class ReplacementShipmentService {
     userId: number,
     dto: CreateReplacementDto,
     returnImage?: { buffer: Buffer; mime: string; filename: string },
+    viewer?: ReplacementViewer,
   ) {
-    const ticket = await this.requireTicket(companyId, dto.ticketId);
+    // Double-submit guard: one booking per ticket at a time in this process
+    // (the web container serves every booking request), plus a short window
+    // that refuses a 2nd parcel right after one was booked. Before, two quick
+    // clicks booked TWO consignments; the 2nd row's insert then failed on the
+    // unique gid and left that consignment orphaned at the courier.
+    const lockKey = `${companyId}:${dto.ticketId}`;
+    if (this.inFlight.has(lockKey)) {
+      throw new ConflictException('A parcel for this ticket is already being booked');
+    }
+    this.inFlight.add(lockKey);
+    try {
+      const recent = await this.prisma.shipment.count({
+        where: {
+          company_id: companyId,
+          replacement_of_ticket_id: dto.ticketId,
+          is_replacement: true,
+          created_at: { gte: new Date(Date.now() - DUPLICATE_WINDOW_MS) },
+        },
+      });
+      if (recent) {
+        throw new ConflictException('A parcel was just booked for this ticket - refresh before booking another');
+      }
+      return await this.bookLocked(companyId, userId, dto, returnImage, viewer);
+    } finally {
+      this.inFlight.delete(lockKey);
+    }
+  }
+
+  private async bookLocked(
+    companyId: number,
+    userId: number,
+    dto: CreateReplacementDto,
+    returnImage: { buffer: Buffer; mime: string; filename: string } | undefined,
+    viewer: ReplacementViewer | undefined,
+  ) {
+    const ticket = await this.requireTicket(companyId, dto.ticketId, viewer);
     const mirror = await this.loadOrderMirror(
       companyId,
       ticket.linked_order_name,
@@ -495,37 +567,74 @@ export class ReplacementShipmentService {
           }`,
         ),
       );
-    await this.prisma.supportTicket
-      .update({ where: { id: ticket.id }, data: { updated_at: new Date() } })
-      .catch(() => undefined);
+    // Ticket follows the parcel: outcome per kind (if none yet) + open -> in progress.
+    const outcome = isExchange ? 'replacement_shipped' : 'reshipped_missing';
+    try {
+      const fresh = await this.prisma.supportTicket.findUnique({
+        where: { id: ticket.id },
+        select: { status: true, resolution_code: true },
+      });
+      const data: { updated_at: Date; resolution_code?: string; status?: string } = { updated_at: new Date() };
+      const evs: string[] = [];
+      if (fresh && !fresh.resolution_code) {
+        data.resolution_code = outcome;
+        evs.push(isExchange ? 'Outcome: Replacement shipped' : 'Outcome: Re-shipped missing item');
+      }
+      if (fresh && isOpenStatus(fresh.status) && fresh.status !== 'in_progress') {
+        data.status = 'in_progress';
+        evs.push('Status: In progress (parcel booked)');
+      }
+      await this.prisma.supportTicket.update({ where: { id: ticket.id }, data });
+      for (const body of evs) {
+        await this.prisma.ticketEvent.create({
+          data: { company_id: companyId, ticket_id: ticket.id, kind: 'outcome', actor: 'agent', user_id: userId, body },
+        });
+      }
+    } catch (e) {
+      this.logger.warn(`ticket ${ticket.id} not updated after replacement: ${(e as Error).message}`);
+    }
+    this.ticketHooks.emitUpdated(companyId, ticket.id, ticket.conversation_id, 'replacement');
 
-    // Send the customer their new tracking number on WhatsApp (best-effort —
-    // a closed 24h window / send failure must NEVER fail the booking).
+    // Send the customer their new tracking number (best-effort - a closed 24h
+    // window / send failure must NEVER fail the booking). Text = the tenant's
+    // template for this kind (Settings -> Tickets), not hard-coded.
     const trackingUrl =
       COURIER_TRACKING_URL[dto.courierType]?.(trackingNumber) ?? null;
     try {
+      const co = await this.prisma.company.findUnique({
+        where: { id: companyId },
+        select: { ticket_settings: true, default_country_code: true },
+      });
+      const st = resolveTicketSettings(co?.ticket_settings, co?.default_country_code);
       await this.inbox.sendMessage(
         companyId,
         ticket.conversation_id,
         {
           type: SendMessageType.text,
-          content:
-            (isExchange
-              ? `📦 Aap ka replacement parcel book kar diya gaya hai.\n`
-              : `📦 Aap ka reh gaya item bhej diya gaya hai.\n`) +
-            `Courier: ${COURIER_DISPLAY_NAME[dto.courierType]}\n` +
-            `Tracking #: ${trackingNumber}` +
-            (trackingUrl ? `\n${trackingUrl}` : '') +
-            `\nShukria!`,
+          content: fillTemplate(isExchange ? st.replacementText : st.resendText, {
+            courier: COURIER_DISPLAY_NAME[dto.courierType],
+            tracking: trackingNumber,
+            tracking_url: trackingUrl,
+            ticket_number: ticket.ticket_number,
+            order: ticket.linked_order_name,
+          }),
         },
         userId,
       );
     } catch (e) {
-      this.logger.debug(
-        `replacement tracking not sent (convo ${ticket.conversation_id}): ${
-          e instanceof Error ? e.message : String(e)
-        }`,
-      );
+      const msg = e instanceof Error ? e.message : String(e);
+      this.logger.debug(`replacement tracking not sent (convo ${ticket.conversation_id}): ${msg}`);
+      await this.prisma.ticketEvent
+        .create({
+          data: {
+            company_id: companyId,
+            ticket_id: ticket.id,
+            kind: 'ack_failed',
+            actor: 'agent',
+            body: `Tracking message not sent to the customer - ${/window/i.test(msg) ? '24h window is closed' : msg}`.slice(0, 500),
+          },
+        })
+        .catch(() => undefined);
     }
 
     return {

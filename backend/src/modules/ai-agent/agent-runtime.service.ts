@@ -14,6 +14,7 @@ import { PromptRegistryService } from '../ai/prompt-registry.service';
 import { isOpenAt } from '../ai/agent/profile';
 import { AgentMessage, ImageInput } from '../ai/providers/llm-provider.interface';
 import { InboxService } from '../inbox/inbox.service';
+import { FeatureService } from '../../common/services/feature.service';
 import { InboxGateway } from '../inbox/inbox.gateway';
 import { SendMessageType } from '../inbox/dto/send-message.dto';
 import { AiAgentService as LegacyAgentService } from '../integrations/shopify/ai-agent.service';
@@ -80,6 +81,7 @@ export class AgentRuntimeService implements OnModuleInit {
     private readonly skills: AgentSkills,
     private readonly handoffs: AgentHandoffService,
     private readonly legacy: LegacyAgentService,
+    private readonly features: FeatureService,
   ) {}
 
   onModuleInit(): void {
@@ -391,6 +393,7 @@ export class AgentRuntimeService implements OnModuleInit {
       orderPlaced: null,
       bookingMade: null,
       leadSaved: false,
+      ticketsEnabled: await this.features.enabled(job.companyId, 'tickets').catch(() => false),
     };
     const tags = Array.isArray(convo.contact?.tags)
       ? (convo.contact!.tags as unknown[]).filter((t) => typeof t === 'string')
@@ -793,6 +796,7 @@ export class AgentRuntimeService implements OnModuleInit {
       orderPlaced: null,
       bookingMade: null,
       leadSaved: false,
+      ticketsEnabled: await this.features.enabled(companyId, 'tickets').catch(() => false),
     };
     const tier = resolveAiCapabilities(co ?? {}, await this.platformSetting.getAutonomousTier()).tier;
     const r = await this.think(st, {

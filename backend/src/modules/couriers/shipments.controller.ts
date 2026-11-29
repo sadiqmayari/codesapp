@@ -30,6 +30,7 @@ import { ReplacementShipmentService } from './replacement-shipment.service';
 import { ReturnsSheetService } from './returns-sheet.service';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
+import { INBOX_ROLES } from '../../common/auth/roles';
 import {
   BookShipmentDto,
   ManualFulfillDto,
@@ -128,16 +129,23 @@ export class ShipmentsController {
    * ticket's replacement form (destination from the order mirror, active
    * couriers with city serviceability, and any replacements already booked).
    */
+  // Ticket staff only (was open to every role — member / finance / HR could
+  // read the customer's address and book a parcel). Agents are further held to
+  // the ticket pool rule inside the service; the tickets module is checked there.
   @Get('replacement/context/:ticketId')
+  @UseGuards(RolesGuard)
+  @Roles(...INBOX_ROLES, 'fulfillment')
   replacementContext(
-    @CurrentUser() user: { companyId: number },
+    @CurrentUser() user: { companyId: number; userId: number; role: string },
     @Param('ticketId', ParseIntPipe) ticketId: number,
   ) {
-    return this.replacements.context(user.companyId, ticketId);
+    return this.replacements.context(user.companyId, ticketId, user);
   }
 
   /** The Dispatch → Replacements board: every replacement parcel for the tenant. */
   @Get('replacements')
+  @UseGuards(RolesGuard)
+  @Roles(...INBOX_ROLES, 'fulfillment', 'finance')
   listReplacements(@CurrentUser() user: { companyId: number }) {
     return this.replacements.listAll(user.companyId);
   }
@@ -146,11 +154,13 @@ export class ShipmentsController {
    *  replacement can carry the optional photo of the item being taken back. */
   @Post('replacement')
   @RequireModule('couriers')
+  @UseGuards(RolesGuard)
+  @Roles(...INBOX_ROLES, 'fulfillment')
   @UseInterceptors(
     FileInterceptor('returnImage', { limits: { fileSize: 5 * 1024 * 1024 } }),
   )
   bookReplacement(
-    @CurrentUser() user: { companyId: number; userId: number },
+    @CurrentUser() user: { companyId: number; userId: number; role: string },
     @Body() dto: CreateReplacementDto,
     @UploadedFile()
     file?: { buffer?: Buffer; mimetype?: string; originalname?: string },
@@ -163,7 +173,7 @@ export class ShipmentsController {
             filename: file.originalname || 'return-item.jpg',
           }
         : undefined;
-    return this.replacements.book(user.companyId, user.userId, dto, returnImage);
+    return this.replacements.book(user.companyId, user.userId, dto, returnImage, user);
   }
 
   /**

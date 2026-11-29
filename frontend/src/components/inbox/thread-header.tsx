@@ -72,7 +72,8 @@ export interface ThreadHeaderProps {
   onBlock: () => void;
   onAudit: () => void;
   onNotes: () => void;
-  onTicket: () => void;
+  /** Omitted when the tickets module is off → no menu item. */
+  onTicket?: () => void;
   /** Omitted on Facebook / Instagram chats (templates are WhatsApp-only). */
   onSendTemplate?: () => void;
   onAddLabel: (label: string) => Promise<void> | void;
@@ -413,7 +414,7 @@ export default function ThreadHeader(p: ThreadHeaderProps) {
     },
     { key: 'labels', label: 'Labels…', icon: Tag, onSelect: () => setLabelsOpen(true) },
     { key: 'notes', label: 'Internal notes', icon: StickyNote, onSelect: p.onNotes },
-    { key: 'ticket', label: 'Support ticket', icon: LifeBuoy, onSelect: p.onTicket },
+    ...(p.onTicket ? [{ key: 'ticket', label: 'Support ticket', icon: LifeBuoy, onSelect: p.onTicket }] : []),
     ...(p.onSendTemplate
       ? [{ key: 'template', label: 'Send template', icon: FileText, onSelect: p.onSendTemplate }]
       : []),

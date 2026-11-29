@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   MessageSquare,
@@ -14,13 +14,18 @@ import {
   PackageCheck,
   RotateCcw,
   Undo2,
+  Pencil,
+  ImageIcon,
 } from 'lucide-react';
 import { Modal } from '@/components/ui/modal';
+import { Skeleton } from '@/components/ui/skeleton';
 import { useToast } from '@/components/toast';
 import { useAuth } from '@/context/auth-context';
+import { useSocket } from '@/context/socket-context';
 import { fmtDate, fmtDateTime, cn } from '@/lib/utils';
-import { ApiError } from '@/lib/api';
+import { ApiError, apiFetch } from '@/lib/api';
 import { generateLabels, sendShipperAdvice } from '@/lib/couriers';
+import type { TeamMember } from '@/lib/crm-types';
 import {
   getContactOrders,
   orderDisplayStatus,
@@ -32,30 +37,25 @@ import {
 import { ReplacementShipmentModal } from '@/components/tickets/replacement-shipment-modal';
 import {
   addTicketNote,
+  durationLabel,
+  eventLabel,
   getTicket,
   getReplacementContext,
+  ticketSlaHours,
   ticketStatusColor,
   ticketStatusLabel,
   ticketTypeLabel,
+  DEFAULT_SLA,
   TICKET_STATUSES,
+  TICKET_TYPES,
   RESOLUTION_CODES,
   REASON_CODES,
   TicketDetail,
   TicketStatus,
   type ReplacementContext,
+  type TicketPatch,
   updateTicket,
 } from '@/lib/tickets';
-
-/** "2d 4h" from open→now (or →closed). */
-function ageParts(fromIso: string, toIso?: string | null) {
-  const from = new Date(fromIso).getTime();
-  const to = toIso ? new Date(toIso).getTime() : Date.now();
-  const mins = Math.max(0, Math.round((to - from) / 60000));
-  const d = Math.floor(mins / 1440);
-  const h = Math.floor((mins % 1440) / 60);
-  const label = d > 0 ? `${d}d ${h}h` : h > 0 ? `${h}h ${mins % 60}m` : `${mins}m`;
-  return { mins, label };
-}
 
 /** Courier journey as four steps, with the current one and any failure marked. */
 function parcelSteps(o: ContactOrder): { label: string; state: 'done' | 'cur' | 'todo' | 'bad' }[] {
@@ -64,7 +64,6 @@ function parcelSteps(o: ContactOrder): { label: string; state: 'done' | 'cur' | 
   if (orderIsDelivered(o)) return base.map((label) => ({ label, state: 'done' as const }));
   const s = (o.shipmentStatus || o.fulfillmentStatus || '').toLowerCase();
   if (orderIsFailed(o)) {
-    // Returned / failed — show the journey up to the break, last step red.
     return [
       { label: 'Booked', state: 'done' },
       { label: 'In transit', state: 'done' },
@@ -72,36 +71,70 @@ function parcelSteps(o: ContactOrder): { label: string; state: 'done' | 'cur' | 
       { label: /return/.test(s) ? 'Returned' : 'Failed', state: 'bad' },
     ];
   }
-  let idx = 0; // placed/booked
+  let idx = 0;
   if (/out for|attempt/.test(s)) idx = 2;
   else if (/transit|pick|dispatch/.test(s)) idx = 1;
   else if (s) idx = 1;
-  return base.map((label, i) => ({
-    label,
-    state: i < idx ? 'done' : i === idx ? 'cur' : 'todo',
-  }));
+  return base.map((label, i) => ({ label, state: i < idx ? 'done' : i === idx ? 'cur' : 'todo' }));
 }
 
 const money = (a: number | null, c: string | null) =>
   a == null ? null : `${c ? c + ' ' : ''}${a.toLocaleString()}`;
 
+const CLOSED = ['resolved', 'rejected'];
+const OPEN = ['open', 'in_progress', 'awaiting_customer'];
+const sameOrder = (a?: string | null, b?: string | null) =>
+  !!a && !!b && a.replace(/^#/, '') === b.replace(/^#/, '');
+
+interface ChatMsg {
+  id: number;
+  direction: 'inbound' | 'outbound';
+  message_type: string;
+  content: string | null;
+  media_url: string | null;
+  timestamp: string;
+}
+
+/** "[photo] /storage/…" lines written by the inbound hook → image + text. */
+function EventBody({ body }: { body: string }) {
+  const m = body.match(/\[photo\]\s*(\/storage\/\S+)/);
+  const text = body.replace(/\[photo\]\s*\S*/, '').trim();
+  return (
+    <div className="mt-0.5 text-sm text-ink">
+      {text && <div className="whitespace-pre-wrap break-words">{text}</div>}
+      {m && (
+        <a href={m[1]} target="_blank" rel="noopener noreferrer" className="mt-1 block w-32">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={m[1]} alt="Photo from the customer" className="h-20 w-32 rounded-lg border border-line object-cover" />
+        </a>
+      )}
+    </div>
+  );
+}
+
 /**
  * Ticket resolution cockpit — used by the Tickets page AND the inbox thread's
- * ticket chip. Left: the order & parcel the ticket is about, the resolve action
- * rail (incl. replacement shipments), structured outcome, status/assignee.
- * Right: an actor-colored activity timeline + notes.
+ * ticket chip. Left: the order & parcel, recent chat, actions (incl. replacement
+ * / re-ship parcels), outcome, status / assignee / priority / type. Right: the
+ * activity timeline + notes. Live via `ticket.updated`.
  */
 export function TicketDetailModal({
   id,
   onClose,
   onChanged,
+  members,
+  sla = DEFAULT_SLA,
 }: {
   id: number;
   onClose: () => void;
   onChanged?: () => void;
+  /** Inbox teammates for the assignee picker (owners/admins pass it). */
+  members?: TeamMember[];
+  sla?: { normal: number; high: number };
 }) {
   const toast = useToast();
   const { user } = useAuth();
+  const { on } = useSocket();
   const [ticket, setTicket] = useState<TicketDetail | null>(null);
   const [note, setNote] = useState('');
   const [resolution, setResolution] = useState('');
@@ -111,9 +144,19 @@ export function TicketDetailModal({
   const [labelBusy, setLabelBusy] = useState<number | null>(null);
   const [order, setOrder] = useState<ContactOrder | null>(null);
   const [orderList, setOrderList] = useState<ContactOrder[]>([]);
+  const [ordersLoaded, setOrdersLoaded] = useState(false);
   const [adviseBusy, setAdviseBusy] = useState<'reattempt' | 'return' | null>(null);
   const [linkBusy, setLinkBusy] = useState(false);
   const [changingOrder, setChangingOrder] = useState(false);
+  const [manualOrder, setManualOrder] = useState('');
+  const [closeErr, setCloseErr] = useState('');
+  const [editDesc, setEditDesc] = useState<string | null>(null);
+  const [chat, setChat] = useState<ChatMsg[] | null>(null);
+  const timelineEnd = useRef<HTMLDivElement>(null);
+
+  const assignable = (members ?? []).filter(
+    (m) => m.status === 'active' && ['owner', 'admin', 'agent'].includes(m.role),
+  );
 
   const load = useCallback(async () => {
     try {
@@ -138,13 +181,37 @@ export function TicketDetailModal({
     loadCtx();
   }, [load, loadCtx]);
 
-  // Pull the linked order's live parcel status from the contact's orders (same
-  // source the inbox uses) so the cockpit shows the parcel without a new API.
+  // Live: a teammate edits it, the customer replies, a parcel is booked.
+  useEffect(
+    () =>
+      on<{ ticketId: number }>('ticket.updated', (p) => {
+        if (p.ticketId !== id) return;
+        void load();
+        void loadCtx();
+      }),
+    [on, id, load, loadCtx],
+  );
+
+  // Recent chat (last 10 messages) so the agent sees the complaint + photos here.
+  const convoId = ticket?.conversation_id;
+  useEffect(() => {
+    if (!convoId) return;
+    let alive = true;
+    apiFetch<{ rows: ChatMsg[] }>(`/inbox/conversations/${convoId}/messages`, { params: { limit: 10 } })
+      .then((r) => alive && setChat([...(r.rows ?? [])].sort((a, b) => a.id - b.id)))
+      .catch(() => alive && setChat([]));
+    return () => {
+      alive = false;
+    };
+  }, [convoId, ticket?.updated_at]);
+
+  // The linked order's live parcel status from the contact's orders.
   useEffect(() => {
     const phone = ticket?.contact?.phone;
     if (!phone) {
       setOrder(null);
       setOrderList([]);
+      setOrdersLoaded(true);
       return;
     }
     const name = ticket?.linked_order_name;
@@ -153,48 +220,56 @@ export function TicketDetailModal({
       .then((r) => {
         if (!alive) return;
         setOrderList(r.orders);
-        const want = name ? name.replace(/^#/, '') : null;
-        setOrder(
-          want
-            ? r.orders.find((o) => (o.orderName ?? '').replace(/^#/, '') === want) ?? null
-            : null,
-        );
+        setOrder(name ? r.orders.find((o) => sameOrder(o.orderName, name)) ?? null : null);
       })
       .catch(() => {
         if (alive) {
           setOrder(null);
           setOrderList([]);
         }
-      });
+      })
+      .finally(() => alive && setOrdersLoaded(true));
     return () => {
       alive = false;
     };
   }, [ticket?.contact?.phone, ticket?.linked_order_name]);
 
-  const linkOrder = async (name: string) => {
-    setLinkBusy(true);
-    try {
-      const t = await updateTicket(id, { linkedOrderName: name });
-      setTicket(t);
-      setChangingOrder(false);
-      onChanged?.();
-    } catch (e) {
-      toast.error(e instanceof ApiError ? e.userMessage : 'Failed to link order');
-    } finally {
-      setLinkBusy(false);
+  const patch = async (body: TicketPatch) => {
+    if (!ticket) return;
+    setCloseErr('');
+    // Closing needs an outcome (the server says the same).
+    if (body.status && CLOSED.includes(body.status) && !CLOSED.includes(ticket.status) && !(body.resolutionCode ?? ticket.resolution_code)) {
+      setCloseErr('Pick an outcome before closing this ticket');
+      return;
     }
-  };
-
-  const patch = async (body: Parameters<typeof updateTicket>[1]) => {
     setSaving(true);
     try {
       const t = await updateTicket(id, body);
       setTicket(t);
       onChanged?.();
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.userMessage : 'Update failed');
+      const msg = e instanceof ApiError ? e.userMessage : 'Update failed';
+      if (/outcome/i.test(msg)) setCloseErr(msg);
+      else toast.error(msg);
     } finally {
       setSaving(false);
+    }
+  };
+
+  const linkOrder = async (name: string) => {
+    if (!name.trim()) return;
+    setLinkBusy(true);
+    try {
+      const t = await updateTicket(id, { linkedOrderName: name });
+      setTicket(t);
+      setChangingOrder(false);
+      setManualOrder('');
+      onChanged?.();
+      void loadCtx();
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.userMessage : 'Failed to link order');
+    } finally {
+      setLinkBusy(false);
     }
   };
 
@@ -205,6 +280,8 @@ export function TicketDetailModal({
       const t = await addTicketNote(id, note.trim());
       setTicket(t);
       setNote('');
+      onChanged?.();
+      setTimeout(() => timelineEnd.current?.scrollIntoView({ block: 'nearest' }), 50);
     } catch (e) {
       toast.error(e instanceof ApiError ? e.userMessage : 'Failed to add note');
     } finally {
@@ -226,29 +303,25 @@ export function TicketDetailModal({
     }
   };
 
-  // Shipper advice (re-attempt / return) on the linked parcel — valid only for an
-  // attempted/failed parcel, so the buttons are gated on that.
+  // Shipper advice (re-attempt / return) — only for a parcel that was ATTEMPTED
+  // or failed and is not already on its way back.
+  const parcelStatus = (order?.shipmentStatus || '').toLowerCase();
+  const canAdvise =
+    order?.shipmentId != null && !order.cancelled && /attempt|fail/.test(parcelStatus) && !/return/.test(parcelStatus);
+
   const advise = async (action: 'reattempt' | 'return') => {
     if (!order?.shipmentId || !ticket) return;
     const verb = action === 'reattempt' ? 're-attempt' : 'return';
     setAdviseBusy(action);
     try {
-      const res = await sendShipperAdvice(
-        order.shipmentId,
-        action,
-        `Ticket ${ticket.ticket_number}: ${verb} requested`,
-      );
+      const res = await sendShipperAdvice(order.shipmentId, action, `Ticket ${ticket.ticket_number}: ${verb} requested`);
       if (!res.ok) {
         toast.error('Courier did not accept it — the parcel may not be attempted yet.');
         return;
       }
       toast.success(action === 'reattempt' ? 'Re-attempt requested' : 'Return requested');
       try {
-        const t = await addTicketNote(
-          id,
-          `Requested ${verb} from courier for ${ticket.linked_order_name ?? 'the parcel'}.`,
-        );
-        setTicket(t);
+        setTicket(await addTicketNote(id, `Requested ${verb} from courier for ${ticket.linked_order_name ?? 'the parcel'}.`));
       } catch {
         /* note is best-effort */
       }
@@ -260,101 +333,88 @@ export function TicketDetailModal({
     }
   };
 
-  const open = ticket
-    ? ['open', 'in_progress', 'awaiting_customer'].includes(ticket.status)
-    : false;
-  const age = ticket ? ageParts(ticket.created_at, ticket.closed_at) : null;
-  const breach = open && !!age && age.mins >= 48 * 60;
+  const open = ticket ? OPEN.includes(ticket.status) : false;
+  const age = ticket ? durationLabel(ticket.created_at, ticket.closed_at) : null;
+  const breach = open && !!age && !!ticket && age.mins >= ticketSlaHours(ticket.priority, sla) * 60;
   const total = order ? money(order.total, order.currency) : null;
   const cod = order && order.outstanding && order.outstanding > 0 ? money(order.outstanding, order.currency) : null;
+  const sel = 'rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-ink disabled:opacity-60';
 
   return (
     <>
-      <Modal
-        open
-        onClose={onClose}
-        size="xl"
-        title={ticket ? `Ticket ${ticket.ticket_number}` : 'Ticket'}
-      >
+      <Modal open onClose={onClose} size="xl" title={ticket ? `Ticket ${ticket.ticket_number}` : 'Ticket'}>
         {!ticket ? (
-          <div className="p-8 text-center text-gray-400 text-sm">Loading…</div>
+          <div className="grid gap-4 p-5 md:grid-cols-[1.35fr_1fr]">
+            <div className="space-y-3">
+              <Skeleton className="h-7 w-2/3" />
+              <Skeleton className="h-28 w-full" />
+              <Skeleton className="h-20 w-full" />
+            </div>
+            <Skeleton className="h-72 w-full" />
+          </div>
         ) : (
-          <div className="grid md:grid-cols-[1.35fr_1fr] gap-0 md:divide-x divide-gray-100">
+          <div className="grid gap-0 divide-line md:grid-cols-[1.35fr_1fr] md:divide-x">
             {/* ───────── Left: the case + actions ───────── */}
-            <div className="p-5 space-y-4 min-w-0">
+            <div className="min-w-0 space-y-4 p-5">
               {/* Header */}
               <div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="text-lg font-bold text-gray-900 -mb-0.5">
-                    {ticketTypeLabel(ticket.type)}
-                  </h3>
-                  <span
-                    className={`px-2 py-0.5 rounded-full text-xs font-medium ${ticketStatusColor(
-                      ticket.status,
-                    )}`}
-                  >
+                  <h3 className="-mb-0.5 text-lg font-bold text-ink">{ticketTypeLabel(ticket.type)}</h3>
+                  <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${ticketStatusColor(ticket.status)}`}>
                     {ticketStatusLabel(ticket.status)}
                   </span>
                   {age && (
                     <span
                       className={cn(
-                        'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium',
-                        breach ? 'bg-rose-100 text-rose-700' : 'bg-gray-100 text-gray-600',
+                        'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium',
+                        breach ? 'bg-rose-100 text-rose-700' : 'bg-sunken text-muted',
                       )}
+                      title={open ? `SLA ${ticketSlaHours(ticket.priority, sla)}h` : undefined}
                     >
-                      <Clock size={11} /> {open ? 'aged' : 'closed in'} {age.label}
+                      <Clock size={11} /> {open ? (breach ? 'overdue ·' : 'open') : 'closed in'} {age.label}
                     </span>
                   )}
                   {ticket.priority === 'high' && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold bg-rose-600 text-white">
-                      High
-                    </span>
+                    <span className="rounded-full bg-rose-600 px-2 py-0.5 text-xs font-bold text-white">High</span>
                   )}
                 </div>
                 {(() => {
                   const creator = ticket.events.find((e) => e.kind === 'created')?.user_name;
                   return (
-                    <p className="text-xs text-gray-500 mt-1.5 flex items-center gap-1 flex-wrap">
+                    <p className="mt-1.5 flex flex-wrap items-center gap-1 text-xs text-muted">
                       {ticket.created_by === 'ai' ? (
-                        <span className="inline-flex items-center gap-1 text-violet-600 font-medium">
+                        <span className="inline-flex items-center gap-1 font-medium text-violet-600">
                           <Bot size={12} /> Opened by AI
                         </span>
                       ) : (
-                        <span className="font-medium">
-                          Opened by {creator || 'agent'}
-                        </span>
+                        <span className="font-medium">Opened by {creator || 'agent'}</span>
                       )}
                       <span>·</span>
                       <span>{ticket.contact?.name || ticket.contact?.phone || '—'}</span>
-                      <span>·</span>
-                      <span>{ticket.assigned_user?.name ? `assigned to ${ticket.assigned_user.name}` : 'unassigned'}</span>
+                      {ticket.first_response_at && (
+                        <>
+                          <span>·</span>
+                          <span>first reply after {durationLabel(ticket.created_at, ticket.first_response_at).label}</span>
+                        </>
+                      )}
                     </p>
                   );
                 })()}
               </div>
 
-              {/* No linked order (or re-linking) → let the agent pick one of the
-                  customer's orders (a replacement/parcel view needs it). */}
+              {/* No linked order (or re-linking) */}
               {(!ticket.linked_order_name || changingOrder) && (
                 <div className="rounded-xl border border-dashed border-amber-300 bg-amber-50/50 p-3.5">
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-amber-700 uppercase tracking-wide mb-1">
+                  <div className="mb-1 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-amber-700">
                     <Package size={13} /> {changingOrder ? 'Change linked order' : 'No order linked'}
                     {changingOrder && (
-                      <button
-                        type="button"
-                        onClick={() => setChangingOrder(false)}
-                        className="ml-auto text-xs font-medium text-gray-500 hover:text-gray-700"
-                      >
+                      <button type="button" onClick={() => setChangingOrder(false)} className="ml-auto text-xs font-medium normal-case tracking-normal text-muted hover:text-ink">
                         Cancel
                       </button>
                     )}
                   </div>
-                  <p className="text-xs text-gray-500 mb-2">
-                    Link an order to see its parcel and book a replacement.
-                  </p>
-                  {orderList.length === 0 ? (
-                    <p className="text-xs text-gray-400">This customer has no orders on record.</p>
-                  ) : (
+                  <p className="mb-2 text-xs text-muted">Link an order to see its parcel and book a parcel for it.</p>
+                  {orderList.length > 0 && (
                     <div className="space-y-1.5">
                       {orderList.slice(0, 5).map((o) => (
                         <button
@@ -362,87 +422,102 @@ export function TicketDetailModal({
                           type="button"
                           disabled={linkBusy}
                           onClick={() => linkOrder(o.orderName ?? '')}
-                          className="w-full flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-left hover:border-green-500 disabled:opacity-50"
+                          className="flex w-full items-center gap-2 rounded-lg border border-line bg-surface px-3 py-2 text-left hover:border-brand-500 disabled:opacity-50"
                         >
                           <span className="min-w-0 flex-1">
-                            <span className="block text-[13px] font-semibold text-gray-900 truncate">
+                            <span className="block truncate text-[13px] font-semibold text-ink">
                               {o.orderName}
                               {o.total != null && (
-                                <span className="ml-1.5 font-normal text-gray-500">
-                                  {o.currency ? o.currency + ' ' : ''}{o.total.toLocaleString()}
+                                <span className="ml-1.5 font-normal text-muted">
+                                  {o.currency ? o.currency + ' ' : ''}
+                                  {o.total.toLocaleString()}
                                 </span>
                               )}
                             </span>
-                            {o.itemsSummary && (
-                              <span className="block text-xs text-gray-500 truncate">{o.itemsSummary}</span>
-                            )}
+                            {o.itemsSummary && <span className="block truncate text-xs text-muted">{o.itemsSummary}</span>}
                           </span>
-                          <span className={cn('text-[10px] px-2 py-0.5 rounded-full shrink-0', orderStatusTone(o))}>
-                            {orderDisplayStatus(o)}
-                          </span>
+                          <span className={cn('shrink-0 rounded-full px-2 py-0.5 text-[10px]', orderStatusTone(o))}>{orderDisplayStatus(o)}</span>
                         </button>
                       ))}
                     </div>
                   )}
+                  <form
+                    className="mt-2 flex gap-2"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void linkOrder(manualOrder);
+                    }}
+                  >
+                    <input
+                      value={manualOrder}
+                      onChange={(e) => setManualOrder(e.target.value)}
+                      placeholder="Or type an order # (e.g. 1042)"
+                      className="min-w-0 flex-1 rounded-lg border border-line bg-surface px-3 py-1.5 text-sm"
+                    />
+                    <button type="submit" disabled={linkBusy || !manualOrder.trim()} className="rounded-lg border border-line px-3 text-sm font-semibold text-ink disabled:opacity-50">
+                      Link
+                    </button>
+                  </form>
                 </div>
               )}
 
               {/* Linked order + parcel */}
               {ticket.linked_order_name && !changingOrder && (
-                <div className="rounded-xl border border-gray-200 p-3.5">
+                <div className="rounded-xl border border-line p-3.5">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 text-xs font-bold text-gray-500 uppercase tracking-wide">
+                    <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-muted">
                       <Package size={13} /> Linked order
                       <button
                         type="button"
                         onClick={() => setChangingOrder(true)}
-                        className="ml-1 text-xs font-medium text-green-700 hover:underline normal-case tracking-normal"
+                        className="ml-1 text-xs font-medium normal-case tracking-normal text-brand-700 hover:underline"
                       >
                         Change
                       </button>
                     </div>
-                    {order && (
-                      <span className={cn('text-xs px-2 py-0.5 rounded-full', orderStatusTone(order))}>
-                        {orderDisplayStatus(order)}
-                      </span>
-                    )}
+                    {order && <span className={cn('rounded-full px-2 py-0.5 text-xs', orderStatusTone(order))}>{orderDisplayStatus(order)}</span>}
                   </div>
                   <div className="mt-2 flex items-center justify-between gap-2 text-sm">
-                    <span className="font-semibold text-gray-900 truncate">{ticket.linked_order_name}</span>
-                    <span className="text-gray-600 shrink-0 whitespace-nowrap">
-                      {order?.createdAt ? fmtDate(order.createdAt) : ''}
-                    </span>
+                    <Link href={`/orders/${encodeURIComponent(ticket.linked_order_name.replace(/^#/, ''))}`} className="truncate font-semibold text-ink hover:underline">
+                      {ticket.linked_order_name}
+                    </Link>
+                    <span className="shrink-0 whitespace-nowrap text-muted">{order?.createdAt ? fmtDate(order.createdAt) : ''}</span>
                   </div>
-                  {order?.itemsSummary && (
-                    <p className="text-xs text-gray-500 mt-1 line-clamp-2 break-words">{order.itemsSummary}</p>
+                  {!order && ordersLoaded && (
+                    <p className="mt-1 text-xs text-muted">
+                      Not in this customer&apos;s recent orders.{' '}
+                      <Link href={`/orders/${encodeURIComponent(ticket.linked_order_name.replace(/^#/, ''))}`} className="text-brand-700 hover:underline">
+                        Open the order
+                      </Link>
+                    </p>
                   )}
+                  {order?.itemsSummary && <p className="mt-1 line-clamp-2 break-words text-xs text-muted">{order.itemsSummary}</p>}
                   {total && (
-                    <div className="mt-1 text-sm font-medium text-gray-800">
+                    <div className="mt-1 text-sm font-medium text-ink">
                       {total}
                       {cod && <span className="text-rose-600"> · COD {cod}</span>}
                     </div>
                   )}
-                  {/* Step tracker */}
                   {order && (
                     <div className="mt-3 flex">
                       {parcelSteps(order).map((s, i) => (
-                        <div key={i} className="flex-1 relative text-center">
+                        <div key={i} className="relative flex-1 text-center">
                           <div
                             className={cn(
                               'h-1 rounded-full',
-                              s.state === 'done' && 'bg-green-500',
+                              s.state === 'done' && 'bg-brand-500',
                               s.state === 'cur' && 'bg-blue-500',
                               s.state === 'bad' && 'bg-rose-500',
-                              s.state === 'todo' && 'bg-gray-200',
+                              s.state === 'todo' && 'bg-sunken',
                             )}
                           />
                           <span
                             className={cn(
-                              'block mt-1 text-[9px] font-semibold uppercase tracking-wide',
-                              s.state === 'done' && 'text-green-600',
+                              'mt-1 block text-[10px] font-semibold uppercase tracking-wide',
+                              s.state === 'done' && 'text-brand-700',
                               s.state === 'cur' && 'text-blue-600',
                               s.state === 'bad' && 'text-rose-600',
-                              s.state === 'todo' && 'text-gray-400',
+                              s.state === 'todo' && 'text-muted',
                             )}
                           >
                             {s.label}
@@ -452,11 +527,11 @@ export function TicketDetailModal({
                     </div>
                   )}
                   {order?.trackingNumber && (
-                    <div className="mt-2.5 flex items-center gap-1.5 text-xs text-gray-500">
-                      <Truck size={12} className="text-gray-400" />
+                    <div className="mt-2.5 flex items-center gap-1.5 text-xs text-muted">
+                      <Truck size={12} />
                       <span className="capitalize">{order.courierType ?? 'Courier'}</span>
                       {order.trackingUrl ? (
-                        <a href={order.trackingUrl} target="_blank" rel="noopener noreferrer" className="text-green-700 hover:underline truncate">
+                        <a href={order.trackingUrl} target="_blank" rel="noopener noreferrer" className="truncate text-brand-700 hover:underline">
                           {order.trackingNumber}
                         </a>
                       ) : (
@@ -467,21 +542,78 @@ export function TicketDetailModal({
                 </div>
               )}
 
-              {/* Issue */}
-              {ticket.description && (
-                <div>
-                  <div className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-1">Issue</div>
-                  <p className="text-sm text-gray-700">{ticket.description}</p>
+              {/* Issue (editable) */}
+              <div>
+                <div className="mb-1 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted">
+                  Issue
+                  {editDesc === null && (
+                    <button type="button" onClick={() => setEditDesc(ticket.description ?? '')} className="text-muted hover:text-ink" aria-label="Edit issue">
+                      <Pencil size={12} />
+                    </button>
+                  )}
+                </div>
+                {editDesc === null ? (
+                  <p className="whitespace-pre-wrap text-sm text-ink">{ticket.description || <span className="text-muted">No description</span>}</p>
+                ) : (
+                  <div>
+                    <textarea value={editDesc} onChange={(e) => setEditDesc(e.target.value)} rows={3} className="block w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm" />
+                    <div className="mt-1.5 flex gap-2">
+                      <button
+                        disabled={saving}
+                        onClick={async () => {
+                          await patch({ description: editDesc });
+                          setEditDesc(null);
+                        }}
+                        className="rounded-lg bg-ink px-3 py-1 text-sm text-surface disabled:opacity-50"
+                      >
+                        Save
+                      </button>
+                      <button onClick={() => setEditDesc(null)} className="text-sm text-muted">
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Recent chat */}
+              {chat && chat.length > 0 && (
+                <div className="rounded-xl border border-line bg-sunken/50 p-3">
+                  <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">Recent chat</div>
+                  <div className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
+                    {chat.map((m) => (
+                      <div key={m.id} className={cn('flex', m.direction === 'outbound' ? 'justify-end' : 'justify-start')}>
+                        <div
+                          className={cn(
+                            'max-w-[85%] rounded-lg px-2.5 py-1.5 text-xs',
+                            m.direction === 'outbound' ? 'bubble-out' : 'border border-line bg-surface text-ink',
+                          )}
+                        >
+                          {(m.message_type === 'image' || m.message_type === 'sticker') && m.media_url ? (
+                            <a href={m.media_url} target="_blank" rel="noopener noreferrer">
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img src={m.media_url} alt="" className="mb-1 h-20 w-28 rounded object-cover" />
+                            </a>
+                          ) : m.message_type !== 'text' && !m.content ? (
+                            <span className="inline-flex items-center gap-1 text-muted">
+                              <ImageIcon size={11} /> {m.message_type}
+                            </span>
+                          ) : null}
+                          {m.content && <span className="whitespace-pre-wrap break-words">{m.content}</span>}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
 
               {/* Resolve action rail */}
               <div>
-                <div className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">Resolve</div>
+                <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">Resolve</div>
                 <div className="flex flex-wrap gap-2">
                   <Link
                     href={`/inbox/${ticket.conversation_id}`}
-                    className="inline-flex items-center gap-1.5 text-sm font-semibold rounded-lg px-3 py-2 border border-gray-200 text-gray-700 hover:bg-gray-50"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-2 text-sm font-semibold text-ink hover:bg-sunken"
                   >
                     <MessageSquare size={15} /> Message customer
                   </Link>
@@ -490,24 +622,24 @@ export function TicketDetailModal({
                       href={order.trackingUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 text-sm font-semibold rounded-lg px-3 py-2 border border-gray-200 text-gray-700 hover:bg-gray-50"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-2 text-sm font-semibold text-ink hover:bg-sunken"
                     >
                       <ExternalLink size={15} /> Track parcel
                     </a>
                   )}
-                  {order?.shipmentId != null && orderIsFailed(order) && !order.cancelled && (
+                  {canAdvise && (
                     <>
                       <button
                         onClick={() => advise('reattempt')}
                         disabled={adviseBusy !== null}
-                        className="inline-flex items-center gap-1.5 text-sm font-semibold rounded-lg px-3 py-2 border border-gray-200 text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-2 text-sm font-semibold text-ink hover:bg-sunken disabled:opacity-50"
                       >
                         <RotateCcw size={15} /> {adviseBusy === 'reattempt' ? 'Requesting…' : 'Request reattempt'}
                       </button>
                       <button
                         onClick={() => advise('return')}
                         disabled={adviseBusy !== null}
-                        className="inline-flex items-center gap-1.5 text-sm font-semibold rounded-lg px-3 py-2 border border-gray-200 text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-line px-3 py-2 text-sm font-semibold text-ink hover:bg-sunken disabled:opacity-50"
                       >
                         <Undo2 size={15} /> {adviseBusy === 'return' ? 'Requesting…' : 'Request return'}
                       </button>
@@ -516,35 +648,38 @@ export function TicketDetailModal({
                 </div>
               </div>
 
-              {/* Replacement shipments */}
+              {/* Replacement / re-ship parcels */}
               {ctx && (ctx.replacements.length > 0 || ctx.couriers.length > 0) && (
-                <div className="rounded-xl border border-gray-200 p-3.5">
-                  <div className="flex items-center justify-between mb-2">
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-gray-500 uppercase tracking-wide">
-                      <PackageCheck size={13} /> Replacement shipments
+                <div className="rounded-xl border border-line p-3.5">
+                  <div className="mb-2 flex items-center justify-between">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted">
+                      <PackageCheck size={13} /> Replacement / re-ship parcels
                     </div>
                     {ctx.couriers.length > 0 && (
-                      <button onClick={() => setRsOpen(true)} className="inline-flex items-center gap-1 text-xs font-semibold text-green-700 hover:underline">
+                      <button onClick={() => setRsOpen(true)} className="inline-flex items-center gap-1 text-xs font-semibold text-brand-700 hover:underline">
                         <Plus size={13} /> New
                       </button>
                     )}
                   </div>
                   {ctx.replacements.length === 0 ? (
-                    <p className="text-xs text-gray-400">No replacement parcel booked yet.</p>
+                    <p className="text-xs text-muted">
+                      None yet. Use <b>Replacement</b> for a wrong / damaged item (deliver new + collect old) or{' '}
+                      <b>Re-ship</b> for a missing item.
+                    </p>
                   ) : (
                     <div className="space-y-2">
                       {ctx.replacements.map((r) => (
-                        <div key={r.id} className="flex items-center gap-2 text-sm rounded-md bg-gray-50 border border-gray-100 px-2.5 py-2">
-                          <Package size={14} className="text-gray-400 shrink-0" />
+                        <div key={r.id} className="flex items-center gap-2 rounded-md border border-line bg-sunken/60 px-2.5 py-2 text-sm">
+                          <Package size={14} className="shrink-0 text-muted" />
                           <div className="min-w-0 flex-1">
-                            <div className="font-medium text-gray-800 capitalize">
+                            <div className="font-medium capitalize text-ink">
                               {r.courierLabel}
-                              <span className="ml-1 text-xs font-normal text-gray-500">· {r.status}</span>
+                              <span className="ml-1 text-xs font-normal text-muted">· {r.status}</span>
                             </div>
                             {r.trackingNumber && (
-                              <div className="text-xs text-gray-500 truncate">
+                              <div className="truncate text-xs text-muted">
                                 {r.trackingUrl ? (
-                                  <a href={r.trackingUrl} target="_blank" rel="noopener noreferrer" className="text-green-700 hover:underline">
+                                  <a href={r.trackingUrl} target="_blank" rel="noopener noreferrer" className="text-brand-700 hover:underline">
                                     {r.trackingNumber}
                                   </a>
                                 ) : (
@@ -556,7 +691,7 @@ export function TicketDetailModal({
                           <button
                             onClick={() => downloadLabel(r.id)}
                             disabled={labelBusy === r.id}
-                            className="inline-flex items-center gap-1 text-xs font-semibold text-gray-600 hover:text-gray-900 disabled:opacity-50 shrink-0"
+                            className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-muted hover:text-ink disabled:opacity-50"
                             title="Download shipping label"
                           >
                             <Printer size={13} />
@@ -569,86 +704,130 @@ export function TicketDetailModal({
                 </div>
               )}
 
-              {/* Structured outcome */}
+              {/* Outcome */}
               <div>
-                <div className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">Outcome</div>
+                <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">Outcome</div>
                 <div className="grid grid-cols-2 gap-2">
                   <select
+                    aria-label="Outcome"
                     value={ticket.resolution_code ?? ''}
                     disabled={saving}
                     onChange={(e) => patch({ resolutionCode: e.target.value })}
-                    className="rounded-lg border border-gray-200 px-2.5 py-2 text-sm"
+                    className={cn(sel, closeErr && !ticket.resolution_code && 'border-rose-400')}
                   >
-                    <option value="">Resolution…</option>
+                    <option value="">What was done…</option>
                     {RESOLUTION_CODES.map((c) => (
-                      <option key={c.value} value={c.value}>{c.label}</option>
+                      <option key={c.value} value={c.value}>
+                        {c.label}
+                      </option>
                     ))}
                   </select>
-                  <select
-                    value={ticket.reason_code ?? ''}
-                    disabled={saving}
-                    onChange={(e) => patch({ reasonCode: e.target.value })}
-                    className="rounded-lg border border-gray-200 px-2.5 py-2 text-sm"
-                  >
-                    <option value="">Reason…</option>
+                  <select aria-label="Reason" value={ticket.reason_code ?? ''} disabled={saving} onChange={(e) => patch({ reasonCode: e.target.value })} className={sel}>
+                    <option value="">Why it happened…</option>
                     {REASON_CODES.map((c) => (
-                      <option key={c.value} value={c.value}>{c.label}</option>
+                      <option key={c.value} value={c.value}>
+                        {c.label}
+                      </option>
                     ))}
                   </select>
                 </div>
+                {closeErr && <p className="mt-1.5 text-xs font-semibold text-rose-600">{closeErr}</p>}
               </div>
 
-              {/* Status + assignee */}
+              {/* Status / assignee / priority / type */}
               <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Status</label>
+                <label className="block">
+                  <span className="text-xs font-semibold uppercase tracking-wide text-muted">Status</span>
                   <select
                     value={ticket.status}
                     disabled={saving}
                     onChange={(e) => patch({ status: e.target.value as TicketStatus })}
-                    className="mt-1 block w-full rounded-lg border border-gray-200 px-3 py-2 text-sm"
+                    className={cn(sel, 'mt-1 block w-full')}
                   >
                     {TICKET_STATUSES.map((s) => (
-                      <option key={s} value={s}>{ticketStatusLabel(s)}</option>
+                      <option key={s} value={s}>
+                        {ticketStatusLabel(s)}
+                      </option>
                     ))}
                   </select>
-                </div>
+                </label>
                 <div>
-                  <label className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Assignee</label>
-                  <div className="mt-1 flex items-center gap-2 h-[38px]">
-                    <span className="text-sm text-gray-700 truncate">
-                      {ticket.assigned_user?.name || 'Unassigned'}
-                    </span>
-                    <div className="ml-auto flex gap-2 shrink-0">
-                      {user && ticket.assigned_user_id !== user.id && (
-                        <button disabled={saving} onClick={() => patch({ assignedUserId: user.id })} className="text-xs text-green-700 hover:underline">
-                          To me
-                        </button>
-                      )}
-                      {ticket.assigned_user_id != null && (
-                        <button disabled={saving} onClick={() => patch({ assignedUserId: null })} className="text-xs text-gray-500 hover:underline">
-                          Clear
-                        </button>
-                      )}
+                  <span className="text-xs font-semibold uppercase tracking-wide text-muted">Assignee</span>
+                  {assignable.length > 0 ? (
+                    <select
+                      aria-label="Assignee"
+                      value={ticket.assigned_user_id ?? ''}
+                      disabled={saving}
+                      onChange={(e) => patch({ assignedUserId: e.target.value ? Number(e.target.value) : null })}
+                      className={cn(sel, 'mt-1 block w-full')}
+                    >
+                      <option value="">Unassigned</option>
+                      {assignable.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.name}
+                          {m.id === user?.id ? ' (you)' : ''}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <div className="mt-1 flex h-[38px] items-center gap-2">
+                      <span className="truncate text-sm text-ink">{ticket.assigned_user?.name || 'Unassigned'}</span>
+                      <div className="ml-auto flex shrink-0 gap-2">
+                        {user && ticket.assigned_user_id !== user.id && (
+                          <button disabled={saving} onClick={() => patch({ assignedUserId: user.id })} className="text-xs text-brand-700 hover:underline">
+                            To me
+                          </button>
+                        )}
+                        {ticket.assigned_user_id != null && (
+                          <button disabled={saving} onClick={() => patch({ assignedUserId: null })} className="text-xs text-muted hover:underline">
+                            Clear
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </div>
+                <label className="block">
+                  <span className="text-xs font-semibold uppercase tracking-wide text-muted">Priority</span>
+                  <select
+                    value={ticket.priority === 'high' ? 'high' : 'normal'}
+                    disabled={saving}
+                    onChange={(e) => patch({ priority: e.target.value as 'normal' | 'high' })}
+                    className={cn(sel, 'mt-1 block w-full')}
+                  >
+                    <option value="normal">Normal · {sla.normal}h SLA</option>
+                    <option value="high">High · {sla.high}h SLA</option>
+                  </select>
+                </label>
+                <label className="block">
+                  <span className="text-xs font-semibold uppercase tracking-wide text-muted">Type</span>
+                  <select value={ticket.type} disabled={saving} onChange={(e) => patch({ type: e.target.value })} className={cn(sel, 'mt-1 block w-full')}>
+                    {TICKET_TYPES.map((t) => (
+                      <option key={t} value={t}>
+                        {ticketTypeLabel(t)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               </div>
 
               {/* Resolution note */}
               <div>
-                <label className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Resolution note</label>
+                <label className="text-xs font-semibold uppercase tracking-wide text-muted" htmlFor={`res-${id}`}>
+                  Resolution note
+                </label>
                 <textarea
+                  id={`res-${id}`}
                   value={resolution}
                   onChange={(e) => setResolution(e.target.value)}
                   rows={2}
-                  className="mt-1 block w-full rounded-lg border border-gray-200 px-3 py-2 text-sm"
+                  className="mt-1 block w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm"
                   placeholder="What was decided / done…"
                 />
                 <button
-                  disabled={saving}
+                  disabled={saving || resolution === (ticket.resolution_note ?? '')}
                   onClick={() => patch({ resolutionNote: resolution })}
-                  className="mt-2 text-sm bg-gray-900 text-white rounded-lg px-3 py-1.5 disabled:opacity-50"
+                  className="mt-2 rounded-lg bg-ink px-3 py-1.5 text-sm text-surface disabled:opacity-50"
                 >
                   Save note
                 </button>
@@ -656,53 +835,59 @@ export function TicketDetailModal({
             </div>
 
             {/* ───────── Right: activity ───────── */}
-            <div className="p-5 bg-gray-50/50 md:rounded-r-2xl min-w-0">
-              <div className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-3">Activity</div>
-              <div className="relative max-h-[26rem] overflow-y-auto pr-1">
-                <div className="absolute left-[5px] top-1 bottom-1 w-px bg-gray-200" />
+            <div className="min-w-0 bg-sunken/40 p-5 md:rounded-r-2xl">
+              <div className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted">Activity</div>
+              <div className="relative max-h-[30rem] overflow-y-auto pr-1">
+                <div className="absolute bottom-1 left-[5px] top-1 w-px bg-line" />
                 <div className="space-y-3.5">
                   {ticket.events.map((ev) => {
-                    const isShip = ev.kind === 'replacement_booked';
                     const dot =
-                      isShip ? 'bg-rose-500'
-                        : ev.actor === 'ai' ? 'bg-violet-500'
-                        : ev.actor === 'customer' ? 'bg-blue-500'
-                        : ev.actor === 'agent' ? 'bg-green-600'
-                        : 'bg-gray-400';
+                      ev.kind === 'replacement_booked' || ev.kind === 'replacement_returned'
+                        ? 'bg-rose-500'
+                        : ev.kind === 'ack_failed'
+                          ? 'bg-amber-500'
+                          : ev.actor === 'ai'
+                            ? 'bg-violet-500'
+                            : ev.actor === 'customer'
+                              ? 'bg-blue-500'
+                              : 'bg-brand-600';
+                    const who =
+                      ev.user_name ||
+                      (ev.actor === 'ai' ? 'AI' : ev.actor === 'customer' ? ticket.contact?.name || 'Customer' : ev.kind === 'auto_closed' || ev.kind === 'ack_failed' ? 'System' : 'Agent');
                     return (
                       <div key={ev.id} className="relative pl-5">
-                        <span className={cn('absolute left-0 top-1 w-[11px] h-[11px] rounded-full ring-2 ring-white', dot)} />
-                        <div className="flex items-center gap-2 text-xs text-gray-500">
-                          <span className="font-bold text-gray-700">
-                            {ev.user_name ||
-                              (ev.actor === 'ai'
-                                ? 'AI'
-                                : ev.actor === 'customer'
-                                  ? 'Customer'
-                                  : 'Agent')}
-                          </span>
-                          <span>· {ev.kind.replace(/_/g, ' ')}</span>
-                          <span className="ml-auto">{fmtDateTime(ev.created_at)}</span>
+                        <span className={cn('absolute left-0 top-1 h-[11px] w-[11px] rounded-full ring-2 ring-surface', dot)} />
+                        <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted">
+                          <span className="font-bold text-ink">{who}</span>
+                          <span>{eventLabel(ev.kind)}</span>
+                          <span className="ml-auto whitespace-nowrap">{fmtDateTime(ev.created_at)}</span>
                         </div>
-                        {ev.body && <div className="text-sm text-gray-700 mt-0.5">{ev.body}</div>}
+                        {ev.body && <EventBody body={ev.body} />}
                       </div>
                     );
                   })}
+                  <div ref={timelineEnd} />
                 </div>
               </div>
 
-              <div className="pt-3 mt-3 border-t border-gray-200">
+              <div className="mt-3 border-t border-line pt-3">
                 <textarea
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                      e.preventDefault();
+                      void submitNote();
+                    }
+                  }}
                   rows={2}
-                  className="block w-full rounded-lg border border-gray-200 px-3 py-2 text-sm"
-                  placeholder="Add an internal note…"
+                  className="block w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm"
+                  placeholder="Add an internal note… (Ctrl+Enter)"
                 />
                 <button
                   disabled={saving || !note.trim()}
                   onClick={submitNote}
-                  className="mt-2 text-sm bg-green-600 text-white rounded-lg px-3 py-1.5 disabled:opacity-50"
+                  className="mt-2 rounded-lg bg-brand-600 px-3 py-1.5 text-sm text-white disabled:opacity-50"
                 >
                   Add note
                 </button>
@@ -720,6 +905,7 @@ export function TicketDetailModal({
           onBooked={() => {
             load();
             loadCtx();
+            onChanged?.();
           }}
         />
       )}

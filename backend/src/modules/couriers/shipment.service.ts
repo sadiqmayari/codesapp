@@ -1,3 +1,4 @@
+import { TicketHooksService } from '../../common/services/ticket-hooks.service';
 import { OrderAttributionService } from '../../common/services/order-attribution.service';
 import { localParts, localTimeToInstant } from '../attendance/schedule';
 import {
@@ -572,6 +573,7 @@ export class ShipmentService implements OnModuleInit {
   }
 
   constructor(
+    private readonly ticketHooks: TicketHooksService,
     private readonly prisma: PrismaService,
     private readonly jobQueue: JobQueueService,
     private readonly registry: CourierRegistryService,
@@ -3659,6 +3661,11 @@ export class ShipmentService implements OnModuleInit {
     // agents see the returned/not-received customer at a glance in the inbox +
     // contacts). Remotely: push the same "black list" tag onto the Shopify
     // CUSTOMER (best-effort). Both are idempotent.
+    // A ticket replacement coming back (e.g. the collected item of an exchange)
+    // goes on the ticket's timeline — and must NOT blacklist the customer.
+    if (shipment.is_replacement && source === 'manual' && shipment.received_at == null) {
+      await this.ticketHooks.onReplacementReturned(companyId, shipment);
+    }
     let blacklisted = false;
     // Resolved from the linked contact or the mirror order — also used to find
     // the Shopify customer to tag.
@@ -3677,7 +3684,7 @@ export class ShipmentService implements OnModuleInit {
       identPhone = order?.phone ?? null;
       identEmail = order?.email ?? null;
 
-      let contactId = shipment.contact_id ?? null;
+      let contactId = shipment.is_replacement ? null : shipment.contact_id ?? null;
       if (!contactId) {
         const digits = (identPhone ?? '').replace(/\D/g, '');
         const last10 = digits.slice(-10);

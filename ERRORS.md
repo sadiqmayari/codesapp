@@ -1213,3 +1213,15 @@ The old `/ad-report` had these defects; each is fixed by the Growth module (see 
 - **Symptom:** inbox list / Team pins avatars showed white initials on nothing (light) or bare initials (dark); only green ones worked.
 - **Cause:** `tailwind.config.ts content` scanned only `src/app`, `src/components`, `src/pages`. Class names that live only in `src/lib` (avatar palette in `lib/avatar.ts`, status tones in `lib/tickets.ts`, `lib/pr.ts`, `lib/content.ts`, …) were purged; `bg-green-700` survived only because it is also used in a component.
 - **Fix:** content now also scans `src/lib`, `src/context`, `src/hooks`. Keep Tailwind class strings inside scanned folders.
+
+## [Tickets] Any role could book a replacement parcel; double-click booked two (fixed 2026-11-29)
+- **Cause:** `ShipmentsController` has no class-level `RolesGuard`, and the replacement routes had none either — member/finance/HR/creative could read a ticket's customer address and book a real courier parcel (and WhatsApp the customer), bypassing the ticket pool rule and the tickets module. `book()` booked at the courier, then inserted with `#R{count+1}`; two concurrent clicks booked twice and the second insert failed on the unique gid, orphaning a consignment.
+- **Fix:** `@Roles(INBOX_ROLES, 'fulfillment')` + module + pool check in `requireTicket`; one in-flight booking per ticket + a 60 s duplicate window (409); synchronous ref guard in the modal.
+
+## [Tickets] Ticket order "1042" didn't find order "#1042" (fixed 2026-11-29)
+- **Cause:** the inbox form / AI stored the number without `#`; `loadOrderMirror` matched `order_name` exactly → no replacement prefill, no line items, gid fell back to `ticket:{id}#R1`, no inventory movement.
+- **Fix:** `normalizeOrderName` on every write + `orderNameVariants` lookup (both spellings + `order_number`).
+
+## [Tickets] Customer replies never reached the ticket after AI v2 (fixed 2026-11-29)
+- **Cause:** only the legacy v1 agent wrote customer turns/photos to the ticket timeline; v2 and human-run chats wrote nothing, so `awaiting_customer` tickets sat until someone looked.
+- **Fix:** `TicketHooksService.onCustomerMessage` from both inbound paths (WhatsApp + FB/IG).

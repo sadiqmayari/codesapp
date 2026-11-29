@@ -116,6 +116,8 @@ export function ReplacementShipmentModal({
   const [codMode, setCodMode] = useState<CodMode>('free');
   const [customCod, setCustomCod] = useState('');
   const [busy, setBusy] = useState(false);
+  // Synchronous guard: a fast double-click fires twice before `busy` re-renders.
+  const submitting = useRef(false);
 
   const isTrax = courierType === 'trax';
   const isExchange = kind === 'exchange';
@@ -152,7 +154,8 @@ export function ReplacementShipmentModal({
   };
 
   const submit = async () => {
-    if (!canSubmit) return;
+    if (!canSubmit || submitting.current) return;
+    submitting.current = true;
     setBusy(true);
     try {
       const { shipment } = await bookReplacementShipment({
@@ -182,14 +185,15 @@ export function ReplacementShipmentModal({
       });
       toast.success(
         shipment.trackingNumber
-          ? `Replacement booked — CN ${shipment.trackingNumber}`
-          : 'Replacement booked',
+          ? `${isExchange ? 'Replacement' : 'Re-ship'} booked — CN ${shipment.trackingNumber}`
+          : `${isExchange ? 'Replacement' : 'Re-ship'} booked`,
       );
       onBooked(shipment);
       onClose();
     } catch (e) {
       toast.error(e instanceof ApiError ? e.userMessage : 'Booking failed — try again.');
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   };
