@@ -1286,8 +1286,18 @@ export default function SuperAdminClientProfilePage() {
                     <td className="px-5 py-2 text-gray-500">
                       {inv.period ?? '—'}
                     </td>
-                    <td className="px-5 py-2 text-right text-gray-800 tabular-nums font-medium">
-                      ${num(inv.amount).toFixed(2)}
+                    <td className="px-5 py-2 text-right text-gray-800 tabular-nums font-medium whitespace-nowrap">
+                      {formatMoney(
+                        num(inv.amount),
+                        (inv.plan_snapshot as { currency?: string } | null | undefined)?.currency ?? sub?.currency,
+                      )}
+                      <Link
+                        href={`/super-admin/billing/invoice/${inv.id}/print`}
+                        className="ml-2 text-xs font-semibold text-green-700 hover:underline"
+                        title="Open and download the PDF"
+                      >
+                        PDF
+                      </Link>
                     </td>
                     <td className="px-5 py-2">
                       <InvoiceStatusPill status={inv.status} />
@@ -1392,8 +1402,7 @@ export default function SuperAdminClientProfilePage() {
                     <strong>
                       {unpaid.length} invoice{unpaid.length === 1 ? '' : 's'}
                     </strong>{' '}
-                    ($
-                    {outstanding.toFixed(2)}) as paid, then reactivates{' '}
+                    ({formatMoney(outstanding, sub?.currency)}) as paid, then reactivates{' '}
                     <strong>{c.name}</strong>. Use after the customer has paid
                     out-of-band.
                   </p>

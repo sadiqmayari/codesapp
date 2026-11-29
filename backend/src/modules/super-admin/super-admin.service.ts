@@ -1940,7 +1940,7 @@ export class SuperAdminService {
         where,
         skip,
         take: limit,
-        include: { company: { select: { company_name: true } } },
+        include: { company: { select: { company_name: true, subscription: { select: { currency: true } } } } },
         orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
       }),
       this.prisma.invoice.count({ where }),

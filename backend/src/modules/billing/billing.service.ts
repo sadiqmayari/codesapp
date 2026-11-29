@@ -100,6 +100,13 @@ export class BillingService {
     });
   }
 
+  /** Super-admin: the same invoice payload the tenant's print page uses, for any company. */
+  async getInvoiceAdmin(id: number) {
+    const inv = await this.prisma.invoice.findUnique({ where: { id }, select: { company_id: true } });
+    if (!inv) throw new NotFoundException('Invoice not found');
+    return this.getInvoice(inv.company_id, id);
+  }
+
   async getSubscription(companyId: number) {
     const company = await this.prisma.company.findUnique({
       where: { id: companyId },

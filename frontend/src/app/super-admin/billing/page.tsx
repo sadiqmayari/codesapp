@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ChevronLeft, ChevronRight, Play, Wrench } from 'lucide-react';
+import Link from 'next/link';
+import { ChevronLeft, ChevronRight, Download, Play, Wrench } from 'lucide-react';
+import { formatMoney } from '@/lib/money';
 import { apiFetch, ApiError } from '@/lib/api';
 import { ConfirmDialog } from '@/components/ui/modal';
 import { useToast } from '@/components/toast';
@@ -29,9 +31,10 @@ const STATUS_CLS: Record<InvoiceStatus, string> = {
   cancelled: 'slate',
 };
 
-function money(v: string | number): string {
-  const n = typeof v === 'string' ? Number(v) : v;
-  return Number.isFinite(n) ? n.toFixed(2) : String(v);
+/** Invoice currency: snapshotted on the invoice, else the client's plan. */
+function invCurrency(inv: AdminInvoice): string {
+  const snap = (inv as { plan_snapshot?: { currency?: string } | null }).plan_snapshot;
+  return snap?.currency || inv.company?.subscription?.currency || 'PKR';
 }
 
 export default function SuperAdminBillingPage() {
@@ -168,10 +171,16 @@ export default function SuperAdminBillingPage() {
   };
 
   const visible = useMemo(() => rows.filter((r) => filter === 'all' || r.status === filter), [rows, filter]);
-  const paidOnPage = useMemo(
-    () => rows.filter((r) => r.status === 'paid').reduce((s, r) => s + Number(r.amount || 0), 0),
-    [rows],
-  );
+  // Summed per currency — plans can bill in different currencies.
+  const paidOnPage = useMemo(() => {
+    const by = new Map<string, number>();
+    for (const r of rows) {
+      if (r.status !== 'paid') continue;
+      const c = invCurrency(r);
+      by.set(c, (by.get(c) ?? 0) + Number(r.amount || 0));
+    }
+    return Array.from(by.entries()).map(([c, v]) => formatMoney(v, c)).join(' · ') || formatMoney(0, 'PKR');
+  }, [rows]);
   const totalPages = Math.max(1, Math.ceil(total / LIMIT));
 
   return (
@@ -182,7 +191,7 @@ export default function SuperAdminBillingPage() {
         actions={
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <span className="sa-btn" style={{ cursor: 'default' }}>
-              Paid on page: <b style={{ color: 'var(--sa-good)', marginLeft: 4 }}>${paidOnPage.toFixed(2)}</b>
+              Paid on page: <b style={{ color: 'var(--sa-good)', marginLeft: 4 }}>{paidOnPage}</b>
             </span>
             <button className="sa-btn" onClick={openRewrite} disabled={rewriteBusy}
               style={{ borderColor: 'var(--sa-warn-wash)', color: 'var(--sa-warn)' }}>
@@ -227,11 +236,15 @@ export default function SuperAdminBillingPage() {
                     <td className="sa-mono sa-faint" style={{ fontSize: 12 }}>{inv.invoice_number ?? `#${inv.id}`}</td>
                     <td style={{ fontWeight: 600 }}>{inv.company?.company_name ?? `Company ${inv.company_id}`}</td>
                     <td className="sa-muted">{inv.period ?? '—'}</td>
-                    <td className="n" style={{ fontWeight: 600 }}>${money(inv.amount)}</td>
+                    <td className="n" style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{formatMoney(inv.amount, invCurrency(inv))}</td>
                     <td><span className={`sa-pill ${STATUS_CLS[inv.status]}`} style={{ textTransform: 'capitalize' }}>{inv.status}</span></td>
                     <td className="sa-muted">{fmtDate(inv.due_date)}</td>
                     <td className="sa-muted">{fmtDate(inv.created_at)}</td>
-                    <td className="n">
+                    <td className="n" style={{ whiteSpace: 'nowrap' }}>
+                      <Link href={`/super-admin/billing/invoice/${inv.id}/print`} className="sa-btn"
+                        style={{ padding: '5px 10px', fontSize: 12, marginRight: 6 }} title="Open the invoice and download it as a PDF">
+                        <Download size={13} /> PDF
+                      </Link>
                       {(inv.status === 'pending' || inv.status === 'overdue') && (
                         <button className="sa-btn primary" style={{ padding: '5px 10px', fontSize: 12 }}
                           onClick={() => markPaid(inv.id)} disabled={markBusyId === inv.id}>

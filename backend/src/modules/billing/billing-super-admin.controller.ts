@@ -24,6 +24,12 @@ export class BillingSuperAdminController {
     return this.billing.overview();
   }
 
+  // Full invoice (company, owner, snapshot) for the super-admin PDF page.
+  @Get('invoices/:id')
+  getInvoice(@Param('id', ParseIntPipe) id: number) {
+    return this.billing.getInvoiceAdmin(id);
+  }
+
   @Post('invoices/:id/mark-paid')
   markPaid(@Param('id', ParseIntPipe) id: number) {
     return this.billing.markPaid(id);

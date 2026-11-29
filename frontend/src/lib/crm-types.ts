@@ -327,7 +327,7 @@ export interface Invoice {
 
 // Super-admin invoices list — Invoice + the joined company name.
 export interface AdminInvoice extends Invoice {
-  company?: { company_name: string } | null;
+  company?: { company_name: string; subscription?: { currency?: string } | null } | null;
 }
 
 // Super-admin platform usage (current period only).
