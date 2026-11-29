@@ -158,10 +158,17 @@ export class AgentHandoffService {
         })
         .catch(() => undefined);
 
+      // Id-only refresh for every inbox screen; the REASON goes only to who may
+      // see the chat (assignee + owners/admins, or the pool when unassigned).
       this.gateway.emitToCompany(companyId, 'conversation.updated', {
         conversationId,
         addedLabel: HANDOFF_LABEL,
-        aiHandoff: { category: input.category, reason: input.reason },
+      });
+      this.gateway.emitToConversationScoped(companyId, assignedUserId, 'conversation.handoff', {
+        conversationId,
+        assignedUserId,
+        category: input.category,
+        reason: input.reason.slice(0, 200),
       });
 
       await this.events.append({

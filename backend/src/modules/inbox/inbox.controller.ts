@@ -87,7 +87,7 @@ export class InboxController {
     ) {
       throw new ForbiddenException('Agents can only assign chats to themselves');
     }
-    return this.inboxService.assign(user.companyId, id, dto.userId);
+    return this.inboxService.assign(user.companyId, id, dto.userId, user.userId);
   }
 
   @Post('conversations/:id/resolve')

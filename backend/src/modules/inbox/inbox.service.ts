@@ -926,7 +926,7 @@ export class InboxService implements OnModuleInit {
     return { ...convo, pinned_at: null, via_number: viaNumber, via_page: viaPage };
   }
 
-  async assign(companyId: number, id: number, userId: number | null) {
+  async assign(companyId: number, id: number, userId: number | null, byUserId: number | null = null) {
     await this.requireConversation(companyId, id);
 
     if (userId !== null) {
@@ -953,6 +953,9 @@ export class InboxService implements OnModuleInit {
     this.gateway.emitToCompany(companyId, 'conversation.assigned', {
       conversationId: id,
       userId,
+      // Who did it (null = automation): the assignee is alerted unless they
+      // assigned it to themselves.
+      byUserId,
     });
     void this.releasePinsAfterReassign(companyId, [id], userId);
     return updated;
@@ -1511,7 +1514,44 @@ export class InboxService implements OnModuleInit {
       noteId: note.id,
       action: 'created',
     });
+    void this.notifyMentions(companyId, id, userId, body);
     return note;
+  }
+
+  /**
+   * "@Sara can you check?" in a note pings Sara (first name or full name with
+   * no spaces, case-insensitive; only active inbox members of the company).
+   */
+  private async notifyMentions(companyId: number, conversationId: number, authorId: number, body: string) {
+    try {
+      const handles = new Set(
+        Array.from(body.matchAll(/@([\p{L}\p{N}_.-]{2,40})/gu), (m) => m[1].toLowerCase()),
+      );
+      if (!handles.size) return;
+      const members = await this.prisma.user.findMany({
+        where: {
+          company_id: companyId,
+          status: 'active',
+          role: { in: [...INBOX_ROLES] as never },
+          id: { not: authorId },
+        },
+        select: { id: true, name: true },
+      });
+      const hit = members.filter((u) => {
+        const full = (u.name ?? '').trim().toLowerCase();
+        const first = full.split(/\s+/)[0];
+        return handles.has(first) || handles.has(full.replace(/\s+/g, ''));
+      });
+      if (!hit.length) return;
+      const author = await this.prisma.user.findUnique({ where: { id: authorId }, select: { name: true } });
+      this.gateway.emitToUsers(
+        hit.map((u) => u.id),
+        'note.mention',
+        { conversationId, byName: author?.name ?? 'A teammate', excerpt: body.slice(0, 140) },
+      );
+    } catch (e) {
+      this.logger.debug(`note mention failed: ${(e as Error).message}`);
+    }
   }
 
   /** Edit a note — only its author (or an owner/admin) may change it. */

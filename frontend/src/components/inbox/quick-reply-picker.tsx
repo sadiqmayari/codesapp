@@ -167,9 +167,13 @@ export default function QuickReplyPicker({
                 value={body}
                 onChange={(e) => setBody(e.target.value)}
                 rows={5}
-                placeholder="Hi! Thanks for reaching out…"
+                placeholder="Hi {{first_name}}! Thanks for reaching out…"
+                dir="auto"
                 className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-green-500"
               />
+              <p className="mt-1 text-xs text-muted">
+                Fill-ins: {'{{name}}'}, {'{{first_name}}'}, {'{{phone}}'} (the customer) and {'{{agent}}'} (you).
+              </p>
             </div>
           </div>
         ) : loading ? (

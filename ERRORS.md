@@ -1178,3 +1178,33 @@ The old `/ad-report` had these defects; each is fixed by the Growth module (see 
 - **Symptom:** an agent got "You can pin up to 3 chats" with fewer than 3 pins visible; the hidden pin could not be removed (Unpin → 404).
 - **Cause:** a pin outlived the agent's access. Reassigning the chat to another agent hid it from the agent's list (pool RBAC), but the `conversation_pins` row still counted toward the cap, and `/unpin` ran `assertConversationAccess` first.
 - **Fix:** `/unpin` no longer needs access; `setPinned` prunes pins the user can't see before counting (in a locked transaction); `assign`/`reassignConversations` drop agents' pins on moved chats; suspend/delete removes the member's pins.
+
+## [Meta social] Turning off Facebook & Instagram didn't stop DMs (fixed 2026-11-29)
+- **Symptom:** super-admin switched `meta_inbox` off for Sois, but a Facebook message still arrived in the inbox.
+- **Cause:** only the 5-min pull sync checked the grant. The webhook push (`handleWebhook` → `handleMessaging`) checked just the Page's status and owner; the Page stayed subscribed in Meta, so pushes kept landing.
+- **Fix:** `handleMessaging` / `handleComment` drop events when the grant is off; sends, private replies and the list are gated too; the grant cache is invalidated across web + worker over Redis.
+
+## [Security] One tenant could inject WhatsApp messages into another (fixed 2026-11-29)
+- **Cause:** the keyed webhook route verified the signature with the tenant's OWN app secret but then routed by the payload's `phone_number_id` across all tenants.
+- **Fix:** drop any change whose number belongs to a company other than the key's (`keyCompanyId`), like the social path already did.
+
+## [Security] Locked roles received customer messages over the socket (fixed 2026-11-29)
+- **Cause:** every socket joined `company:{id}` and unassigned-chat messages were emitted there, so finance/HR/creative users got message content (and inbox sounds).
+- **Fix:** chat events go to `company:{id}:inbox` (INBOX_ROLES only). Order-drawer chats use `chat.watch`.
+
+## [Inbox] Messages lost / unread double-counted on webhook retries (fixed 2026-11-29)
+- **Cause:** the webhook answered 200 before saving the job (a DB blip lost the message for good), and inbound handling bumped `unread_count` before inserting the message, so a retry or a parallel duplicate counted twice.
+- **Fix:** enqueue before 200 (500 on failure); insert the message first and apply unread/window only on a real insert.
+
+## [Inbox] Double sends + bare 500s on Meta errors (fixed 2026-11-29)
+- **Cause:** `client_id` was stored but never checked, so a double click / retry / notification reply sent twice; Meta rejections bubbled up as a plain `Error` → "Internal server error" with no failed row.
+- **Fix:** unique `(company_id, client_id)` + lookup before sending; `MetaApiError` + `mapMetaSendError` → clear 4xx with a code and a stored failed row.
+
+## [Inbox] Sends felt slow (fixed 2026-11-29)
+- **Cause:** every Graph call opened a new TLS connection (Node's global agent drops idle sockets after 5 s), ~8 sequential DB reads ran before Meta was called and ~5 writes after it before the reply/socket event; statuses shared a queue lane with inbound media downloads and slept 1.5 s for unknown ids.
+- **Fix:** shared keep-alive agent, 60 s send-setup cache, parallel reads, early `message.sent`, background metering/webhooks, `message-status` queue, delayed re-queue for unknown statuses, hot queues polled first.
+
+## [Templates] Templates with a media header never sent (fixed 2026-11-29)
+- **Cause:** no code anywhere built HEADER parameters; only body variables were sent, so Meta rejected media-header / header-variable templates (132012) and the inbox picker had no URL-button field.
+- **Fix:** `template-components.ts buildHeaderBody` + picker fields for header link / header variables / button link ending.
+

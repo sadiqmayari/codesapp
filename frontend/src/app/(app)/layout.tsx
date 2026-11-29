@@ -14,6 +14,7 @@ import { CommandPaletteProvider } from '@/components/app-shell/command-palette';
 import { BillingBlocked } from '@/components/billing-blocked';
 import { UsageWarningBanner } from '@/components/usage-warning-banner';
 import AttendanceAdminToasts from '@/components/attendance-admin-toasts';
+import { AssignmentAlerts } from '@/components/inbox/assignment-alerts';
 import AppLockWarning from '@/components/app-lock-warning';
 import { InstallAppBanner } from '@/components/install-app-banner';
 import { NotificationGate } from '@/components/notification-gate';
@@ -340,6 +341,7 @@ function Shell({ children }: { children: React.ReactNode }) {
         <InstallAppBanner />
         <UsageWarningBanner onTopSeverityChange={setUsageSeverity} />
         <AttendanceAdminToasts />
+        {inboxRole && <AssignmentAlerts />}
         <AppLockWarning />
         <Navbar
           onToggleSidebar={() => setSidebarOpen((o) => !o)}

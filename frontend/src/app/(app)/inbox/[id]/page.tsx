@@ -212,6 +212,10 @@ export default function ThreadPage() {
     user?.role === 'owner' || user?.role === 'admin';
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [convo, setConvo] = useState<ConversationDetail | null>(null);
+  const convoRef = useRef<ConversationDetail | null>(null);
+  convoRef.current = convo;
+  // Composer in "internal note" mode (never sent to the customer).
+  const [noteMode, setNoteMode] = useState(false);
   // Contact info panel (WhatsApp-style right drawer) + this contact's orders.
   // Inbox-v2: on desktop the drawer REMEMBERS being open across chats (it used
   // to close on every switch, because the page remounts per chat).
@@ -405,7 +409,7 @@ export default function ThreadPage() {
     });
     setDraftRestored(false);
     requestAnimationFrame(() => composerRef.current?.focus());
-  }, []);
+  }, [user?.name]);
 
   // Auto-focus the composer when a chat opens — but ONLY on devices with a
   // fine pointer (desktop mouse). On touch devices, auto-focusing pops the
@@ -434,7 +438,8 @@ export default function ThreadPage() {
 
   // Drop a saved quick-reply body into the composer (append if mid-draft),
   // then focus so the agent can tweak before sending.
-  const insertQuickReply = useCallback((body: string) => {
+  const insertQuickReply = useCallback((raw: string) => {
+    const body = fillReplyVars(raw, convoRef.current, user?.name);
     setText((cur) => (cur.trim() ? `${cur.trimEnd()} ${body}` : body));
     requestAnimationFrame(() => composerRef.current?.focus());
   }, []);
@@ -1067,7 +1072,7 @@ export default function ThreadPage() {
   const contactBlocked = convo?.contact?.status === 'blocked';
   // WhatsApp's own limits: 4096 for a text, 1024 for a media caption.
   const textLimit = staged ? 1024 : 4096;
-  const overLimit = text.length > textLimit;
+  const overLimit = !noteMode && text.length > textLimit;
 
   const clearReply = () => setReplyTo(null);
   const clearStaged = () => {
@@ -1226,6 +1231,20 @@ export default function ThreadPage() {
   const sendText = async () => {
     const body = text.trim();
     if (!body) return;
+    if (noteMode) {
+      // Internal note: the team sees it in the contact panel; @Name pings them.
+      // It never goes to the customer.
+      try {
+        await apiFetch(`/inbox/conversations/${id}/notes`, { method: 'POST', body: { body } });
+        setText('');
+        clearDraft(id);
+        setNoteMode(false);
+        toast.success('Note saved for your team');
+      } catch (e) {
+        toast.error(e instanceof ApiError ? e.userMessage : 'Could not save the note');
+      }
+      return;
+    }
 
     // Optimistic UI: paint the bubble + clear the input INSTANTLY, then send in
     // the background. The real message arrives via the `message.sent` socket (or
@@ -2023,7 +2042,7 @@ export default function ThreadPage() {
   const showSlash = slashActive && slashMatches.length > 0 && !slashHidden;
   const selectSlash = (r: CannedReply) => {
     // The `/token` itself is never worth undoing — only a real draft is.
-    setText(r.body);
+    setText(fillReplyVars(r.body, convo, user?.name));
     setSlashHidden(true);
     requestAnimationFrame(() => composerRef.current?.focus());
   };
@@ -2469,7 +2488,37 @@ export default function ThreadPage() {
                 onClear={clearStaged}
               />
             )}
-            {text.length > textLimit * 0.85 && (
+            {!staged && (
+              <div className="mb-1.5 flex items-center gap-1" role="group" aria-label="Composer mode">
+                <button
+                  type="button"
+                  onClick={() => setNoteMode(false)}
+                  aria-pressed={!noteMode}
+                  className={cn(
+                    'rounded-md px-2.5 py-1 text-xs font-semibold',
+                    !noteMode ? 'bg-brand-50 text-brand-700' : 'text-muted hover:text-ink',
+                  )}
+                >
+                  Reply
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setNoteMode(true)}
+                  aria-pressed={noteMode}
+                  title="Visible only to your team. Type @Name to notify a teammate."
+                  className={cn(
+                    'rounded-md px-2.5 py-1 text-xs font-semibold',
+                    noteMode ? 'bg-amber-100 text-amber-800' : 'text-muted hover:text-ink',
+                  )}
+                >
+                  Internal note
+                </button>
+                {noteMode && (
+                  <span className="text-xs text-amber-700">Only your team sees this. @Name notifies them.</span>
+                )}
+              </div>
+            )}
+            {!noteMode && text.length > textLimit * 0.85 && (
               <div className={cn('mb-1 text-right text-xs', overLimit ? 'font-semibold text-red-600' : 'text-muted')} role="status">
                 {text.length} / {textLimit}
                 {overLimit ? ' — WhatsApp limit: shorten it or split it into two messages' : ''}
@@ -2481,7 +2530,14 @@ export default function ThreadPage() {
                     All three sit INSIDE one rounded field; Send/Mic stay
                     outside on the right. */}
                 {!voiceActive && (
-                  <div className="flex items-end flex-1 min-w-0 gap-0.5 border border-gray-300 rounded-2xl px-1.5 focus-within:ring-2 focus-within:ring-green-500">
+                  <div
+                    className={cn(
+                      'flex items-end flex-1 min-w-0 gap-0.5 border rounded-2xl px-1.5 focus-within:ring-2',
+                      noteMode
+                        ? 'border-amber-300 bg-amber-50 focus-within:ring-amber-400'
+                        : 'border-gray-300 focus-within:ring-green-500',
+                    )}
+                  >
                     {/* Emoji (left) */}
                     <div className="relative shrink-0">
                       <button
@@ -2582,7 +2638,7 @@ export default function ThreadPage() {
                       dir="auto"
                       aria-label={staged ? 'Caption' : 'Message'}
                       aria-invalid={overLimit || undefined}
-                      placeholder={staged ? 'Add a caption…' : 'Type a message'}
+                      placeholder={staged ? 'Add a caption…' : noteMode ? 'Note for your team…' : 'Type a message'}
                       className="flex-1 min-w-0 resize-none bg-transparent py-2.5 text-sm max-h-28 md:max-h-44 overflow-y-auto focus:outline-none"
                     />
 
@@ -4594,6 +4650,29 @@ function OpenTicketChip({
       )}
     </>
   );
+}
+
+/**
+ * Quick-reply placeholders: {{name}}, {{first_name}}, {{phone}}, {{agent}}.
+ * Unknown tokens are left as typed so the agent sees what to fill in.
+ */
+function fillReplyVars(
+  body: string,
+  convo: { contact?: { name?: string | null; phone?: string | null } | null } | null,
+  agentName?: string | null,
+): string {
+  const name = (convo?.contact?.name ?? '').trim();
+  const looksLikeNumber = /^\+?\d[\d\s-]+$/.test(name);
+  const vals: Record<string, string> = {
+    name: looksLikeNumber ? '' : name,
+    first_name: looksLikeNumber ? '' : name.split(/\s+/)[0] ?? '',
+    phone: convo?.contact?.phone ?? '',
+    agent: (agentName ?? '').split(/\s+/)[0] ?? '',
+  };
+  return body
+    .replace(/\{\{\s*(name|first_name|phone|agent)\s*\}\}/gi, (_, k: string) => vals[k.toLowerCase()] ?? '')
+    .replace(/ {2,}/g, ' ')
+    .replace(/ ([,.!?])/g, '$1');
 }
 
 /** Delivery ladder: a status may only move a message forward. */
