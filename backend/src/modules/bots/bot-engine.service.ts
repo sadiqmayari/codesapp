@@ -85,6 +85,9 @@ const BOTS_CACHE_TTL_SEC = 60;
 // send time we resolve it back to disk to re-upload to Meta.
 const STORAGE_ROOT = path.join(process.cwd(), '..', 'storage', 'media');
 
+/** How long after a teammate's reply keyword bots stay quiet in that chat. */
+const HUMAN_ACTIVE_MS = 30 * 60_000;
+
 @Injectable()
 export class BotEngineService {
   private readonly logger = new Logger(BotEngineService.name);
@@ -141,6 +144,7 @@ export class BotEngineService {
         contact_id: true,
         assigned_user_id: true,
         ai_autoreply: true,
+        ai_paused_until: true,
         company: {
           select: {
             ai_autoreply_enabled: true,
@@ -190,8 +194,28 @@ export class BotEngineService {
     // Keyword bots run when the chat is NOT auto-piloted, OR when this is an
     // order-template Confirm/Cancel tap (so its canned acknowledgement still
     // fires even on an auto-piloted chat — the AI is skipped for it below).
+    // A human is handling this chat (a teammate replied in the last 30 min, or
+    // the AI handed it to the team and is paused): keyword bots stay quiet so
+    // a "price" bot doesn't butt into the agent's conversation. Order
+    // Confirm/Cancel acknowledgements still go out.
+    let humanActive = false;
+    if (hasText && !effectiveAuto && !msg.isOrderDecision) {
+      const paused = convo.ai_paused_until && convo.ai_paused_until.getTime() > Date.now();
+      humanActive =
+        !!paused ||
+        !!(await this.prisma.message.findFirst({
+          where: {
+            conversation_id: msg.conversationId,
+            direction: 'outbound',
+            user_id: { not: null },
+            sent_by_ai: false,
+            created_at: { gte: new Date(Date.now() - HUMAN_ACTIVE_MS) },
+          },
+          select: { id: true },
+        }));
+    }
     const bots =
-      hasText && (!effectiveAuto || msg.isOrderDecision)
+      hasText && !humanActive && (!effectiveAuto || msg.isOrderDecision)
         ? await this.loadActiveBots(msg.companyId)
         : [];
     // Did a keyword bot already produce a customer-facing reply? If so, the
@@ -200,6 +224,8 @@ export class BotEngineService {
     const REPLY_ACTIONS = ['reply_template', 'send_text', 'send_media', 'ai_reply'];
 
     for (const bot of bots) {
+      // First bot that answered wins: two matching bots used to BOTH reply.
+      if (repliedByBot) break;
       const matched = BotEngineService.matchKeyword(
         bot.trigger_type,
         bot.keyword,

@@ -809,8 +809,21 @@ export class MetaClientService {
       'video/3gpp': '3gp',
       'application/pdf': 'pdf',
       'text/plain': 'txt',
+      'text/csv': 'csv',
+      'audio/mp4': 'm4a',
+      'audio/aac': 'aac',
+      'audio/x-m4a': 'm4a',
+      'video/quicktime': 'mov',
+      'application/zip': 'zip',
+      'application/msword': 'doc',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+      'application/vnd.ms-excel': 'xls',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+      'application/vnd.ms-powerpoint': 'ppt',
+      'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
     };
-    return map[mime] ?? 'bin';
+    // Meta may send "audio/ogg; codecs=opus" — match on the bare type.
+    return map[mime] ?? map[(mime || '').split(';')[0].trim().toLowerCase()] ?? 'bin';
   }
 
   private postJson<T>(p: string, body: unknown, token: string): Promise<T> {

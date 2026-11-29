@@ -258,6 +258,7 @@ export class AgentRuntimeService implements OnModuleInit {
     bundle0: AgentProfileBundle,
     dryRun: boolean,
   ): Promise<void> {
+    const turnStarted = new Date();
     const co = convo.company!;
     const memory = parseMemory(convo.ai_memory);
     const turnText = turn
@@ -428,7 +429,30 @@ export class AgentRuntimeService implements OnModuleInit {
 
     let messageId: number | null = null;
     if (!dryRun) {
+      // A teammate replied while the model was thinking: they own the chat now,
+      // don't talk over them.
+      const humanMeanwhile = await this.prisma.message.findFirst({
+        where: {
+          conversation_id: convo.id,
+          company_id: job.companyId,
+          direction: 'outbound',
+          user_id: { not: null },
+          sent_by_ai: false,
+          created_at: { gte: turnStarted },
+        },
+        select: { id: true },
+      });
+      if (humanMeanwhile) {
+        await this.trace(job, convo.id, turn, true, { skipped: 'human replied during the turn', ...result.trace });
+        return;
+      }
       messageId = await this.send(job.companyId, convo.id, reply, false);
+      if (messageId == null) {
+        // The reply didn't reach the customer (window closed, Meta error,
+        // blocked): hand to the team instead of going silent.
+        await doHandoff('AI reply could not be delivered', 'error');
+        return;
+      }
       memory.noProgress = st.progress ? 0 : memory.noProgress + 1;
       memory.updatedAt = new Date().toISOString();
       await this.saveMemory(convo.id, memory);

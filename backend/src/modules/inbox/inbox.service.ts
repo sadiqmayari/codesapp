@@ -1430,7 +1430,11 @@ export class InboxService implements OnModuleInit {
     return updated;
   }
 
-  async addLabel(companyId: number, id: number, label: string) {
+  async addLabel(companyId: number, id: number, rawLabel: string) {
+    // " vip" and "vip" were two labels; the column collation already makes
+    // the unique check case-insensitive.
+    const label = (rawLabel ?? '').trim().replace(/\s+/g, ' ');
+    if (!label) throw new BadRequestException('Label is empty');
     await this.requireConversation(companyId, id);
     try {
       const row = await this.prisma.conversationLabel.create({
@@ -1451,7 +1455,8 @@ export class InboxService implements OnModuleInit {
     }
   }
 
-  async removeLabel(companyId: number, id: number, label: string) {
+  async removeLabel(companyId: number, id: number, rawLabel: string) {
+    const label = (rawLabel ?? '').trim().replace(/\s+/g, ' ');
     await this.requireConversation(companyId, id);
     await this.prisma.conversationLabel.deleteMany({
       where: { company_id: companyId, conversation_id: id, label },
@@ -1704,7 +1709,8 @@ export class InboxService implements OnModuleInit {
     limit: number,
   ) {
     const convo = await this.requireConversation(companyId, id);
-    const take = Math.min(limit || MAX_MESSAGES_PER_PAGE, MAX_MESSAGES_PER_PAGE);
+    // 1..MAX: a negative or junk limit used to reverse the page (negative take).
+    const take = Math.max(1, Math.min(Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : MAX_MESSAGES_PER_PAGE, MAX_MESSAGES_PER_PAGE));
 
     const where: Record<string, unknown> = {
       conversation_id: id,
@@ -1747,27 +1753,65 @@ export class InboxService implements OnModuleInit {
   }
 
   async markRead(companyId: number, id: number, userId: number) {
-    await this.requireConversation(companyId, id);
+    const convo = await this.requireConversation(companyId, id);
     const now = new Date();
-    await this.prisma.message.updateMany({
-      where: {
-        conversation_id: id,
-        company_id: companyId,
-        direction: 'inbound',
-        read_at: null,
-      },
-      data: { read_at: now, read_by_user_id: userId },
+    // The newest inbound we are marking (its wamid gets the customer's blue ticks).
+    const lastInbound = await this.prisma.message.findFirst({
+      where: { conversation_id: id, company_id: companyId, direction: 'inbound', read_at: null },
+      orderBy: { id: 'desc' },
+      select: { meta_message_id: true, whatsapp_number_id: true },
     });
-    await this.prisma.conversation.update({
-      where: { id },
-      data: { unread_count: 0 },
+    // One transaction, and the counter is recomputed from what is still
+    // unread: a message landing between the two writes used to be zeroed
+    // while its read_at stayed empty.
+    await this.prisma.$transaction(async (tx) => {
+      await tx.message.updateMany({
+        where: {
+          conversation_id: id,
+          company_id: companyId,
+          direction: 'inbound',
+          read_at: null,
+          created_at: { lte: now },
+        },
+        data: { read_at: now, read_by_user_id: userId },
+      });
+      const left = await tx.message.count({
+        where: { conversation_id: id, company_id: companyId, direction: 'inbound', read_at: null },
+      });
+      await tx.conversation.update({ where: { id }, data: { unread_count: left } });
     });
     this.gateway.emitToCompany(companyId, 'message.read.bulk', {
       conversationId: id,
       readBy: userId,
       readAt: now.toISOString(),
     });
+    // Blue ticks for the customer (WhatsApp only; best-effort, never blocks).
+    if (lastInbound?.meta_message_id && !this.isSocial(convo)) {
+      void this.sendReadReceipt(companyId, lastInbound.meta_message_id, lastInbound.whatsapp_number_id);
+    }
     return { ok: true };
+  }
+
+  /** Tell WhatsApp the customer's message was read (their side shows ✓✓ blue). */
+  private async sendReadReceipt(
+    companyId: number,
+    wamid: string,
+    whatsappNumberId: number | null,
+  ): Promise<void> {
+    try {
+      const num = await this.metaClient.resolveSendNumber(companyId, {
+        whatsappNumberId: whatsappNumberId ?? undefined,
+      });
+      if (!num) return;
+      await this.metaClient.sendMessage(
+        companyId,
+        num.phoneNumberId,
+        { messaging_product: 'whatsapp', status: 'read', message_id: wamid } as unknown as MetaSendPayload,
+        num.whatsappNumberId,
+      );
+    } catch (e) {
+      this.logger.debug(`read receipt failed: ${(e as Error).message}`);
+    }
   }
 
   /**

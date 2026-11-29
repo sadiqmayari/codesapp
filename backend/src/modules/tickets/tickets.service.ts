@@ -286,20 +286,24 @@ export class TicketsService {
       return { ticket: existing, created: false };
     }
 
-    const ticketNumber = await this.nextTicketNumber(companyId);
-    const ticket = await this.prisma.supportTicket.create({
-      data: {
-        company_id: companyId,
-        conversation_id: input.conversationId,
-        contact_id: input.contactId,
-        ticket_number: ticketNumber,
-        type: input.type,
-        status: 'open',
-        created_by: input.createdBy,
-        description: input.description ?? null,
-        linked_order_name: input.linkedOrderName?.trim() || null,
-      },
-    });
+    // Two tickets created at the same moment got the same DSP number (the
+    // unique key then 500'd one of them): retry with the next number.
+    const ticket = await this.withTicketNumber(companyId, (ticketNumber) =>
+      this.prisma.supportTicket.create({
+        data: {
+          company_id: companyId,
+          conversation_id: input.conversationId,
+          contact_id: input.contactId,
+          ticket_number: ticketNumber,
+          type: input.type,
+          status: 'open',
+          created_by: input.createdBy,
+          description: input.description ?? null,
+          linked_order_name: input.linkedOrderName?.trim() || null,
+        },
+      }),
+    );
+    const ticketNumber = ticket.ticket_number;
     await this.addEvent(companyId, ticket.id, {
       kind: 'created',
       actor: input.createdBy,
@@ -424,24 +428,28 @@ export class TicketsService {
       return this.get(companyId, existing.id);
     }
 
-    const ticketNumber = await this.nextTicketNumber(companyId);
-    const ticket = await this.prisma.supportTicket.create({
-      data: {
-        company_id: companyId,
-        conversation_id: convo.id,
-        contact_id: convo.contact_id,
-        ticket_number: ticketNumber,
-        type: dto.type,
-        status: 'open',
-        created_by: 'agent',
-        description: dto.description?.trim() || null,
-        linked_order_name: dto.linkedOrderName?.trim() || null,
-        // Auto-assign to the creating agent unless they picked someone else
-        // (they own it by default — no orphan/unassigned tickets from the chat).
-        assigned_user_id: dto.assignedUserId ?? userId,
-        priority: dto.priority === 'high' ? 'high' : null,
-      },
-    });
+    // Two tickets created at the same moment got the same DSP number (the
+    // unique key then 500'd one of them): retry with the next number.
+    const ticket = await this.withTicketNumber(companyId, (ticketNumber) =>
+      this.prisma.supportTicket.create({
+        data: {
+          company_id: companyId,
+          conversation_id: convo.id,
+          contact_id: convo.contact_id,
+          ticket_number: ticketNumber,
+          type: dto.type,
+          status: 'open',
+          created_by: 'agent',
+          description: dto.description?.trim() || null,
+          linked_order_name: dto.linkedOrderName?.trim() || null,
+          // Auto-assign to the creating agent unless they picked someone else
+          // (they own it by default — no orphan/unassigned tickets from the chat).
+          assigned_user_id: dto.assignedUserId ?? userId,
+          priority: dto.priority === 'high' ? 'high' : null,
+        },
+      }),
+    );
+    const ticketNumber = ticket.ticket_number;
     await this.addEvent(companyId, ticket.id, {
       kind: 'created',
       actor: 'agent',
@@ -450,6 +458,17 @@ export class TicketsService {
     });
     await this.sendTicketAck(companyId, convo.id, ticketNumber);
     return this.get(companyId, ticket.id);
+  }
+
+  private async withTicketNumber<T>(companyId: number, create: (ticketNumber: string) => Promise<T>): Promise<T> {
+    for (let attempt = 0; ; attempt++) {
+      const num = await this.nextTicketNumber(companyId);
+      try {
+        return await create(num);
+      } catch (e) {
+        if ((e as { code?: string })?.code !== 'P2002' || attempt >= 3) throw e;
+      }
+    }
   }
 
   /** Per-company DSP-#### number (starts at DSP-1001). */

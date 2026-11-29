@@ -31,14 +31,15 @@ import { canonContactPhone, phoneVariants } from '../../common/utils/contact-pho
 import { MetaSocialService } from './meta-social/meta-social.service';
 
 /** Exact (case-insensitive) consent keywords — WhatsApp marketing opt-out. */
-const OPT_OUT_WORDS = new Set(['STOP', 'UNSUBSCRIBE', 'STOP ALL', 'OPT OUT', 'OPTOUT']);
+const OPT_OUT_WORDS = new Set(['STOP', 'UNSUBSCRIBE', 'STOP ALL', 'OPT OUT', 'OPTOUT', 'STOP PROMOTIONS']);
 const OPT_IN_WORDS = new Set(['START', 'SUBSCRIBE', 'UNSTOP']);
 
+// WhatsApp's own inbound limits (a customer's 20 MB PDF used to be dropped).
 const MEDIA_LIMITS: Record<string, number> = {
   image: 5 * 1024 * 1024, // 5MB
-  audio: 10 * 1024 * 1024, // 10MB
+  audio: 16 * 1024 * 1024, // 16MB
   video: 16 * 1024 * 1024, // 16MB
-  document: 10 * 1024 * 1024, // 10MB
+  document: 100 * 1024 * 1024, // 100MB
   sticker: 5 * 1024 * 1024, // 5MB
 };
 
@@ -91,6 +92,8 @@ interface MetaInboundMessage {
   // Template quick-reply button tap (type 'button'); interactive reply for
   // interactive messages. Used by the Shopify confirm/cancel flow.
   button?: { text?: string; payload?: string };
+  /** WhatsApp notice, e.g. "customer changed their number". */
+  system?: { body?: string; type?: string; wa_id?: string; new_wa_id?: string };
   interactive?: {
     type?: string;
     button_reply?: { id?: string; title?: string };
@@ -471,6 +474,9 @@ export class MetaWebhookService implements OnModuleInit {
     // an unblock shows what was said) but it raises no unread count, sends no
     // live notification, and never runs bots / the AI auto-responder.
     const isBlocked = existing?.status === 'blocked';
+    // A WhatsApp notice ("user changed their number"), not something the
+    // customer wrote: shown in the thread, but no unread, no window, no bots.
+    const isSystem = msg.type === 'system';
 
     let contact;
     let isNewContact = false;
@@ -508,7 +514,12 @@ export class MetaWebhookService implements OnModuleInit {
     // Marketing consent (Contacts 360): an exact STOP / UNSUBSCRIBE reply opts
     // the contact out of broadcasts; START / SUBSCRIBE opts back in. 1:1 chat is
     // unaffected — the message is still stored and shown to agents.
-    const consentWord = (msg.text?.body ?? '').trim().toUpperCase().replace(/[.!]+$/, '');
+    // A typed STOP, or the "Stop promotions" quick-reply button WhatsApp adds
+    // to marketing templates.
+    const consentWord = (msg.text?.body ?? msg.button?.text ?? '')
+      .trim()
+      .toUpperCase()
+      .replace(/[.!]+$/, '');
     if (OPT_OUT_WORDS.has(consentWord) && !contact.opted_out_at) {
       contact = await this.prisma.contact.update({
         where: { id: contact.id },
@@ -586,7 +597,9 @@ export class MetaWebhookService implements OnModuleInit {
     let metaMediaUrl: string | null = null;
     let mediaExpiresAt: Date | null = null;
 
-    if (msg.text?.body) {
+    if (isSystem) {
+      textContent = `ℹ️ ${msg.system?.body?.trim() || 'WhatsApp notice'}`;
+    } else if (msg.text?.body) {
       textContent = msg.text.body;
     } else if (msg.image?.caption) {
       textContent = msg.image.caption;
@@ -781,14 +794,16 @@ export class MetaWebhookService implements OnModuleInit {
     // message must not shorten the window or replace the newer preview).
     const newer = !convo.last_message_at || msgAt.getTime() >= convo.last_message_at.getTime();
     const extendWindow =
-      !convo.window_expires_at || windowExpiresAt.getTime() > convo.window_expires_at.getTime();
+      !isSystem &&
+      (!convo.window_expires_at || windowExpiresAt.getTime() > convo.window_expires_at.getTime());
     convo = await this.prisma.conversation.update({
       where: { id: convo.id },
       data: {
         ...(extendWindow ? { window_expires_at: windowExpiresAt } : {}),
         // A customer reply reopens a resolved OR "waiting on customer" chat.
-        status: convo.status === 'resolved' || convo.status === 'pending' ? 'open' : convo.status,
-        unread_count: isBlocked ? undefined : { increment: 1 },
+        status:
+          !isSystem && (convo.status === 'resolved' || convo.status === 'pending') ? 'open' : convo.status,
+        unread_count: isBlocked || isSystem ? undefined : { increment: 1 },
         last_whatsapp_number_id: whatsappNumberId ?? undefined,
         ...(newer
           ? {
@@ -866,6 +881,10 @@ export class MetaWebhookService implements OnModuleInit {
     // Blocked contact: stored only — no live push, no outbound webhook, no
     // bots/AI. The row still appears in the thread on the next load.
     if (isBlocked) return;
+    if (isSystem) {
+      this.gateway.emitToCompany(companyId, 'conversation.updated', { conversationId: convo.id });
+      return;
+    }
 
     // Pool-model scoped: unassigned → all agents (shared pool); assigned →
     // only that agent + owners/admins. Prevents other agents receiving the

@@ -446,55 +446,6 @@ export class InboxGateway implements OnGatewayConnection, OnGatewayDisconnect {
     this.emitPresence(companyId, memo?.assigned ?? null, 'agent.left', { conversationId, userId });
   }
 
-  @UseGuards(WsJwtGuard)
-  @SubscribeMessage('mark.read')
-  async onMarkRead(
-    @ConnectedSocket() client: Socket,
-    @MessageBody() body: { conversationId: number },
-  ): Promise<void> {
-    const companyId: number = client.data.companyId;
-    const userId: number = client.data.userId;
-    const role: string = client.data.role;
-
-    // Verify the conversation belongs to the company AND the caller may see it
-    // (pool model: agents only for their own / unassigned chats).
-    const convo = await this.prisma.conversation.findFirst({
-      where: { id: body.conversationId, company_id: companyId },
-      select: { id: true, assigned_user_id: true },
-    });
-    if (!convo) return;
-    const privileged = isPrivilegedRole(role);
-    if (
-      !privileged &&
-      convo.assigned_user_id !== null &&
-      convo.assigned_user_id !== userId
-    ) {
-      return;
-    }
-
-    const now = new Date();
-    await this.prisma.message.updateMany({
-      where: {
-        conversation_id: body.conversationId,
-        company_id: companyId,
-        direction: 'inbound',
-        read_at: null,
-      },
-      data: { read_at: now, read_by_user_id: userId },
-    });
-
-    await this.prisma.conversation.update({
-      where: { id: body.conversationId },
-      data: { unread_count: 0 },
-    });
-
-    this.server.to(this.inboxRoom(companyId)).emit('message.read.bulk', {
-      conversationId: body.conversationId,
-      readBy: userId,
-      readAt: now.toISOString(),
-    });
-  }
-
   /**
    * Public helper for other services (worker, controllers, bot engine) to
    * broadcast events to all agents in a company room. Use for company-wide or

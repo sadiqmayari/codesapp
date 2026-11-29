@@ -198,7 +198,8 @@ export class InboxController {
       id,
       this.viewer(user),
     );
-    const cursorNum = cursor ? Number(cursor) : undefined;
+    const c = Number(cursor);
+    const cursorNum = Number.isInteger(c) && c > 0 ? c : undefined;
     const limitNum = limit ? Number(limit) : 50;
     return this.inboxService.listMessages(
       user.companyId,
