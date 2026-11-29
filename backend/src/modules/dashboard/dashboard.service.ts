@@ -12,6 +12,7 @@ import { resolveEffectiveLimits } from '../../common/utils/effective-limits';
 import { MODULE_REGISTRY } from '../../common/features/feature.constants';
 import { afterDiscountSql, keptOrderSql, salesSelectSql, salesFromRow } from '../../common/utils/sales';
 import { rtoSql } from '../../common/utils/shipment-outcome';
+import { currencySymbol } from '../../common/utils/money';
 import { buildBrief, median, tenantDay, tenantUtcOffset, type BriefSignals } from './dashboard-math';
 
 const n = (v: unknown): number => {
@@ -102,6 +103,13 @@ export class DashboardService {
           this.safe('convo', () => this.conversations(companyId, from, to, prevFrom, prevTo)),
           this.safe('unconfirmed', () => this.unconfirmedOlderThan(companyId, DAY)),
         ]);
+      const curRow = await this.safe('cur', () =>
+        this.prisma.shopifyOrder.findFirst({
+          where: { company_id: companyId, currency: { not: null } },
+          orderBy: { id: 'desc' },
+          select: { currency: true },
+        }),
+      );
 
       const signals: BriefSignals = {
         hotspot: hotspots?.cities[0] ?? null,
@@ -113,6 +121,7 @@ export class DashboardService {
         unread: needs?.unread ?? 0,
         deliveryRate: quality?.deliveryRate ?? null,
         deliveryRatePrev: quality?.deliveryRatePrev ?? null,
+        money: currencySymbol(curRow?.currency ?? null),
       };
 
       return {
@@ -134,7 +143,9 @@ export class DashboardService {
 
   private async needs(companyId: number, ticketsOn: boolean) {
     const [u] = await this.prisma.$queryRawUnsafe<{ c: bigint; oldest: Date | null }[]>(
-      `SELECT COUNT(*) c, MIN(last_message_at) oldest FROM conversations
+      // Oldest wait = only chats still inside the 24 h reply window (a week-old
+      // unread chat can't get a free-form reply, so it isn't "waiting" on us).
+      `SELECT COUNT(*) c, MIN(CASE WHEN window_expires_at > NOW() THEN last_message_at END) oldest FROM conversations
         WHERE company_id = ? AND deleted_at IS NULL AND unread_count > 0 AND status <> 'resolved'`,
       companyId,
     );

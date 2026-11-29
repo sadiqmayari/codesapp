@@ -731,7 +731,7 @@ export class AnalyticsService {
     const bucket =
       granularity === 'hour'
         ? `DATE_FORMAT(CONVERT_TZ(o.shopify_created_at, '+00:00', '${off}'), '%Y-%m-%d %H:00')`
-        : `DATE(CONVERT_TZ(o.shopify_created_at, '+00:00', '${off}'))`;
+        : `DATE_FORMAT(CONVERT_TZ(o.shopify_created_at, '+00:00', '${off}'), '%Y-%m-%d')`;
     const storeOrd = storeId ? 'AND o.shopify_store_id = ?' : '';
     const rows = await this.prisma.$queryRawUnsafe<
       Record<string, bigint | number | string | null>[]

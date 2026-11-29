@@ -172,8 +172,10 @@ export function Hero({
       series: trend.map((t) => t.net),
       compare: null,
       labels: trend.map((t) => {
-        const dt = new Date(`${t.bucket.slice(0, 10)}T12:00:00Z`);
-        return dt.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+        const ymd = /^\d{4}-\d{2}-\d{2}/.test(t.bucket) ? t.bucket.slice(0, 10) : null;
+        const dt = ymd ? new Date(`${ymd}T12:00:00Z`) : new Date(t.bucket);
+        if (Number.isNaN(dt.getTime())) return '';
+        return dt.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
       }),
       legendCompare: null as string | null,
     };

@@ -72,6 +72,8 @@ export interface BriefSignals {
   unread: number;
   deliveryRate: number | null;
   deliveryRatePrev: number | null;
+  /** Currency symbol for money in the brief ("Rs", "$"). */
+  money?: string;
 }
 
 export interface BriefItem {
@@ -97,6 +99,7 @@ const fmt = (v: number) => Math.round(v).toLocaleString('en-US');
  */
 export function buildBrief(s: BriefSignals): BriefItem[] {
   const out: BriefItem[] = [];
+  const m = (v: number) => (s.money ? `${s.money} ${fmt(v)}` : fmt(v));
 
   if (s.unreadOldestMin != null && s.unreadOldestMin >= 30 && s.unread > 0) {
     out.push({
@@ -139,7 +142,7 @@ export function buildBrief(s: BriefSignals): BriefItem[] {
     if (t.onTrack) {
       out.push({
         tone: 'good',
-        text: `On track for the monthly target: heading for ${fmt(t.projected)} of ${fmt(t.target)}.`,
+        text: `On track for the monthly target: heading for ${m(t.projected)} of ${m(t.target)}.`,
         why: 'Projected from net sales so far this month.',
         cta: 'See forecast',
         href: '/growth/forecast',
@@ -148,8 +151,8 @@ export function buildBrief(s: BriefSignals): BriefItem[] {
     } else {
       out.push({
         tone: 'warn',
-        text: `Behind the monthly target: heading for ${fmt(t.projected)} of ${fmt(t.target)}.`,
-        why: t.neededPerDay != null ? `Need ${fmt(t.neededPerDay)} net per day from here.` : 'Projected from net sales so far this month.',
+        text: `Behind the monthly target: heading for ${m(t.projected)} of ${m(t.target)}.`,
+        why: t.neededPerDay != null ? `Need ${m(t.neededPerDay)} net per day from here.` : 'Projected from net sales so far this month.',
         cta: 'Plan to catch up',
         href: '/growth/forecast',
         weight: 45,
