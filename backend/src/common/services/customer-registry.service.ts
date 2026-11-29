@@ -457,11 +457,12 @@ export class CustomerRegistryService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async runRebuild(onlyCompany: number | null, dryRun: boolean): Promise<void> {
-    const st = (await this.rebuildStatus()) ?? {
+    // Always start from zero — the stored state belongs to the PREVIOUS run
+    // (reusing it doubled the counters and kept its dryRun flag).
+    const st: RebuildState = {
       status: 'running', dryRun, companyId: onlyCompany, companiesTotal: 0, companiesDone: 0,
       people: 0, withOrders: 0, merged: 0, pruned: 0, rekeyed: 0, startedAt: new Date().toISOString(),
-    } as RebuildState;
-    st.status = 'running';
+    };
     try {
       let ids: number[];
       if (onlyCompany) ids = [onlyCompany];
