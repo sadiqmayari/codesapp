@@ -148,6 +148,7 @@ waba_id           String?
 phone_number_id   String?
 onboarding_status Json      tracks wizard step progress
 logo_url          String?   VARCHAR(500) — Shell-Polish-A branding logo web path
+tracking_ads_enabled Boolean? AdSense on public tracking pages; NULL = on (default), false = off (super-admin). Migration 20261210000000_tracking_ads
 feature_overrides Json?     super-admin authority map. Module grants (Nov-2026):
                             growth | growth_publish | attendance | payroll | commissions |
                             pack | calls | leaderboard | couriers | tickets = 'on'|'off'

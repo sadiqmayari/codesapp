@@ -5,6 +5,7 @@ import { useParams, useSearchParams } from 'next/navigation';
 import { Loader2, PackageX, ExternalLink, MapPin, Phone, Package, User } from 'lucide-react';
 import { api } from '@/lib/api';
 import { cn, mediaUrl, fmtDateTime } from '@/lib/utils';
+import { AdSenseScript, AdSenseUnit } from '@/components/ads/adsense-unit';
 
 // Standalone types — the public page must NOT import authed fetchers.
 interface TrackItem {
@@ -43,6 +44,8 @@ interface TrackData {
     address: string | null;
   };
   delivery: TrackDelivery | null;
+  /** AdSense units — null when ads are off for this tenant or not configured. */
+  ads?: { client: string; slots: { top: string | null; bottom: string | null } } | null;
 }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -132,6 +135,7 @@ export default function PublicTrackingPage() {
   }
 
   const { brand, order, delivery } = data;
+  const ads = data.ads ?? null;
   const logo = mediaUrl(brand.logo_url);
   const cod =
     order.total_outstanding != null && Number(order.total_outstanding) > 0
@@ -212,6 +216,8 @@ export default function PublicTrackingPage() {
         </div>
       </header>
 
+      {ads && <AdSenseScript client={ads.client} />}
+
       <main className="mx-auto max-w-xl space-y-4 px-4 pt-5">
         {/* Order summary */}
         <section className="rounded-2xl bg-white p-5 shadow-sm">
@@ -231,6 +237,8 @@ export default function PublicTrackingPage() {
             )}
           </div>
         </section>
+
+        {ads?.slots.top && <AdSenseUnit client={ads.client} slot={ads.slots.top} />}
 
         {/* Items */}
         <section className="rounded-2xl bg-white p-5 shadow-sm">
@@ -420,6 +428,8 @@ export default function PublicTrackingPage() {
             </a>
           )}
         </section>
+
+        {ads?.slots.bottom && <AdSenseUnit client={ads.client} slot={ads.slots.bottom} />}
 
         <p className="pt-2 text-center text-xs text-gray-400">
           Powered by CodesApp

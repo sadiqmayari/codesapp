@@ -1030,6 +1030,8 @@ export class SuperAdminService {
         grace_until: company.grace_until,
         usage_limit_action: company.usage_limit_action,
         effective_usage_limit_action: effectiveUsageLimitAction,
+        // AdSense on the tenant's public tracking pages (null = on by default).
+        tracking_ads_enabled: company.tracking_ads_enabled,
         // Phase 4: per-client limit overrides + the resolved effective caps
         // (override ?? subscription default). Frontend shows the override
         // value as editable; falls back to the plan default when null.
@@ -1432,6 +1434,26 @@ export class SuperAdminService {
     });
     this.feature.invalidate(id); // PlanGuard caches usage-action 5 min
     return updated;
+  }
+
+  /** AdSense on this tenant's public tracking pages. null = default (on), false = off. */
+  async setTrackingAds(id: number, enabled: boolean | null, actorId?: number) {
+    const company = await this.prisma.company.findUnique({ where: { id }, select: { id: true } });
+    if (!company) throw new NotFoundException('Company not found');
+    await this.prisma.company.update({ where: { id }, data: { tracking_ads_enabled: enabled } });
+    await this.prisma.auditLog
+      .create({
+        data: {
+          user_id: actorId ?? null,
+          company_id: null,
+          action: 'super_admin.tracking_ads',
+          entity: 'company',
+          entity_id: id,
+          metadata: { enabled },
+        },
+      })
+      .catch((err: Error) => this.logger.warn(`tracking_ads audit failed: ${err.message}`));
+    return { ok: true, tracking_ads_enabled: enabled };
   }
 
   /**

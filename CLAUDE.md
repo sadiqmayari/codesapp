@@ -850,6 +850,11 @@ Migration `20261110000000_attendance_payroll` (additive + nullable; real Prisma 
 - Reply detection is MANUAL in v1 (operator moves the lead to Replied — follow-ups stop). First contact mirrors the lead into Codentra's own workspace (`PUBLIC_LEADS_COMPANY_ID`) as a contact tagged `lead: sales-agent` + `sales: <stage>`; stage changes re-tag it.
 - API `/api/super-admin/sales/{overview,queue,whatsapp,leads,leads/:id,config,run}` + `messages/{approve,skip,:id,:id/whatsapp-sent}` + `leads/:id/redraft` (JWT → SuperAdminIp → Roles super_admin). Daily summary email to `SUPER_ADMIN_EMAIL` after 19:00 PKT. UI `/super-admin/sales` (nav "Sales autopilot"): tiles, Approve (approve all / edit / rewrite / skip), WhatsApp, Leads (manual add, stage, search), Settings.
 
+### Runtime conventions (AdSense on public tracking pages · Dec-2026)
+- **CodesApp's own Google AdSense** shows on every tenant's public tracking page (`/track/<slug>/<orderId>`): 2 responsive units (after the order summary, after Tracking), `components/ads/adsense-unit.tsx` (`AdSenseScript` once + `AdSenseUnit`, StrictMode-safe push). Config is **server env read at runtime** — `ADSENSE_CLIENT` (ca-pub-…), `ADSENSE_SLOT_TOP`, `ADSENSE_SLOT_BOTTOM` — returned as `ads {client, slots{top,bottom}} | null` by `PublicTrackingService.adsConfig` (never `NEXT_PUBLIC_*`; build is off-host). Unset/invalid env = no ads.
+- **Per-tenant switch** `companies.tracking_ads_enabled` (migration `20261210000000_tracking_ads`, auto-applies): NULL = on (default), false = off. Super-admin only: `PATCH /api/super-admin/clients/:id/tracking-ads {enabled: true|false|null}` (audited `super_admin.tracking_ads`) + "Ads on tracking pages" card on the client page. Not a module grant (default ON, unlike modules).
+- **`/ads.txt`** = Next route `app/ads.txt/route.ts` from `ADSENSE_CLIENT` (404 when unset). AdSense checks ads.txt on the ROOT domain — if the AdSense site is `codentra.pk`, the same line must be on codentra.pk too. **`robots.ts` allows `Mediapartners-Google` on `/track`** (every other bot stays disallowed + pages are `noindex`) — removing it blanks the ads. Never put customer data into ad params/URLs.
+
 ### Frontend conventions (FE-1)
 - All API calls go through `apiFetch<T>()` / `apiFetchEnvelope<T>()` in `lib/api.ts` — unwraps the `{success,data,message,meta}` envelope, throws `ApiError` with `status` + `userMessage`. Never call axios directly in components.
 - Error → UX mapping: 401 handled by the axios interceptor (refresh→retry→/login); 412 → redirect to `/onboarding`; 403 → toast `message`; 5xx → toast generic + `console.error`.
@@ -928,6 +933,10 @@ TIKTOK_APP_ID=               # TikTok for Business developer app (business-api.t
 TIKTOK_APP_SECRET=           # its secret — both set = TikTok available (Connect with TikTok)
 SNAP_CLIENT_ID=              # Snapchat Marketing API OAuth app
 SNAP_CLIENT_SECRET=
+# Google AdSense on public tracking pages. Unset = no ads.
+ADSENSE_CLIENT=              # ca-pub-XXXXXXXXXXXXXXXX
+ADSENSE_SLOT_TOP=            # display ad unit id (digits) — after the order summary
+ADSENSE_SLOT_BOTTOM=         # display ad unit id — after the tracking timeline
 # Sales autopilot (super-admin). Unset BRAVE key = no automatic store search (manual add still works).
 BRAVE_SEARCH_API_KEY=        # api.search.brave.com (free tier ~2k queries/mo)
 SALES_FROM_EMAIL=            # default sadiq@codentra.pk — domain must be verified with Resend/SMTP

@@ -68,6 +68,7 @@ interface ClientDetail {
     grace_until: string | null;
     usage_limit_action: UsageLimitAction | null;
     effective_usage_limit_action: UsageLimitAction;
+    tracking_ads_enabled?: boolean | null;
     // Phase 4 — per-client limit overrides + the resolved effective caps
     contact_limit_override: number | null;
     template_limit_override: number | null;
@@ -336,6 +337,24 @@ export default function SuperAdminClientProfilePage() {
       );
     } finally {
       setPolicyBusy(false);
+    }
+  };
+
+  const [adsBusy, setAdsBusy] = useState(false);
+  const setTrackingAds = async (enabled: boolean) => {
+    setAdsBusy(true);
+    try {
+      await apiFetch(`/super-admin/clients/${id}/tracking-ads`, {
+        method: 'PATCH',
+        body: { enabled: enabled ? null : false },
+        noOnboardingRedirect: true,
+      });
+      toast.success(enabled ? 'Ads on tracking pages: on' : 'Ads on tracking pages: off');
+      load();
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.userMessage : 'Failed to save');
+    } finally {
+      setAdsBusy(false);
     }
   };
 
@@ -1101,6 +1120,25 @@ export default function SuperAdminClientProfilePage() {
       {c.signup_meta && <SignupCard meta={c.signup_meta} />}
 
       <ModulesCard companyId={Number(id)} />
+
+      {/* Google AdSense on this client's public order-tracking pages (default on). */}
+      <Card title="Ads on tracking pages">
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-xs text-gray-500">
+            CodesApp&apos;s Google ads on this client&apos;s public order-tracking pages.
+            On by default — switch off for a client who doesn&apos;t want ads on their branded page.
+          </p>
+          <label className="flex shrink-0 items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={c.tracking_ads_enabled !== false}
+              disabled={adsBusy}
+              onChange={(e) => setTrackingAds(e.target.checked)}
+            />
+            {c.tracking_ads_enabled !== false ? 'On' : 'Off'}
+          </label>
+        </div>
+      </Card>
 
       {/* AI capabilities — kill-switch (the rest is tenant-controlled) */}
       <Card title="AI capabilities">

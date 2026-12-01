@@ -319,6 +319,8 @@ model Company {
   default_country_code              String?           @db.VarChar(8)
   // Shell-Polish-A: company branding logo. Web path /storage/branding/{id}/logo.{ext}
   logo_url                          String?           @db.VarChar(500)
+  // Ads (Google AdSense) on this tenant's public tracking pages. NULL = on (default), false = off. Super-admin only.
+  tracking_ads_enabled              Boolean?
   // Billing-Lifecycle: 30-day billing cycle anchor. Set once on FIRST
   // super-admin activation; never overwritten on reactivation so the
   // cycle never drifts. NULL → not yet activated (no invoicing).

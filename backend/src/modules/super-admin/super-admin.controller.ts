@@ -272,6 +272,19 @@ export class SuperAdminController {
     return this.superAdminService.getModules(id);
   }
 
+  // AdSense on the tenant's public tracking pages. {enabled: true|false|null}; null = default (on).
+  @Patch('clients/:id/tracking-ads')
+  @UseGuards(AuthGuard('jwt'), SuperAdminIpGuard, RolesGuard)
+  @Roles('super_admin')
+  setTrackingAds(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: { enabled?: boolean | null },
+    @CurrentUser() actor: { userId: number },
+  ) {
+    const enabled = typeof body?.enabled === 'boolean' ? body.enabled : null;
+    return this.superAdminService.setTrackingAds(id, enabled, actor?.userId);
+  }
+
   @Patch('clients/:id/module-access')
   @UseGuards(AuthGuard('jwt'), SuperAdminIpGuard, RolesGuard)
   @Roles('super_admin')

@@ -1,4 +1,5 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import * as crypto from 'crypto';
 import { CourierType } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -37,6 +38,7 @@ export class PublicTrackingService {
     private readonly shipments: ShipmentService,
     private readonly shopify: ShopifyService,
     private readonly workspace: WorkspaceService,
+    private readonly config: ConfigService,
   ) {}
 
   /**
@@ -62,7 +64,7 @@ export class PublicTrackingService {
     if (!cleanSlug) throw new NotFoundException('Not found');
     const company = await this.prisma.company.findUnique({
       where: { public_slug: cleanSlug },
-      select: { id: true, company_name: true, logo_url: true },
+      select: { id: true, company_name: true, logo_url: true, tracking_ads_enabled: true },
     });
     if (!company) throw new NotFoundException('Not found');
 
@@ -132,7 +134,28 @@ export class PublicTrackingService {
         address: address || null,
       },
       delivery,
+      ads: this.adsConfig(company.tracking_ads_enabled),
     });
+  }
+
+  /**
+   * Google AdSense units for the tracking page. Server env (read at runtime —
+   * the build is off-host): ADSENSE_CLIENT (ca-pub-…), ADSENSE_SLOT_TOP,
+   * ADSENSE_SLOT_BOTTOM. null = no ads (env unset, or the tenant switched off
+   * by super-admin). A missing slot just drops that one unit.
+   */
+  private adsConfig(enabled: boolean | null) {
+    if (enabled === false) return null;
+    const client = (this.config.get<string>('ADSENSE_CLIENT') ?? '').trim();
+    if (!/^ca-pub-\d{10,20}$/.test(client)) return null;
+    const slot = (k: string) => {
+      const v = (this.config.get<string>(k) ?? '').trim();
+      return /^\d{5,20}$/.test(v) ? v : null;
+    };
+    const top = slot('ADSENSE_SLOT_TOP');
+    const bottom = slot('ADSENSE_SLOT_BOTTOM');
+    if (!top && !bottom) return null;
+    return { client, slots: { top, bottom } };
   }
 
   private tokenMatches(stored: string, provided: string | undefined): boolean {
