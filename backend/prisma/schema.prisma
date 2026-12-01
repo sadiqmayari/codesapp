@@ -421,6 +421,8 @@ model Company {
   signup_meta                       Json?
   // Dashboard v3: owner/admin team default layout {hidden: string[]}. NULL = all widgets.
   dashboard_default                 Json?
+  // Profit & loss settings {adTax:{enabled, rates:{meta,google,tiktok,snap}}}. Read ONLY via resolvePnlSettings().
+  pnl_settings                      Json?
   // Tenant toggle for proactive Shopify->WhatsApp notifications. Effective also
   // requires the plan's proactive_notifications (and no super-admin force-off).
   // Default false (opt-in).
@@ -544,7 +546,7 @@ model User {
   totp_secret                  String?
   // Set when the owner confirms their email (AuthService.verifyEmail). The
   // super-admin can only activate a workspace whose owner is verified.
-  email_verified_at            DateTime? @db.DateTime(3)
+  email_verified_at            DateTime?  @db.DateTime(3)
   last_seen_at                 DateTime?
   // Attendance: per-user schedule overrides ("HH:MM", null = use company default)
   // + per-user grace minutes override + per-user office-network enforcement toggle.
@@ -2070,6 +2072,9 @@ model Message {
   context_message Message?     @relation("MessageContext", fields: [context_message_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
   replied_by      Message[]    @relation("MessageContext")
 
+  // Send idempotency: one row per optimistic client id (double-click / retry /
+  // notification inline reply resend returns the existing row). NULLs repeat.
+  @@unique([company_id, client_id])
   @@index([conversation_id, timestamp(sort: Desc)])
   @@index([media_expires_at, media_expired])
   @@index([conversation_id, direction, status])
@@ -2081,9 +2086,6 @@ model Message {
   // which is why picking a wider period was slow.
   @@index([company_id, created_at])
   @@index([whatsapp_number_id])
-  // Send idempotency: one row per optimistic client id (double-click / retry /
-  // notification inline reply resend returns the existing row). NULLs repeat.
-  @@unique([company_id, client_id])
   // Thread paging orders by (timestamp, id).
   @@index([conversation_id, timestamp, id])
   // Worker sweep of outbound rows stuck in `sending`.
@@ -3499,7 +3501,7 @@ model SocialComment {
   company_id         Int
   platform           String    @db.VarChar(16)
   source             String    @default("ad") @db.VarChar(16) // ad | organic
-  account_id         Int?      // ad_accounts.id
+  account_id         Int? // ad_accounts.id
   external_id        String    @db.VarChar(64) // platform comment id
   parent_external_id String?   @db.VarChar(64)
   ad_id              String?   @db.VarChar(64)
@@ -3555,12 +3557,12 @@ model SocialPost {
   company_id         Int
   content_item_id    Int?
   caption            String    @db.Text
-  media              Json      // [{webPath, type:'image'|'video', mime}]
-  targets            Json      // [{metaPageId, platform:'facebook'|'instagram'}]
+  media              Json // [{webPath, type:'image'|'video', mime}]
+  targets            Json // [{metaPageId, platform:'facebook'|'instagram'}]
   status             String    @default("draft") @db.VarChar(16) // draft|scheduled|publishing|published|partial|failed|cancelled
   scheduled_at       DateTime?
   published_at       DateTime?
-  results            Json?     // [{metaPageId, platform, externalId, permalink, error}]
+  results            Json? // [{metaPageId, platform, externalId, permalink, error}]
   last_error         String?   @db.VarChar(500)
   created_by_user_id Int?
   created_at         DateTime  @default(now())
@@ -3601,7 +3603,7 @@ model YoutubeChannel {
 model YoutubeChannelDaily {
   id            Int      @id @default(autoincrement())
   company_id    Int
-  channel_id    Int      // youtube_channels.id
+  channel_id    Int // youtube_channels.id
   date          DateTime @db.Date
   views         Int      @default(0)
   watch_minutes Int      @default(0)
@@ -3621,7 +3623,7 @@ model YoutubeChannelDaily {
 model YoutubeVideo {
   id           Int       @id @default(autoincrement())
   company_id   Int
-  channel_id   Int       // youtube_channels.id
+  channel_id   Int // youtube_channels.id
   video_id     String    @db.VarChar(16)
   title        String?   @db.VarChar(255)
   thumb_url    String?   @db.Text
@@ -3644,31 +3646,31 @@ model YoutubeVideo {
 // company_id. One row per prospect store (unique host). Rules live in
 // modules/sales-agent/sales-math.ts.
 model SalesLead {
-  id              Int       @id @default(autoincrement())
-  host            String    @unique @db.VarChar(191)
-  url             String    @db.VarChar(500)
-  name            String?   @db.VarChar(191)
-  platform        String?   @db.VarChar(16)
-  product_count   Int?
-  emails          Json      @default("[]")
-  whatsapp        Json      @default("[]")
-  instagram       String?   @db.VarChar(64)
-  couriers        Json      @default("[]")
-  cod             Boolean   @default(false)
-  score           Int       @default(0)
-  reasons         Json      @default("[]")
-  stage           String    @default("new") @db.VarChar(16)
-  source_query    String?   @db.VarChar(191)
-  error           String?   @db.VarChar(255)
-  notes           String?   @db.Text
-  contact_id      Int?
-  first_sent_at   DateTime?
-  last_sent_at    DateTime?
-  followup_step   Int       @default(0)
-  checked_at      DateTime?
-  created_at      DateTime  @default(now())
-  updated_at      DateTime  @updatedAt
-  messages        SalesMessage[]
+  id            Int            @id @default(autoincrement())
+  host          String         @unique @db.VarChar(191)
+  url           String         @db.VarChar(500)
+  name          String?        @db.VarChar(191)
+  platform      String?        @db.VarChar(16)
+  product_count Int?
+  emails        Json           @default("[]")
+  whatsapp      Json           @default("[]")
+  instagram     String?        @db.VarChar(64)
+  couriers      Json           @default("[]")
+  cod           Boolean        @default(false)
+  score         Int            @default(0)
+  reasons       Json           @default("[]")
+  stage         String         @default("new") @db.VarChar(16)
+  source_query  String?        @db.VarChar(191)
+  error         String?        @db.VarChar(255)
+  notes         String?        @db.Text
+  contact_id    Int?
+  first_sent_at DateTime?
+  last_sent_at  DateTime?
+  followup_step Int            @default(0)
+  checked_at    DateTime?
+  created_at    DateTime       @default(now())
+  updated_at    DateTime       @updatedAt
+  messages      SalesMessage[]
 
   @@index([stage, score])
   @@index([created_at])
@@ -3716,4 +3718,67 @@ model SalesConfig {
   updated_at DateTime @updatedAt
 
   @@map("sales_config")
+}
+
+// ── Profit & loss: expenses CodesApp can't see (rent, packaging, software…) ──
+model ExpenseCategory {
+  id          Int       @id @default(autoincrement())
+  company_id  Int
+  name        String    @db.VarChar(80)
+  // marketing | fulfillment | payroll | operating | other
+  group       String    @default("operating") @db.VarChar(16)
+  is_system   Boolean   @default(false)
+  archived_at DateTime?
+  created_at  DateTime  @default(now())
+
+  @@unique([company_id, name])
+  @@map("expense_categories")
+}
+
+model Expense {
+  id                 Int       @id @default(autoincrement())
+  company_id         Int
+  category_id        Int
+  // 0 = all stores
+  store_id           Int       @default(0)
+  amount             Decimal   @db.Decimal(14, 2)
+  currency           String?   @db.VarChar(8)
+  incurred_on        DateTime  @db.Date
+  paid_on            DateTime? @db.Date
+  vendor             String?   @db.VarChar(120)
+  note               String?   @db.VarChar(500)
+  receipt_url        String?   @db.VarChar(500)
+  recurring_id       Int?
+  created_by_user_id Int?
+  deleted_at         DateTime?
+  created_at         DateTime  @default(now())
+  updated_at         DateTime  @updatedAt
+
+  @@unique([recurring_id, incurred_on])
+  @@index([company_id, incurred_on])
+  @@index([company_id, paid_on])
+  @@map("expenses")
+}
+
+model RecurringExpense {
+  id                   Int       @id @default(autoincrement())
+  company_id           Int
+  category_id          Int
+  store_id             Int       @default(0)
+  amount               Decimal   @db.Decimal(14, 2)
+  vendor               String?   @db.VarChar(120)
+  note                 String?   @db.VarChar(500)
+  day_of_month         Int       @default(1)
+  starts_on            DateTime  @db.Date
+  ends_on              DateTime? @db.Date
+  // Already paid when generated (e.g. auto-debit rent) → paid_on = incurred_on.
+  auto_paid            Boolean   @default(false)
+  last_generated_month String?   @db.VarChar(7)
+  active               Boolean   @default(true)
+  created_by_user_id   Int?
+  created_at           DateTime  @default(now())
+  updated_at           DateTime  @updatedAt
+
+  @@index([company_id, active])
+  @@map("recurring_expenses")
 }

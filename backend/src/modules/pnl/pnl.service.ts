@@ -1,0 +1,557 @@
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { PrismaService } from '../../prisma/prisma.service';
+import { CacheService } from '../../common/services/cache.service';
+import { AttendanceService } from '../attendance/attendance.service';
+import { orderCogs } from '../../common/utils/order-cogs';
+import {
+  dayBounds,
+  monthDays,
+  returnedGids,
+  returnsReceived,
+  shippedGids,
+  shippedSales,
+  tzOffsetOf,
+} from '../../common/utils/sales-by-ship';
+import { afterDiscountSql } from '../../common/utils/sales';
+import { COURIER_DISPLAY_NAME } from '../couriers/couriers.constants';
+import {
+  adTax,
+  buildPnl,
+  change,
+  PnlInputs,
+  PnlSettings,
+  prevMonth,
+  resolvePnlSettings,
+} from './pnl-math';
+
+const n = (v: unknown) => Number(v ?? 0) || 0;
+const r2 = (x: number) => Math.round(x * 100) / 100;
+const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+export interface PnlQuery {
+  month?: string;
+  from?: string;
+  to?: string;
+  storeId?: number | null;
+  compare?: 'prev' | 'none';
+}
+
+interface Period {
+  label: string;
+  /** Tenant-local days, inclusive. */
+  fromDay: string;
+  toDay: string;
+  from: Date;
+  to: Date;
+  /** Set when the period is exactly one calendar month (payroll + recurring are monthly). */
+  month: string | null;
+}
+
+/**
+ * Profit & loss read model. Gathers each line's number from where CodesApp
+ * already keeps it; ALL arithmetic is in pnl-math.ts. Owner/admin only (the
+ * controller), cached 5 min per tenant (bumped on any expense/settings write).
+ */
+@Injectable()
+export class PnlService {
+  private readonly logger = new Logger(PnlService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly cache: CacheService,
+    private readonly attendance: AttendanceService,
+  ) {}
+
+  // ── cache ────────────────────────────────────────────────────────────────
+  private ver(companyId: number): number {
+    return this.cache.get<number>(`pnl:${companyId}:v`) ?? 0;
+  }
+  bump(companyId: number): void {
+    this.cache.set(`pnl:${companyId}:v`, this.ver(companyId) + 1, 86_400);
+  }
+  private async cached<T>(companyId: number, key: string, ttl: number, fn: () => Promise<T>): Promise<T> {
+    const k = `pnl:${companyId}:${this.ver(companyId)}:${key}`;
+    const hit = this.cache.get<T>(k);
+    if (hit !== undefined) return hit;
+    const v = await fn();
+    this.cache.set(k, v, ttl);
+    return v;
+  }
+
+  // ── tenant basics ────────────────────────────────────────────────────────
+  async tenant(companyId: number): Promise<{ tz: string | null; off: number; currency: string; settings: PnlSettings }> {
+    const [c, cur] = await Promise.all([
+      this.prisma.company.findUnique({ where: { id: companyId }, select: { timezone: true, pnl_settings: true } }),
+      this.prisma.$queryRawUnsafe<Array<{ c: string | null }>>(
+        `SELECT currency c FROM shopify_orders WHERE company_id = ? AND currency IS NOT NULL
+          GROUP BY currency ORDER BY COUNT(*) DESC LIMIT 1`,
+        companyId,
+      ),
+    ]);
+    return {
+      tz: c?.timezone ?? null,
+      off: tzOffsetOf(c?.timezone).min,
+      currency: cur[0]?.c ?? 'PKR',
+      settings: resolvePnlSettings(c?.pnl_settings),
+    };
+  }
+
+  /** Current month on the tenant clock. */
+  currentMonth(offMin: number): string {
+    return new Date(Date.now() + offMin * 60000).toISOString().slice(0, 7);
+  }
+
+  private period(q: PnlQuery, offMin: number): Period {
+    if (q.from && q.to && DAY_RE.test(q.from) && DAY_RE.test(q.to)) {
+      const [a, b] = q.from <= q.to ? [q.from, q.to] : [q.to, q.from];
+      const md = monthDays(a.slice(0, 7));
+      const month = md.from === a && md.to === b ? a.slice(0, 7) : null;
+      return { label: `${a} – ${b}`, fromDay: a, toDay: b, ...dayBounds(a, b, offMin), month };
+    }
+    const m = q.month && MONTH_RE.test(q.month) ? q.month : this.currentMonth(offMin);
+    if (q.month && !MONTH_RE.test(q.month)) throw new BadRequestException('month must be YYYY-MM');
+    const d = monthDays(m);
+    return { label: m, fromDay: d.from, toDay: d.to, ...dayBounds(d.from, d.to, offMin), month: m };
+  }
+
+  private previousPeriod(p: Period, offMin: number): Period {
+    if (p.month) {
+      const m = prevMonth(p.month);
+      const d = monthDays(m);
+      return { label: m, fromDay: d.from, toDay: d.to, ...dayBounds(d.from, d.to, offMin), month: m };
+    }
+    const days = Math.round((p.to.getTime() - p.from.getTime()) / 86_400_000);
+    const toDay = new Date(Date.parse(`${p.fromDay}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+    const fromDay = new Date(Date.parse(`${toDay}T00:00:00Z`) - (days - 1) * 86_400_000).toISOString().slice(0, 10);
+    return { label: `${fromDay} – ${toDay}`, fromDay, toDay, ...dayBounds(fromDay, toDay, offMin), month: null };
+  }
+
+  // ── line sources ─────────────────────────────────────────────────────────
+  private async cogsOf(companyId: number, gids: string[]): Promise<{ cogs: number; units: number; noCost: number }> {
+    const m = await orderCogs(this.prisma, companyId, [...new Set(gids)]);
+    let cogs = 0, units = 0, noCost = 0;
+    for (const v of m.values()) { cogs += v.cogs; units += v.units; noCost += v.noCost; }
+    return { cogs: r2(cogs), units, noCost };
+  }
+
+  private accountScope(store?: number | null): string {
+    return store ? ' AND account_id IN (SELECT id FROM ad_accounts WHERE company_id = ? AND store_id = ?)' : '';
+  }
+
+  private async adSpend(companyId: number, p: Period, store?: number | null): Promise<Record<string, number>> {
+    const rows = await this.prisma.$queryRawUnsafe<Array<{ p: string; s: unknown }>>(
+      `SELECT platform p, SUM(spend_base) s FROM ad_insights_daily
+        WHERE company_id = ? AND date BETWEEN ? AND ?${this.accountScope(store)}
+        GROUP BY platform`,
+      companyId, p.fromDay, p.toDay, ...(store ? [companyId, store] : []),
+    );
+    const out: Record<string, number> = {};
+    for (const r of rows) if (n(r.s) > 0) out[r.p] = r2(n(r.s));
+    return out;
+  }
+
+  /** Courier statements RECEIVED in the period (= Courier payments' total), per courier. */
+  private async courierStatements(companyId: number, p: Period, store?: number | null) {
+    const rows = await this.prisma.$queryRawUnsafe<Array<{ c: string; k: unknown; cod: unknown; ded: unknown; net: unknown }>>(
+      `SELECT courier_type c, COUNT(*) k, SUM(COALESCE(cod_collected,0)) cod, SUM(COALESCE(deductions,0)) ded,
+              SUM(COALESCE(net_payable,0)) net
+         FROM courier_invoices
+        WHERE company_id = ? AND is_rollup = 0 AND created_at >= ? AND created_at < ?${store ? ' AND shopify_store_id = ?' : ''}
+        GROUP BY courier_type ORDER BY ded DESC`,
+      companyId, p.from, p.to, ...(store ? [store] : []),
+    );
+    return rows.map((r) => ({
+      courier: r.c,
+      name: COURIER_DISPLAY_NAME[r.c as keyof typeof COURIER_DISPLAY_NAME] ?? r.c,
+      statements: n(r.k),
+      cod: r2(n(r.cod)),
+      charges: r2(n(r.ded)),
+      paid: r2(n(r.net)),
+    }));
+  }
+
+  private async payfast(companyId: number, p: Period) {
+    const rows = await this.prisma.$queryRawUnsafe<Array<{ k: unknown; g: unknown; f: unknown; w: unknown; r: unknown }>>(
+      `SELECT COUNT(*) k, SUM(gross) g, SUM(fees) f, SUM(wht_st) w, SUM(received) r FROM payment_settlements
+        WHERE company_id = ? AND period_end >= ? AND period_end < ?`,
+      companyId, p.from, p.to,
+    );
+    const r = rows[0];
+    return { payouts: n(r?.k), gross: r2(n(r?.g)), fees: r2(n(r?.f)), tax: r2(n(r?.w)), received: r2(n(r?.r)) };
+  }
+
+  /** Payroll for a calendar month: approved run snapshot, else the live draft. */
+  private async payroll(companyId: number, month: string | null): Promise<{ amount: number; approved: boolean; paidAt: Date | null; people: number }> {
+    if (!month) return { amount: 0, approved: false, paidAt: null, people: 0 };
+    try {
+      const p = await this.attendance.payroll(companyId, month);
+      return {
+        amount: r2(n(p.totals.net)),
+        approved: !!p.run && p.run.status !== 'draft',
+        paidAt: p.run?.paidAt ? new Date(p.run.paidAt) : null,
+        people: p.totals.people,
+      };
+    } catch (e) {
+      this.logger.warn(`pnl payroll ${companyId} ${month}: ${e instanceof Error ? e.message : e}`);
+      return { amount: 0, approved: false, paidAt: null, people: 0 };
+    }
+  }
+
+  private async expensesBy(companyId: number, p: Period, field: 'incurred_on' | 'paid_on') {
+    const rows = await this.prisma.$queryRawUnsafe<Array<{ name: string; s: unknown; k: unknown }>>(
+      `SELECT c.name, SUM(e.amount) s, COUNT(*) k FROM expenses e JOIN expense_categories c ON c.id = e.category_id
+        WHERE e.company_id = ? AND e.deleted_at IS NULL AND e.${field} BETWEEN ? AND ?
+        GROUP BY c.name ORDER BY s DESC`,
+      companyId, p.fromDay, p.toDay,
+    );
+    const out: Record<string, number> = {};
+    let count = 0;
+    for (const r of rows) { out[r.name] = r2(n(r.s)); count += n(r.k); }
+    return { byCategory: out, count };
+  }
+
+  /** Orders placed in the period that are not sales on the ship basis (info note). */
+  private async notShipped(companyId: number, p: Period, store?: number | null) {
+    const rows = await this.prisma.$queryRawUnsafe<Array<{ c: number; k: unknown; v: unknown }>>(
+      `SELECT (o.cancelled_at IS NOT NULL) c, COUNT(*) k, SUM(${afterDiscountSql('o')}) v
+         FROM shopify_orders o
+        WHERE o.company_id = ? AND o.created_at >= ? AND o.created_at < ?${store ? ' AND o.shopify_store_id = ?' : ''}
+          AND NOT EXISTS (SELECT 1 FROM shipments s WHERE s.company_id = o.company_id
+                            AND s.shopify_order_gid = o.shopify_order_gid AND s.booked_at IS NOT NULL)
+        GROUP BY c`,
+      companyId, p.from, p.to, ...(store ? [store] : []),
+    );
+    const pick = (c: number) => rows.find((r) => Number(r.c) === c);
+    return {
+      unfulfilled: { orders: n(pick(0)?.k), value: r2(n(pick(0)?.v)) },
+      cancelledBeforeShipping: { orders: n(pick(1)?.k), value: r2(n(pick(1)?.v)) },
+    };
+  }
+
+  // ── the statement ────────────────────────────────────────────────────────
+  private async profitInputs(companyId: number, p: Period, store: number | null) {
+    const [ship, ret, shipG, retG, ads, statements, fees, payroll, exp] = await Promise.all([
+      shippedSales(this.prisma, companyId, p.from, p.to, store),
+      returnsReceived(this.prisma, companyId, p.from, p.to, store),
+      shippedGids(this.prisma, companyId, p.from, p.to, store),
+      returnedGids(this.prisma, companyId, p.from, p.to, store),
+      this.adSpend(companyId, p, store),
+      this.courierStatements(companyId, p, store),
+      this.payfast(companyId, p),
+      this.payroll(companyId, p.month),
+      this.expensesBy(companyId, p, 'incurred_on'),
+    ]);
+    const [cs, cr] = await Promise.all([this.cogsOf(companyId, shipG), this.cogsOf(companyId, retG)]);
+    const inputs: PnlInputs = {
+      shippedNet: r2(ship.net),
+      discounts: r2(ship.discounts),
+      shippedOrders: ship.orders,
+      returnsReceived: r2(ret.value),
+      returnsParcels: ret.parcels,
+      cogsShipped: cs.cogs,
+      cogsReturned: cr.cogs,
+      unitsNoCost: cs.noCost,
+      adSpend: ads,
+      delivery: r2(statements.reduce((a, s) => a + s.charges, 0)),
+      deliveryStatements: statements.reduce((a, s) => a + s.statements, 0),
+      paymentFees: r2(fees.fees + fees.tax),
+      payroll: payroll.amount,
+      payrollApproved: payroll.approved,
+      expenses: exp.byCategory,
+    };
+    return { inputs, extras: { units: cs.units, statements, payfast: fees, payrollPeople: payroll.people, expenseCount: exp.count } };
+  }
+
+  async report(companyId: number, q: PnlQuery) {
+    const t = await this.tenant(companyId);
+    const p = this.period(q, t.off);
+    const store = q.storeId ?? null;
+    const current = p.month === this.currentMonth(t.off);
+    return this.cached(companyId, `report:${p.fromDay}:${p.toDay}:${store ?? 0}:${q.compare ?? 'prev'}`, current ? 300 : 3600, async () => {
+      const cur = await this.profitInputs(companyId, p, store);
+      const stmt = buildPnl(cur.inputs, t.settings);
+      let previous: { label: string; statement: ReturnType<typeof buildPnl> } | null = null;
+      if (q.compare !== 'none') {
+        const pp = this.previousPeriod(p, t.off);
+        const prev = await this.profitInputs(companyId, pp, store);
+        previous = { label: pp.label, statement: buildPnl(prev.inputs, t.settings) };
+      }
+      const prevBy = new Map(previous?.statement.lines.map((l) => [l.key, l.amount]) ?? []);
+      const [notShipped, costs] = await Promise.all([this.notShipped(companyId, p, store), this.costsToCheck(companyId)]);
+      return {
+        period: { label: p.label, from: p.fromDay, to: p.toDay, month: p.month, current },
+        currency: t.currency,
+        settings: t.settings,
+        statement: {
+          ...stmt,
+          lines: stmt.lines.map((l) => ({
+            ...l,
+            previous: previous ? prevBy.get(l.key) ?? 0 : null,
+            change: previous ? change(prevBy.get(l.key) ?? 0, l.amount) : null,
+          })),
+        },
+        previous: previous ? { label: previous.label, netProfit: previous.statement.netProfit, netSales: previous.statement.netSales } : null,
+        counts: {
+          shippedOrders: cur.inputs.shippedOrders,
+          returnsParcels: cur.inputs.returnsParcels,
+          units: cur.extras.units,
+          deliveryStatements: cur.inputs.deliveryStatements,
+          payfastPayouts: cur.extras.payfast.payouts,
+          payrollPeople: cur.extras.payrollPeople,
+          expenses: cur.extras.expenseCount,
+        },
+        coverage: {
+          unitsNoCost: cur.inputs.unitsNoCost,
+          payrollApproved: cur.inputs.payrollApproved,
+          payrollMonthly: !!p.month,
+          noExpenses: cur.extras.expenseCount === 0,
+          notShipped,
+          costsToCheck: { high: costs.high, missing: costs.missing },
+        },
+      };
+    });
+  }
+
+  /** Cash view: money that reached the bank and money that left it. */
+  async cash(companyId: number, q: PnlQuery) {
+    const t = await this.tenant(companyId);
+    const p = this.period(q, t.off);
+    const store = q.storeId ?? null;
+    return this.cached(companyId, `cash:${p.fromDay}:${p.toDay}:${store ?? 0}`, 300, async () => {
+      const [statements, pf, ads, exp] = await Promise.all([
+        this.courierStatements(companyId, p, store),
+        this.payfast(companyId, p),
+        this.adSpend(companyId, p, store),
+        this.expensesBy(companyId, p, 'paid_on'),
+      ]);
+      // Payroll counts in the cash view when its run was marked paid inside the period.
+      const runs = await this.prisma.payrollRun.findMany({
+        where: { company_id: companyId, paid_at: { gte: p.from, lt: p.to } },
+        select: { month: true },
+      });
+      let payroll = 0;
+      for (const r of runs) payroll += (await this.payroll(companyId, r.month)).amount;
+      const courierIn = r2(statements.reduce((a, s) => a + s.paid, 0));
+      const adTotal = r2(Object.values(ads).reduce((a, b) => a + b, 0));
+      const taxBy = adTax(ads, t.settings);
+      const taxTotal = r2(Object.values(taxBy).reduce((a, b) => a + b, 0));
+      const expTotal = r2(Object.values(exp.byCategory).reduce((a, b) => a + b, 0));
+      const moneyIn = r2(courierIn + pf.received);
+      const moneyOut = r2(adTotal + taxTotal + payroll + expTotal);
+      return {
+        period: { label: p.label, from: p.fromDay, to: p.toDay, month: p.month },
+        currency: t.currency,
+        in: {
+          courier: {
+            cod: r2(statements.reduce((a, s) => a + s.cod, 0)),
+            charges: r2(statements.reduce((a, s) => a + s.charges, 0)),
+            paid: courierIn,
+            statements: statements.reduce((a, s) => a + s.statements, 0),
+          },
+          payfast: pf,
+          total: moneyIn,
+        },
+        out: { adSpend: adTotal, adSpendBy: ads, adTax: taxTotal, payroll: r2(payroll), payrollRuns: runs.map((r) => r.month), expenses: expTotal, expensesBy: exp.byCategory, total: moneyOut },
+        net: r2(moneyIn - moneyOut),
+        couriers: statements,
+      };
+    });
+  }
+
+  /** Last `count` calendar months (oldest first) for the month-by-month table. */
+  async months(companyId: number, count: number, storeId: number | null) {
+    const t = await this.tenant(companyId);
+    const last = this.currentMonth(t.off);
+    let m = last;
+    const list: string[] = [];
+    for (let i = 0; i < Math.min(Math.max(count, 1), 12); i++) { list.unshift(m); m = prevMonth(m); }
+    const out = [];
+    for (const month of list) {
+      const p = this.period({ month }, t.off);
+      const v = await this.cached(companyId, `month:${month}:${storeId ?? 0}`, month === last ? 300 : 6 * 3600, async () => {
+        const { inputs } = await this.profitInputs(companyId, p, storeId);
+        const s = buildPnl(inputs, t.settings);
+        const line = (k: string) => s.lines.find((l) => l.key === k)?.amount ?? 0;
+        return {
+          month, netSales: s.netSales, grossProfit: s.grossProfit, adSpend: line('ad_spend'), adTax: line('ad_tax'),
+          delivery: line('delivery'), payroll: line('payroll'), expenses: line('expenses'), netProfit: s.netProfit,
+          margin: s.margins.net, current: month === last,
+        };
+      });
+      out.push(v);
+    }
+    return { currency: t.currency, months: out };
+  }
+
+  /** Listings whose cost is > 30% of price or unknown — wrong costs change the profit. */
+  async costsToCheck(companyId: number) {
+    return this.cached(companyId, 'costs', 600, async () => {
+      const cost = 'COALESCE(it.avg_cost, v.cost_price, v.shopify_unit_cost)';
+      const [agg, top] = await Promise.all([
+        this.prisma.$queryRawUnsafe<Array<{ total: unknown; high: unknown; missing: unknown }>>(
+          `SELECT COUNT(*) total, SUM(${cost} > 0.30 * v.price) high, SUM(${cost} IS NULL) missing
+             FROM inventory_variants v LEFT JOIN inventory_items it ON it.id = v.item_id
+            WHERE v.company_id = ? AND v.price > 0 AND COALESCE(v.is_bundle, 0) = 0`,
+          companyId,
+        ),
+        this.prisma.$queryRawUnsafe<Array<{ id: number; title: string | null; vt: string | null; price: unknown; cost: unknown }>>(
+          `SELECT v.id, p.title, v.variant_title vt, v.price, ${cost} cost
+             FROM inventory_variants v
+             JOIN inventory_products p ON p.id = v.product_id
+             LEFT JOIN inventory_items it ON it.id = v.item_id
+            WHERE v.company_id = ? AND v.price > 0 AND COALESCE(v.is_bundle, 0) = 0 AND ${cost} > 0.30 * v.price
+            ORDER BY ${cost} / v.price DESC LIMIT 10`,
+          companyId,
+        ),
+      ]);
+      return {
+        total: n(agg[0]?.total),
+        high: n(agg[0]?.high),
+        missing: n(agg[0]?.missing),
+        items: top.map((r) => ({
+          variantId: r.id,
+          name: [r.title, r.vt && !/default title/i.test(r.vt) ? r.vt : null].filter(Boolean).join(' · ') || 'Product',
+          price: r2(n(r.price)),
+          cost: r2(n(r.cost)),
+          pct: n(r.price) > 0 ? Math.round((n(r.cost) / n(r.price)) * 1000) / 10 : null,
+        })),
+      };
+    });
+  }
+
+  // ── drill-downs ──────────────────────────────────────────────────────────
+  async line(companyId: number, key: string, q: PnlQuery) {
+    const t = await this.tenant(companyId);
+    const p = this.period(q, t.off);
+    const store = q.storeId ?? null;
+    switch (key) {
+      case 'ad_spend':
+      case 'ad_tax': {
+        const rows = await this.prisma.$queryRawUnsafe<Array<{ platform: string; campaign_id: string; s: unknown; name: string | null }>>(
+          `SELECT i.platform, i.campaign_id, SUM(i.spend_base) s,
+                  (SELECT e.name FROM ad_entities e WHERE e.company_id = i.company_id AND e.level = 'campaign'
+                     AND e.external_id = i.campaign_id LIMIT 1) name
+             FROM ad_insights_daily i
+            WHERE i.company_id = ? AND i.date BETWEEN ? AND ?${store ? ' AND i.account_id IN (SELECT id FROM ad_accounts WHERE company_id = ? AND store_id = ?)' : ''}
+            GROUP BY i.platform, i.campaign_id HAVING s > 0 ORDER BY s DESC LIMIT 100`,
+          companyId, p.fromDay, p.toDay, ...(store ? [companyId, store] : []),
+        );
+        return {
+          key,
+          rates: t.settings.adTax,
+          rows: rows.map((r) => {
+            const spend = r2(n(r.s));
+            const rate = t.settings.adTax.enabled ? (t.settings.adTax.rates as Record<string, number>)[r.platform] ?? 0 : 0;
+            return { platform: r.platform, campaign: r.name ?? r.campaign_id, spend, tax: r2((spend * rate) / 100) };
+          }),
+        };
+      }
+      case 'delivery': {
+        const rows = await this.prisma.courierInvoice.findMany({
+          where: { company_id: companyId, is_rollup: false, created_at: { gte: p.from, lt: p.to }, ...(store ? { shopify_store_id: store } : {}) },
+          select: { id: true, courier_type: true, invoice_number: true, report_date: true, created_at: true, cod_collected: true, deductions: true, net_payable: true },
+          orderBy: { created_at: 'desc' },
+        });
+        return {
+          key,
+          rows: rows.map((r) => ({
+            id: r.id,
+            courier: COURIER_DISPLAY_NAME[r.courier_type as keyof typeof COURIER_DISPLAY_NAME] ?? r.courier_type,
+            number: r.invoice_number,
+            date: (r.report_date ?? r.created_at).toISOString(),
+            cod: n(r.cod_collected),
+            charges: n(r.deductions),
+            paid: n(r.net_payable),
+          })),
+        };
+      }
+      case 'payment_fees': {
+        const rows = await this.prisma.paymentSettlement.findMany({
+          where: { company_id: companyId, period_end: { gte: p.from, lt: p.to } },
+          select: { id: true, gateway: true, period_start: true, period_end: true, gross: true, fees: true, wht_st: true, received: true },
+          orderBy: { period_end: 'desc' },
+        });
+        return { key, rows: rows.map((r) => ({ ...r, gross: n(r.gross), fees: n(r.fees), wht_st: n(r.wht_st), received: n(r.received) })) };
+      }
+      case 'payroll': {
+        if (!p.month) return { key, rows: [] };
+        const pr = await this.attendance.payroll(companyId, p.month);
+        return {
+          key,
+          approved: !!pr.run && pr.run.status !== 'draft',
+          rows: pr.rows.map((r) => ({ name: r.name, gross: r.gross, deductions: r.deductions, net: r.netPayable })),
+        };
+      }
+      case 'expenses': {
+        const rows = await this.prisma.$queryRawUnsafe<Array<Record<string, unknown>>>(
+          `SELECT e.id, c.name category, e.amount, e.incurred_on, e.paid_on, e.vendor, e.note
+             FROM expenses e JOIN expense_categories c ON c.id = e.category_id
+            WHERE e.company_id = ? AND e.deleted_at IS NULL AND e.incurred_on BETWEEN ? AND ?
+            ORDER BY e.incurred_on DESC, e.id DESC LIMIT 500`,
+          companyId, p.fromDay, p.toDay,
+        );
+        return { key, rows: rows.map((r) => ({ ...r, amount: n(r.amount) })) };
+      }
+      case 'returns': {
+        const rows = await this.prisma.$queryRawUnsafe<Array<{ name: string | null; courier_type: string; received_at: Date; v: unknown }>>(
+          `SELECT o.order_name name, s.courier_type, s.received_at, o.total_price v
+             FROM shipments s LEFT JOIN shopify_orders o ON o.company_id = s.company_id AND o.shopify_order_gid = s.shopify_order_gid
+            WHERE s.company_id = ? AND s.received_at >= ? AND s.received_at < ?${store ? ' AND s.shopify_store_id = ?' : ''}
+            ORDER BY s.received_at DESC LIMIT 1000`,
+          companyId, p.from, p.to, ...(store ? [store] : []),
+        );
+        return {
+          key,
+          rows: rows.map((r) => ({
+            order: r.name,
+            courier: COURIER_DISPLAY_NAME[r.courier_type as keyof typeof COURIER_DISPLAY_NAME] ?? r.courier_type,
+            receivedAt: r.received_at,
+            value: n(r.v),
+          })),
+        };
+      }
+      case 'cogs':
+        return { key, ...(await this.costsToCheck(companyId)) };
+      default:
+        throw new BadRequestException('Unknown line');
+    }
+  }
+
+  /** CSV of the statement (UTF-8 BOM, formula-safe). */
+  async exportCsv(companyId: number, q: PnlQuery): Promise<string> {
+    const r = await this.report(companyId, q);
+    const esc = (v: unknown) => {
+      let s = v == null ? '' : String(v);
+      if (/^[=+\-@\t\r]/.test(s) && !/^-?\d/.test(s)) s = `'${s}`;
+      return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const head = ['Line', `${r.period.label} (${r.currency})`, '% of net sales', r.previous ? r.previous.label : '', r.previous ? 'Change %' : ''];
+    const body = r.statement.lines.map((l) => [l.label, l.amount, l.pct ?? '', l.previous ?? '', l.change ?? '']);
+    return '﻿' + [head, ...body].map((row) => row.map(esc).join(',')).join('\n');
+  }
+
+  // ── settings ─────────────────────────────────────────────────────────────
+  async getSettings(companyId: number) {
+    const t = await this.tenant(companyId);
+    return t.settings;
+  }
+
+  async setSettings(companyId: number, userId: number, patch: { adTax?: { enabled?: boolean; rates?: Record<string, number> } }) {
+    const cur = await this.getSettings(companyId);
+    const next = resolvePnlSettings({
+      adTax: {
+        enabled: patch.adTax?.enabled ?? cur.adTax.enabled,
+        rates: { ...cur.adTax.rates, ...(patch.adTax?.rates ?? {}) },
+      },
+    });
+    await this.prisma.company.update({ where: { id: companyId }, data: { pnl_settings: next as unknown as Prisma.InputJsonValue } });
+    await this.prisma.auditLog
+      .create({ data: { company_id: companyId, user_id: userId, action: 'pnl.settings', entity: 'pnl_settings', entity_id: null, metadata: next as unknown as Prisma.InputJsonValue } })
+      .catch(() => undefined);
+    this.bump(companyId);
+    return next;
+  }
+
+}

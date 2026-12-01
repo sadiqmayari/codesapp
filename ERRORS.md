@@ -19,6 +19,12 @@
 
 ## Entries
 
+### [Growth] TikTok ad spend ~6% lower than TikTok Ads Manager — FIXED Dec-2026
+- **Symptom:** Sois November TikTok spend 1,167,246 in CodesApp vs 1,246,308 in TikTok (every day 4–6K short). Owner caught it while checking the new P&L.
+- **Cause:** (1) the ad-level report (`AUCTION_AD`) doesn't carry spend TikTok books on the campaign without an ad row (Spark / boosted posts, deleted ads); (2) `AdSyncService` writes with `createMany({skipDuplicates})` on unique `(account, date, ad_id)`, so a second row for the same ad/day was silently dropped.
+- **Fix:** `mergeInsightRows` sums duplicates before the write (all platforms); TikTok also pulls `AUCTION_CAMPAIGN` and stores the difference as `ad_id 'c:<campaign>'` (`campaignResiduals`, shared with Google). Re-pull the account to correct history.
+- **Date:** 2026-12-01
+
 ### [Billing] Free (Rs 0) tenants auto-suspended ~10 days after activation — FIXED Nov-2026
 - **Symptom:** a workspace on the free starter plan was suspended "for non-payment" with nothing owed.
 - **Cause:** `InvoiceGeneratorService` raised an invoice every cycle even when the amount was 0; `enforceCron` marked it overdue after 7 days and suspended 3 days later — it never checked the amount.

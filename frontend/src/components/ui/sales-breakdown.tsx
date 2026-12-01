@@ -24,6 +24,13 @@ export interface SalesBreakdown {
   shipping: number;
   tax: number;
   noBreakdown?: number;
+  /** Present when the API was asked for basis=ship (by ship / return date). */
+  basis?: 'order' | 'ship';
+  shippedOrders?: number;
+  shippedNet?: number;
+  returnsReceived?: number;
+  returnsParcels?: number;
+  rtoRate?: number | null;
 }
 
 export const GROSS_HELP = 'Every order placed, item value before discounts. Includes orders later cancelled or returned. No shipping or tax.';

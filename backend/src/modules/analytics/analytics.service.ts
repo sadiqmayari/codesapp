@@ -3,6 +3,7 @@ import { afterDiscountSql, grossSql, netOrderSql, salesFromRow, salesSelectSql }
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { rtoAtSql, rtoSql } from '../../common/utils/shipment-outcome';
+import { shipBasisSales } from '../../common/utils/sales-by-ship';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CacheService } from '../../common/services/cache.service';
 import { DateRangeDto } from './dtos/date-range.dto';
@@ -486,6 +487,7 @@ export class AnalyticsService {
     const granularity: 'hour' | 'day' =
       dto.granularity === 'hour' || spanMs <= 2 * 86_400_000 ? 'hour' : 'day';
     const compare = dto.compare !== 'false';
+    const basis: 'order' | 'ship' = dto.basis === 'ship' ? 'ship' : 'order';
 
     // Multi-Store: optional single-store drill-down. Must be part of the cache
     // key so "All stores" and a per-store view don't share a cache entry.
@@ -500,14 +502,15 @@ export class AnalyticsService {
       granularity,
       compare ? `cmp${prevFrom.toISOString()}-${prevTo.toISOString()}` : 'nocmp',
       storeId ? `store${storeId}` : 'allstores',
+      basis,
     ].join('|');
 
     return this.cached(companyId, 'orders', paramHash, async () => {
       const off = await this.tenantOffset(companyId);
       const [kCur, kPrev, byCourier, byAgent, trend, stores] = await Promise.all([
-        this.orderKpis(companyId, from, to, storeId),
+        this.orderKpis(companyId, from, to, storeId, basis),
         compare
-          ? this.orderKpis(companyId, prevFrom, prevTo, storeId)
+          ? this.orderKpis(companyId, prevFrom, prevTo, storeId, basis)
           : Promise.resolve(null),
         this.ordersByCourier(companyId, from, to, storeId),
         this.agentOrders(companyId, from, to),
@@ -526,7 +529,7 @@ export class AnalyticsService {
         stores.length > 1
           ? await Promise.all(
               stores.map(async (s) => {
-                const k = await this.orderKpis(companyId, from, to, s.id);
+                const k = await this.orderKpis(companyId, from, to, s.id, basis);
                 return {
                   storeId: s.id,
                   label: s.label || s.shop_domain || s.base_url || 'Store',
@@ -570,6 +573,7 @@ export class AnalyticsService {
           spanDays: Math.round(spanMs / 86_400_000),
         },
         currency: kCur.currency,
+        basis,
         // How Gross becomes Net (discounts / cancelled / returned) + shipping & tax beside it.
         salesBreakdown: kCur.salesBreakdown,
         salesBreakdownPrev: kPrev?.salesBreakdown ?? null,
@@ -614,7 +618,34 @@ export class AnalyticsService {
    *    booked/delivered days AFTER the order is placed, so bucketing these on the
    *    order date made "Today" read ~0 delivered and undercount shipped.
    */
-  private async orderKpis(companyId: number, from: Date, to: Date, storeId?: number) {
+  private async orderKpis(companyId: number, from: Date, to: Date, storeId?: number, basis: 'order' | 'ship' = 'order') {
+    const k = await this.orderKpisByOrder(companyId, from, to, storeId);
+    if (basis !== 'ship') return k;
+    // Ship / return month: sales = handed to a courier in the window − returns
+    // physically received in the window (the P&L + Returns-received sheet rule).
+    const sb = await shipBasisSales(this.prisma, companyId, from, new Date(to.getTime() + 1), storeId ?? null);
+    const r2 = (x: number) => Math.round(x * 100) / 100;
+    return {
+      ...k,
+      gross: r2(sb.gross),
+      net: r2(sb.net),
+      sales: r2(sb.gross),
+      salesActive: r2(sb.net),
+      ordersNet: sb.shippedOrders,
+      salesBreakdown: {
+        ...k.salesBreakdown,
+        basis: 'ship' as const,
+        shippedOrders: sb.shippedOrders,
+        shippedNet: r2(sb.shippedNet),
+        discounts: r2(sb.discounts),
+        returnsReceived: r2(sb.returnsValue),
+        returnsParcels: sb.returnsParcels,
+        rtoRate: sb.rtoRate,
+      },
+    };
+  }
+
+  private async orderKpisByOrder(companyId: number, from: Date, to: Date, storeId?: number) {
     // Multi-Store: when a store is selected, filter the ORDER cohort directly
     // and restrict the shipment-based figures to parcels whose order is in that
     // store (via a join). `shopify_store_id` is a column on shopify_orders.

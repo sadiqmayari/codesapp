@@ -2,6 +2,7 @@
 
 import {
   Send,
+  Calculator,
   LayoutDashboard,
   MessagesSquare,
   MessageCircle,
@@ -148,6 +149,7 @@ export function buildNav(user: AuthUser | null): NavSection[] {
       title: 'Insights',
       items: [
         ...(isOwnerAdmin ? [{ href: '/analytics', label: 'Analytics', icon: BarChart3 }] : []),
+        ...(isOwnerAdmin && has('pnl') ? [{ href: '/pnl', label: 'Profit & loss', icon: Calculator }] : []),
         ...(has('leaderboard') ? [{ href: '/leaderboard', label: 'Leaderboard', icon: Trophy }] : []),
       ],
     },
@@ -256,6 +258,7 @@ export const MODULE_ROUTES: { prefix: string; module: string; label: string }[] 
   { prefix: '/tickets', module: 'tickets', label: 'Tickets' },
   { prefix: '/comments', module: 'social_comments', label: 'Social comments' },
   { prefix: '/orders/pack', module: 'pack', label: 'Pack station' },
+  { prefix: '/pnl', module: 'pnl', label: 'Profit & loss' },
 ];
 
 /** The module a path needs that this workspace hasn't been granted, if any. */

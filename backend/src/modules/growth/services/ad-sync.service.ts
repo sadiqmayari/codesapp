@@ -9,6 +9,7 @@ import { FxService } from './fx.service';
 import { GrowthVersionService } from './growth-version.service';
 import { GrowthMirrorService } from '../store/growth-mirror.service';
 import { addDays, chunk } from '../growth.util';
+import { mergeInsightRows } from '../platforms/insight-merge';
 import { runsBackground } from '../../../common/utils/process-role';
 import { FeatureService } from '../../../common/services/feature.service';
 
@@ -305,7 +306,9 @@ export class AdSyncService implements OnModuleInit, OnModuleDestroy {
         });
         if (done) continue;
       }
-      const rows = await adapter.fetchInsights(token, acc.external_id, chunkStart, chunkEnd);
+      // Merge same (date, ad) rows first: the table is unique on them and the
+      // write skips duplicates, which silently dropped spend (TikTok, Nov-2026).
+      const rows = mergeInsightRows(await adapter.fetchInsights(token, acc.external_id, chunkStart, chunkEnd));
       const data: Prisma.AdInsightDailyCreateManyInput[] = [];
       for (const r of rows) {
         let fx = fxCache.get(r.date);

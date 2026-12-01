@@ -52,41 +52,9 @@ export function creativeOf(ad: Record<string, unknown> | undefined, assets: Asse
   return { youtubeId, thumb: youtubeId ? ytThumb(youtubeId) : image ?? imageAd };
 }
 
-/**
- * Residual campaign-grain rows: campaign cost/day minus the ad-grain sum.
- * Performance Max (and other ad-less campaigns) only report at campaign level;
- * they are stored as ad_id 'c:<campaignId>' (the legacy campaign-grain convention).
- */
-export function campaignResiduals(adRows: AdInsightRow[], campRows: AdInsightRow[]): AdInsightRow[] {
-  const sum = new Map<string, { spend: number; imp: number; clk: number; conv: number; val: number; v3: number; tp: number }>();
-  for (const r of adRows) {
-    const k = `${r.date}|${r.campaignId}`;
-    const s = sum.get(k) ?? { spend: 0, imp: 0, clk: 0, conv: 0, val: 0, v3: 0, tp: 0 };
-    s.spend += r.spend; s.imp += r.impressions; s.clk += r.clicks; s.conv += r.purchases; s.val += r.purchaseValue; s.v3 += r.video3s; s.tp += r.thruplay;
-    sum.set(k, s);
-  }
-  const out: AdInsightRow[] = [];
-  for (const c of campRows) {
-    const s = sum.get(`${c.date}|${c.campaignId}`) ?? { spend: 0, imp: 0, clk: 0, conv: 0, val: 0, v3: 0, tp: 0 };
-    const spend = c.spend - s.spend;
-    // Below a rupee / 0.5% is rounding between the two reports, not a hidden campaign type.
-    if (spend <= Math.max(1, c.spend * 0.005) && c.purchases - s.conv <= 0) continue;
-    out.push({
-      ...c,
-      adId: `c:${c.campaignId}`,
-      adsetId: null,
-      spend: Math.max(0, spend),
-      impressions: Math.max(0, c.impressions - s.imp),
-      clicks: Math.max(0, c.clicks - s.clk),
-      linkClicks: Math.max(0, c.clicks - s.clk),
-      purchases: Math.max(0, c.purchases - s.conv),
-      purchaseValue: Math.max(0, c.purchaseValue - s.val),
-      video3s: Math.max(0, c.video3s - s.v3),
-      thruplay: Math.max(0, c.thruplay - s.tp),
-    });
-  }
-  return out;
-}
+// Shared with TikTok — lives in ../insight-merge.
+export { campaignResiduals } from '../insight-merge';
+import { campaignResiduals } from '../insight-merge';
 
 type Metrics = {
   costMicros?: string; impressions?: string; clicks?: string; conversions?: number; conversionsValue?: number;

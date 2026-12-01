@@ -14,6 +14,7 @@ import {
   CartesianGrid,
 } from 'recharts';
 import { apiFetch, ApiError } from '@/lib/api';
+import { SALES_BASIS_HINT, SalesBasisToggle, useSalesBasis } from '@/lib/sales-basis';
 import { storeColor } from '@/lib/store-colors';
 import { StorePill } from '@/components/store-pill';
 import { useToast } from '@/components/toast';
@@ -126,6 +127,7 @@ export default function OrdersAnalyticsPage() {
   // Multi-Store: filter the board to one store (or 'all'). Only shown when >1.
   const [stores, setStores] = useState<{ id: number; label: string; isPrimary: boolean }[]>([]);
   const [storeFilter, setStoreFilter] = useState<number | 'all'>('all');
+  const [basis] = useSalesBasis();
 
   useEffect(() => {
     let cancelled = false;
@@ -170,6 +172,7 @@ export default function OrdersAnalyticsPage() {
         params: {
           ...params,
           compare: 'true',
+          basis,
           ...(storeFilter === 'all' ? {} : { storeId: String(storeFilter) }),
         },
       });
@@ -181,7 +184,7 @@ export default function OrdersAnalyticsPage() {
     } finally {
       setLoading(false);
     }
-  }, [params, storeFilter, toast]);
+  }, [params, storeFilter, basis, toast]);
 
   useEffect(() => {
     load();
@@ -207,6 +210,7 @@ export default function OrdersAnalyticsPage() {
       <div className="flex items-center justify-between flex-wrap gap-3 mb-4">
         <h1 className="text-2xl font-bold text-gray-900">Orders analytics</h1>
         <div className="flex flex-wrap items-center gap-3">
+          <SalesBasisToggle />
           {/* Multi-Store: scope the whole board to one store (only when >1). */}
           {stores.length > 1 && (
             <div className="flex flex-wrap bg-white border border-gray-200 rounded-lg overflow-hidden">
@@ -335,7 +339,28 @@ export default function OrdersAnalyticsPage() {
             />
           </div>
 
-          {data.salesBreakdown && (
+          {basis === 'ship' && data.salesBreakdown?.basis === 'ship' ? (
+            <details className="mb-4 rounded-xl border border-gray-200 bg-white p-4" open>
+              <summary className="cursor-pointer text-sm font-semibold text-gray-700">How shipped sales become net</summary>
+              <p className="mt-1 text-xs text-gray-500">{SALES_BASIS_HINT.ship}</p>
+              <dl className="mt-3 max-w-xl divide-y divide-gray-100 text-sm">
+                {[
+                  [`Shipped sales (${(data.salesBreakdown.shippedOrders ?? 0).toLocaleString()} orders, before discount)`, (data.salesBreakdown.shippedNet ?? 0) + (data.salesBreakdown.discounts ?? 0), ''],
+                  ['− Discounts', data.salesBreakdown.discounts ?? 0, 'text-gray-600'],
+                  [`− Returns received (${(data.salesBreakdown.returnsParcels ?? 0).toLocaleString()} parcels)`, data.salesBreakdown.returnsReceived ?? 0, 'text-gray-600'],
+                  ['Net sales', (data.kpis.net ?? data.kpis.salesActive).value, 'font-bold text-gray-900'],
+                ].map(([label, v, cls]) => (
+                  <div key={String(label)} className="flex justify-between gap-4 py-1.5">
+                    <dt className={String(cls)}>{label}</dt>
+                    <dd className={`tabular-nums ${cls}`}>{money(Number(v))}</dd>
+                  </div>
+                ))}
+              </dl>
+              {data.salesBreakdown.rtoRate != null && (
+                <p className="mt-2 text-xs text-gray-500">Returns received ÷ orders shipped this period: {data.salesBreakdown.rtoRate}%</p>
+              )}
+            </details>
+          ) : data.salesBreakdown && (
             <details className="mb-4 rounded-xl border border-gray-200 bg-white p-4" open>
               <summary className="cursor-pointer text-sm font-semibold text-gray-700">How Gross becomes Net</summary>
               <SalesBreakdownRows b={data.salesBreakdown} fmt={money} className="mt-3 max-w-xl" />

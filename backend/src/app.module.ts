@@ -15,6 +15,7 @@ import { BotsModule } from './modules/bots/bots.module';
 import { AiAgentModule } from './modules/ai-agent/ai-agent.module';
 import { WebhooksModule } from './modules/webhooks/webhooks.module';
 import { AnalyticsModule } from './modules/analytics/analytics.module';
+import { PnlModule } from './modules/pnl/pnl.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { BillingModule } from './modules/billing/billing.module';
 import { OnboardingModule } from './modules/onboarding/onboarding.module';
@@ -60,6 +61,7 @@ import { AppController } from './app.controller';
     BillingModule,
     AnalyticsModule,
     DashboardModule,
+    PnlModule,
     BotsModule,
     AiAgentModule,
     InboxModule,

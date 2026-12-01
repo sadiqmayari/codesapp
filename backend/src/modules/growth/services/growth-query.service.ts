@@ -350,7 +350,7 @@ export class GrowthQueryService {
       { label: 'Ad spend', value: -t.spend, kind: 'delta' },
       { label: 'Shipping', value: -t.ship, kind: 'delta' },
       { label: 'Payment fees', value: -t.fees, kind: 'delta' },
-      { label: 'Net profit', value: k.netProfit, kind: 'total' },
+      { label: 'Contribution profit', value: k.netProfit, kind: 'total' },
     ];
   }
 

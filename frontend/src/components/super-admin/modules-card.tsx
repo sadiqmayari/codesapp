@@ -8,7 +8,7 @@ interface ModuleRow {
   key: string;
   label: string;
   description: string;
-  group: 'Commerce' | 'Growth' | 'Team' | 'Communication';
+  group: 'Commerce' | 'Growth' | 'Team' | 'Communication' | 'Finance';
   parent: string | null;
   enabled: boolean;
   granted: boolean;
@@ -22,7 +22,7 @@ interface ModulesResponse {
   planName?: string | null;
 }
 
-const GROUPS: ModuleRow['group'][] = ['Commerce', 'Growth', 'Team', 'Communication'];
+const GROUPS: ModuleRow['group'][] = ['Commerce', 'Growth', 'Team', 'Communication', 'Finance'];
 
 /**
  * Super-admin → Client → Modules. Registry-driven (the backend

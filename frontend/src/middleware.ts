@@ -7,6 +7,7 @@ import type { NextRequest } from 'next/server';
 // /login if the silent refresh 401s.
 const PROTECTED_PREFIXES = [
   '/dashboard',
+  '/pnl',
   '/inbox',
   '/onboarding',
   '/contacts',

@@ -122,7 +122,8 @@ export type ModuleGrantKey =
   | 'tickets'
   | 'social_comments'
   | 'meta_inbox'
-  | 'social_publish';
+  | 'social_publish'
+  | 'pnl';
 
 export type ModuleKey = ModuleGrantKey | 'content' | 'pr' | 'inventory';
 
@@ -130,7 +131,7 @@ export interface ModuleDef {
   key: ModuleKey;
   label: string;
   description: string;
-  group: 'Commerce' | 'Growth' | 'Team' | 'Communication';
+  group: 'Commerce' | 'Growth' | 'Team' | 'Communication' | 'Finance';
   parent?: ModuleKey;
   /** Legacy companies.<column> (content/pr/inventory). */
   legacyColumn?: 'content_enabled' | 'pr_enabled' | 'inventory_enabled';
@@ -152,6 +153,7 @@ export const MODULE_REGISTRY: ModuleDef[] = [
   { key: 'payroll', group: 'Team', parent: 'attendance', label: 'Payroll', description: 'Payroll runs, salaries, payslips, adjustments' },
   { key: 'commissions', group: 'Team', label: 'Commissions', description: 'Commission plans, statements, earnings in payslips' },
   { key: 'leaderboard', group: 'Team', label: 'Leaderboard', description: 'Points, badges, contests, targets' },
+  { key: 'pnl', group: 'Finance', label: 'Profit & loss', description: 'Monthly P&L, cash view, expenses, recurring bills, tax on ad spend' },
   { key: 'calls', group: 'Communication', label: 'WhatsApp calling', description: 'Softphone, call logs, per-agent routing' },
 ];
 

@@ -10,6 +10,7 @@ import {
   AdStatusRow,
 } from '../ad-platform.types';
 import { httpJson } from '../http';
+import { campaignResiduals } from '../insight-merge';
 
 const BASE = 'https://business-api.tiktok.com/open_api/v1.3';
 const TOKEN_CODES = new Set([40001, 40104, 40105, 40102]);
@@ -73,6 +74,25 @@ export function ttWindows(since: string, until: string, days = 30): Array<[strin
     start = stop + 86_400_000;
   }
   return out;
+}
+
+/** One report row → AdInsightRow (ad level keys on ad_id, campaign level on campaign_id). */
+export function ttInsightRow(
+  r: { dimensions?: { ad_id?: string; campaign_id?: string; stat_time_day?: string }; metrics?: Record<string, string> },
+  adLevel: boolean,
+): AdInsightRow | null {
+  const m = r.metrics ?? {};
+  const day = r.dimensions?.stat_time_day?.slice(0, 10);
+  const campaignId = String((adLevel ? m.campaign_id : r.dimensions?.campaign_id) ?? '');
+  const adId = adLevel ? r.dimensions?.ad_id : campaignId;
+  if (!adId || !day) return null;
+  const spend = num(m.spend);
+  return {
+    date: day, campaignId, adsetId: adLevel && m.adgroup_id ? String(m.adgroup_id) : null, adId: String(adId),
+    spend, impressions: num(m.impressions), reach: num(m.reach), clicks: num(m.clicks), linkClicks: num(m.clicks),
+    video3s: num(m.video_watched_2s), thruplay: num(m.video_views_p100), addToCart: 0, checkouts: 0,
+    purchases: Math.round(num(m.complete_payment)), purchaseValue: num(m.complete_payment_roas) * spend, messagingStarted: 0,
+  };
 }
 
 /**
@@ -208,38 +228,43 @@ export class TikTokAdsAdapter implements AdPlatformAdapter {
     return out;
   }
 
+  /**
+   * Ad-level rows PLUS campaign-level residuals. The ad report alone came up
+   * ~6% short for Sois (Nov-2026: 1,167,246 vs TikTok's own 1,246,308) — Spark /
+   * boosted posts and deleted ads carry spend on the campaign that no ad row
+   * shows. The difference per campaign/day is stored as ad_id 'c:<campaign>',
+   * like Google Performance Max, so account totals match TikTok exactly.
+   */
   async fetchInsights(token: string, externalId: string, since: string, until: string): Promise<AdInsightRow[]> {
     const rows: AdInsightRow[] = [];
-    for (const [a, b] of ttWindows(since, until)) rows.push(...(await this.fetchWindow(token, externalId, a, b)));
+    for (const [a, b] of ttWindows(since, until)) {
+      const adRows = await this.fetchWindow(token, externalId, a, b, 'AUCTION_AD');
+      const campRows = await this.fetchWindow(token, externalId, a, b, 'AUCTION_CAMPAIGN');
+      rows.push(...adRows, ...campaignResiduals(adRows, campRows));
+    }
     return rows;
   }
 
-  private async fetchWindow(token: string, externalId: string, since: string, until: string): Promise<AdInsightRow[]> {
-    const metrics = ['campaign_id', 'adgroup_id', 'spend', 'impressions', 'reach', 'clicks', 'complete_payment',
-      'complete_payment_roas', 'video_watched_2s', 'video_views_p100'];
+  private async fetchWindow(
+    token: string, externalId: string, since: string, until: string, level: 'AUCTION_AD' | 'AUCTION_CAMPAIGN',
+  ): Promise<AdInsightRow[]> {
+    const adLevel = level === 'AUCTION_AD';
+    const metrics = [...(adLevel ? ['campaign_id', 'adgroup_id'] : []), 'spend', 'impressions', 'reach', 'clicks',
+      'complete_payment', 'complete_payment_roas', 'video_watched_2s', 'video_views_p100'];
     const q = [
       `advertiser_id=${encodeURIComponent(externalId)}`,
       'report_type=BASIC',
-      'data_level=AUCTION_AD',
-      `dimensions=${encodeURIComponent(JSON.stringify(['ad_id', 'stat_time_day']))}`,
+      `data_level=${level}`,
+      `dimensions=${encodeURIComponent(JSON.stringify([adLevel ? 'ad_id' : 'campaign_id', 'stat_time_day']))}`,
       `metrics=${encodeURIComponent(JSON.stringify(metrics))}`,
       `start_date=${since}`,
       `end_date=${until}`,
     ].join('&');
-    type R = { dimensions?: { ad_id?: string; stat_time_day?: string }; metrics?: Record<string, string> };
+    type R = { dimensions?: { ad_id?: string; campaign_id?: string; stat_time_day?: string }; metrics?: Record<string, string> };
     const rows: AdInsightRow[] = [];
     for (const r of await this.paged<R>(`/report/integrated/get/?${q}`, token)) {
-      const m = r.metrics ?? {};
-      const adId = r.dimensions?.ad_id;
-      const day = r.dimensions?.stat_time_day?.slice(0, 10);
-      if (!adId || !day) continue;
-      const spend = num(m.spend);
-      rows.push({
-        date: day, campaignId: String(m.campaign_id ?? ''), adsetId: m.adgroup_id ? String(m.adgroup_id) : null, adId: String(adId),
-        spend, impressions: num(m.impressions), reach: num(m.reach), clicks: num(m.clicks), linkClicks: num(m.clicks),
-        video3s: num(m.video_watched_2s), thruplay: num(m.video_views_p100), addToCart: 0, checkouts: 0,
-        purchases: Math.round(num(m.complete_payment)), purchaseValue: num(m.complete_payment_roas) * spend, messagingStarted: 0,
-      });
+      const row = ttInsightRow(r, adLevel);
+      if (row) rows.push(row);
     }
     return rows;
   }

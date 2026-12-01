@@ -1420,3 +1420,11 @@ Full audit of the contacts module (backend 11 files + frontend pages/components)
 - Migration `20261208000000_sales_agent` (auto-applied). Tests: `npx jest -c jest.unit.config.js sales-math`.
 - Needs env: `BRAVE_SEARCH_API_KEY` (search), Resend/SMTP able to send as `SALES_FROM_EMAIL` (default sadiq@codentra.pk), `PUBLIC_LEADS_COMPANY_ID` (CRM mirror). Off by default (`config.enabled=false`).
 - **NOT built (open):** automatic reply detection (Gmail/IMAP) — operator marks Replied by hand; bounce handling; Instagram DM drafts.
+
+
+## Profit & loss + expenses (2026-12-01)
+- New **Profit & loss** (`/pnl`, grant `pnl`, owner/admin): shipped sales − returns received → product cost → ads + tax on ad spend → delivery (courier statements) → payment fees → payroll → expenses = net profit, per month, with a cash view, drill-downs, month-by-month table, "product costs to check" list and CSV. **Expenses** (`/pnl/expenses`): CodesApp-filled costs, tax-on-ad-spend % per platform, manual expenses with receipts, monthly recurring bills, categories, CSV import.
+- Dashboard + Orders analytics got a **By order date · By ship / return date** switch that matches the P&L.
+- **Ad spend fix:** TikTok spend was ~6% short (Sois Nov: 1,167,246 stored vs 1,246,308 in TikTok) — duplicate (ad, day) rows were dropped on write and campaign-only spend was never pulled. Fixed for every platform; TikTok now stores campaign residuals like Google.
+- Migration `20261209000000_pnl_expenses` (auto-applied). Tests: `npx jest -c jest.unit.config.js pnl-math sales-by-ship insight-merge tiktok.adapter`.
+- **Open:** stock purchases in the cash view (purchase orders); per-account "spend differs from the platform's total" check in Connections; tenant-set FX rate / bank charge for USD ad spend.

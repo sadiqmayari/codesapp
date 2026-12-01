@@ -938,3 +938,10 @@ Platform-level prospecting tables — CodesApp's own data, NO `company_id` (like
 - `sales_messages`: FK `lead_id` (cascade). `channel` email|whatsapp, `step` 0 first / 1–2 follow-ups, `to_address`, `subject`, `body`, `status` draft|pending|approved|sent|skipped|failed, `approved_at`, `sent_at`, `error`. Indexes `(status, channel)`, `(lead_id, step)`.
 - `sales_suppressions`: `address` UNIQUE, `reason` (unsubscribed|bounced). Never contacted again.
 - `sales_config`: single row `id=1`, `data` JSON settings (see `SalesConfigData`).
+
+## Profit & loss + expenses (Dec-2026, migration `20261209000000_pnl_expenses`)
+- `companies.pnl_settings JSON NULL` — `{adTax:{enabled, rates:{meta,google,tiktok,snap}}}`; read only via `pnl/pnl-math.ts resolvePnlSettings` (default enabled, 16% each).
+- `expense_categories`: `id, company_id, name VARCHAR(80), group VARCHAR(16) (marketing|fulfillment|payroll|operating|other), is_system, archived_at, created_at`. Unique `(company_id, name)`.
+- `expenses`: `id, company_id, category_id, store_id (0 = all), amount DECIMAL(14,2), currency, incurred_on DATE, paid_on DATE NULL, vendor, note, receipt_url (/storage web path), recurring_id NULL, created_by_user_id, deleted_at (soft delete), created_at, updated_at`. Unique `(recurring_id, incurred_on)`; indexes `(company_id, incurred_on)`, `(company_id, paid_on)`.
+- `recurring_expenses`: `id, company_id, category_id, store_id, amount, vendor, note, day_of_month 1–31 (clamped to short months), starts_on, ends_on NULL, auto_paid, last_generated_month VARCHAR(7), active, created_by_user_id, created_at, updated_at`.
+- Ad insights: TikTok (like Google) now stores campaign-level spend no ad row shows as `ad_insights_daily.ad_id = 'c:<campaignId>'`.

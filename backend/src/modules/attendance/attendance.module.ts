@@ -11,5 +11,6 @@ import { AutoCheckoutService } from './auto-checkout.service';
   imports: [AuthModule, InboxModule, CommissionsModule],
   controllers: [AttendanceController, AttendanceCronController],
   providers: [AttendanceService, AutoCheckoutService],
+  exports: [AttendanceService],
 })
 export class AttendanceModule {}

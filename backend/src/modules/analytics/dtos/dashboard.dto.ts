@@ -46,6 +46,18 @@ export class DashboardDto {
   compare?: 'true' | 'false';
 
   /**
+   * Sales basis for the Orders analytics board / Dashboard:
+   *  - `order` (default) = orders placed in the window, minus their own
+   *    cancellations / returns (common/utils/sales.ts).
+   *  - `ship` = orders handed to a courier in the window − returns physically
+   *    received in the window (common/utils/sales-by-ship.ts — same as the P&L
+   *    and the Returns-received sheet).
+   */
+  @IsOptional()
+  @IsIn(['order', 'ship'])
+  basis?: 'order' | 'ship';
+
+  /**
    * Multi-Store: restrict the Orders analytics board to one connected store
    * (the "All stores" filter). Omitted = combined across every store. Passed as
    * a query-string number.

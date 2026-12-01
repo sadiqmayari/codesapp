@@ -1,4 +1,4 @@
-import { ttStatus, ttWindows } from './tiktok.adapter';
+import { ttInsightRow, ttStatus, ttWindows } from './tiktok.adapter';
 
 describe('tiktok adapter helpers', () => {
   it('maps operation_status to the Growth vocabulary', () => {
@@ -15,5 +15,21 @@ describe('tiktok adapter helpers', () => {
       ['2026-09-30', '2026-10-29'],
     ]);
     expect(ttWindows('2026-11-25', '2026-11-26')).toEqual([['2026-11-25', '2026-11-26']]);
+  });
+});
+
+describe('ttInsightRow', () => {
+  it('reads an ad-level row', () => {
+    const r = ttInsightRow({ dimensions: { ad_id: '9', stat_time_day: '2026-11-19 00:00:00' }, metrics: { campaign_id: 'c1', adgroup_id: 'g1', spend: '37295.5' } }, true);
+    expect(r).toMatchObject({ date: '2026-11-19', adId: '9', campaignId: 'c1', adsetId: 'g1', spend: 37295.5 });
+  });
+
+  it('reads a campaign-level row keyed on the campaign', () => {
+    const r = ttInsightRow({ dimensions: { campaign_id: 'c1', stat_time_day: '2026-11-19 00:00:00' }, metrics: { spend: '100' } }, false);
+    expect(r).toMatchObject({ adId: 'c1', campaignId: 'c1', adsetId: null, spend: 100 });
+  });
+
+  it('skips a row without a day', () => {
+    expect(ttInsightRow({ dimensions: { ad_id: '9' }, metrics: {} }, true)).toBeNull();
   });
 });

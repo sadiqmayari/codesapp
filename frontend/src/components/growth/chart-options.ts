@@ -95,7 +95,7 @@ export function waterfallOption(o: Overview, t: ChartTheme, mode: NumberMode): O
   for (const s of steps) {
     if (s.kind === 'total') {
       base.push(Math.min(0, s.value));
-      vals.push({ value: Math.abs(s.value), itemStyle: { color: s.label === 'Net profit' ? (s.value >= 0 ? t.good : t.bad) : s.label === 'Gross sales' ? t.muted : t.brand, borderRadius: [4, 4, 0, 0] } });
+      vals.push({ value: Math.abs(s.value), itemStyle: { color: (s.label === 'Net profit' || s.label === 'Contribution profit') ? (s.value >= 0 ? t.good : t.bad) : s.label === 'Gross sales' ? t.muted : t.brand, borderRadius: [4, 4, 0, 0] } });
       run = s.value;
     } else {
       run += s.value;

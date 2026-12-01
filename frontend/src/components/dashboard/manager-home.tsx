@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '@/context/auth-context';
 import { useSocket } from '@/context/socket-context';
 import { apiFetch } from '@/lib/api';
+import { SalesBasisToggle, useSalesBasis } from '@/lib/sales-basis';
 import { zonedMonthRange, zonedPresetRange, zonedTodayRange, zonedYesterdayRange } from '@/lib/utils';
 import { fulfillmentLaneCounts, getCourierPerformance, type CourierPerfRow, type LaneCounts } from '@/lib/couriers';
 import { getAgentsReport, type AgentReportRow } from '@/lib/agents-report';
@@ -96,6 +97,7 @@ export function ManagerHome({
   const has = useCallback((k: string) => (user?.company?.modules ? mods[k] === true : true), [user?.company?.modules, mods]);
   const { on, reconnectSeq } = useSocket();
 
+  const [basis] = useSalesBasis();
   const [orders, setOrders] = useState<OrdersAnalytics | null>(null);
   const [yesterday, setYesterday] = useState<TrendPoint[] | null>(null);
   const [mgr, setMgr] = useState<ManagerData | null>(null);
@@ -129,7 +131,7 @@ export function ManagerHome({
       };
       const tasks: Promise<unknown>[] = [
         apiFetch<OrdersAnalytics>('/analytics/orders', {
-          params: { ...range, ...cmpRange, compare: 'true', ...(period === 'today' ? { granularity: 'hour' } : {}) },
+          params: { ...range, ...cmpRange, compare: 'true', basis, ...(period === 'today' ? { granularity: 'hour' } : {}) },
         })
           .then((o) => fresh() && setOrders(o))
           .catch(() => undefined)
@@ -150,15 +152,15 @@ export function ManagerHome({
         apiFetch<OrdersAnalytics>('/analytics/orders', {
           params:
             period === 'today'
-              ? { ...zonedYesterdayRange(), compare: 'false', granularity: 'hour' }
-              : { from: cmpRange.prevFrom, to: cmpRange.prevTo, compare: 'false', granularity: 'day' },
+              ? { ...zonedYesterdayRange(), compare: 'false', granularity: 'hour', basis }
+              : { from: cmpRange.prevFrom, to: cmpRange.prevTo, compare: 'false', granularity: 'day', basis },
         })
           .then((y) => fresh() && setYesterday(y.trend))
           .catch(() => undefined),
       );
       await Promise.allSettled(tasks);
     },
-    [range, cmpRange, period],
+    [range, cmpRange, period, basis],
   );
 
   const loadLive = useCallback(async () => {
@@ -293,6 +295,11 @@ export function ManagerHome({
 
       {plan && coreOpen > 0 && <SetupChecklist plan={plan} full={false} />}
 
+      {show('hero') && (
+        <div className="-mb-3 flex justify-end">
+          <SalesBasisToggle />
+        </div>
+      )}
       {show('hero') && (
         <Hero
           periodKey={period}
