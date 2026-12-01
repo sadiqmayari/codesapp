@@ -88,11 +88,69 @@ export class PerformanceWorkerService implements OnModuleInit, OnModuleDestroy {
       await this.commissions.backfill(companyId).catch(() => undefined);
       this.backfilled.add(companyId);
     }
-    await this.game.freezeEndedContests(companyId).catch(() => undefined);
+    // Contest ended → announce the winners (or the team goal) once.
+    const ended = await this.game.freezeEndedContests(companyId).catch(() => []);
+    for (const c of ended) {
+      this.emit(companyId, {
+        kind: 'contest_ended',
+        contest: c.name,
+        text: c.goalMet != null ? (c.goalMet ? 'Team goal reached!' : 'Team goal missed') : c.winners.length ? `Winner: ${c.winners.join(', ')}` : 'No winner',
+      });
+    }
+    await this.contestLive(companyId).catch(() => undefined);
+    // Targets: hit / behind pace — once per person × target × period.
+    const tEvents = await this.game.targetEvents(companyId).catch(() => []);
+    for (const t of tEvents) {
+      if (t.kind === 'hit') this.emit(companyId, { kind: 'target_hit', userId: t.userId, text: t.label });
+      else this.emitTo([t.userId], { kind: 'target_behind', userId: t.userId, text: t.label });
+    }
     const co = await this.prisma.company.findUnique({ where: { id: companyId }, select: { timezone: true } });
     const tz = co?.timezone ?? null;
     await this.snapshots(companyId, tz);
     await this.weeklyCoach(companyId, tz);
+  }
+
+  private emit(companyId: number, payload: Record<string, unknown>) {
+    try {
+      this.gateway.emitToCompany(companyId, 'performance.event', { ...payload, at: new Date().toISOString() });
+    } catch {
+      /* socket down */
+    }
+  }
+
+  private emitTo(userIds: number[], payload: Record<string, unknown>) {
+    try {
+      this.gateway.emitToUsers(userIds, 'performance.event', { ...payload, at: new Date().toISOString() });
+    } catch {
+      /* socket down */
+    }
+  }
+
+  /** Last seen leader / goal state per active contest (this worker process). */
+  private contestSeen = new Map<number, { leader: number | null; goal: boolean; started: boolean }>();
+
+  /**
+   * Live contest moments: started, a new leader, team goal reached. The first
+   * look at a contest after a restart only records state (no spam).
+   */
+  private async contestLive(companyId: number) {
+    const owner = { userId: 0, companyId, role: 'owner' };
+    const list = await this.game.contests(owner);
+    for (const c of list) {
+      if (c.status !== 'active') continue;
+      const prev = this.contestSeen.get(c.id);
+      const leader = c.leader?.userId ?? null;
+      const goal = !!c.team?.goalMet;
+      const startedRecently = Date.now() - new Date(c.startsAt).getTime() < 40 * 60_000;
+      if (!prev) {
+        if (startedRecently) this.emit(companyId, { kind: 'contest_started', contest: c.name, text: c.metricLabel });
+      } else {
+        if (c.mode === 'ranked' && leader && leader !== prev.leader && c.leader)
+          this.emit(companyId, { kind: 'contest_lead', contest: c.name, userId: leader, name: c.leader.name });
+        if (goal && !prev.goal) this.emit(companyId, { kind: 'contest_goal', contest: c.name, text: 'Team goal reached!' });
+      }
+      this.contestSeen.set(c.id, { leader, goal, started: true });
+    }
   }
 
   // ── nightly snapshots ─────────────────────────────────────────────────

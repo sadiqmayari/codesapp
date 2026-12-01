@@ -30,13 +30,16 @@ const MAX_RANGE_DAYS = 400;
 
 @Controller('gamification')
 @UseGuards(AuthGuard('jwt'), TenantGuard, RolesGuard, ModuleGuard)
-@Roles(...INBOX_ROLES)
+// Contests + targets reach the warehouse team and HR too; the sales
+// leaderboard + point weights stay with the inbox roles (method-level).
+@Roles(...INBOX_ROLES, 'hr_manager', 'fulfillment', 'member')
 @RequireModule('leaderboard')
 export class GamificationController {
   constructor(private readonly gamification: GamificationService) {}
 
   // -------- read (any authenticated tenant user, agents included) --------
   @Get('leaderboard')
+  @Roles(...INBOX_ROLES)
   leaderboard(
     @CurrentUser() user: Actor,
     @Query('from') from?: string,
@@ -71,6 +74,7 @@ export class GamificationController {
   }
 
   @Get('settings')
+  @Roles(...INBOX_ROLES)
   settings(@CurrentUser() user: Actor) {
     return this.gamification.getConfig(user.companyId);
   }
@@ -83,16 +87,23 @@ export class GamificationController {
     return this.gamification.updateConfig(user.companyId, dto);
   }
 
+  @Post('contests/preview')
+  @Roles('owner', 'admin', 'hr_manager')
+  previewContest(
+    @CurrentUser() user: Actor,
+    @Body() body: { metric: string; audience?: string; userIds?: number[]; mode?: string; from?: string; to?: string; targetValue?: number },
+  ) {
+    return this.gamification.previewContest(user, body);
+  }
+
   @Post('contests')
-  @UseGuards(RolesGuard)
-  @Roles('owner', 'admin')
+  @Roles('owner', 'admin', 'hr_manager') // HR: warehouse team only (service check)
   createContest(@CurrentUser() user: Actor, @Body() dto: CreateContestDto) {
     return this.gamification.createContest(user, dto);
   }
 
   @Patch('contests/:id')
-  @UseGuards(RolesGuard)
-  @Roles('owner', 'admin')
+  @Roles('owner', 'admin', 'hr_manager') // HR: warehouse team only (service check)
   updateContest(
     @CurrentUser() user: Actor,
     @Param('id', ParseIntPipe) id: number,
@@ -102,8 +113,7 @@ export class GamificationController {
   }
 
   @Delete('contests/:id')
-  @UseGuards(RolesGuard)
-  @Roles('owner', 'admin')
+  @Roles('owner', 'admin', 'hr_manager') // HR: warehouse team only (service check)
   deleteContest(
     @CurrentUser() user: Actor,
     @Param('id', ParseIntPipe) id: number,
@@ -112,15 +122,13 @@ export class GamificationController {
   }
 
   @Post('targets')
-  @UseGuards(RolesGuard)
-  @Roles('owner', 'admin')
+  @Roles('owner', 'admin', 'hr_manager') // HR: warehouse team only (service check)
   setTarget(@CurrentUser() user: Actor, @Body() dto: SetTargetDto) {
     return this.gamification.setTarget(user, dto);
   }
 
   @Delete('targets/:id')
-  @UseGuards(RolesGuard)
-  @Roles('owner', 'admin')
+  @Roles('owner', 'admin', 'hr_manager') // HR: warehouse team only (service check)
   deleteTarget(
     @CurrentUser() user: Actor,
     @Param('id', ParseIntPipe) id: number,

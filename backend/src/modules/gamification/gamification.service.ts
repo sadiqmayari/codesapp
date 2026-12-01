@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CacheService } from '../../common/services/cache.service';
 import {
@@ -17,10 +17,26 @@ import { UpdateGameConfigDto } from './dtos/config.dto';
 import { isPrivileged as isPrivilegedRole } from '../../common/auth/roles';
 import { AgentPerformanceService } from '../../common/services/agent-performance.service';
 import {
+  DEFAULT_OPS_POINTS,
   MIN_REPLIES_FOR_SPEED,
+  MetricRow,
+  TargetRowIn,
   conversionOf,
+  goalMet,
+  isMetricKey,
+  metricDef,
+  opsPoints,
+  paceOf,
+  rankStandings,
+  resolveTargets,
   salesPoints,
+  teamValue,
 } from '../performance/performance-math';
+import { addDays, dayKind, localParts, localTimeToInstant, resolveWeeklyOff, weekdayOf } from '../attendance/schedule';
+
+type Audience = 'sales' | 'ops' | 'users';
+/** Warehouse roles compete on the ops board; everyone else on sales. */
+const boardOfRole = (role: string): 'sales' | 'ops' => (role === 'fulfillment' || role === 'member' ? 'ops' : 'sales');
 
 const CONFIG_TTL_SEC = 300;
 const BOARD_TTL_SEC = 60;
@@ -362,91 +378,146 @@ export class GamificationService {
   }
 
   // ---------------------------------------------------------------------------
-  // Timezone-aware period windows (server-side; mirrors lib/utils.zonedStartOfDay)
+  // Shared: who is on which board + their metric rows (one engine)
   // ---------------------------------------------------------------------------
-  private async companyTimezone(companyId: number): Promise<string | undefined> {
-    const c = await this.prisma.company.findUnique({
-      where: { id: companyId },
-      select: { timezone: true },
+  private async tz(companyId: number): Promise<string | null> {
+    const c = await this.prisma.company.findUnique({ where: { id: companyId }, select: { timezone: true } });
+    return c?.timezone ?? null;
+  }
+
+  /** Active, rankable members with their board. */
+  private async members(companyId: number) {
+    const users = await this.prisma.user.findMany({
+      where: { company_id: companyId, status: { not: 'suspended' }, role: { not: 'super_admin' as never } },
+      select: { id: true, name: true, role: true },
     });
-    const tz = c?.timezone ?? undefined;
-    if (!tz) return undefined;
-    try {
-      new Intl.DateTimeFormat('en-US', { timeZone: tz }).format(new Date());
-      return tz;
-    } catch {
-      return undefined;
-    }
+    return users
+      .filter((u) => !NOT_RANKED_ROLES.has(u.role))
+      .map((u) => ({ id: u.id, name: u.name, role: u.role, board: boardOfRole(u.role) }));
   }
 
-  /** UTC instant of tenant-timezone midnight for `date`. */
-  private zonedStartOfDay(date: Date, tz?: string): Date {
-    const dtf = new Intl.DateTimeFormat('en-US', {
-      timeZone: tz,
-      hourCycle: 'h23',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    });
-    const p = dtf.formatToParts(date).reduce<Record<string, number>>((a, x) => {
-      if (x.type !== 'literal') a[x.type] = Number(x.value);
-      return a;
-    }, {});
-    const asUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
-    const offsetMs = asUtc - date.getTime();
-    const startWallUtc = Date.UTC(p.year, p.month - 1, p.day, 0, 0, 0);
-    return new Date(startWallUtc - offsetMs);
+  /** Metric rows (+ points) for everyone in [from, to). Cached 60 s by the engine. */
+  private async metricRows(companyId: number, from: Date, to: Date): Promise<Map<number, MetricRow>> {
+    const [team, cfg, members] = await Promise.all([
+      this.perf.team(companyId, from, to, { withChats: true }),
+      this.getConfig(companyId),
+      this.members(companyId),
+    ]);
+    const pc = { ...cfg.points, fastSec: cfg.speed.fastSec, slowSec: cfg.speed.slowSec };
+    const boardOf = new Map(members.map((m) => [m.id, m.board]));
+    const out = new Map<number, MetricRow>();
+    for (const r of team.rows) {
+      const board = boardOf.get(r.userId) ?? 'sales';
+      out.set(r.userId, {
+        sales: r.sales,
+        confirmed: r.confirmed,
+        ops: r.ops,
+        chats: r.chats,
+        replies: r.replies,
+        medianRespSec: r.medianRespSec,
+        points: Math.round(
+          board === 'ops'
+            ? opsPoints(r.ops, DEFAULT_OPS_POINTS)
+            : salesPoints({ kept: r.sales.kept, carts: r.sales.carts, net: r.sales.net, chats: r.chats, replies: r.replies, medianRespSec: r.medianRespSec }, pc),
+        ),
+      });
+    }
+    return out;
   }
 
-  private periodRange(period: TargetPeriod, tz?: string): { from: Date; to: Date } {
-    const now = new Date();
-    const todayStart = this.zonedStartOfDay(now, tz);
-    if (period === 'daily') return { from: todayStart, to: now };
-    if (period === 'weekly') {
-      // Week starts Monday (tenant tz).
-      const wdShort = new Intl.DateTimeFormat('en-US', {
-        timeZone: tz,
-        weekday: 'short',
-      }).format(now);
-      const idx = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(wdShort);
-      const back = idx < 0 ? 0 : idx;
-      const from = this.zonedStartOfDay(
-        new Date(todayStart.getTime() - back * 86_400_000),
-        tz,
-      );
-      return { from, to: now };
-    }
-    // monthly — back to the 1st of the tenant-tz month.
-    const dayOfMonth = Number(
-      new Intl.DateTimeFormat('en-US', { timeZone: tz, day: 'numeric' }).format(now),
-    );
-    const from = this.zonedStartOfDay(
-      new Date(todayStart.getTime() - (dayOfMonth - 1) * 86_400_000),
-      tz,
-    );
-    return { from, to: now };
+  private emptyRow(): MetricRow {
+    return {
+      sales: { kept: 0, net: 0, delivered: 0, deliveredValue: 0, returned: 0, shipped: 0, carts: 0 },
+      confirmed: 0,
+      ops: { packed: 0, booked: 0, dispatched: 0, returnsReceived: 0, packErrors: 0 },
+      chats: 0,
+      replies: 0,
+      medianRespSec: null,
+      points: 0,
+    };
   }
 
-  private projectMetric(e: EnrichedAgent, metric: GameMetric): number {
-    switch (metric) {
-      case 'orders':
-        return e.orders;
-      case 'revenue':
-        return e.orderValue;
-      case 'chats':
-        return e.chats;
-      case 'conversion':
-        return e.conversionRate;
-      case 'carts':
-        return e.cartsRecovered;
-      case 'points':
-        return e.points;
-      default:
-        return 0;
+  /** Can this viewer see a contest / target of this audience? */
+  private canSee(actor: Actor, audience: Audience, userIds: number[]): boolean {
+    if (isPrivilegedRole(actor.role)) return true;
+    if (actor.role === 'hr_manager') return audience === 'ops' || audience === 'users';
+    if (audience === 'users') return userIds.includes(actor.userId);
+    return audience === boardOfRole(actor.role);
+  }
+
+  /** Owner/admin anything; HR only the warehouse team. */
+  private assertCanManage(actor: Actor, audience: Audience, metricBoard: 'sales' | 'ops') {
+    if (isPrivilegedRole(actor.role)) return;
+    if (actor.role === 'hr_manager' && audience !== 'sales' && metricBoard === 'ops') return;
+    throw new ForbiddenException('Only owners and admins can do that');
+  }
+
+  // ---------------------------------------------------------------------------
+  // Periods (tenant clock)
+  // ---------------------------------------------------------------------------
+  /** Window `offset` periods back (0 = current). `end` is the period's end. */
+  periodWindow(period: TargetPeriod, tz: string | null, offset = 0): { from: Date; end: Date; key: string; days: string[] } {
+    const today = localParts(new Date(), tz).dateStr;
+    let first: string;
+    let next: string;
+    let key: string;
+    if (period === 'daily') {
+      first = addDays(today, -offset);
+      next = addDays(first, 1);
+      key = first;
+    } else if (period === 'weekly') {
+      const monday = addDays(today, -((weekdayOf(today) + 6) % 7));
+      first = addDays(monday, -7 * offset);
+      next = addDays(first, 7);
+      key = `W${first}`;
+    } else {
+      const [y, m] = today.slice(0, 7).split('-').map(Number);
+      const base = y * 12 + (m - 1) - offset;
+      const fy = Math.floor(base / 12);
+      const fm = (base % 12) + 1;
+      first = `${fy}-${String(fm).padStart(2, '0')}-01`;
+      const nb = base + 1;
+      next = `${Math.floor(nb / 12)}-${String((nb % 12) + 1).padStart(2, '0')}-01`;
+      key = first.slice(0, 7);
     }
+    const days: string[] = [];
+    for (let d = first; d < next; d = addDays(d, 1)) days.push(d);
+    return { from: localTimeToInstant(first, '00:00', tz), end: localTimeToInstant(next, '00:00', tz), key, days };
+  }
+
+  /**
+   * Share of the period's WORK time already gone + work days left. Work days
+   * come from the attendance calendar (weekly off + holidays); within a day
+   * the working window is taken as 09:00–18:00.
+   */
+  private elapsedWork(days: string[], tz: string | null, cal: { weeklyOff: number[]; holidays: Set<string> }) {
+    const now = localParts(new Date(), tz);
+    const work = days.filter((d) => dayKind(d, cal) === 'work');
+    if (!work.length) return { elapsed: 1, left: 0 };
+    let done = 0;
+    let left = 0;
+    for (const d of work) {
+      if (d < now.dateStr) done += 1;
+      else if (d === now.dateStr) {
+        const f = Math.max(0, Math.min(1, (now.minutes - 9 * 60) / (9 * 60)));
+        done += f;
+        if (f < 1) left += 1;
+      } else left += 1;
+    }
+    return { elapsed: done / work.length, left };
+  }
+
+  private async calendar(companyId: number) {
+    const [co, hol] = await Promise.all([
+      this.prisma.company.findUnique({ where: { id: companyId }, select: { attendance_weekly_off: true } }),
+      this.prisma.attendanceHoliday
+        .findMany({ where: { company_id: companyId, date: { gte: new Date(Date.now() - 400 * 86_400_000) } }, select: { date: true } })
+        .catch(() => [] as { date: Date }[]),
+    ]);
+    return {
+      weeklyOff: resolveWeeklyOff(co?.attendance_weekly_off, [0]),
+      holidays: new Set(hol.map((h) => h.date.toISOString().slice(0, 10))),
+    };
   }
 
   // ---------------------------------------------------------------------------
@@ -458,134 +529,215 @@ export class GamificationService {
     return 'active';
   }
 
+  private parseJson<T>(v: unknown, fb: T): T {
+    if (v == null) return fb;
+    if (typeof v === 'string') {
+      try {
+        return JSON.parse(v) as T;
+      } catch {
+        return fb;
+      }
+    }
+    return v as T;
+  }
+
+  /** Live standings for one contest definition. */
+  private async standingsFor(
+    companyId: number,
+    c: { metric: string; audience: Audience; userIds: number[]; mode: string; startsAt: Date; endsAt: Date; minValue: number | null; targetValue: number | null },
+  ) {
+    const def = metricDef(c.metric);
+    const end = c.endsAt < new Date() ? c.endsAt : new Date();
+    const [rows, members] = await Promise.all([this.metricRows(companyId, c.startsAt, end), this.members(companyId)]);
+    const people = members.filter((m) =>
+      c.audience === 'users' ? c.userIds.includes(m.id) : m.board === c.audience,
+    );
+    const list = people.map((m) => {
+      const row = rows.get(m.id) ?? this.emptyRow();
+      let value = def.value(row);
+      if (value != null && c.minValue != null && !def.lowerIsBetter && value < c.minValue) value = null;
+      return { userId: m.id, name: m.name, value: value == null ? null : Math.round(value * 1000) / 1000, row };
+    });
+    const ranked = rankStandings(list, def.lowerIsBetter).map(({ row: _row, ...x }) => x);
+    let team: { value: number | null; goalMet: boolean; top: { userId: number; name: string; value: number }[] } | null = null;
+    if (c.mode === 'team_goal') {
+      const tv = teamValue(def, list.map((l) => l.row));
+      team = {
+        value: tv == null ? null : Math.round(tv * 1000) / 1000,
+        goalMet: goalMet(def, tv, c.targetValue),
+        top: list
+          .filter((l) => l.value != null && !def.lowerIsBetter)
+          .sort((a, b) => (b.value ?? 0) - (a.value ?? 0))
+          .slice(0, 3)
+          .map((l) => ({ userId: l.userId, name: l.name, value: l.value! })),
+      };
+    }
+    return { def, standings: ranked, team };
+  }
+
   async contests(actor: Actor) {
     const companyId = actor.companyId;
     const rows = await this.prisma.$queryRawUnsafe<
       Array<{
-        id: number;
-        name: string;
-        description: string | null;
-        metric: string;
-        target_value: unknown;
-        prize: string | null;
-        starts_at: Date;
-        ends_at: Date;
-        created_by_user_id: number | null;
+        id: number; name: string; description: string | null; metric: string; target_value: unknown; prize: string | null;
+        starts_at: Date; ends_at: Date; audience: string | null; user_ids: unknown; mode: string | null; prizes: unknown; min_value: unknown;
       }>
     >(
-      `SELECT id, name, description, metric, target_value, prize,
-              starts_at, ends_at, created_by_user_id
-       FROM agent_contests
-       WHERE company_id = ?
-       ORDER BY ends_at DESC, id DESC
-       LIMIT 100`,
+      `SELECT id, name, description, metric, target_value, prize, starts_at, ends_at,
+              audience, user_ids, mode, prizes, min_value
+         FROM agent_contests
+        WHERE company_id = ?
+        ORDER BY ends_at DESC, id DESC
+        LIMIT 100`,
       companyId,
     );
     if (!rows.length) return [];
-
-    const config = await this.getConfig(companyId);
     const frozenRows = await this.prisma.agentContestResult.findMany({
       where: { company_id: companyId, contest_id: { in: rows.map((r) => Number(r.id)) } },
       select: { contest_id: true, standings: true },
     });
-    const frozenById = new Map(
-      frozenRows.map((f) => [f.contest_id, (f.standings as Array<{ userId: number; name: string; value: number }>) ?? []]),
-    );
-    // Compute standings per contest window (windows are usually few / shared).
+    const frozenById = new Map(frozenRows.map((f) => [f.contest_id, f.standings]));
+    const priv = isPrivilegedRole(actor.role);
+
     const out = [];
     for (const r of rows) {
+      const audience = (['sales', 'ops', 'users'].includes(r.audience ?? '') ? r.audience : 'sales') as Audience;
+      const userIds = this.parseJson<number[]>(r.user_ids, []).map(Number);
+      if (!this.canSee(actor, audience, userIds)) continue;
       const startsAt = new Date(r.starts_at);
       const endsAt = new Date(r.ends_at);
       const status = this.contestStatus(startsAt, endsAt);
-      const metric = (GAME_METRICS.includes(r.metric as GameMetric)
-        ? r.metric
-        : 'orders') as GameMetric;
-      // Only compute standings for active/ended contests (scheduled = no data yet).
-      // An ENDED contest reads its frozen result (written once at the end by
-      // the worker) — later returns or weight changes never rewrite a winner.
-      let standings: Array<{ userId: number; name: string; value: number }> = [];
+      const mode = r.mode === 'team_goal' ? 'team_goal' : 'ranked';
+      const def = metricDef(r.metric);
+      const targetValue = r.target_value == null ? null : num(r.target_value);
+      const minValue = r.min_value == null ? null : num(r.min_value);
+
+      let standings: Array<{ userId: number; name: string; value: number | null; place: number | null }> = [];
+      let team: { value: number | null; goalMet: boolean; top: { userId: number; name: string; value: number }[] } | null = null;
       const frozen = status === 'ended' ? frozenById.get(Number(r.id)) : undefined;
       if (frozen) {
-        standings = frozen;
+        // v2 result = {standings, team}; v1 = a bare standings array.
+        const f = frozen as unknown;
+        if (Array.isArray(f)) {
+          standings = rankStandings(
+            (f as Array<{ userId: number; name: string; value: number }>).map((x) => ({ ...x })),
+            def.lowerIsBetter,
+          );
+        } else {
+          const o = f as { standings?: typeof standings; team?: typeof team };
+          standings = o.standings ?? [];
+          team = o.team ?? null;
+        }
       } else if (status !== 'scheduled') {
-        const enriched = await this.enrich(companyId, startsAt, endsAt, config);
-        standings = enriched
-          .map((e) => ({
-            userId: e.userId,
-            name: e.name,
-            value: Math.round(this.projectMetric(e, metric) * 100) / 100,
-          }))
-          .sort((a, b) => b.value - a.value || a.name.localeCompare(b.name));
+        const s = await this.standingsFor(companyId, { metric: r.metric, audience, userIds, mode, startsAt, endsAt, minValue, targetValue });
+        standings = s.standings;
+        team = s.team;
       }
-      // Ties share a rank (same rule as the board).
-      const ranks = rankOf(
-        standings.map((x) => ({ userId: x.userId, value: x.value })),
-        true,
-      );
+
+      // Agents never see a colleague's money (owner rule 2026-12-01).
+      const hideMoney = def.unit === 'money' && !priv && actor.role !== 'hr_manager';
+      const shown = <T extends { userId: number; value: number | null }>(x: T): T =>
+        hideMoney && x.userId !== actor.userId ? { ...x, value: null } : x;
       const mine = standings.find((s) => s.userId === actor.userId) ?? null;
-      // Agents never see a colleague's sales amount (owner rule 2026-12-01).
-      const hideMoney = metric === 'revenue' && !isPrivilegedRole(actor.role);
-      const shown = (x: { userId: number; name: string; value: number }) =>
-        hideMoney && x.userId !== actor.userId ? { ...x, value: null as number | null } : x;
+      const prizes = this.parseJson<Array<{ place: number; text: string }>>(r.prizes, []).filter((p) => p && p.text);
+      const legacyPrize = r.prize?.trim() ? r.prize.trim() : null;
+
+      // Pace: projected final value at the current rate (counts/money only).
+      const elapsedMs = Math.max(1, Math.min(Date.now(), endsAt.getTime()) - startsAt.getTime());
+      const totalMs = Math.max(1, endsAt.getTime() - startsAt.getTime());
+      const project = (v: number | null) =>
+        status === 'active' && v != null && ['count', 'money', 'points'].includes(def.unit) ? Math.round((v * totalMs) / elapsedMs) : null;
+
       out.push({
         id: Number(r.id),
         name: r.name,
         description: r.description,
-        metric,
-        targetValue: r.target_value == null ? null : num(r.target_value),
-        prize: r.prize,
+        metric: def.key,
+        metricLabel: def.label,
+        unit: def.unit,
+        lowerIsBetter: def.lowerIsBetter,
+        mode,
+        audience,
+        userIds,
+        targetValue,
+        minValue,
+        prizes: prizes.length ? prizes : legacyPrize ? [{ place: 1, text: legacyPrize }] : [],
+        prize: legacyPrize,
         startsAt: startsAt.toISOString(),
         endsAt: endsAt.toISOString(),
         status,
-        leader: standings[0] && standings[0].value > 0 ? shown(standings[0]) : null,
-        standings: standings.slice(0, 5).map(shown),
-        myValue: mine?.value ?? 0,
-        myRank: mine ? ranks.get(actor.userId) ?? null : null,
+        participants: standings.length,
+        leader: standings[0] && standings[0].value != null && (def.lowerIsBetter || standings[0].value > 0) ? shown(standings[0]) : null,
+        standings: standings.slice(0, 50).map(shown),
+        myValue: mine?.value ?? null,
+        myRank: mine?.place ?? null,
+        myProjected: project(mine?.value ?? null),
+        team: team
+          ? {
+              ...team,
+              projected: project(team.value),
+              top: hideMoney ? team.top.map((t) => ({ ...t, value: null })) : team.top,
+            }
+          : null,
       });
     }
     return out;
   }
 
   /**
-   * Freeze every ended contest that has no result yet (worker tick). Uses the
-   * contest's own window and the CURRENT weights at the moment it ends.
+   * Freeze every ended contest that has no result yet (worker tick). Stores
+   * `{standings, team}` so a winner never changes after the end date.
+   * Returns the newly frozen contests (for the "contest ended" announcement).
    */
-  async freezeEndedContests(companyId: number): Promise<number> {
+  async freezeEndedContests(companyId: number): Promise<Array<{ id: number; name: string; winners: string[]; goalMet: boolean | null }>> {
     const ended = await this.prisma.$queryRawUnsafe<
-      Array<{ id: number; metric: string; starts_at: Date; ends_at: Date }>
+      Array<{ id: number; name: string; metric: string; starts_at: Date; ends_at: Date; audience: string | null; user_ids: unknown; mode: string | null; min_value: unknown; target_value: unknown }>
     >(
-      `SELECT c.id, c.metric, c.starts_at, c.ends_at
+      `SELECT c.id, c.name, c.metric, c.starts_at, c.ends_at, c.audience, c.user_ids, c.mode, c.min_value, c.target_value
          FROM agent_contests c
          LEFT JOIN agent_contest_results r ON r.contest_id = c.id
         WHERE c.company_id = ? AND c.ends_at < NOW() AND r.id IS NULL
         ORDER BY c.ends_at ASC LIMIT 20`,
       companyId,
     );
-    if (!ended.length) return 0;
+    if (!ended.length) return [];
     const config = await this.getConfig(companyId);
-    let n = 0;
+    const out: Array<{ id: number; name: string; winners: string[]; goalMet: boolean | null }> = [];
     for (const c of ended) {
-      const metric = (GAME_METRICS.includes(c.metric as GameMetric) ? c.metric : 'orders') as GameMetric;
-      const enriched = await this.enrich(companyId, new Date(c.starts_at), new Date(c.ends_at), config);
-      const standings = enriched
-        .map((e) => ({ userId: e.userId, name: e.name, value: Math.round(this.projectMetric(e, metric) * 100) / 100 }))
-        .sort((a, b) => b.value - a.value || a.name.localeCompare(b.name));
-      await this.prisma.agentContestResult
+      const audience = (['sales', 'ops', 'users'].includes(c.audience ?? '') ? c.audience : 'sales') as Audience;
+      const s = await this.standingsFor(companyId, {
+        metric: c.metric,
+        audience,
+        userIds: this.parseJson<number[]>(c.user_ids, []).map(Number),
+        mode: c.mode === 'team_goal' ? 'team_goal' : 'ranked',
+        startsAt: new Date(c.starts_at),
+        endsAt: new Date(c.ends_at),
+        minValue: c.min_value == null ? null : num(c.min_value),
+        targetValue: c.target_value == null ? null : num(c.target_value),
+      });
+      const created = await this.prisma.agentContestResult
         .create({
           data: {
             company_id: companyId,
             contest_id: Number(c.id),
-            standings: standings as unknown as object,
+            standings: { standings: s.standings, team: s.team } as unknown as object,
             config: config as unknown as object,
           },
         })
-        .then(() => n++)
-        .catch(() => undefined); // unique contest_id: another tick won
+        .then(() => true)
+        .catch(() => false); // unique contest_id: another tick won
+      if (!created) continue;
+      out.push({
+        id: Number(c.id),
+        name: c.name,
+        winners: s.standings.filter((x) => x.place === 1).map((x) => x.name),
+        goalMet: s.team ? s.team.goalMet : null,
+      });
     }
-    return n;
+    return out;
   }
 
-  /** Contest wins per user (frozen results, rank 1 with a value > 0). */
+  /** Contest wins per user (frozen results, first place with a real value). */
   async contestWins(companyId: number): Promise<Map<number, number>> {
     const rows = await this.prisma.agentContestResult.findMany({
       where: { company_id: companyId },
@@ -593,12 +745,27 @@ export class GamificationService {
     });
     const m = new Map<number, number>();
     for (const r of rows) {
-      const st = (r.standings as Array<{ userId: number; value: number }>) ?? [];
+      const raw = r.standings as unknown;
+      const st = (Array.isArray(raw) ? raw : (raw as { standings?: unknown[] })?.standings ?? []) as Array<{ userId: number; value: number | null; place?: number | null }>;
       const top = st[0];
-      if (!top || !(top.value > 0)) continue;
-      for (const s of st) if (s.value === top.value) m.set(s.userId, (m.get(s.userId) ?? 0) + 1);
+      if (!top || top.value == null) continue;
+      for (const s of st) {
+        const first = s.place != null ? s.place === 1 : s.value === top.value;
+        if (first && s.value != null) m.set(s.userId, (m.get(s.userId) ?? 0) + 1);
+      }
     }
     return m;
+  }
+
+  private contestFields(dto: CreateContestDto | UpdateContestDto) {
+    const audience = (dto.audience ?? 'sales') as Audience;
+    const userIds = Array.from(new Set((dto.userIds ?? []).map(Number).filter((n) => n > 0))).slice(0, 200);
+    if (audience === 'users' && dto.userIds !== undefined && !userIds.length) throw new BadRequestException('Pick at least one person');
+    const prizes = (dto.prizes ?? [])
+      .map((p) => ({ place: Math.max(1, Math.min(10, Math.trunc(Number(p.place) || 1))), text: String(p.text ?? '').trim().slice(0, 200) }))
+      .filter((p) => p.text)
+      .slice(0, 10);
+    return { audience, userIds, prizes };
   }
 
   async createContest(actor: Actor, dto: CreateContestDto) {
@@ -606,38 +773,55 @@ export class GamificationService {
     const endsAt = new Date(dto.endsAt);
     if (Number.isNaN(startsAt.getTime()) || Number.isNaN(endsAt.getTime()))
       throw new BadRequestException('Invalid contest dates');
-    if (endsAt <= startsAt)
-      throw new BadRequestException('Contest end must be after its start');
-    const status = this.contestStatus(startsAt, endsAt);
+    if (endsAt <= startsAt) throw new BadRequestException('Contest end must be after its start');
+    const def = metricDef(dto.metric);
+    const { audience, userIds, prizes } = this.contestFields(dto);
+    if (audience !== 'users' && def.board !== audience)
+      throw new BadRequestException(`${def.label} is a ${def.board === 'ops' ? 'warehouse' : 'sales'} metric — pick that team`);
+    const mode = dto.mode === 'team_goal' ? 'team_goal' : 'ranked';
+    if (mode === 'team_goal' && !(Number(dto.targetValue) > 0))
+      throw new BadRequestException('A team goal needs a goal number');
+    this.assertCanManage(actor, audience, def.board);
     await this.prisma.$executeRawUnsafe(
       `INSERT INTO agent_contests
-         (company_id, name, description, metric, target_value, prize,
-          starts_at, ends_at, status, created_by_user_id, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
+         (company_id, name, description, metric, target_value, prize, starts_at, ends_at, status,
+          created_by_user_id, created_at, audience, user_ids, mode, prizes, min_value)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), ?, ?, ?, ?, ?)`,
       actor.companyId,
       dto.name.trim(),
       dto.description?.trim() || null,
-      dto.metric,
+      def.key,
       dto.targetValue ?? null,
-      dto.prize?.trim() || null,
+      prizes[0]?.text ?? (dto.prize?.trim() || null),
       startsAt,
       endsAt,
-      status,
+      this.contestStatus(startsAt, endsAt),
       actor.userId,
+      audience,
+      JSON.stringify(userIds),
+      mode,
+      JSON.stringify(prizes),
+      dto.minValue ?? null,
     );
     return { ok: true };
   }
 
   async updateContest(actor: Actor, id: number, dto: UpdateContestDto) {
     const existing = await this.prisma.$queryRawUnsafe<
-      Array<{ id: number; starts_at: Date; ends_at: Date }>
+      Array<{ id: number; starts_at: Date; ends_at: Date; metric: string; audience: string | null }>
     >(
-      `SELECT id, starts_at, ends_at FROM agent_contests
-       WHERE id = ? AND company_id = ? LIMIT 1`,
+      `SELECT id, starts_at, ends_at, metric, audience FROM agent_contests WHERE id = ? AND company_id = ? LIMIT 1`,
       id,
       actor.companyId,
     );
     if (!existing.length) throw new NotFoundException('Contest not found');
+    const cur = existing[0];
+    if (new Date(cur.ends_at) < new Date()) throw new BadRequestException('This contest has ended — its result is final');
+    const def = metricDef(dto.metric ?? cur.metric);
+    const audience = (dto.audience ?? cur.audience ?? 'sales') as Audience;
+    this.assertCanManage(actor, audience, def.board);
+    if (audience !== 'users' && def.board !== audience)
+      throw new BadRequestException(`${def.label} is a ${def.board === 'ops' ? 'warehouse' : 'sales'} metric — pick that team`);
 
     const sets: string[] = [];
     const params: unknown[] = [];
@@ -647,21 +831,28 @@ export class GamificationService {
     };
     if (dto.name !== undefined) push('name', dto.name.trim());
     if (dto.description !== undefined) push('description', dto.description?.trim() || null);
-    if (dto.metric !== undefined) push('metric', dto.metric);
+    if (dto.metric !== undefined) push('metric', def.key);
     if (dto.targetValue !== undefined) push('target_value', dto.targetValue ?? null);
-    if (dto.prize !== undefined) push('prize', dto.prize?.trim() || null);
+    if (dto.minValue !== undefined) push('min_value', dto.minValue ?? null);
+    if (dto.mode !== undefined) push('mode', dto.mode === 'team_goal' ? 'team_goal' : 'ranked');
+    if (dto.audience !== undefined) push('audience', audience);
+    if (dto.userIds !== undefined || dto.prizes !== undefined) {
+      const f = this.contestFields({ ...dto, audience });
+      if (dto.userIds !== undefined) push('user_ids', JSON.stringify(f.userIds));
+      if (dto.prizes !== undefined) {
+        push('prizes', JSON.stringify(f.prizes));
+        push('prize', f.prizes[0]?.text ?? null);
+      }
+    } else if (dto.prize !== undefined) push('prize', dto.prize?.trim() || null);
 
-    const startsAt = dto.startsAt ? new Date(dto.startsAt) : new Date(existing[0].starts_at);
-    const endsAt = dto.endsAt ? new Date(dto.endsAt) : new Date(existing[0].ends_at);
+    const startsAt = dto.startsAt ? new Date(dto.startsAt) : new Date(cur.starts_at);
+    const endsAt = dto.endsAt ? new Date(dto.endsAt) : new Date(cur.ends_at);
     if (dto.startsAt !== undefined || dto.endsAt !== undefined) {
-      if (endsAt <= startsAt)
-        throw new BadRequestException('Contest end must be after its start');
+      if (endsAt <= startsAt) throw new BadRequestException('Contest end must be after its start');
       if (dto.startsAt !== undefined) push('starts_at', startsAt);
       if (dto.endsAt !== undefined) push('ends_at', endsAt);
     }
-    // Keep the stored status in sync with the (possibly new) window.
     push('status', this.contestStatus(startsAt, endsAt));
-
     params.push(id, actor.companyId);
     await this.prisma.$executeRawUnsafe(
       `UPDATE agent_contests SET ${sets.join(', ')} WHERE id = ? AND company_id = ?`,
@@ -671,111 +862,247 @@ export class GamificationService {
   }
 
   async deleteContest(actor: Actor, id: number) {
-    await this.prisma.$executeRawUnsafe(
-      `DELETE FROM agent_contests WHERE id = ? AND company_id = ?`,
+    const cur = await this.prisma.$queryRawUnsafe<Array<{ metric: string; audience: string | null }>>(
+      `SELECT metric, audience FROM agent_contests WHERE id = ? AND company_id = ? LIMIT 1`,
       id,
       actor.companyId,
     );
+    if (!cur.length) return { ok: true };
+    this.assertCanManage(actor, (cur[0].audience ?? 'sales') as Audience, metricDef(cur[0].metric).board);
+    await this.prisma.$executeRawUnsafe(`DELETE FROM agent_contests WHERE id = ? AND company_id = ?`, id, actor.companyId);
+    await this.prisma.agentContestResult.deleteMany({ where: { company_id: actor.companyId, contest_id: id } });
     return { ok: true };
+  }
+
+  /** "Who would lead right now" preview for the contest builder. */
+  async previewContest(
+    actor: Actor,
+    dto: { metric: string; audience?: string; userIds?: number[]; mode?: string; from?: string; to?: string; targetValue?: number },
+  ) {
+    const def = metricDef(dto.metric);
+    const audience = (['sales', 'ops', 'users'].includes(dto.audience ?? '') ? dto.audience : def.board) as Audience;
+    this.assertCanManage(actor, audience, def.board);
+    const to = dto.to ? new Date(dto.to) : new Date();
+    const from = dto.from ? new Date(dto.from) : new Date(to.getTime() - 7 * 86_400_000);
+    const s = await this.standingsFor(actor.companyId, {
+      metric: def.key,
+      audience,
+      userIds: (dto.userIds ?? []).map(Number),
+      mode: dto.mode === 'team_goal' ? 'team_goal' : 'ranked',
+      startsAt: from,
+      endsAt: to,
+      minValue: null,
+      targetValue: dto.targetValue ?? null,
+    });
+    return { standings: s.standings.slice(0, 5), team: s.team, participants: s.standings.length };
   }
 
   // ---------------------------------------------------------------------------
   // Targets
   // ---------------------------------------------------------------------------
+  /**
+   * Targets with pace + history. Role targets apply to everyone in the role;
+   * a personal target for the same metric + period replaces it. Owner/admin
+   * see everyone, HR the warehouse team, everyone else only themselves.
+   */
   async targets(actor: Actor) {
-    const isAdmin = isPrivilegedRole(actor.role);
+    const companyId = actor.companyId;
     const rows = await this.prisma.$queryRawUnsafe<
-      Array<{
-        id: number;
-        user_id: number;
-        user_name: string | null;
-        metric: string;
-        target_value: unknown;
-        period_type: string;
-      }>
+      Array<{ id: number; user_id: number | null; role: string | null; metric: string; target_value: unknown; period_type: string }>
     >(
-      `SELECT t.id, t.user_id, u.name user_name, t.metric, t.target_value, t.period_type
-       FROM agent_targets t
-       JOIN users u ON u.id = t.user_id
-       WHERE t.company_id = ? AND t.active = 1
-         ${isAdmin ? '' : 'AND t.user_id = ?'}
-       ORDER BY u.name ASC, t.metric ASC`,
-      ...(isAdmin ? [actor.companyId] : [actor.companyId, actor.userId]),
+      `SELECT id, user_id, role, metric, target_value, period_type
+         FROM agent_targets WHERE company_id = ? AND active = 1
+        ORDER BY id ASC`,
+      companyId,
     );
-    if (!rows.length) return [];
+    const members = await this.members(companyId);
+    const defs: TargetRowIn[] = rows.map((r) => ({
+      id: Number(r.id),
+      userId: r.user_id == null ? null : Number(r.user_id),
+      role: r.role,
+      metric: r.metric,
+      periodType: (TARGET_PERIODS as string[]).includes(r.period_type) ? r.period_type : 'monthly',
+      targetValue: num(r.target_value),
+    }));
+    const priv = isPrivilegedRole(actor.role);
+    const visible = members.filter((m) =>
+      priv ? true : actor.role === 'hr_manager' ? m.board === 'ops' : m.id === actor.userId,
+    );
+    const resolved = resolveTargets(visible, defs);
+    const roleTargets = priv || actor.role === 'hr_manager'
+      ? defs
+          .filter((d) => d.userId == null && d.role && (priv || boardOfRole(d.role) === 'ops'))
+          .map((d) => {
+            const def = metricDef(d.metric);
+            return {
+              id: d.id, role: d.role, metric: def.key, metricLabel: def.label, unit: def.unit,
+              lowerIsBetter: def.lowerIsBetter, periodType: d.periodType, targetValue: d.targetValue,
+              covers: resolved.filter((x) => x.target.id === d.id).length,
+            };
+          })
+      : [];
+    if (!resolved.length) return { items: [], roleTargets };
 
-    const tz = await this.companyTimezone(actor.companyId);
-    const config = await this.getConfig(actor.companyId);
-    // Compute agent metrics once per distinct period window, then reuse.
-    const distinctPeriods = Array.from(
-      new Set(rows.map((r) => r.period_type)),
-    ).filter((p): p is TargetPeriod => (TARGET_PERIODS as string[]).includes(p));
-    const byPeriod = new Map<TargetPeriod, Map<number, EnrichedAgent>>();
-    for (const period of distinctPeriods) {
-      const { from, to } = this.periodRange(period, tz);
-      const enriched = await this.enrich(actor.companyId, from, to, config);
-      byPeriod.set(period, new Map(enriched.map((e) => [e.userId, e])));
+    const tz = await this.tz(companyId);
+    const cal = await this.calendar(companyId);
+    const periods = Array.from(new Set(resolved.map((x) => x.target.periodType))) as TargetPeriod[];
+    const cur = new Map<TargetPeriod, { w: ReturnType<GamificationService['periodWindow']>; rows: Map<number, MetricRow> }>();
+    const hist = new Map<TargetPeriod, Array<{ key: string; rows: Map<number, MetricRow> }>>();
+    for (const p of periods) {
+      const w = this.periodWindow(p, tz, 0);
+      cur.set(p, { w, rows: await this.metricRows(companyId, w.from, new Date()) });
+      hist.set(p, await this.history(companyId, p, tz));
     }
-
-    return rows.map((r) => {
-      const metric = (GAME_METRICS.includes(r.metric as GameMetric)
-        ? r.metric
-        : 'orders') as GameMetric;
-      const period = (TARGET_PERIODS as string[]).includes(r.period_type)
-        ? (r.period_type as TargetPeriod)
-        : 'monthly';
-      // `user_id` is BIGINT → Prisma hands back a JS bigint, but the enriched
-      // maps are keyed by Number (agentMetrics normalizes via n()). Map lookups
-      // use SameValueZero, so `get(13n)` MISSES a `13` key and every target
-      // would read 0/N. Normalize once, then use it for lookup AND output.
-      const userId = Number(r.user_id);
-      const agent = byPeriod.get(period)?.get(userId);
-      const current = agent
-        ? Math.round(this.projectMetric(agent, metric) * 100) / 100
-        : 0;
-      const target = num(r.target_value);
+    const byId = new Map(members.map((m) => [m.id, m]));
+    const items = resolved.map(({ userId, target, fromRole }) => {
+      const def = metricDef(target.metric);
+      const period = target.periodType as TargetPeriod;
+      const c = cur.get(period)!;
+      const value = def.value(c.rows.get(userId) ?? this.emptyRow());
+      const { elapsed, left } = this.elapsedWork(c.w.days, tz, cal);
+      const pace = paceOf(def, value, target.targetValue, elapsed, left);
+      const past = (hist.get(period) ?? []).map((h) => {
+        const v = def.value(h.rows.get(userId) ?? this.emptyRow());
+        return { key: h.key, hit: v == null ? null : goalMet(def, v, target.targetValue) };
+      });
+      let streak = 0;
+      for (const h of past) {
+        if (h.hit) streak += 1;
+        else break;
+      }
+      const m = byId.get(userId);
       return {
-        id: Number(r.id),
+        id: target.id,
         userId,
-        userName: r.user_name,
-        metric,
+        userName: m?.name ?? 'Teammate',
+        role: m?.role ?? null,
+        fromRole,
+        metric: def.key,
+        metricLabel: def.label,
+        unit: def.unit,
+        lowerIsBetter: def.lowerIsBetter,
         periodType: period,
-        targetValue: target,
-        current,
-        pct: target > 0 ? Math.min(100, Math.round((current / target) * 100)) : 0,
+        periodKey: c.w.key,
+        targetValue: target.targetValue,
+        current: value == null ? null : Math.round(value * 1000) / 1000,
+        pct: value == null ? 0 : def.lowerIsBetter ? (value <= target.targetValue ? 100 : Math.max(0, Math.round((target.targetValue / Math.max(value, 1e-9)) * 100))) : target.targetValue > 0 ? Math.min(100, Math.round((value / target.targetValue) * 100)) : 0,
+        status: pace.status,
+        expected: pace.expected == null ? null : Math.round(pace.expected * 100) / 100,
+        needPerDay: pace.needPerDay == null ? null : Math.round(pace.needPerDay * 100) / 100,
+        elapsed: Math.round(elapsed * 100) / 100,
+        history: past,
+        hitStreak: streak,
       };
     });
+    // Agents never see a colleague's money (they only get their own anyway).
+    return { items, roleTargets };
+  }
+
+  /** The last 6 finished periods' metric rows (cached 10 min). */
+  private async history(companyId: number, period: TargetPeriod, tz: string | null) {
+    const key = `gamification:target-hist:${companyId}:${period}:${this.periodWindow(period, tz, 0).key}`;
+    const hit = this.cache.get<Array<{ key: string; rows: Array<[number, MetricRow]> }>>(key);
+    if (hit) return hit.map((h) => ({ key: h.key, rows: new Map(h.rows) }));
+    const out: Array<{ key: string; rows: Map<number, MetricRow> }> = [];
+    for (let i = 1; i <= 6; i++) {
+      const w = this.periodWindow(period, tz, i);
+      out.push({ key: w.key, rows: await this.metricRows(companyId, w.from, w.end) });
+    }
+    this.cache.set(key, out.map((h) => ({ key: h.key, rows: [...h.rows.entries()] })), 600);
+    return out;
   }
 
   async setTarget(actor: Actor, dto: SetTargetDto) {
-    // Guard: the target user must belong to this company.
-    const user = await this.prisma.user.findFirst({
-      where: { id: dto.userId, company_id: actor.companyId },
-      select: { id: true },
-    });
-    if (!user) throw new NotFoundException('Agent not found');
-    await this.prisma.$executeRawUnsafe(
-      `INSERT INTO agent_targets
-         (company_id, user_id, metric, target_value, period_type, active,
-          created_by_user_id, created_at)
-       VALUES (?, ?, ?, ?, ?, 1, ?, NOW())
-       ON DUPLICATE KEY UPDATE target_value = VALUES(target_value), active = 1`,
+    const def = metricDef(dto.metric);
+    if (!isMetricKey(def.key)) throw new BadRequestException('Unknown metric');
+    if (!dto.userId && !dto.role) throw new BadRequestException('Pick a person or a role');
+    let board: 'sales' | 'ops';
+    if (dto.userId) {
+      const user = await this.prisma.user.findFirst({
+        where: { id: dto.userId, company_id: actor.companyId },
+        select: { id: true, role: true },
+      });
+      if (!user) throw new NotFoundException('Team member not found');
+      if (NOT_RANKED_ROLES.has(user.role)) throw new BadRequestException('Owners and admins don’t get targets');
+      board = boardOfRole(user.role);
+    } else {
+      if (NOT_RANKED_ROLES.has(dto.role!)) throw new BadRequestException('Owners and admins don’t get targets');
+      board = boardOfRole(dto.role!);
+    }
+    if (def.board !== board)
+      throw new BadRequestException(`${def.label} is a ${def.board === 'ops' ? 'warehouse' : 'sales'} metric`);
+    this.assertCanManage(actor, board, def.board);
+    const userId = dto.userId ?? null;
+    const role = dto.userId ? null : dto.role!;
+    // NULLs never collide in a MySQL unique key → find-then-write.
+    const existing = await this.prisma.$queryRawUnsafe<Array<{ id: number }>>(
+      `SELECT id FROM agent_targets
+        WHERE company_id = ? AND metric = ? AND period_type = ?
+          AND ${userId ? 'user_id = ?' : 'user_id IS NULL AND role = ?'}
+        LIMIT 1`,
       actor.companyId,
-      dto.userId,
-      dto.metric,
-      dto.targetValue,
+      def.key,
       dto.periodType,
-      actor.userId,
+      userId ?? role,
     );
+    if (existing.length) {
+      await this.prisma.$executeRawUnsafe(
+        `UPDATE agent_targets SET target_value = ?, active = 1 WHERE id = ? AND company_id = ?`,
+        dto.targetValue,
+        Number(existing[0].id),
+        actor.companyId,
+      );
+    } else {
+      await this.prisma.$executeRawUnsafe(
+        `INSERT INTO agent_targets
+           (company_id, user_id, role, metric, target_value, period_type, active, created_by_user_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, 1, ?, NOW())`,
+        actor.companyId,
+        userId,
+        role,
+        def.key,
+        dto.targetValue,
+        dto.periodType,
+        actor.userId,
+      );
+    }
     return { ok: true };
   }
 
   async deleteTarget(actor: Actor, id: number) {
-    await this.prisma.$executeRawUnsafe(
-      `DELETE FROM agent_targets WHERE id = ? AND company_id = ?`,
+    const rows = await this.prisma.$queryRawUnsafe<Array<{ user_id: number | null; role: string | null; metric: string }>>(
+      `SELECT user_id, role, metric FROM agent_targets WHERE id = ? AND company_id = ? LIMIT 1`,
       id,
       actor.companyId,
     );
+    if (!rows.length) return { ok: true };
+    const def = metricDef(rows[0].metric);
+    let board: 'sales' | 'ops' = def.board;
+    if (rows[0].role) board = boardOfRole(rows[0].role);
+    this.assertCanManage(actor, board, def.board);
+    await this.prisma.$executeRawUnsafe(`DELETE FROM agent_targets WHERE id = ? AND company_id = ?`, id, actor.companyId);
     return { ok: true };
+  }
+
+  /**
+   * Worker: record target hits / behind-pace once per person × target ×
+   * period and return them for announcing. Never throws.
+   */
+  async targetEvents(companyId: number): Promise<Array<{ kind: 'hit' | 'behind'; userId: number; label: string }>> {
+    const owner: Actor = { userId: 0, companyId, role: 'owner' };
+    const { items } = await this.targets(owner).catch(() => ({ items: [] as Awaited<ReturnType<GamificationService['targets']>>['items'] }));
+    const out: Array<{ kind: 'hit' | 'behind'; userId: number; label: string }> = [];
+    for (const t of items) {
+      let kind: 'hit' | 'behind' | null = null;
+      if (t.status === 'done') kind = 'hit';
+      else if (t.status === 'behind' && t.elapsed >= 0.6 && !t.lowerIsBetter) kind = 'behind';
+      if (!kind) continue;
+      const created = await this.prisma.agentTargetHit
+        .create({ data: { company_id: companyId, target_id: t.id, user_id: t.userId, period_key: t.periodKey, kind } })
+        .then(() => true)
+        .catch(() => false);
+      if (created) out.push({ kind, userId: t.userId, label: `${t.metricLabel} · ${t.periodType}` });
+    }
+    return out;
   }
 }

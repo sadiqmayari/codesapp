@@ -417,7 +417,7 @@ export class PerformanceService {
       }),
       this.xpByUser(viewer.companyId, board).then((m) => m.get(viewer.userId) ?? 0),
       this.commissions.mine(viewer.companyId, viewer).catch(() => null),
-      this.game.targets(viewer).catch(() => []),
+      this.game.targets(viewer).then((t) => t.items).catch(() => []),
     ]);
     const unlocked = new Map(achieved.map((a) => [a.key, a.unlocked_at]));
     return {

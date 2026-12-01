@@ -4040,3 +4040,17 @@ model PerformanceDailySnapshot {
   @@index([company_id, day], map: "perf_daily_snap_co_day_idx")
   @@map("performance_daily_snapshots")
 }
+
+// One alert per person x target x period (kind 'hit' | 'behind').
+model AgentTargetHit {
+  id         Int      @id @default(autoincrement())
+  company_id Int
+  target_id  Int
+  user_id    Int
+  period_key String   @db.VarChar(16)
+  kind       String   @db.VarChar(8)
+  at         DateTime @default(now())
+
+  @@unique([company_id, target_id, user_id, period_key, kind], map: "agent_target_hits_uq")
+  @@map("agent_target_hits")
+}

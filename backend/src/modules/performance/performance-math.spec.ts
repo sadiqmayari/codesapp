@@ -12,6 +12,13 @@ import {
   salesPoints,
   streakOf,
   OrderFacts,
+  MetricRow,
+  goalMet,
+  metricDef,
+  paceOf,
+  rankStandings,
+  resolveTargets,
+  teamValue,
 } from './performance-math';
 
 const order = (o: Partial<OrderFacts>): OrderFacts => ({
@@ -145,5 +152,72 @@ describe('returnRate + achievements', () => {
     };
     expect(earnedAchievements({ ...base, board: 'sales' }).sort()).toEqual(['clean_month', 'first_100', 'speed_demon', 'streak_7'].sort());
     expect(earnedAchievements({ ...base, board: 'ops' }).sort()).toEqual(['packer_1000', 'streak_7', 'zero_errors'].sort());
+  });
+});
+
+const mrow = (o: Partial<MetricRow> & { shipped?: number; returned?: number; kept?: number } = {}): MetricRow => ({
+  sales: { kept: o.kept ?? 0, net: 0, delivered: 0, deliveredValue: 0, returned: o.returned ?? 0, shipped: o.shipped ?? 0, carts: 0 },
+  confirmed: o.confirmed ?? 0,
+  ops: o.ops ?? { packed: 0, booked: 0, dispatched: 0, returnsReceived: 0, packErrors: 0 },
+  chats: 0,
+  replies: o.replies ?? 0,
+  medianRespSec: o.medianRespSec ?? null,
+  points: 0,
+});
+
+describe('metric catalogue', () => {
+  it('maps old names and needs a sample for rates', () => {
+    expect(metricDef('revenue').key).toBe('net');
+    const rr = metricDef('return_rate');
+    expect(rr.lowerIsBetter).toBe(true);
+    expect(rr.value(mrow({ shipped: 5, returned: 1 }))).toBeNull();
+    expect(rr.value(mrow({ shipped: 20, returned: 5 }))).toBeCloseTo(0.25);
+  });
+  it('lower-is-better contests rank ascending; people without data go last', () => {
+    const r = rankStandings(
+      [
+        { userId: 1, name: 'A', value: 0.3 },
+        { userId: 2, name: 'B', value: null },
+        { userId: 3, name: 'C', value: 0.1 },
+        { userId: 4, name: 'D', value: 0.1 },
+      ],
+      true,
+    );
+    expect(r.map((x) => [x.userId, x.place])).toEqual([[3, 1], [4, 1], [1, 3], [2, null]]);
+  });
+  it('team value: counts add, return rate from team totals', () => {
+    const rows = [mrow({ kept: 3, shipped: 10, returned: 1 }), mrow({ kept: 7, shipped: 30, returned: 9 })];
+    expect(teamValue(metricDef('orders'), rows)).toBe(10);
+    expect(teamValue(metricDef('return_rate'), rows)).toBeCloseTo(0.25);
+    expect(goalMet(metricDef('orders'), 10, 10)).toBe(true);
+    expect(goalMet(metricDef('return_rate'), 0.25, 0.2)).toBe(false);
+  });
+});
+
+describe('targets', () => {
+  const rows = [
+    { id: 1, userId: null, role: 'agent', metric: 'confirmed', periodType: 'monthly', targetValue: 150 },
+    { id: 2, userId: 7, role: null, metric: 'confirmed', periodType: 'monthly', targetValue: 200 },
+    { id: 3, userId: null, role: 'fulfillment', metric: 'packed', periodType: 'daily', targetValue: 80 },
+  ];
+  it('a personal target replaces the role target for the same metric + period', () => {
+    const r = resolveTargets(
+      [{ id: 7, role: 'agent' }, { id: 8, role: 'agent' }, { id: 9, role: 'fulfillment' }],
+      rows,
+    );
+    expect(r.map((x) => [x.userId, x.target.id, x.fromRole])).toEqual([
+      [7, 2, false],
+      [8, 1, true],
+      [9, 3, true],
+    ]);
+  });
+  it('pace: ahead / behind / done; lower-is-better vs threshold', () => {
+    const conf = metricDef('confirmed');
+    expect(paceOf(conf, 60, 100, 0.5, 10).status).toBe('ahead');
+    expect(paceOf(conf, 40, 100, 0.5, 10).status).toBe('behind');
+    expect(paceOf(conf, 40, 100, 0.5, 10).needPerDay).toBe(6);
+    expect(paceOf(conf, 100, 100, 0.5, 10).status).toBe('done');
+    expect(paceOf(metricDef('return_rate'), 0.12, 0.15, 0.5, 10).status).toBe('on_track');
+    expect(paceOf(metricDef('return_rate'), null, 0.15, 0.5, 10).status).toBe('no_data');
   });
 });

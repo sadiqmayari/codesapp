@@ -357,3 +357,194 @@ export const ACHIEVEMENTS: AchievementDef[] = [
 export function earnedAchievements(a: AchievementInput): string[] {
   return ACHIEVEMENTS.filter((d) => (d.board === 'any' || d.board === a.board) && d.test(a)).map((d) => d.key);
 }
+
+// ── Metric catalogue (contests + targets) ─────────────────────────────────
+
+export type PerfMetricKey =
+  | 'net'
+  | 'orders'
+  | 'delivered'
+  | 'delivered_value'
+  | 'confirmed'
+  | 'carts'
+  | 'return_rate'
+  | 'first_reply'
+  | 'chats'
+  | 'points'
+  | 'packed'
+  | 'booked'
+  | 'returns_received'
+  | 'pack_accuracy'
+  | 'ops_points';
+
+export type MetricUnit = 'count' | 'money' | 'pct' | 'seconds' | 'points';
+
+/** What a metric reads (the AgentPerf shape + points). */
+export interface MetricRow {
+  sales: Pick<SalesStats, 'kept' | 'net' | 'delivered' | 'deliveredValue' | 'returned' | 'shipped' | 'carts'>;
+  confirmed: number;
+  ops: OpsCounts;
+  chats: number;
+  replies: number;
+  medianRespSec: number | null;
+  points?: number;
+}
+
+export interface PerfMetricDef {
+  key: PerfMetricKey;
+  label: string;
+  board: 'sales' | 'ops';
+  unit: MetricUnit;
+  lowerIsBetter: boolean;
+  /** null = not enough data yet to judge (min sample). */
+  value: (r: MetricRow) => number | null;
+}
+
+const MIN_SHIPPED_FOR_RATE = 10;
+const MIN_PACKED_FOR_ACCURACY = 20;
+
+export const PERF_METRICS: PerfMetricDef[] = [
+  { key: 'net', label: 'Net sales', board: 'sales', unit: 'money', lowerIsBetter: false, value: (r) => r.sales.net },
+  { key: 'orders', label: 'Orders created', board: 'sales', unit: 'count', lowerIsBetter: false, value: (r) => r.sales.kept },
+  { key: 'delivered', label: 'Orders delivered', board: 'sales', unit: 'count', lowerIsBetter: false, value: (r) => r.sales.delivered },
+  { key: 'delivered_value', label: 'Delivered sales', board: 'sales', unit: 'money', lowerIsBetter: false, value: (r) => r.sales.deliveredValue },
+  { key: 'confirmed', label: 'Orders confirmed', board: 'sales', unit: 'count', lowerIsBetter: false, value: (r) => r.confirmed },
+  { key: 'carts', label: 'Carts recovered', board: 'sales', unit: 'count', lowerIsBetter: false, value: (r) => r.sales.carts },
+  {
+    key: 'return_rate', label: 'Return rate', board: 'sales', unit: 'pct', lowerIsBetter: true,
+    value: (r) => (r.sales.shipped >= MIN_SHIPPED_FOR_RATE ? r.sales.returned / r.sales.shipped : null),
+  },
+  {
+    key: 'first_reply', label: 'First reply time', board: 'sales', unit: 'seconds', lowerIsBetter: true,
+    value: (r) => (r.replies >= MIN_REPLIES_FOR_SPEED ? r.medianRespSec : null),
+  },
+  { key: 'chats', label: 'Chats handled', board: 'sales', unit: 'count', lowerIsBetter: false, value: (r) => r.chats },
+  { key: 'points', label: 'Points', board: 'sales', unit: 'points', lowerIsBetter: false, value: (r) => r.points ?? 0 },
+  { key: 'packed', label: 'Parcels packed', board: 'ops', unit: 'count', lowerIsBetter: false, value: (r) => r.ops.packed },
+  { key: 'booked', label: 'Parcels booked', board: 'ops', unit: 'count', lowerIsBetter: false, value: (r) => r.ops.booked },
+  { key: 'returns_received', label: 'Returns received', board: 'ops', unit: 'count', lowerIsBetter: false, value: (r) => r.ops.returnsReceived },
+  {
+    key: 'pack_accuracy', label: 'Pack accuracy', board: 'ops', unit: 'pct', lowerIsBetter: false,
+    value: (r) => (r.ops.packed >= MIN_PACKED_FOR_ACCURACY ? packAccuracy(r.ops) : null),
+  },
+  { key: 'ops_points', label: 'Ops points', board: 'ops', unit: 'points', lowerIsBetter: false, value: (r) => r.points ?? 0 },
+];
+
+/** Old contest/target metric names map onto the catalogue. */
+const LEGACY_METRIC: Record<string, PerfMetricKey> = { revenue: 'net', conversion: 'orders' };
+
+export function metricDef(key: string | null | undefined): PerfMetricDef {
+  const k = (LEGACY_METRIC[key ?? ''] ?? key) as PerfMetricKey;
+  return PERF_METRICS.find((m) => m.key === k) ?? PERF_METRICS[1];
+}
+
+export function isMetricKey(k: unknown): k is PerfMetricKey {
+  return typeof k === 'string' && PERF_METRICS.some((m) => m.key === k);
+}
+
+/** Sort for a ranked contest: best first; people without enough data last. */
+export function rankStandings<T extends { userId: number; name: string; value: number | null }>(
+  rows: T[],
+  lowerIsBetter: boolean,
+): (T & { place: number | null })[] {
+  const judged = rows.filter((r) => r.value != null);
+  const unjudged = rows.filter((r) => r.value == null);
+  judged.sort((a, b) => (lowerIsBetter ? a.value! - b.value! : b.value! - a.value!) || a.name.localeCompare(b.name));
+  const places = rankOf(judged.map((r) => ({ userId: r.userId, value: lowerIsBetter ? -r.value! : r.value! })));
+  return [
+    ...judged.map((r) => ({ ...r, place: places.get(r.userId) ?? null })),
+    ...unjudged.sort((a, b) => a.name.localeCompare(b.name)).map((r) => ({ ...r, place: null })),
+  ];
+}
+
+/**
+ * The team's combined number for a team-goal contest. Counts and money add
+ * up; rates use the team's own totals (not an average of averages); reply
+ * time = median of the members' medians.
+ */
+export function teamValue(def: PerfMetricDef, rows: MetricRow[]): number | null {
+  if (!rows.length) return null;
+  if (def.key === 'return_rate') {
+    const shipped = rows.reduce((t, r) => t + r.sales.shipped, 0);
+    return shipped ? rows.reduce((t, r) => t + r.sales.returned, 0) / shipped : null;
+  }
+  if (def.key === 'pack_accuracy') {
+    const packed = rows.reduce((t, r) => t + r.ops.packed, 0);
+    return packed ? clamp01(1 - rows.reduce((t, r) => t + r.ops.packErrors, 0) / packed) : null;
+  }
+  if (def.key === 'first_reply') {
+    const v = rows.map((r) => r.medianRespSec).filter((x): x is number => x != null).sort((a, b) => a - b);
+    if (!v.length) return null;
+    const m = Math.floor(v.length / 2);
+    return v.length % 2 ? v[m] : Math.round((v[m - 1] + v[m]) / 2);
+  }
+  return rows.reduce((t, r) => t + (def.value(r) ?? 0), 0);
+}
+
+/** Has the value reached the goal? (lower-is-better: at or under it). */
+export function goalMet(def: PerfMetricDef, value: number | null, goal: number | null): boolean {
+  if (value == null || goal == null) return false;
+  return def.lowerIsBetter ? value <= goal : value >= goal;
+}
+
+// ── Targets ───────────────────────────────────────────────────────────────
+
+export interface TargetRowIn {
+  id: number;
+  userId: number | null;
+  role: string | null;
+  metric: string;
+  periodType: string;
+  targetValue: number;
+}
+
+/**
+ * Which targets apply to each member. A role target applies to every member
+ * of that role; a personal target for the same metric + period REPLACES it.
+ */
+export function resolveTargets(
+  members: { id: number; role: string }[],
+  rows: TargetRowIn[],
+): { userId: number; target: TargetRowIn; fromRole: boolean }[] {
+  const out: { userId: number; target: TargetRowIn; fromRole: boolean }[] = [];
+  for (const m of members) {
+    const personal = rows.filter((r) => r.userId === m.id);
+    const taken = new Set(personal.map((r) => `${metricDef(r.metric).key}:${r.periodType}`));
+    for (const r of personal) out.push({ userId: m.id, target: r, fromRole: false });
+    for (const r of rows) {
+      if (r.userId != null || r.role !== m.role) continue;
+      const k = `${metricDef(r.metric).key}:${r.periodType}`;
+      if (taken.has(k)) continue;
+      taken.add(k);
+      out.push({ userId: m.id, target: r, fromRole: true });
+    }
+  }
+  return out;
+}
+
+export type PaceStatus = 'done' | 'ahead' | 'on_track' | 'behind' | 'no_data';
+
+/**
+ * Pace of one target. `elapsed` = share of the period's WORK time already gone
+ * (0..1). Higher-is-better: compare with target x elapsed. Lower-is-better
+ * (return rate, reply time): on track while at or under the target.
+ */
+export function paceOf(
+  def: PerfMetricDef,
+  current: number | null,
+  target: number,
+  elapsed: number,
+  workDaysLeft: number,
+): { status: PaceStatus; expected: number | null; needPerDay: number | null } {
+  if (current == null) return { status: 'no_data', expected: null, needPerDay: null };
+  if (def.lowerIsBetter) {
+    return { status: current <= target ? 'on_track' : 'behind', expected: null, needPerDay: null };
+  }
+  if (current >= target) return { status: 'done', expected: target, needPerDay: 0 };
+  const e = clamp01(elapsed);
+  const expected = target * e;
+  const needPerDay = workDaysLeft > 0 ? (target - current) / workDaysLeft : null;
+  if (e < 0.05) return { status: 'on_track', expected, needPerDay };
+  const ratio = expected > 0 ? current / expected : 1;
+  return { status: ratio >= 1.05 ? 'ahead' : ratio >= 0.9 ? 'on_track' : 'behind', expected, needPerDay };
+}
