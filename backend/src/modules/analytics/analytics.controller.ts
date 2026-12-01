@@ -18,7 +18,7 @@ import { DateRangeDto } from './dtos/date-range.dto';
 import { DashboardDto } from './dtos/dashboard.dto';
 import { ModuleGuard } from '../../common/guards/module.guard';
 import { RequireModule } from '../../common/decorators/require-module.decorator';
-import { INBOX_ROLES, PRIVILEGED } from '../../common/auth/roles';
+import { INBOX_ROLES, PRIVILEGED, isPrivileged } from '../../common/auth/roles';
 
 @Controller('analytics')
 // Every route needs a role: locked roles (member, finance, hr...) never reach
@@ -62,25 +62,6 @@ export class AnalyticsController {
     return this.analytics.funnel(user.companyId, dto);
   }
 
-  @Get('agents')
-  @Roles(...PRIVILEGED)
-  agents(
-    @CurrentUser() user: { companyId: number },
-    @Query() dto: DateRangeDto,
-  ) {
-    return this.analytics.agents(user.companyId, dto);
-  }
-
-  // Orders created by each agent + total order value, for the dashboard card.
-  @Get('agent-orders')
-  @Roles(...PRIVILEGED)
-  agentOrders(
-    @CurrentUser() user: { companyId: number },
-    @Query() dto: DateRangeDto,
-  ) {
-    return this.analytics.agentOrdersRange(user.companyId, dto);
-  }
-
   // ── Agent Performance report (OWNER/ADMIN only) ─────────────────────────
   // Per-agent: orders confirmed / addresses corrected / cancelled + customer
   // contact + orders created & value + delivery. Static routes BEFORE the
@@ -120,11 +101,14 @@ export class AnalyticsController {
   // Orders analytics board: sales / delivery / courier / agent KPIs with
   // previous-period comparison, driven by shopify_orders + shipments.
   @Get('orders')
-  orders(
-    @CurrentUser() user: { companyId: number },
+  async orders(
+    @CurrentUser() user: { companyId: number; role: string },
     @Query() dto: DashboardDto,
   ) {
-    return this.analytics.ordersAnalytics(user.companyId, dto);
+    const data = await this.analytics.ordersAnalytics(user.companyId, dto);
+    // Agents get order + delivery COUNTS only — company money and every
+    // colleague's sales stay with owners/admins.
+    return isPrivileged(user.role) ? data : redactOrdersMoney(data);
   }
 
   // Per-product inventory analytics dashboard (sell-through, turnover, GMROI,
@@ -168,4 +152,30 @@ export class AnalyticsController {
   ) {
     return this.analytics.broadcast(user.companyId, id);
   }
+}
+
+/** Strip money from an orders-analytics payload (agents see counts only). */
+function redactOrdersMoney<T extends Record<string, any>>(d: T): T {
+  const nullKpi = { value: null, prev: null, deltaPct: null };
+  const MONEY_KPIS = ['gross', 'net', 'sales', 'salesActive', 'deliveredAmount', 'failedAmount'];
+  const kpis = { ...(d.kpis ?? {}) };
+  for (const k of MONEY_KPIS) if (k in kpis) kpis[k] = nullKpi;
+  return {
+    ...d,
+    moneyHidden: true,
+    kpis,
+    salesBreakdown: null,
+    salesBreakdownPrev: null,
+    delivery: { ...(d.delivery ?? {}), codOutstanding: null, codCollected: null },
+    byAgent: [],
+    trend: Array.isArray(d.trend)
+      ? d.trend.map((t: Record<string, unknown>) => ({ bucket: t.bucket, orders: t.orders }))
+      : [],
+    storeSplit: Array.isArray(d.storeSplit)
+      ? d.storeSplit.map((s: Record<string, unknown>) => ({
+          storeId: s.storeId, label: s.label, isPrimary: s.isPrimary, orders: s.orders,
+          shipped: s.shipped, delivered: s.delivered, deliveryRate: s.deliveryRate,
+        }))
+      : [],
+  };
 }

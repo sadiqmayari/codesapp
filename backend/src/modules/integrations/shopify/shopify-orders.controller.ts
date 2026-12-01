@@ -17,7 +17,7 @@ import { WooCommerceService } from '../commerce/woocommerce.service';
 import { CommerceResolverService } from '../commerce/commerce-provider.resolver';
 import { TenantGuard } from '../../../common/guards/tenant.guard';
 import { RolesGuard } from '../../../common/guards/roles.guard';
-import { INBOX_ROLES } from '../../../common/auth/roles';
+import { INBOX_ROLES, isPrivileged } from '../../../common/auth/roles';
 import { Roles } from '../../../common/decorators/roles.decorator';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import {
@@ -507,8 +507,10 @@ export class ShopifyOrdersController {
    * Optional from/to ISO dates (default: last 30 days).
    */
   @Get('orders/list')
+  @UseGuards(RolesGuard)
+  @Roles(...INBOX_ROLES)
   listCreatedOrders(
-    @CurrentUser() user: { companyId: number },
+    @CurrentUser() user: { companyId: number; userId: number; role: string },
     @Query('scope') scope?: string,
     @Query('from') from?: string,
     @Query('to') to?: string,
@@ -533,6 +535,8 @@ export class ShopifyOrdersController {
       page: int(page),
       pageSize: int(pageSize),
       search: search ?? undefined,
+      // Agents only ever see the orders they created themselves.
+      onlyUserId: isPrivileged(user.role) ? undefined : user.userId,
     });
   }
 

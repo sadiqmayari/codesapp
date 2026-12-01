@@ -39,7 +39,8 @@ import { ROLE_LABELS } from '@/lib/crm-types';
 import { cn, zonedMonthString } from '@/lib/utils';
 import { Avatar, Field, MonthInput, errMsg, inputCls } from './shared';
 
-const ROLE_OPTIONS = ['admin', 'agent', 'fulfillment', 'finance', 'member'];
+// Every tracked role (owner is never tracked); was a hand-picked 5.
+const ROLE_OPTIONS = Object.keys(ROLE_LABELS).filter((r) => r !== 'owner');
 
 type Draft = { id: number | null; name: string; active: boolean; metric: Metric; config: PlanConfig; appliesTo: AppliesTo };
 

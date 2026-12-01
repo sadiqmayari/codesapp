@@ -26,6 +26,7 @@ import { INBOX_ROLES } from '../../common/auth/roles';
 type Actor = { userId: number; companyId: number; role: string };
 
 const DEFAULT_RANGE_DAYS = 7;
+const MAX_RANGE_DAYS = 400;
 
 @Controller('gamification')
 @UseGuards(AuthGuard('jwt'), TenantGuard, RolesGuard, ModuleGuard)
@@ -46,11 +47,16 @@ export class GamificationController {
       const d = v ? new Date(v) : null;
       return d && !Number.isNaN(d.getTime()) ? d : fallback;
     };
-    const toDate = parse(to, now);
-    const fromDate = parse(
+    let toDate = parse(to, now);
+    let fromDate = parse(
       from,
       new Date(toDate.getTime() - DEFAULT_RANGE_DAYS * 86_400_000),
     );
+    if (fromDate > toDate) [fromDate, toDate] = [toDate, fromDate];
+    // Cap the window: the reply-time query scans every message of the touched
+    // chats, so an open-ended custom range could run for minutes.
+    if (toDate.getTime() - fromDate.getTime() > MAX_RANGE_DAYS * 86_400_000)
+      fromDate = new Date(toDate.getTime() - MAX_RANGE_DAYS * 86_400_000);
     return this.gamification.leaderboard(user.companyId, fromDate, toDate);
   }
 

@@ -17,6 +17,8 @@ import {
 type Kpi = { value: number; prev: number | null; deltaPct: number | null };
 
 interface OrdersAnalytics {
+  /** Set for agents: money fields are null, only counts are filled. */
+  moneyHidden?: boolean;
   currency: string | null;
   salesBreakdown?: SalesBreakdown;
   kpis: {
@@ -188,6 +190,7 @@ export function OrdersKpiStrip() {
   }, [socketStatus]);
 
   const c = data?.currency ?? null;
+  const showMoney = !data?.moneyHidden;
 
   return (
     <div className="mb-3 rounded-xl border border-gray-200 bg-white">
@@ -217,20 +220,24 @@ export function OrdersKpiStrip() {
             value={<AnimatedNumber value={data.kpis.orders.value} />}
             delta={data.kpis.orders.deltaPct}
           />
-          <Tile
-            label="Gross sales"
-            title={GROSS_HELP}
-            value={<AnimatedNumber value={(data.kpis.gross ?? data.kpis.sales).value} format={(v) => money(v, c)} />}
-            delta={(data.kpis.gross ?? data.kpis.sales).deltaPct}
-          />
-          <Tile
-            label="Net sales"
-            title={NET_HELP}
-            accent="green"
-            extra={<SalesBreakdownButton b={data.salesBreakdown} fmt={(v) => money(v, c)} />}
-            value={<AnimatedNumber value={(data.kpis.net ?? data.kpis.salesActive).value} format={(v) => money(v, c)} />}
-            delta={(data.kpis.net ?? data.kpis.salesActive).deltaPct}
-          />
+          {showMoney && (
+            <Tile
+              label="Gross sales"
+              title={GROSS_HELP}
+              value={<AnimatedNumber value={(data.kpis.gross ?? data.kpis.sales).value} format={(v) => money(v, c)} />}
+              delta={(data.kpis.gross ?? data.kpis.sales).deltaPct}
+            />
+          )}
+          {showMoney && (
+            <Tile
+              label="Net sales"
+              title={NET_HELP}
+              accent="green"
+              extra={<SalesBreakdownButton b={data.salesBreakdown} fmt={(v) => money(v, c)} />}
+              value={<AnimatedNumber value={(data.kpis.net ?? data.kpis.salesActive).value} format={(v) => money(v, c)} />}
+              delta={(data.kpis.net ?? data.kpis.salesActive).deltaPct}
+            />
+          )}
           <Tile label="Shipped" value={<AnimatedNumber value={data.delivery.shipped} />} />
           <Tile
             label="Delivered"
@@ -238,14 +245,16 @@ export function OrdersKpiStrip() {
             delta={data.kpis.delivered.deltaPct}
             accent="green"
           />
-          <Tile
-            label="Delivered value"
-            value={
-              <AnimatedNumber value={data.kpis.deliveredAmount.value} format={(v) => money(v, c)} />
-            }
-            delta={data.kpis.deliveredAmount.deltaPct}
-            accent="green"
-          />
+          {showMoney && (
+            <Tile
+              label="Delivered value"
+              value={
+                <AnimatedNumber value={data.kpis.deliveredAmount.value} format={(v) => money(v, c)} />
+              }
+              delta={data.kpis.deliveredAmount.deltaPct}
+              accent="green"
+            />
+          )}
           <Tile label="Failed" value={<AnimatedNumber value={data.delivery.failed} />} accent="red" />
           <Tile
             label="Delivery rate"
@@ -260,11 +269,13 @@ export function OrdersKpiStrip() {
               )
             }
           />
-          <Tile
-            label="COD outstanding"
-            value={<AnimatedNumber value={data.delivery.codOutstanding} format={(v) => money(v, c)} />}
-            accent="amber"
-          />
+          {showMoney && (
+            <Tile
+              label="COD outstanding"
+              value={<AnimatedNumber value={data.delivery.codOutstanding} format={(v) => money(v, c)} />}
+              accent="amber"
+            />
+          )}
         </div>
       ) : (
         !loading && (

@@ -201,6 +201,21 @@ const FULFILLMENT_BLOCKED_ORDER_PATHS = [
   '/orders/abandoned',
 ];
 
+/** Owner/admin-only screens (company money, settings of record). The agent
+ *  role is a full-nav role, so it isn't in `lockedAccessFor`; this keeps a
+ *  typed URL from landing an agent on a page whose API would only 403. */
+const OWNER_ONLY_PATHS = [
+  '/analytics',
+  '/pnl',
+  '/growth',
+  '/orders/analytics',
+  '/orders/agents',
+  '/orders/attribution',
+];
+export function isOwnerOnlyPath(p: string): boolean {
+  return OWNER_ONLY_PATHS.some((b) => under(p, b));
+}
+
 export interface LockedAccess {
   /** Where a blocked path redirects. */
   home: string;

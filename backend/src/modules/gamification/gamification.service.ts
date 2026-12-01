@@ -18,6 +18,13 @@ import { UpdateGameConfigDto } from './dtos/config.dto';
 import { isPrivileged as isPrivilegedRole } from '../../common/auth/roles';
 
 const CONFIG_TTL_SEC = 300;
+const BOARD_TTL_SEC = 60;
+/** Minimum sample before a ratio earns a bonus or a badge (1 lucky reply or
+ *  1 chat with 1 order used to score the maximum). */
+const MIN_REPLIES_FOR_SPEED = 10;
+const MIN_CHATS_FOR_CONVERSION = 10;
+/** Roles that run the team, not compete in it. */
+const NOT_RANKED_ROLES = new Set(['owner', 'admin', 'super_admin']);
 
 type Actor = { userId: number; companyId: number; role: string };
 
@@ -36,6 +43,7 @@ interface AgentMetric {
 interface EnrichedAgent {
   userId: number;
   name: string;
+  sent: number;
   orders: number;
   orderValue: number;
   currency: string | null;
@@ -201,19 +209,35 @@ export class GamificationService {
   // ---------------------------------------------------------------------------
   // Leaderboard
   // ---------------------------------------------------------------------------
+  /** Active, rankable members (not owner/admin, not suspended). */
+  private async rankableUserIds(companyId: number): Promise<Set<number>> {
+    const users = await this.prisma.user.findMany({
+      where: { company_id: companyId, status: { not: 'suspended' } },
+      select: { id: true, role: true },
+    });
+    return new Set(users.filter((u) => !NOT_RANKED_ROLES.has(u.role)).map((u) => u.id));
+  }
+
   private async enrich(companyId: number, from: Date, to: Date, config: GameConfig) {
-    const [metrics, cartsByUser] = await Promise.all([
+    const [metrics, cartsByUser, rankable] = await Promise.all([
       this.analytics.agentMetrics(companyId, from, to) as Promise<AgentMetric[]>,
       this.cartsRecoveredByUser(companyId, from, to),
+      this.rankableUserIds(companyId),
     ]);
-    const active = metrics.filter((m) => m.sent > 0 || m.orders > 0);
+    const active = metrics.filter(
+      (m) => rankable.has(m.userId) && (m.sent > 0 || m.orders > 0),
+    );
     return active.map<EnrichedAgent>((m) => {
       const chats = m.conversations;
-      const conversionRate = chats > 0 ? m.orders / chats : 0;
+      // Orders aren't tied to chats (off-chat + recovered-cart orders), so the
+      // raw ratio could exceed 1 — clamp, and require a real sample.
+      const conversionRate =
+        chats >= MIN_CHATS_FOR_CONVERSION ? clamp01(m.orders / chats) : 0;
       const cartsRecovered = cartsByUser.get(m.userId) ?? 0;
       return {
         userId: m.userId,
         name: m.name,
+        sent: m.sent,
         orders: m.orders,
         orderValue: m.orderValue,
         currency: m.currency,
@@ -274,7 +298,7 @@ export class GamificationService {
     const p = config.points;
     const s = config.speed;
     let speedFactor = 0;
-    if (m.medianRespSec != null) {
+    if (m.medianRespSec != null && m.sent >= MIN_REPLIES_FOR_SPEED) {
       const span = Math.max(1, s.slowSec - s.fastSec);
       speedFactor = clamp01((s.slowSec - m.medianRespSec) / span);
     }
@@ -303,7 +327,8 @@ export class GamificationService {
       case 'points':
         return e.points;
       case 'medianRespSec':
-        return e.medianRespSec;
+        // Too few replies → no speed claim (no "Speed Demon" for one reply).
+        return e.sent >= MIN_REPLIES_FOR_SPEED ? e.medianRespSec : null;
       default:
         return null;
     }
@@ -321,7 +346,8 @@ export class GamificationService {
       chats: rankOf(v('chats', 0), true),
       conversion: rankOf(v('conversion', 0), true),
       carts: rankOf(v('carts', 0), true),
-      points: rankOf(v('points', 0), true),
+      // Rank on the points people SEE (rounded), so equal shown points = equal rank.
+      points: rankOf(agents.map((x) => ({ userId: x.userId, value: Math.round(x.points) })), true),
       // Lower response time is better; agents with no measured reply rank last.
       medianRespSec: rankOf(v('medianRespSec', Number.MAX_SAFE_INTEGER), false),
     };
@@ -352,8 +378,13 @@ export class GamificationService {
     const out: Array<{ id: string; label: string }> = [];
     for (const badge of config.badges) {
       let value: number | null | undefined;
-      if (badge.type === 'rank') value = rankMaps[badge.metric]?.get(e.userId);
-      else value = this.metricValue(e, badge.metric);
+      if (badge.type === 'rank') {
+        // A rank badge needs a real result: with nobody having orders yet,
+        // everyone tied at rank 1 and the whole team got "Top Seller".
+        const raw = this.metricValue(e, badge.metric);
+        if (raw == null || (badge.metric !== 'medianRespSec' && raw <= 0)) continue;
+        value = rankMaps[badge.metric]?.get(e.userId);
+      } else value = this.metricValue(e, badge.metric);
       if (value == null) continue;
       if (this.compare(value, badge.op, badge.threshold))
         out.push({ id: badge.id, label: badge.label });
@@ -362,6 +393,15 @@ export class GamificationService {
   }
 
   async leaderboard(companyId: number, from: Date, to: Date) {
+    const key = `gamification:board:${companyId}:${from.getTime()}:${to.getTime()}`;
+    const hit = this.cache.get<Awaited<ReturnType<GamificationService['buildLeaderboard']>>>(key);
+    if (hit) return hit;
+    const out = await this.buildLeaderboard(companyId, from, to);
+    this.cache.set(key, out, BOARD_TTL_SEC);
+    return out;
+  }
+
+  private async buildLeaderboard(companyId: number, from: Date, to: Date) {
     const config = await this.getConfig(companyId);
     const enriched = await this.enrich(companyId, from, to, config);
     const rankMaps = this.buildRankMaps(enriched);
@@ -380,7 +420,10 @@ export class GamificationService {
         cartsRecovered: e.cartsRecovered,
         badges: this.badgesFor(e, rankMaps, config),
       }))
-      .sort((a, b) => a.rank - b.rank || b.points - a.points);
+      .sort(
+        (a, b) =>
+          a.rank - b.rank || b.orders - a.orders || a.name.localeCompare(b.name),
+      );
     const currency = rows.find((r) => r.currency)?.currency ?? null;
     return { rows, currency };
   }
@@ -527,8 +570,13 @@ export class GamificationService {
             name: e.name,
             value: Math.round(this.projectMetric(e, metric) * 100) / 100,
           }))
-          .sort((a, b) => b.value - a.value);
+          .sort((a, b) => b.value - a.value || a.name.localeCompare(b.name));
       }
+      // Ties share a rank (same rule as the board).
+      const ranks = rankOf(
+        standings.map((x) => ({ userId: x.userId, value: x.value })),
+        true,
+      );
       const mine = standings.find((s) => s.userId === actor.userId) ?? null;
       out.push({
         id: Number(r.id),
@@ -540,10 +588,10 @@ export class GamificationService {
         startsAt: startsAt.toISOString(),
         endsAt: endsAt.toISOString(),
         status,
-        leader: standings[0] ?? null,
+        leader: standings[0] && standings[0].value > 0 ? standings[0] : null,
         standings: standings.slice(0, 5),
         myValue: mine?.value ?? 0,
-        myRank: mine ? standings.findIndex((s) => s.userId === actor.userId) + 1 : null,
+        myRank: mine ? ranks.get(actor.userId) ?? null : null,
       });
     }
     return out;

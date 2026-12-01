@@ -109,7 +109,11 @@ const asStore = (v?: string): number | undefined => {
 };
 
 @Controller('shipments')
-@UseGuards(AuthGuard('jwt'), TenantGuard, ModuleGuard)
+@UseGuards(AuthGuard('jwt'), TenantGuard, RolesGuard, ModuleGuard)
+// Default for every route without its own @Roles: the order-board roles.
+// Locked roles (member, HR, content, PR…) used to reach cancel-booking,
+// bulk-receive, loadsheets etc. directly. Pack routes keep their own list.
+@Roles(...INBOX_ROLES, 'fulfillment', 'finance')
 export class ShipmentsController {
   constructor(
     private readonly shipments: ShipmentService,

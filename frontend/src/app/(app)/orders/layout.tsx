@@ -62,10 +62,13 @@ export default function OrdersLayout({ children }: { children: React.ReactNode }
   // The full-page order detail (/orders/<no>) is a drill-down — no section tabs.
   const isDetail = /^\/orders\/\d+$/.test(pathname);
 
+  // Pack station is a module grant — hide the tab when it's off (the route
+  // itself renders "module not enabled").
+  const packOn = user?.company?.modules ? user.company.modules.pack === true : true;
   const pack: Tab = { key: 'pack', label: 'Pack', href: '/orders/pack' };
   const primary: Tab[] = isMember ? [pack] : [
     { key: 'queue', label: 'Orders', href: BOARD, count: 'toBook' },
-    pack,
+    ...(packOn ? [pack] : []),
     { key: 'dispatch', label: 'Dispatch', href: `${BOARD}?view=dispatch`, count: 'dispatch' },
     { key: 'returns', label: 'Returns', href: '/orders/returns', also: [`${BOARD}/receive`] },
     { key: 'replacements', label: 'Replacements', href: `${BOARD}?view=replacements` },
@@ -80,10 +83,11 @@ export default function OrdersLayout({ children }: { children: React.ReactNode }
     ? [{ key: 'payments', label: 'Courier payments', href: `${BOARD}?view=payments` }]
     : [];
   const insights: Tab[] = isMember ? [] : [
-    ...(!isFulfillment ? [{ key: 'analytics', label: 'Analytics', href: '/orders/analytics' }] : []),
+    // Company money (sales analytics, ad attribution) is owner/admin only.
+    ...(canManage ? [{ key: 'analytics', label: 'Analytics', href: '/orders/analytics' }] : []),
     { key: 'performance', label: 'Courier performance', href: `${BOARD}?view=performance` },
     ...(canManage ? [{ key: 'agents', label: 'Agent performance', href: '/orders/agents' }] : []),
-    ...(!isFulfillment ? [{ key: 'attribution', label: 'Ad attribution', href: '/orders/attribution' }] : []),
+    ...(canManage ? [{ key: 'attribution', label: 'Ad attribution', href: '/orders/attribution' }] : []),
   ];
   const insightActive = insights.find((t) => isActive(t, pathname, view));
 

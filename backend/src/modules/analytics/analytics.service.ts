@@ -307,74 +307,6 @@ export class AnalyticsService {
     );
   }
 
-  async agents(companyId: number, dto: DateRangeDto) {
-    const { from, to } = this.resolveRange(dto);
-    return this.cached(
-      companyId,
-      'agents',
-      `${from.toISOString()}_${to.toISOString()}`,
-      async () => {
-        const rows = await this.prisma.$queryRawUnsafe<
-          {
-            userId: number;
-            name: string;
-            conversationsHandled: bigint;
-            avgResponseTimeMin: number | null;
-            messagesSent: bigint;
-          }[]
-        >(
-          `SELECT
-             u.id userId,
-             u.name name,
-             COUNT(DISTINCT c.id) conversationsHandled,
-             AVG(TIMESTAMPDIFF(MINUTE, c.created_at, c.updated_at)) avgResponseTimeMin,
-             COALESCE(SUM(m.direction = 'outbound'), 0) messagesSent
-           FROM users u
-           JOIN conversations c
-             ON c.assigned_user_id = u.id AND c.company_id = ?
-            AND c.created_at >= ? AND c.created_at <= ?
-           LEFT JOIN messages m ON m.conversation_id = c.id
-           WHERE u.company_id = ?
-           GROUP BY u.id, u.name
-           ORDER BY conversationsHandled DESC`,
-          companyId,
-          from,
-          to,
-          companyId,
-        );
-        return rows.map((r) => ({
-          userId: n(r.userId),
-          name: r.name,
-          conversationsHandled: n(r.conversationsHandled),
-          avgResponseTimeMin: Math.round(n(r.avgResponseTimeMin) * 100) / 100,
-          messagesSent: n(r.messagesSent),
-        }));
-      },
-    );
-  }
-
-  /** Range-aware + cached wrapper over agentOrders for the dashboard card. */
-  async agentOrdersRange(companyId: number, dto: DateRangeDto) {
-    const { from, to } = this.resolveRange(dto);
-    const orders = await this.cached(
-      companyId,
-      'agent-orders',
-      `${from.toISOString()}_${to.toISOString()}`,
-      () => this.agentOrders(companyId, from, to),
-    );
-    const totals = orders.reduce(
-      (acc, a) => ({ orders: acc.orders + a.orders, amount: acc.amount + a.amount }),
-      { orders: 0, amount: 0 },
-    );
-    const currency = orders.find((a) => a.currency)?.currency ?? null;
-    return {
-      agents: orders,
-      totalOrders: totals.orders,
-      totalAmount: Math.round(totals.amount * 100) / 100,
-      currency,
-    };
-  }
-
   async broadcast(companyId: number, broadcastId: number) {
     const off = await this.tenantOffset(companyId);
     return this.cached(
@@ -1396,7 +1328,8 @@ export class AnalyticsService {
 
   // ── Agent Performance report (owner/admin) ──────────────────────────────
   async agentsReport(companyId: number, dto: DateRangeDto) {
-    const { from, to } = this.resolveRange(dto);
+    // Same 400-day cap as the orders board (a >100-day custom range 400'd here).
+    const { from, to } = this.resolveOrdersRange(dto);
     return this.buildAgentsReport(companyId, from, to);
   }
 
@@ -1507,7 +1440,10 @@ export class AnalyticsService {
       return r;
     };
     for (const u of users) row(n(u.id)); // seed the roster so 0-activity agents show
+    // Only roster members (super-admin impersonation used to show as "User N").
+    const known = (uid: unknown) => info.has(n(uid));
     for (const a of activity) {
+      if (!known(a.uid)) continue;
       const r = row(n(a.uid));
       const c = n(a.c);
       if (a.action === 'order_confirmed') r.confirmed += c;
@@ -1516,16 +1452,19 @@ export class AnalyticsService {
       else if (a.action === 'contact_logged') r.loggedContacts += c;
     }
     for (const c of callDistinct) {
+      if (!known(c.uid)) continue;
       const r = row(n(c.uid));
       r.customersContacted = n(c.contacted);
     }
     for (const c of created) {
+      if (!known(c.uid)) continue;
       const r = row(n(c.uid));
       r.ordersCreated = n(c.created);
       r.orderValue = Math.round(n(c.value) * 100) / 100;
       r.currency = c.currency;
     }
     for (const d of delivery) {
+      if (!known(d.uid)) continue;
       const r = row(n(d.uid));
       r.delivered = n(d.delivered);
       r.failed = n(d.failed);
@@ -1576,7 +1515,7 @@ export class AnalyticsService {
 
   /** Recent action feed for one agent (drives the report drill-down). */
   async agentActivityFeed(companyId: number, userId: number, dto: DateRangeDto) {
-    const { from, to } = this.resolveRange(dto);
+    const { from, to } = this.resolveOrdersRange(dto);
     const rows = await this.prisma.$queryRawUnsafe<
       {
         action: string;
@@ -1606,7 +1545,7 @@ export class AnalyticsService {
 
   /** CSV of the agents report (owner/admin export). */
   async agentsReportCsv(companyId: number, dto: DateRangeDto): Promise<string> {
-    const { from, to } = this.resolveRange(dto);
+    const { from, to } = this.resolveOrdersRange(dto);
     const { rows, totals } = await this.buildAgentsReport(companyId, from, to);
     const esc = (v: unknown) => {
       const s = v === null || v === undefined ? '' : String(v);

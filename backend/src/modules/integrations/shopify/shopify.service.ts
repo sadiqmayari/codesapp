@@ -3472,9 +3472,12 @@ export class ShopifyService implements OnModuleInit {
       page?: number;
       pageSize?: number;
       search?: string;
+      /** Agents see only orders they created (no colleague money / PII). */
+      onlyUserId?: number;
     },
   ): Promise<OrderReportResult> {
     const adOnly = opts.scope === 'ad';
+    const onlyUser = opts.onlyUserId && opts.onlyUserId > 0 ? opts.onlyUserId : null;
     const page = Math.max(1, Math.floor(opts.page ?? 1));
     const pageSize = Math.min(200, Math.max(1, Math.floor(opts.pageSize ?? 50)));
     const offset = (page - 1) * pageSize;
@@ -3539,12 +3542,14 @@ export class ShopifyService implements OnModuleInit {
           AND poh.created_by_user_id IS NOT NULL
           AND poh.order_gid IS NOT NULL
           AND poh.created_at >= ? AND poh.created_at <= ?
+          ${onlyUser ? 'AND poh.created_by_user_id = ?' : ''}
           ${search ? 'AND (ct.name LIKE ? OR ct.email LIKE ? OR poh.order_name LIKE ? OR ct.phone LIKE ?)' : ''}`;
       baseParams = [
         companyId,
         companyId,
         opts.from,
         opts.to,
+        ...(onlyUser ? [onlyUser] : []),
         ...(search ? [like, like, orderLike, phoneLike] : []),
       ];
       orderCol = 'poh.created_at';
@@ -3573,13 +3578,15 @@ export class ShopifyService implements OnModuleInit {
         WHERE som.company_id = ?
           AND c.referral_source_id IS NOT NULL
           AND som.created_at >= ? AND som.created_at <= ?
-          // Ad scope matched the internal Shopify GID, not the order number, so
-          // "#1001" found nothing. Match the order # (poh, LEFT JOINed) + phone.
+          ${onlyUser ? 'AND COALESCE(m.user_id, poh.created_by_user_id) = ?' : ''}
           ${search ? 'AND (ct.name LIKE ? OR ct.email LIKE ? OR COALESCE(poh.order_name, sord.order_name) LIKE ? OR ct.phone LIKE ?)' : ''}`;
+      // (Search matches the order # (poh, LEFT JOINed) + phone, not the GID.
+      // A JS "//" comment used to sit INSIDE this SQL string.)
       baseParams = [
         companyId,
         opts.from,
         opts.to,
+        ...(onlyUser ? [onlyUser] : []),
         ...(search ? [like, like, orderLike, phoneLike] : []),
       ];
       orderCol = 'som.created_at';
@@ -4198,13 +4205,15 @@ export class ShopifyService implements OnModuleInit {
     // commission ledger). Automatic confirms (webhook/prepaid) call this without
     // a userId → not logged. Re-confirming an already-confirmed order is not a
     // second confirmation (re-clicks used to inflate the count).
+    // The commission ledger follows the SAME rule — clicking Confirm on an
+    // order that was already (auto-)confirmed used to earn confirm commission.
     if (!order.manual_confirmed_at) {
       void this.agentActivity.record(companyId, userId, 'order_confirmed', {
         orderGid,
         orderName: order.order_name,
       });
+      void this.attribution.record(companyId, userId, 'confirmed', { gid: orderGid, name: order.order_name });
     }
-    void this.attribution.record(companyId, userId, 'confirmed', { gid: orderGid, name: order.order_name });
 
     await this.prisma.shopifyOrder.update({
       where: {
@@ -4214,7 +4223,12 @@ export class ShopifyService implements OnModuleInit {
         },
       },
       // Confirming supersedes a prior "no response" (auto-clear the marker).
-      data: { manual_confirmed_at: new Date(), no_response_at: null },
+      // The FIRST confirm time is kept — overwriting it moved the order's
+      // commission month on every re-click.
+      data: {
+        ...(order.manual_confirmed_at ? {} : { manual_confirmed_at: new Date() }),
+        no_response_at: null,
+      },
     });
 
     // Move any confirmation-template row(s) for this order to 'confirmed' so the

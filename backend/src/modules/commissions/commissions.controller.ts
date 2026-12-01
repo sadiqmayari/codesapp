@@ -56,7 +56,7 @@ export class CommissionsController {
   @UseGuards(RolesGuard)
   @Roles(...HR_ADMIN)
   preview(@CurrentUser() user: JwtUser, @Body() dto: PreviewPlanDto) {
-    return this.commissions.preview(user.companyId, dto);
+    return this.commissions.preview(user.companyId, dto, { userId: user.userId, role: user.role });
   }
 
   @Get('statement')

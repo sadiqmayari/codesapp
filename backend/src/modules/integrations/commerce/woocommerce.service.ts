@@ -653,7 +653,7 @@ export class WooCommerceService implements CommerceProvider, OnModuleInit {
   async createOrder(
     companyId: number,
     dto: CreateOrderInput,
-    _createdByUserId?: number,
+    createdByUserId?: number,
   ): Promise<CreateOrderResult> {
     // Honour the tenant's fixed-order-store lock, same as Shopify.
     const company = await this.prisma.company.findUnique({
@@ -674,10 +674,13 @@ export class WooCommerceService implements CommerceProvider, OnModuleInit {
     });
     let reservationId = -1;
     if (idemHash) {
+      // Record the creating agent (sales credit + commission) — Woo orders
+      // were never credited to anyone.
       const reservation = await this.idempotency.reserve(
         companyId,
         dto.conversationId ?? null,
         idemHash,
+        createdByUserId ?? null,
       );
       if (reservation.kind === 'duplicate') {
         this.logger.warn(

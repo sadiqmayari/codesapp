@@ -20,7 +20,7 @@ import AppLockWarning from '@/components/app-lock-warning';
 import { InstallAppBanner } from '@/components/install-app-banner';
 import { NotificationGate } from '@/components/notification-gate';
 import { ModuleNotEnabled } from '@/components/module-not-enabled';
-import { blockedModuleFor, hasInbox, lockedAccessFor } from '@/components/app-shell/nav-config';
+import { blockedModuleFor, hasInbox, isOwnerOnlyPath, lockedAccessFor } from '@/components/app-shell/nav-config';
 import { playNotification } from '@/lib/notification-sound';
 import {
   clearConversationNotification,
@@ -438,6 +438,13 @@ export default function AppLayout({
     if (!locked.allowed(pathnameRef.current)) router.replace(locked.home);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading, user, isLockedRole, pathname]);
+
+  // Agents (full-nav, not locked) are still kept off owner/admin-only screens.
+  useEffect(() => {
+    if (loading || !user || user.role !== 'agent') return;
+    if (isOwnerOnlyPath(pathnameRef.current)) router.replace('/dashboard');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading, user, pathname]);
 
   useEffect(() => {
     if (loading || !user || billing !== 'ok') return;

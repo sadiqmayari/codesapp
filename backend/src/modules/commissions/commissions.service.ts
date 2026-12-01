@@ -309,7 +309,7 @@ export class CommissionsService {
     };
   }
 
-  async preview(companyId: number, dto: PreviewPlanDto) {
+  async preview(companyId: number, dto: PreviewPlanDto, viewer?: { userId: number; role: string }) {
     if (!(METRICS as readonly string[]).includes(dto.metric)) throw new BadRequestException('Unknown metric');
     const metric = dto.metric as Metric;
     const month = dto.month && MONTH_RE.test(dto.month) ? dto.month : await this.lastMonth(companyId);
@@ -321,6 +321,11 @@ export class CommissionsService {
       { id: 0, name: dto.name || 'Preview', metric, config: resolvePlanConfig(metric, dto.config), appliesTo: resolveAppliesTo(dto.appliesTo) },
       { ...w, members },
     );
+    // Same pay-hiding as the statement: HR never sees admins' or own earnings.
+    if (viewer?.role === 'hr_manager') {
+      res.rows = res.rows.filter((r) => r.role !== 'admin' && r.userId !== viewer.userId);
+      res.total = Math.round(res.rows.reduce((t, r) => t + r.amount, 0) * 100) / 100;
+    }
     return { month, ...res };
   }
 
