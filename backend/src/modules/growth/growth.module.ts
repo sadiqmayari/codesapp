@@ -1,3 +1,4 @@
+import { InventoryModule } from '../inventory/inventory.module';
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
 import { ShopifyModule } from '../integrations/shopify/shopify.module';
@@ -39,7 +40,7 @@ import { GrowthTargetService } from './services/growth-target.service';
  * modules/growth/{platforms,attribution,store,metrics,services}.
  */
 @Module({
-  imports: [AuthModule, ShopifyModule, AiModule],
+  imports: [AuthModule, ShopifyModule, AiModule, InventoryModule],
   controllers: [GrowthController, GrowthCronController],
   providers: [
     GrowthService,

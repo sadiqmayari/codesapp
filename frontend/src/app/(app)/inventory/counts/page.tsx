@@ -21,6 +21,7 @@ const STATUS: Record<CountSummary['status'], { label: string; tone: 'neutral' | 
   draft: { label: 'Counting', tone: 'neutral' },
   applied: { label: 'Applied', tone: 'success' },
   cancelled: { label: 'Cancelled', tone: 'danger' },
+  applying: { label: 'Applying…', tone: 'neutral' },
 };
 
 /** Stock counts (cycle counts) + CSV stock import. */
@@ -33,12 +34,18 @@ export default function CountsPage() {
   const [rows, setRows] = useState<CountSummary[] | null>(null);
   const [locations, setLocations] = useState<InventoryLocation[]>([]);
   const [newOpen, setNewOpen] = useState(false);
+  const [openingMode, setOpeningMode] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
 
   useEffect(() => {
     listCounts().then(setRows).catch(() => setRows([]));
     getLocations().then(setLocations).catch(() => undefined);
-    if (params?.get('import') === '1') setImportOpen(true);
+    // import is owner/admin only (the button is hidden for others too)
+    if (params?.get('import') === '1' && canManage) setImportOpen(true);
+    if (params?.get('opening') === '1' && canManage) {
+      setOpeningMode(true);
+      setNewOpen(true);
+    }
     // params read once on mount
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -52,11 +59,16 @@ export default function CountsPage() {
       key: 'var',
       header: 'Variance',
       align: 'right',
-      render: (c) => (
-        <span className={c.variance < 0 ? 'font-bold text-red-700' : c.variance > 0 ? 'font-bold text-brand-700' : 'text-muted'}>
-          {c.status === 'draft' && c.variance === 0 ? '—' : c.variance > 0 ? `+${c.variance}` : c.variance}
-        </span>
-      ),
+      render: (c) =>
+        c.mode === 'opening' ? (
+          <span className="text-xs font-semibold text-violet-700">Opening count</span>
+        ) : c.variance == null ? (
+          <span className="text-muted">Hidden</span>
+        ) : (
+          <span className={c.variance < 0 ? 'font-bold text-red-700' : c.variance > 0 ? 'font-bold text-brand-700' : 'text-muted'}>
+            {c.status === 'draft' && c.variance === 0 ? '—' : c.variance > 0 ? `+${c.variance}` : c.variance}
+          </span>
+        ),
     },
     { key: 'status', header: 'Status', render: (c) => <Badge tone={STATUS[c.status].tone}>{STATUS[c.status].label}</Badge> },
     { key: 'at', header: 'Started', render: (c) => <span className="text-muted">{fmtDateTime(c.createdAt)}</span> },
@@ -91,7 +103,16 @@ export default function CountsPage() {
           emptyNode={<EmptyState icon={ClipboardCheck} title="No counts yet" description="Start a count to check a shelf or the whole warehouse." />}
         />
       </div>
-      <NewCountModal open={newOpen} locations={locations} onClose={() => setNewOpen(false)} onCreated={(id) => router.push(`/inventory/counts/${id}`)} />
+      <NewCountModal
+        open={newOpen}
+        opening={openingMode}
+        locations={locations}
+        onClose={() => {
+          setNewOpen(false);
+          setOpeningMode(false);
+        }}
+        onCreated={(id) => router.push(`/inventory/counts/${id}`)}
+      />
       <ImportModal
         open={importOpen}
         locations={locations}
@@ -105,20 +126,24 @@ export default function CountsPage() {
   );
 }
 
-function NewCountModal({ open, locations, onClose, onCreated }: { open: boolean; locations: InventoryLocation[]; onClose: () => void; onCreated: (id: number) => void }) {
+function NewCountModal({ open, locations, onClose, onCreated, opening: openingDefault }: { open: boolean; locations: InventoryLocation[]; onClose: () => void; onCreated: (id: number) => void; opening?: boolean }) {
   const toast = useToast();
   const [loc, setLoc] = useState(0);
   const [scope, setScope] = useState('');
   const [blind, setBlind] = useState(true);
+  const [opening, setOpening] = useState(false);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    if (open) setLoc(locations.find((l) => l.isDefault)?.id ?? locations[0]?.id ?? 0);
-  }, [open, locations]);
+    if (open) {
+      setLoc(locations.find((l) => l.isDefault)?.id ?? locations[0]?.id ?? 0);
+      setOpening(!!openingDefault);
+    }
+  }, [open, locations, openingDefault]);
   return (
     <Modal
       open={open}
       onClose={onClose}
-      title="Start a stock count"
+      title={opening ? 'Start the opening count' : 'Start a stock count'}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
@@ -127,7 +152,11 @@ function NewCountModal({ open, locations, onClose, onCreated }: { open: boolean;
             onClick={async () => {
               setBusy(true);
               try {
-                const c = await createCount({ locationId: loc, blind, scope: scope.trim() || undefined });
+                const c = await createCount(
+                  opening
+                    ? { locationId: loc, mode: 'opening', allNotCounted: true, scope: scope.trim() || 'Opening count' }
+                    : { locationId: loc, blind, scope: scope.trim() || undefined },
+                );
                 onCreated(c.id);
               } catch (e) {
                 toast.error(e instanceof ApiError ? e.userMessage : 'Could not start the count');
@@ -154,11 +183,21 @@ function NewCountModal({ open, locations, onClose, onCreated }: { open: boolean;
         </div>
         <div className="flex items-center justify-between gap-3 rounded-xl border border-line p-3 text-sm">
           <span>
+            <b>Opening count</b>
+            <span className="block text-xs text-muted">
+              The first count of products CodesApp hasn’t counted yet. What you count becomes the stock, at the cost you enter, and Shopify starts tracking
+              those products (they keep selling at 0).
+            </span>
+          </span>
+          <Switch checked={opening} onChange={setOpening} label="Opening count" />
+        </div>
+        {!opening && <div className="flex items-center justify-between gap-3 rounded-xl border border-line p-3 text-sm">
+          <span>
             <b>Blind count</b>
             <span className="block text-xs text-muted">The counter doesn’t see the expected number, so they count what is really there.</span>
           </span>
           <Switch checked={blind} onChange={setBlind} label="Blind count" />
-        </div>
+        </div>}
       </div>
     </Modal>
   );

@@ -34,6 +34,8 @@ export class UpdateItemDto {
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsInt() @Min(1) @Max(1e8) reorder_qty?: number | null;
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsInt() @Min(0) @Max(365) lead_time_days?: number | null;
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(MONEY_MAX) avg_cost?: number | null;
+  /** v3: the new cost applies from this day (YYYY-MM-DD) */
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(10) cost_effective_from?: string | null;
   @IsOptional() @IsBoolean() track?: boolean;
   @IsOptional() @IsBoolean() allow_backorder?: boolean;
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsInt() supplier_id?: number | null;
@@ -44,6 +46,9 @@ export class AdjustDto {
   @IsInt() @Min(-1e7) @Max(1e7) delta!: number;
   @IsString() @MaxLength(24) reason!: string;
   @IsOptional() @IsString() @MaxLength(500) note?: string;
+  /** found units: the batch cost (default = the item cost) */
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsNumber({ maxDecimalPlaces: 4 }) @Min(0) @Max(MONEY_MAX) unitCost?: number | null;
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(10) expiryOn?: string | null;
 }
 
 export class SetAvailableDto {
@@ -104,6 +109,12 @@ export class InventorySettingsDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(180) defaultLeadTimeDays?: number;
   @IsOptional() @Type(() => Number) @IsInt() @Min(7) @Max(365) countCadenceDays?: number;
   @IsOptional() @Type(() => Number) @IsInt() @Min(30) @Max(1440) reconcileMinutes?: number;
+  @IsOptional() @IsIn(['all', 'confirmed']) holdFor?: 'all' | 'confirmed';
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(90) safetyDays?: number;
+  @IsOptional() @Type(() => Number) @IsIn([90, 95, 98]) serviceLevel?: number;
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) @Max(MONEY_MAX) reorderBudget?: number;
+  @IsOptional() @IsBoolean() autoDraftPOs?: boolean;
+  @IsOptional() @ValidateIf((_, v) => v !== null) @Type(() => Number) @IsInt() backInStockTemplateId?: number | null;
 }
 
 export class AvailabilityDto {

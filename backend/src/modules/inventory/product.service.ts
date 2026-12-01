@@ -182,7 +182,7 @@ export class ProductService {
     if (status === 'draft' || status === 'archived') {
       const itemIds = [...new Set(changing.flatMap((r) => r.variants.map((v) => v.item_id)).filter((x): x is number => !!x))];
       if (itemIds.length) {
-        const lv = await this.prisma.inventoryLevel.groupBy({ by: ['item_id'], where: { item_id: { in: itemIds } }, _sum: { available: true } });
+        const lv = await this.prisma.inventoryLevel.groupBy({ by: ['item_id'], where: { company_id: companyId, item_id: { in: itemIds } }, _sum: { available: true } });
         const stocked = new Set(lv.filter((l) => (l._sum.available ?? 0) > 0).map((l) => l.item_id));
         withStock = changing.filter((r) => r.variants.some((v) => v.item_id && stocked.has(v.item_id))).length;
       }

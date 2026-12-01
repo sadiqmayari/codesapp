@@ -2,6 +2,24 @@ import { PrismaClient } from '@prisma/client';
 
 type Db = Pick<PrismaClient, '$queryRawUnsafe' | 'inventoryVariant'>;
 
+/** Orders whose parcel cost was frozen at booking (order_line_costs). */
+async function frozenCogs(db: Db, companyId: number, gids: string[]): Promise<Map<string, OrderCogs>> {
+  const out = new Map<string, OrderCogs>();
+  for (let i = 0; i < gids.length; i += 500) {
+    const part = gids.slice(i, i + 500);
+    const rows = await db.$queryRawUnsafe<Array<{ gid: string; cogs: unknown; units: unknown; nocost: unknown }>>(
+      `SELECT order_gid gid, SUM(cost_total) cogs, SUM(qty) units, SUM(CASE WHEN method = 'none' THEN qty ELSE 0 END) nocost
+         FROM order_line_costs
+        WHERE company_id = ? AND replacement = 0 AND cancelled_at IS NULL AND order_gid IN (${part.map(() => '?').join(',')})
+        GROUP BY order_gid`,
+      companyId,
+      ...part,
+    );
+    for (const r of rows) out.set(r.gid, { cogs: n(r.cogs), units: n(r.units), noCost: n(r.nocost) });
+  }
+  return out;
+}
+
 export interface OrderCogs {
   cogs: number;
   units: number;
@@ -23,7 +41,8 @@ function parseComps(c: unknown): Array<{ gid?: string; quantity?: number }> {
 
 /**
  * Product cost of each order's line items — the ONE per-order COGS rule
- * (used by Growth facts and the Profit & loss).
+ * (used by Growth facts and the Profit & loss). Frozen parcel costs
+ * (order_line_costs) first; the fallback below is for orders not booked.
  *
  * Unit cost = the master item's average cost → the listing's manual cost →
  * Shopify's cost-per-item (same precedence as `unitCostOf`). A bundle with no
@@ -31,8 +50,12 @@ function parseComps(c: unknown): Array<{ gid?: string; quantity?: number }> {
  * returned / cancelled order still has its cost (the P&L needs it to put
  * returned stock back).
  */
-export async function orderCogs(db: Db, companyId: number, gids: string[]): Promise<Map<string, OrderCogs>> {
-  const out = new Map<string, OrderCogs>();
+export async function orderCogs(db: Db, companyId: number, allGids: string[]): Promise<Map<string, OrderCogs>> {
+  if (!allGids.length) return new Map();
+  // v3: a parcel's cost is frozen when it is booked (FIFO batch cost or the
+  // dated cost) — that wins. Orders never booked fall back to today's cost.
+  const out = await frozenCogs(db, companyId, allGids);
+  const gids = allGids.filter((g) => !out.has(g));
   if (!gids.length) return out;
   const lines: Array<{ gid: string; qty: unknown; cost: unknown; is_bundle: number | boolean | null; comps: unknown }> = [];
   for (let i = 0; i < gids.length; i += 300) {

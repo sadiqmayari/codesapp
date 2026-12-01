@@ -6,8 +6,10 @@ import { JobQueueService } from '../../../common/services/job-queue.service';
 import { FeatureService } from '../../../common/services/feature.service';
 import { runsBackground } from '../../../common/utils/process-role';
 import { InventoryLedgerService, INVENTORY_QUEUE } from '../../inventory/core/inventory-ledger.service';
+import { InventoryBatchService } from '../../inventory/core/inventory-batch.service';
+import { InventoryHoldsService } from '../../inventory/core/inventory-holds.service';
 import { groupListings, LinkSource, normBarcode, normSku, titleKey } from '../../inventory/core/sku';
-import { interpretWebhook, planPush, reasonForStoreDelta } from '../../inventory/core/push-plan';
+import { planPush } from '../../inventory/core/push-plan';
 import { resolveInventorySettings } from '../../inventory/core/settings';
 import { ShopifyService } from './shopify.service';
 import { SharedStateService } from '../../../common/services/shared-state.service';
@@ -34,7 +36,15 @@ export type InventoryJob =
   | { kind: 'setProductStatus'; companyId: number; productId: number }
   | { kind: 'publishProduct'; companyId: number; jobId: number }
   | { kind: 'pushPrice'; companyId: number; variantId: number }
-  | { kind: 'pushCost'; companyId: number; itemId: number };
+  | { kind: 'pushCost'; companyId: number; itemId: number }
+  // v3 — parcels move stock + freeze cost; holds; tracking
+  | { kind: 'shipParcel'; companyId: number; shipmentId: number }
+  | { kind: 'unshipParcel'; companyId: number; shipmentId: number }
+  | { kind: 'returnParcel'; companyId: number; shipmentId: number }
+  | { kind: 'holdsOrder'; companyId: number; orderGid: string }
+  | { kind: 'enableTracking'; companyId: number; itemId: number }
+  | { kind: 'backfillCosts'; companyId: number; afterId?: number }
+  | { kind: 'v3Sweep'; companyId: number; full?: boolean };
 
 type Api = Awaited<ReturnType<ShopifyService['requireAdminApi']>>;
 
@@ -110,6 +120,8 @@ export class ShopifyInventoryService implements OnModuleInit, OnModuleDestroy {
     private readonly feature: FeatureService,
     private readonly shared: SharedStateService,
     private readonly mail: MailService,
+    private readonly batches: InventoryBatchService,
+    private readonly holds: InventoryHoldsService,
   ) {}
 
   onModuleInit(): void {
@@ -146,6 +158,25 @@ export class ShopifyInventoryService implements OnModuleInit, OnModuleDestroy {
         return;
       case 'pushCost':
         return this.pushItemCost(job.companyId, job.itemId);
+      case 'shipParcel':
+        await this.batches.shipParcel(job.companyId, job.shipmentId);
+        return;
+      case 'unshipParcel':
+        await this.batches.unshipParcel(job.companyId, job.shipmentId);
+        return;
+      case 'returnParcel':
+        if (await this.shopify.ownsReturnRestock(job.companyId)) await this.batches.returnParcel(job.companyId, job.shipmentId);
+        else await this.batches.returnParcel(job.companyId, job.shipmentId).catch(() => undefined);
+        return;
+      case 'holdsOrder':
+        await this.holds.syncOrder(job.companyId, job.orderGid);
+        return;
+      case 'enableTracking':
+        return this.enableTracking(job.companyId, job.itemId);
+      case 'backfillCosts':
+        return this.backfillCosts(job.companyId, job.afterId ?? 0);
+      case 'v3Sweep':
+        return this.v3Sweep(job.companyId, !!job.full);
       case 'publishProduct':
         // Implemented in ProductPublishService (registered on the same queue
         // would double-register; it hooks in via this delegate).
@@ -173,6 +204,12 @@ export class ShopifyInventoryService implements OnModuleInit, OnModuleDestroy {
       }
       const settings = resolveInventorySettings(c.inventory_settings);
       if (settings.dailyDigest) await this.digest(c.id).catch(() => undefined);
+      // v3: parcels -> stock + frozen cost, holds, one-time cost backfill
+      await this.enqueue({ kind: 'v3Sweep', companyId: c.id }, `inv3-sweep:${c.id}`);
+      if (!(await this.shared.get(`inv3-backfill:${c.id}`))) {
+        await this.shared.set(`inv3-backfill:${c.id}`, 1, 365 * 86400);
+        await this.enqueue({ kind: 'backfillCosts', companyId: c.id }, `inv3-backfill:${c.id}:0`);
+      }
       const mins = settings.reconcileMinutes;
       const stores = await this.prisma.shopifyStore.findMany({
         where: { company_id: c.id, status: 'active' },
@@ -599,59 +636,46 @@ export class ShopifyInventoryService implements OnModuleInit, OnModuleDestroy {
     levels: Map<string, LevelQty>,
     seed: boolean,
   ): Promise<void> {
+    // v3: CodesApp owns stock. A store's number is only RECORDED (last_seen);
+    // it never changes our pool. A counted item whose store disagrees is
+    // re-pushed. The bootstrap seed (first connect) still fills the pool of
+    // not-yet-counted items, never below 0 — those numbers are shown as
+    // "Not counted yet" until the opening count.
     const listings = await this.prisma.inventoryVariant.findMany({
       where: { company_id: companyId, shopify_store_id: storeId, shopify_inventory_item_gid: { not: null } },
-      select: { id: true, item_id: true, is_bundle: true, shopify_inventory_item_gid: true, item: { select: { track: true } } },
+      select: { id: true, item_id: true, is_bundle: true, shopify_inventory_item_gid: true, item: { select: { track: true, counted_at: true } } },
     });
-    const states = await this.prisma.listingPushState.findMany({ where: { company_id: companyId, location_link_id: linkId } });
-    const stateBy = new Map(states.map((s) => [s.variant_id, s]));
-    const committedByItem = new Map<number, number>();
+    const repush = new Set<number>();
     for (const l of listings) {
       const q = levels.get(l.shopify_inventory_item_gid!);
       if (!q || l.is_bundle) continue; // not stocked at this location / bundle
-      const st = stateBy.get(l.id);
       await this.prisma.listingPushState.upsert({
         where: { variant_id_location_link_id: { variant_id: l.id, location_link_id: linkId } },
         create: { company_id: companyId, variant_id: l.id, location_link_id: linkId, last_seen: q.available, committed: q.committed, status: 'ok' },
         update: { last_seen: q.available, committed: q.committed },
       });
-      if (!l.item_id || l.item?.track === false) continue;
-      committedByItem.set(l.item_id, (committedByItem.get(l.item_id) ?? 0) + q.committed);
+      if (!l.item_id) continue;
+      if (l.item?.counted_at) {
+        repush.add(l.item_id);
+        continue;
+      }
+      if (!seed) continue;
       const level = await this.prisma.inventoryLevel.findUnique({
         where: { item_id_location_id: { item_id: l.item_id, location_id: locationId } },
         select: { available: true },
       });
-      if (!level || (seed && q.available < level.available)) {
-        // Seed: the pool adopts the store value; across stores the LOWER one
-        // wins so a linked item is never oversold (the higher store shows as
-        // a conflict until someone confirms the real count).
+      if (!level) {
+        const start = Math.max(0, q.available);
         await this.ledger.apply(
           companyId,
-          [{ itemId: l.item_id, locationId, delta: q.available - (level?.available ?? 0), variantId: l.id }],
-          { reason: 'bootstrap', refType: 'webhook', note: 'Seeded from store stock' },
-          { push: false },
-        );
-        continue;
-      }
-      if (seed) continue;
-      if (st?.last_seen == null) {
-        // first time this listing is tracked here while the pool already has
-        // stock → make the store match the pool
-        await this.ledger.queuePush(companyId, l.item_id);
-        continue;
-      }
-      const v = interpretWebhook(st.last_seen, q.available);
-      if (v.kind === 'change') {
-        await this.ledger.apply(
-          companyId,
-          [{ itemId: l.item_id, locationId, delta: v.delta, variantId: l.id }],
-          { reason: 'external', refType: 'webhook', note: 'Found during store reconcile' },
+          [{ itemId: l.item_id, locationId, delta: start, variantId: l.id }],
+          { reason: 'bootstrap', refType: 'webhook', note: 'Seeded from store stock (not counted yet)' },
+          { push: false, alerts: false },
         );
       }
     }
-    for (const [itemId, committed] of committedByItem) {
-      await this.ledger.setCounters(companyId, itemId, locationId, { committed });
-    }
+    // counted items: make the store match CodesApp (planPush skips equal values)
+    for (const itemId of repush) await this.ledger.queuePush(companyId, itemId);
   }
 
   /** Keep the legacy listing columns meaningful for old readers. */
@@ -865,7 +889,9 @@ export class ShopifyInventoryService implements OnModuleInit, OnModuleDestroy {
       for (const c of comps) if (c.itemId) await this.ledger.queuePush(companyId, c.itemId);
       return;
     }
-    const levels = new Map(item.levels.map((l) => [l.location_id, l.available]));
+    // v3: the store shows READY TO SELL = on the shelf − held by unbooked orders.
+    // Items not counted yet are never pushed (their number isn't trusted).
+    const levels = new Map(item.levels.map((l) => [l.location_id, l.available - Math.max(0, l.committed)]));
     const storeIds = [...new Set(item.listings.map((l) => l.shopify_store_id))];
     const links = await this.prisma.inventoryLocationLink.findMany({
       where: { company_id: companyId, store_id: { in: storeIds }, sync_enabled: true },
@@ -882,7 +908,7 @@ export class ShopifyInventoryService implements OnModuleInit, OnModuleDestroy {
           // only locations where the store actually stocks this item
           links: storeLinks.filter((k) => stocked.has(k.id)).map((k) => ({ linkId: k.id, locationId: k.location_id })),
           state: new Map(lst.pushState.map((s) => [s.location_link_id, { lastSeen: s.last_seen }])),
-          track: item.track,
+          track: item.track && !!item.counted_at,
           isBundle: false,
         });
         for (const t of plan) {
@@ -916,8 +942,8 @@ export class ShopifyInventoryService implements OnModuleInit, OnModuleDestroy {
     if (changedExternally && round < 3) return this.pushItem(companyId, itemId, round + 1);
     // An edit made while this job ran (dedup swallowed its enqueue) → re-plan.
     if (round < 3) {
-      const fresh = await this.prisma.inventoryLevel.findMany({ where: { item_id: itemId }, select: { location_id: true, available: true } });
-      if (fresh.some((f) => levels.get(f.location_id) !== f.available)) return this.pushItem(companyId, itemId, round + 1);
+      const fresh = await this.prisma.inventoryLevel.findMany({ where: { item_id: itemId, company_id: companyId }, select: { location_id: true, available: true, committed: true } });
+      if (fresh.some((f) => levels.get(f.location_id) !== f.available - Math.max(0, f.committed))) return this.pushItem(companyId, itemId, round + 1);
     }
   }
 
@@ -931,31 +957,13 @@ export class ShopifyInventoryService implements OnModuleInit, OnModuleDestroy {
     const valid = writes.filter((w) => w.listing.shopify_inventory_item_gid);
     // Unknown "expected" → read the live value first (Shopify requires changeFromQuantity).
     const live = await this.readLive(api, storeId, valid.map((w) => ({ item: w.listing.shopify_inventory_item_gid!, loc: w.gid })));
-    let absorbed = false;
+    // v3: CodesApp's number wins — the live value is only Shopify's required
+    // compare value (changeFromQuantity), never absorbed into our stock.
     for (const w of valid) {
       const cur = live.get(`${w.listing.shopify_inventory_item_gid}|${w.gid}`);
       if (cur == null) continue;
-      if (w.expected != null && cur !== w.expected && w.listing.item_id) {
-        // The store moved since we last looked (a sale in flight) → absorb it
-        // into the pool first; the caller re-plans.
-        const locId = (await this.prisma.inventoryLocationLink.findUnique({ where: { id: w.linkId }, select: { location_id: true } }))?.location_id;
-        await this.prisma.listingPushState.update({
-          where: { variant_id_location_link_id: { variant_id: w.listing.id, location_link_id: w.linkId } },
-          data: { last_seen: cur },
-        });
-        if (locId) {
-          await this.ledger.apply(
-            companyId,
-            [{ itemId: w.listing.item_id, locationId: locId, delta: cur - w.expected, variantId: w.listing.id }],
-            { reason: reasonForStoreDelta(cur - w.expected), refType: 'webhook', note: 'Detected while pushing' },
-            { push: false },
-          );
-        }
-        absorbed = true;
-      }
       w.expected = cur;
     }
-    if (absorbed) return true;
     const quantities = valid
       .filter((w) => w.expected != null && w.expected !== w.target)
       .map((w) => ({ inventoryItemId: w.listing.shopify_inventory_item_gid!, locationId: w.gid, quantity: w.target, changeFromQuantity: w.expected }));
@@ -972,7 +980,7 @@ export class ShopifyInventoryService implements OnModuleInit, OnModuleDestroy {
       const ue = res.data?.inventorySetQuantities?.userErrors ?? [];
       if (ue.length || res.errors?.length) {
         const msg = ue.map((e) => e.message).join('; ') || (res.errors ?? []).map((e) => e.message).join('; ');
-        if (ue.some((e) => /CHANGE_FROM|stale|compare/i.test(`${e.code ?? ''} ${e.message}`))) return true; // re-plan
+        if (ue.some((e) => /CHANGE_FROM|stale|compare/i.test(`${e.code ?? ''} ${e.message}`))) return true; // store moved mid-push → re-read and retry
         throw new Error(`Shopify rejected the stock update: ${msg}.${this.shopify.scopeHint(msg, 'write_inventory')}`);
       }
     }
@@ -1040,7 +1048,7 @@ export class ShopifyInventoryService implements OnModuleInit, OnModuleDestroy {
     }
     const listing = await this.prisma.inventoryVariant.findFirst({
       where: { company_id: job.companyId, shopify_store_id: job.storeId, shopify_inventory_item_id: BigInt(job.inventoryItemId) },
-      select: { id: true, item_id: true, is_bundle: true, item: { select: { track: true } } },
+      select: { id: true, item_id: true, is_bundle: true, item: { select: { counted_at: true } } },
     });
     if (!listing || listing.is_bundle) return;
     let link = await this.prisma.inventoryLocationLink.findFirst({
@@ -1053,44 +1061,17 @@ export class ShopifyInventoryService implements OnModuleInit, OnModuleDestroy {
       });
     }
     if (!link || !link.sync_enabled) return;
-    const st = await this.prisma.listingPushState.findUnique({
-      where: { variant_id_location_link_id: { variant_id: listing.id, location_link_id: link.id } },
-    });
-    const verdict = interpretWebhook(st?.last_seen ?? null, job.available);
+    // v3: record what the store now holds; CodesApp's stock is the truth, so
+    // a counted item whose store moved (an order, an edit in Shopify) is
+    // pushed back to CodesApp's ready-to-sell number. Our own push echo is a
+    // no-op because planPush sees last_seen == target.
     await this.prisma.listingPushState.upsert({
       where: { variant_id_location_link_id: { variant_id: listing.id, location_link_id: link.id } },
       create: { company_id: job.companyId, variant_id: listing.id, location_link_id: link.id, last_seen: job.available, status: 'ok' },
       update: { last_seen: job.available },
     });
     await this.prisma.inventoryVariant.update({ where: { id: listing.id }, data: { qty_synced_at: new Date() } });
-    if (!listing.item_id || listing.item?.track === false) return;
-    if (verdict.kind === 'echo') return;
-    if (verdict.kind === 'first') {
-      const lvl = await this.prisma.inventoryLevel.findUnique({
-        where: { item_id_location_id: { item_id: listing.item_id, location_id: link.location_id } },
-      });
-      if (!lvl) {
-        await this.ledger.apply(
-          job.companyId,
-          [{ itemId: listing.item_id, locationId: link.location_id, delta: job.available, variantId: listing.id }],
-          { reason: 'bootstrap', refType: 'webhook', note: 'First stock seen for this location' },
-          { push: false },
-        );
-      } else {
-        // first time this store location is tracked: make it match the pool
-        await this.ledger.queuePush(job.companyId, listing.item_id);
-      }
-      return;
-    }
-    await this.ledger.apply(
-      job.companyId,
-      [{ itemId: listing.item_id, locationId: link.location_id, delta: verdict.delta, variantId: listing.id }],
-      {
-        reason: reasonForStoreDelta(verdict.delta),
-        refType: 'webhook',
-        idemKey: `wh:${job.storeId}:${job.inventoryItemId}:${link.id}:${job.at ?? job.available}`,
-      },
-    );
+    if (listing.item_id && listing.item?.counted_at) await this.ledger.queuePush(job.companyId, listing.item_id);
   }
 
   async onProductWebhook(
@@ -1172,92 +1153,146 @@ export class ShopifyInventoryService implements OnModuleInit, OnModuleDestroy {
   async restockReturn(companyId: number, shipmentId: number): Promise<void> {
     if (!(await this.shopify.ownsReturnRestock(companyId))) return;
     const company = await this.prisma.company.findUnique({ where: { id: companyId }, select: { inventory_v2_at: true } });
-    if (!company?.inventory_v2_at) {
-      // not bootstrapped yet → legacy listing-level restock
-      await this.shopify.restockFromShipment(companyId, shipmentId);
-      return;
-    }
-    const ref = `return:${shipmentId}`;
-    const legacy = await this.prisma.inventoryMovement.findFirst({
-      where: { company_id: companyId, reason: 'return_restock', ref },
-      select: { id: true },
-    });
-    if (legacy) return;
-    const shipment = await this.prisma.shipment.findFirst({
-      where: { id: shipmentId, company_id: companyId },
-      select: { shopify_order_gid: true, shopify_store_id: true, is_replacement: true },
-    });
-    if (!shipment) return;
-    // A returned REPLACEMENT puts back exactly what it took out (not the
-    // original order's lines, which may differ).
-    if (shipment.is_replacement) {
-      const out = await this.prisma.inventoryMovement.findMany({
-        where: { company_id: companyId, reason: 'replacement_out', ref: `replacement:${shipmentId}` },
-        select: { item_id: true, location_id: true, delta: true, variant_id: true },
-      });
-      const lines = out
-        .filter((m) => m.item_id && m.location_id && m.delta < 0)
-        .map((m) => ({ itemId: m.item_id!, locationId: m.location_id!, delta: -m.delta, variantId: m.variant_id }));
-      if (lines.length) await this.ledger.apply(companyId, lines, { reason: 'return', ref, refType: 'return', idemKey: ref });
-      return;
-    }
-    const orderGid = shipment.shopify_order_gid.replace(/#R\d+$/, '');
-    const order = await this.prisma.shopifyOrder.findFirst({
-      where: { company_id: companyId, shopify_order_gid: orderGid },
-      select: { line_items: true, shopify_store_id: true },
-    });
-    const storeId = order?.shopify_store_id ?? shipment.shopify_store_id ?? null;
-    const lines = Array.isArray(order?.line_items)
-      ? (order!.line_items as Array<{ variantId?: string | null; quantity?: number; currentQuantity?: number }>)
-      : [];
-    const locationId = await this.defaultLocationForStore(companyId, storeId);
-    if (!locationId) return;
-    const ledgerLines: Array<{ itemId: number; locationId: number; delta: number; variantId: number }> = [];
-    for (const li of lines) {
-      if (!li.variantId) continue;
-      const qty = Number(li.currentQuantity ?? li.quantity ?? 1);
-      if (!(qty > 0)) continue;
-      const gid = /^\d+$/.test(String(li.variantId)) && storeId ? wooListingGid(storeId, li.variantId) : li.variantId;
-      const v = await this.prisma.inventoryVariant.findFirst({
-        where: { company_id: companyId, shopify_variant_gid: gid, ...(storeId ? { shopify_store_id: storeId } : {}) },
-        select: { id: true, item_id: true },
-      });
-      if (!v?.item_id) continue;
-      ledgerLines.push({ itemId: v.item_id, locationId, delta: qty, variantId: v.id });
-    }
-    if (!ledgerLines.length) return;
-    await this.ledger.apply(companyId, ledgerLines, { reason: 'return', ref, refType: 'return', idemKey: ref });
+    if (!company?.inventory_v2_at) return;
+    // v3: exactly what left on this parcel goes back into its batches.
+    await this.batches.returnParcel(companyId, shipmentId);
   }
 
   /** A replacement parcel left: take its units out of the pool (once). */
   async replacementOut(companyId: number, shipmentId: number, lines: Array<{ variantId: string; quantity: number }>): Promise<void> {
     const company = await this.prisma.company.findUnique({ where: { id: companyId }, select: { inventory_v2_at: true } });
     if (!company?.inventory_v2_at || !(await this.feature.inventoryEnabled(companyId))) return;
-    const shipment = await this.prisma.shipment.findFirst({
-      where: { id: shipmentId, company_id: companyId },
-      select: { original_order_gid: true, shopify_store_id: true },
-    });
-    if (!shipment) return;
-    const order = shipment.original_order_gid
-      ? await this.prisma.shopifyOrder.findFirst({
-          where: { company_id: companyId, shopify_order_gid: shipment.original_order_gid },
-          select: { shopify_store_id: true },
-        })
-      : null;
-    const storeId = order?.shopify_store_id ?? shipment.shopify_store_id ?? null;
-    const locationId = await this.defaultLocationForStore(companyId, storeId);
-    if (!locationId) return;
-    const out: Array<{ itemId: number; locationId: number; delta: number; variantId: number }> = [];
-    for (const l of lines) {
-      const v = await this.prisma.inventoryVariant.findFirst({
-        where: { company_id: companyId, shopify_variant_gid: l.variantId, ...(storeId ? { shopify_store_id: storeId } : {}) },
-        select: { id: true, item_id: true },
-      });
-      if (v?.item_id) out.push({ itemId: v.item_id, locationId, delta: -Math.abs(l.quantity), variantId: v.id });
+    // v3: the replacement parcel takes its units from the oldest batches and its cost is frozen.
+    await this.batches.shipParcel(companyId, shipmentId, { explicitLines: lines });
+  }
+
+  // ── v3: parcels, holds, tracking ─────────────────────────────────────────
+
+  /**
+   * Every 10 min per tenant: freeze cost (and take stock) for parcels booked
+   * lately that have no cost yet; put back parcels whose booking disappeared
+   * or was cancelled; re-derive holds of orders/shipments that changed. Once
+   * a day a full holds rebuild self-heals anything missed.
+   */
+  async v3Sweep(companyId: number, full: boolean): Promise<void> {
+    if (!(await this.feature.inventoryEnabled(companyId))) return;
+    const toShip = await this.prisma.$queryRaw<Array<{ id: number }>>`
+      SELECT s.id FROM shipments s
+      WHERE s.company_id = ${companyId} AND s.booked_at IS NOT NULL AND s.status <> 'cancelled' AND s.is_replacement = 0
+        AND s.booked_at >= NOW() - INTERVAL 7 DAY
+        AND NOT EXISTS (SELECT 1 FROM order_line_costs c WHERE c.company_id = s.company_id AND c.shipment_id = s.id AND c.cancelled_at IS NULL)
+      ORDER BY s.id LIMIT 2000`;
+    for (const r of toShip) {
+      try {
+        await this.batches.shipParcel(companyId, Number(r.id));
+      } catch (e) {
+        this.logger.warn(`shipParcel ${r.id}: ${e instanceof Error ? e.message : e}`);
+      }
     }
-    if (!out.length) return;
-    const ref = `replacement:${shipmentId}`;
-    await this.ledger.apply(companyId, out, { reason: 'replacement_out', ref, refType: 'replacement', idemKey: ref });
+    const toUnship = await this.prisma.$queryRaw<Array<{ shipment_id: number }>>`
+      SELECT DISTINCT c.shipment_id FROM order_line_costs c
+      LEFT JOIN shipments s ON s.id = c.shipment_id AND s.company_id = c.company_id
+      WHERE c.company_id = ${companyId} AND c.cancelled_at IS NULL AND c.returned_at IS NULL
+        AND (s.id IS NULL OR (s.status = 'cancelled' AND s.received_at IS NULL) OR s.booked_at IS NULL)
+      LIMIT 2000`;
+    for (const r of toUnship) {
+      try {
+        await this.batches.unshipParcel(companyId, Number(r.shipment_id));
+      } catch (e) {
+        this.logger.warn(`unshipParcel ${r.shipment_id}: ${e instanceof Error ? e.message : e}`);
+      }
+    }
+    const key = `inv3-holds-at:${companyId}`;
+    const last = Number((await this.shared.get(key)) ?? 0);
+    const since = last ? new Date(last - 5 * 60_000) : new Date(Date.now() - 30 * 60_000);
+    await this.shared.set(key, Date.now(), 7 * 86400);
+    const day = new Date().toISOString().slice(0, 10);
+    const fullKey = `inv3-holds-full:${companyId}:${day}`;
+    const doFull = full || (new Date().getUTCHours() >= 22 && !(await this.shared.get(fullKey)));
+    if (doFull) await this.shared.set(fullKey, 1, 2 * 86400);
+    await this.holds.sweep(companyId, doFull ? null : since);
+    if (this.afterSweep) await this.afterSweep(companyId, doFull).catch((e) => this.logger.warn(`afterSweep ${companyId}: ${e instanceof Error ? e.message : e}`));
+  }
+
+  /** Set by the inventory module (alerts, snapshots, auto-drafts) — avoids a module cycle. */
+  afterSweep?: (companyId: number, daily: boolean) => Promise<void>;
+
+  /**
+   * One-time: freeze a cost on every parcel booked before v3 (today's cost;
+   * there is no older cost history), stamping returns that already came
+   * back. No stock moves. 300 shipments per job, re-queued with a cursor.
+   */
+  async backfillCosts(companyId: number, afterId: number): Promise<void> {
+    const rows = await this.prisma.shipment.findMany({
+      where: { company_id: companyId, id: { gt: afterId }, booked_at: { not: null }, is_replacement: false, status: { not: 'cancelled' } },
+      select: { id: true, received_at: true },
+      orderBy: { id: 'asc' },
+      take: 300,
+    });
+    for (const r of rows) {
+      try {
+        const has = await this.prisma.orderLineCost.findFirst({ where: { company_id: companyId, shipment_id: r.id }, select: { id: true } });
+        if (!has) await this.batches.shipParcel(companyId, r.id, { historical: true });
+        if (r.received_at) {
+          await this.prisma.$executeRaw`
+            UPDATE order_line_costs SET returned_qty = qty, returned_cost = cost_total, returned_at = ${r.received_at}
+            WHERE company_id = ${companyId} AND shipment_id = ${r.id} AND cancelled_at IS NULL AND returned_at IS NULL`;
+        }
+      } catch (e) {
+        this.logger.warn(`backfillCosts shipment ${r.id}: ${e instanceof Error ? e.message : e}`);
+      }
+    }
+    if (rows.length === 300) {
+      await new Promise((r) => setTimeout(r, 400));
+      const next = rows[rows.length - 1].id;
+      await this.enqueue({ kind: 'backfillCosts', companyId, afterId: next }, `inv3-backfill:${companyId}:${next}`);
+    } else {
+      this.logger.log(`backfillCosts company ${companyId}: done`);
+    }
+  }
+
+  /**
+   * An item was counted: from now on Shopify tracks it and keeps selling at 0
+   * (inventoryPolicy CONTINUE — oversold units show on CodesApp's list), and
+   * gets CodesApp's number.
+   */
+  async enableTracking(companyId: number, itemId: number): Promise<void> {
+    const listings = await this.prisma.inventoryVariant.findMany({
+      where: { company_id: companyId, item_id: itemId, provider: 'shopify', is_bundle: false },
+      select: { id: true, shopify_store_id: true, shopify_variant_gid: true, shopify_inventory_item_gid: true, product: { select: { shopify_product_gid: true } } },
+    });
+    for (const l of listings) {
+      try {
+        const api = await this.shopify.requireAdminApi(companyId, l.shopify_store_id);
+        if (l.shopify_inventory_item_gid) {
+          const r = await this.gql<{ data?: { inventoryItemUpdate?: { userErrors: Array<{ message: string }> } }; errors?: Array<{ message: string }> }>(
+            api,
+            l.shopify_store_id,
+            `mutation($id: ID!, $input: InventoryItemInput!) { inventoryItemUpdate(id: $id, input: $input) { userErrors { field message } } }`,
+            { id: l.shopify_inventory_item_gid, input: { tracked: true } },
+          );
+          const e = [...(r.errors ?? []).map((x) => x.message), ...(r.data?.inventoryItemUpdate?.userErrors ?? []).map((x) => x.message)].join('; ');
+          if (e) throw new Error(`Shopify rejected tracking: ${e}.${this.shopify.scopeHint(e, 'write_inventory')}`);
+        }
+        if (l.product?.shopify_product_gid) {
+          const r2 = await this.gql<{ data?: { productVariantsBulkUpdate?: { userErrors: Array<{ message: string }> } }; errors?: Array<{ message: string }> }>(
+            api,
+            l.shopify_store_id,
+            `mutation($pid: ID!, $v: [ProductVariantsBulkInput!]!) { productVariantsBulkUpdate(productId: $pid, variants: $v) { userErrors { field message } } }`,
+            { pid: l.product.shopify_product_gid, v: [{ id: l.shopify_variant_gid, inventoryPolicy: 'CONTINUE' }] },
+          );
+          const e2 = [...(r2.errors ?? []).map((x) => x.message), ...(r2.data?.productVariantsBulkUpdate?.userErrors ?? []).map((x) => x.message)].join('; ');
+          if (e2) this.logger.warn(`enableTracking policy listing ${l.id}: ${e2}`);
+        }
+      } catch (e) {
+        await this.prisma.inventoryVariant
+          .update({ where: { id: l.id }, data: { qty_push_status: 'error', qty_push_error: (e as Error).message.slice(0, 500) } })
+          .catch(() => undefined);
+        this.logger.warn(`enableTracking listing ${l.id}: ${(e as Error).message}`);
+      }
+    }
+    await this.prisma.inventoryItem.updateMany({ where: { id: itemId, company_id: companyId }, data: { track: true } });
+    await this.ledger.queuePush(companyId, itemId);
   }
 
   // ── Product status (Active / Unlisted / Draft / Archived) ─────────────────

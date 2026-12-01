@@ -24,19 +24,37 @@ export interface InventorySettings {
   countCadenceDays: number;
   /** reconcile the stores against the pool every N minutes (worker) */
   reconcileMinutes: number;
+  /** v3: which orders hold stock until booked */
+  holdFor: 'all' | 'confirmed';
+  /** v3: low = days of cover < lead time + safetyDays */
+  safetyDays: number;
+  /** v3: reorder planner service level (safety stock z) */
+  serviceLevel: 90 | 95 | 98;
+  /** v3: optional cap per planner run (0 = none) */
+  reorderBudget: number;
+  /** v3: the worker drafts purchase orders (never sends them) */
+  autoDraftPOs: boolean;
+  /** v3: message the waitlist automatically when stock comes back */
+  backInStockTemplateId: number | null;
 }
 
 export const DEFAULT_INVENTORY_SETTINGS: InventorySettings = {
   allowBackorder: false,
   warnOverAvailable: true,
   lowStockAlerts: true,
-  dailyDigest: false,
+  dailyDigest: true,
   adsOutOfStockAlert: true,
   backInStockOffer: true,
   targetCoverDays: 30,
   defaultLeadTimeDays: 7,
   countCadenceDays: 30,
   reconcileMinutes: 60,
+  holdFor: 'all',
+  safetyDays: 7,
+  serviceLevel: 95,
+  reorderBudget: 0,
+  autoDraftPOs: true,
+  backInStockTemplateId: null,
 };
 
 const clampInt = (v: unknown, lo: number, hi: number, def: number) => {
@@ -59,5 +77,11 @@ export function resolveInventorySettings(raw: unknown): InventorySettings {
     defaultLeadTimeDays: clampInt(r.defaultLeadTimeDays, 0, 180, d.defaultLeadTimeDays),
     countCadenceDays: clampInt(r.countCadenceDays, 7, 365, d.countCadenceDays),
     reconcileMinutes: clampInt(r.reconcileMinutes, 30, 1440, d.reconcileMinutes),
+    holdFor: r.holdFor === 'confirmed' ? 'confirmed' : 'all',
+    safetyDays: clampInt(r.safetyDays, 0, 90, d.safetyDays),
+    serviceLevel: ([90, 95, 98] as const).find((x) => x === Number(r.serviceLevel)) ?? d.serviceLevel,
+    reorderBudget: Math.max(0, Math.min(1e11, Number(r.reorderBudget) || 0)),
+    autoDraftPOs: bool(r.autoDraftPOs, d.autoDraftPOs),
+    backInStockTemplateId: Number(r.backInStockTemplateId) > 0 ? Math.trunc(Number(r.backInStockTemplateId)) : null,
   };
 }

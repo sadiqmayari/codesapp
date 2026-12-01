@@ -76,14 +76,19 @@ interface StoreRow {
 }
 
 const ymd = (d: Date) => d.toISOString().slice(0, 10);
+// currency comes from the data (set when it loads), never hard-coded
+let CUR = 'Rs';
+const setCur = (c: string | null | undefined) => {
+  CUR = !c || c === 'PKR' ? 'Rs' : c;
+};
 const money = (n: number | null) =>
-  n == null ? '—' : 'Rs ' + Math.round(n).toLocaleString('en-PK');
+  n == null ? '—' : `${CUR} ` + Math.round(n).toLocaleString('en-PK');
 const compact = (n: number | null) => {
   if (n == null) return '—';
   const a = Math.abs(n);
-  if (a >= 1e6) return 'Rs ' + (n / 1e6).toFixed(2) + 'M';
-  if (a >= 1e3) return 'Rs ' + (n / 1e3).toFixed(1) + 'k';
-  return 'Rs ' + Math.round(n);
+  if (a >= 1e6) return `${CUR} ` + (n / 1e6).toFixed(2) + 'M';
+  if (a >= 1e3) return `${CUR} ` + (n / 1e3).toFixed(1) + 'k';
+  return `${CUR} ` + Math.round(n);
 };
 const intFmt = (n: number | null) => (n == null ? '—' : Math.round(n).toLocaleString('en-PK'));
 const pct = (n: number | null) => (n == null ? '—' : `${n.toFixed(1)}%`);
@@ -258,8 +263,10 @@ export default function InventoryAnalyticsPage() {
 
   // Open the catalogue filtered to this product (its variants, ready to edit).
   const openProduct = (r: ProductAnalyticsRow) =>
-    // Carry the store so a secondary-store product is searched in ITS store.
-    router.push('/inventory?q=' + encodeURIComponent(r.title) + (storeId ? '&store=' + storeId : ''));
+    // v3: open the exact item (no more title search that matched look-alikes)
+    r.itemId
+      ? router.push(`/inventory?item=${r.itemId}`)
+      : router.push('/inventory?q=' + encodeURIComponent(r.title) + (storeId ? '&store=' + storeId : ''));
 
   const toggleSort = (k: SortKey) => {
     if (k === sortKey) setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
@@ -293,6 +300,7 @@ export default function InventoryAnalyticsPage() {
     URL.revokeObjectURL(url);
   };
 
+  setCur(data?.currency);
   const s = data?.summary;
 
   return (
@@ -378,7 +386,42 @@ export default function InventoryAnalyticsPage() {
               sub={`${compact(s.deadStockValue.value)} idle`} />
             <KpiCard label="Out of stock" kpi={s.outOfStock} fmt={intFmt} compareLabel={compareLabel} invertDelta tone="red" />
             <KpiCard label="Low stock" kpi={s.lowStock} fmt={intFmt} compareLabel={compareLabel} invertDelta tone="amber" />
+            {s.lostSales && (
+              <KpiCard label="Lost sales" kpi={s.lostSales} fmt={compact} compareLabel={compareLabel} invertDelta tone="red" sub="days out of stock × what it sells" />
+            )}
+            {s.adSales && <KpiCard label="Sales from ads" kpi={s.adSales} fmt={compact} compareLabel={compareLabel} tone="green" sub="last-touch campaign (Growth)" />}
+            {s.notCounted && (s.notCounted.value ?? 0) > 0 && (
+              <KpiCard label="Not counted yet" kpi={s.notCounted} fmt={intFmt} compareLabel={compareLabel} tone="amber" sub="stock numbers not trusted" />
+            )}
           </div>
+
+          {data?.aging && data.aging.d0_30 + data.aging.d31_90 + data.aging.d90p > 0 && (
+            <Card title="Stock age (FIFO batches)">
+              <div className="flex flex-col gap-2 text-sm">
+                {(
+                  [
+                    ['0–30 days', data.aging.d0_30, 'bg-green-500'],
+                    ['31–90 days', data.aging.d31_90, 'bg-amber-500'],
+                    ['90+ days', data.aging.d90p, 'bg-red-500'],
+                  ] as Array<[string, number, string]>
+                ).map(([label, v, color]) => {
+                  const total = data.aging!.d0_30 + data.aging!.d31_90 + data.aging!.d90p;
+                  return (
+                    <div key={label} className="flex items-center gap-3">
+                      <span className="w-24 shrink-0 text-gray-600">{label}</span>
+                      <span className="h-3 flex-1 overflow-hidden rounded bg-gray-100">
+                        <span className={`block h-full ${color}`} style={{ width: `${Math.round((v / Math.max(1, total)) * 100)}%` }} />
+                      </span>
+                      <span className="w-28 shrink-0 text-right tabular-nums">{compact(v)}</span>
+                    </div>
+                  );
+                })}
+                {data.aging.expiring60 > 0 && (
+                  <p className="text-sm font-semibold text-red-700">{compact(data.aging.expiring60)} of stock expires in the next 60 days.</p>
+                )}
+              </div>
+            </Card>
+          )}
 
           {/* Charts row 1 */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
@@ -419,7 +462,7 @@ export default function InventoryAnalyticsPage() {
                 <ScatterChart margin={{ top: 10, right: 16, left: 0, bottom: 10 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#eef1f5" />
                   <XAxis type="number" dataKey="x" name="Net sales" tick={{ fontSize: 10, fill: '#94a3b8' }}
-                    tickLine={false} axisLine={false} tickFormatter={(v) => compact(v).replace('Rs ', '')} />
+                    tickLine={false} axisLine={false} tickFormatter={(v) => compact(v).replace(`${CUR} `, '')} />
                   <YAxis type="number" dataKey="y" name="Margin %" unit="%" tick={{ fontSize: 10, fill: '#94a3b8' }}
                     tickLine={false} axisLine={false} />
                   <ReferenceLine x={medians.rev} stroke="#e5e7eb" strokeDasharray="4 4" />

@@ -142,7 +142,7 @@ export const createRecurring = (body: {
   categoryId: number; amount: number; startsOn: string; dayOfMonth?: number; endsOn?: string | null;
   vendor?: string | null; note?: string | null; autoPaid?: boolean;
 }) => apiFetch<RecurringExpense>('/pnl/recurring', { method: 'POST', body });
-export const updateRecurring = (id: number, body: Partial<{ amount: number; dayOfMonth: number; endsOn: string | null; vendor: string | null; note: string | null; autoPaid: boolean; active: boolean; categoryId: number }>) =>
+export const updateRecurring = (id: number, body: Partial<{ amount: number; dayOfMonth: number; startsOn: string; endsOn: string | null; vendor: string | null; note: string | null; autoPaid: boolean; active: boolean; categoryId: number }>) =>
   apiFetch<RecurringExpense>(`/pnl/recurring/${id}`, { method: 'PATCH', body });
 
 export const PLATFORM_LABEL: Record<string, string> = { meta: 'Meta', google: 'Google', tiktok: 'TikTok', snap: 'Snapchat' };

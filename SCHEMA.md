@@ -946,3 +946,13 @@ Platform-level prospecting tables — CodesApp's own data, NO `company_id` (like
 - `expenses`: `id, company_id, category_id, store_id (0 = all), amount DECIMAL(14,2), currency, incurred_on DATE, paid_on DATE NULL, vendor, note, receipt_url (/storage web path), recurring_id NULL, created_by_user_id, deleted_at (soft delete), created_at, updated_at`. Unique `(recurring_id, incurred_on)`; indexes `(company_id, incurred_on)`, `(company_id, paid_on)`.
 - `recurring_expenses`: `id, company_id, category_id, store_id, amount, vendor, note, day_of_month 1–31 (clamped to short months), starts_on, ends_on NULL, auto_paid, last_generated_month VARCHAR(7), active, created_by_user_id, created_at, updated_at`.
 - Ad insights: TikTok (like Google) now stores campaign-level spend no ad row shows as `ad_insights_daily.ad_id = 'c:<campaignId>'`.
+
+## Inventory v3 (Dec-2026, migration `20261211000000_inventory_v3`)
+- `inventory_batches` — one delivery / count of an item at a location: `source` (count|po|import|adjust|transfer|return), `source_id`, `received_at`, `unit_cost`, `qty_in`, `qty_left`, `expiry_on`, `lot_code`. FIFO = oldest `received_at` first.
+- `inventory_batch_moves` — every unit in/out of a batch: `kind` (ship|unship|return|adjust_in|adjust_out|count|transfer_out|transfer_in), `ref`, `line_key`, `shipment_id`, signed `qty`, `unit_cost`. Unique `(company, kind, ref, line_key, batch)`.
+- `order_line_costs` — cost frozen per parcel line at booking: `shipment_id`, `leg`, `order_gid`, `variant_gid`, `item_id`, `qty`, `cost_total`, `method` (fifo|dated|none), `no_stock_qty`, `replacement`, `shipped_at`, `returned_qty/cost/at`, `cancelled_at`. Unique `(company, shipment, leg, variant_gid)`. THE source of COGS.
+- `inventory_holds` — units held by an unbooked order: `item_id`, `location_id`, `order_gid`, `qty`, `released_at`, `reason`. Unique `(company, order_gid, item)`. `inventory_levels.committed` = Σ open holds.
+- `inventory_item_suppliers` — item ↔ supplier terms: `price`, `moq`, `pack_size`, `lead_days`, `is_default`.
+- `inventory_alerts` — one row per (item, location, kind low|out|oversold|expiring): `state` open|snoozed|done, `detail` JSON, `snooze_until`, `last_fired_at`.
+- `inventory_daily_snapshots` — nightly `(day, item, location)` `qty`, `held`, `value`.
+- Columns: `inventory_items.counted_at`, `inventory_cost_history.effective_at`, `goods_receipt_lines.expiry_on/lot_code`, `stock_counts.mode`, `stock_count_lines.unit_cost/expiry_on/snapshot_at`, `purchase_orders.auto_drafted`, `shopify_stores.app_secret_encrypted`. `inventory_movements.variant_id` FK now SET NULL (history survives a deleted listing).

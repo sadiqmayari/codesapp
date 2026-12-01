@@ -247,6 +247,7 @@ export class SettingsShopifyController {
       apiVersion?: string;
       adminToken?: string;
       webhookSecret?: string;
+      appSecret?: string;
       status?: string;
       // Shopify Dev Dashboard app (client-credentials auth).
       authMode?: 'legacy' | 'client_credentials';

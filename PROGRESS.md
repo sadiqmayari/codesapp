@@ -4,6 +4,13 @@
 
 ---
 
+## 2026-12-01 — Inventory v3 (CodesApp owns stock + FIFO cost) + inventory audit + repeating expenses
+- Audit found: 108/170 Sois items untracked in Shopify (stock −18,194), sales never reduced CodesApp stock while returns added to it, store webhooks rejected for every tenant (wrong signing secret, silent 401), COGS used today's cost for past months, cross-workspace item ids accepted, double-receive, count double-counting, ledger history deleted with a listing. All fixed.
+- Built: FIFO batches + frozen cost per parcel at booking, holds for unbooked orders (ready to sell), push-only store sync, opening count (starts stock, switches Shopify tracking on, keep selling at 0), dated costs, reorder planner (one formula, auto-drafted POs), stock alerts v2 (days of cover, cooldown, snooze, expiry, back-in-stock WhatsApp), nightly stock snapshots, product analytics v2 (item-grouped, batch-cost margins, lost sales, stock age, ads), dashboard stock tile + brief, Growth "ads on products running out", AI "only N left".
+- Repeating expenses: start date editable (missing months filled); a generated row can't move to another month. Sois agency bill set to start May 2026.
+- Migration `20261211000000_inventory_v3` (auto-applies). Mockups: https://claude.ai/artifact/W2sdCUg28zV2erA5dvu513
+- NEXT for Sois: do the opening count (Inventory → Counts → Start the opening count), set suppliers + lead times, then purchases go through POs. Store webhooks: if Shopify stock/product updates still fail, paste the custom app's API secret key in Settings → Stores.
+
 ## 2026-12-01 — Google AdSense on public tracking pages
 - Two responsive AdSense units on `/track/<slug>/<orderId>` (after the order summary, after Tracking). Config from server env `ADSENSE_CLIENT` / `ADSENSE_SLOT_TOP` / `ADSENSE_SLOT_BOTTOM`, returned as `ads` on `GET /api/public/track/...` (null = no ads). Per-tenant switch `companies.tracking_ads_enabled` (NULL = on) via super-admin `PATCH /api/super-admin/clients/:id/tracking-ads` (audited) + client-page card. `/ads.txt` (Next route, from env), robots allows `Mediapartners-Google` on `/track`.
 - LIVE 2026-12-01: publisher `ca-pub-2796841497159367`, units top `5893441490` / bottom `1715357482` set in VPS `.env`; codentra.pk added + verified (ads.txt + meta tag on the codentra.pk site) and review requested. PENDING: Google site approval (ads stay blank until then); EEA/UK consent message in AdSense Privacy & messaging.

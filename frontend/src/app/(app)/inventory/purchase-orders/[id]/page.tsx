@@ -13,7 +13,7 @@ import { Badge } from '@/components/ui/badge';
 import { ConfirmDialog, Modal } from '@/components/ui/modal';
 import { SkeletonRows } from '@/components/ui/skeleton';
 import ScanToFind from '@/components/orders/scan-to-find';
-import { getPO, poAction, PO_STATUS_META, receivePO, recordPoPayment, stockSearch, type PoDetail } from '@/lib/inventory-ops';
+import { getPO, poAction, PO_STATUS_META, receivePO, recordPoPayment, stockLookup, type PoDetail } from '@/lib/inventory-ops';
 import { inputCls, money, parseMoney } from '@/components/inventory/shared';
 
 type Html2PdfWorker = { set: (o: unknown) => Html2PdfWorker; from: (el: HTMLElement) => Html2PdfWorker; save: () => Promise<void> };
@@ -34,6 +34,12 @@ export default function PurchaseOrderPage() {
   const [confirm, setConfirm] = useState<null | 'send' | 'cancel' | 'receive'>(null);
   const [payOpen, setPayOpen] = useState(false);
   const [scan, setScan] = useState('');
+  const [expiry, setExpiry] = useState<Record<number, string>>({});
+  const [lot, setLot] = useState<Record<number, string>>({});
+  const [allowOver, setAllowOver] = useState(false);
+  const [flashId, setFlashId] = useState<number | null>(null);
+  // one key per receive attempt: a double-click / retry receives once
+  const recvKey = useRef<string>(Math.random().toString(36).slice(2));
   const sheetRef = useRef<HTMLDivElement>(null);
 
   const load = useCallback(() => getPO(id).then(setPo).catch(() => router.replace('/inventory/purchase-orders')), [id, router]);
@@ -44,20 +50,26 @@ export default function PurchaseOrderPage() {
 
   if (!po) return <div className="mx-auto max-w-5xl p-6"><SkeletonRows rows={6} /></div>;
   const open = ['draft', 'sent', 'partial'].includes(po.status);
-  const toReceive = po.lines.map((l) => ({ itemId: l.itemId, qty: Number(recv[l.itemId] || 0) })).filter((l) => l.qty > 0);
+  const toReceive = po.lines
+    .map((l) => ({ itemId: l.itemId, qty: Number(recv[l.itemId] || 0), expiryOn: expiry[l.itemId] || null, lotCode: lot[l.itemId]?.trim() || null }))
+    .filter((l) => l.qty > 0);
   const units = toReceive.reduce((a, l) => a + l.qty, 0);
+  const anyOver = po.lines.some((l) => Number(recv[l.itemId] || 0) > l.ordered - l.received);
 
   const onScan = async (code: string) => {
     const c = code.trim();
+    setScan('');
     if (!c) return;
-    const hits = await stockSearch(c).catch(() => []);
-    const line = po.lines.find((l) => hits.some((h) => h.id === l.itemId) || l.sku === c);
+    // exact match only (barcode / SKU / item code) — a near match never counts against the wrong line
+    const hit = await stockLookup(c).catch(() => null);
+    const line = hit ? po.lines.find((l) => l.itemId === hit.id) : po.lines.find((l) => l.sku === c);
     if (!line) {
       toast.error(`“${c}” is not on this order`);
-    } else {
-      setRecv((r) => ({ ...r, [line.itemId]: String((Number(r[line.itemId]) || 0) + 1) }));
+      return;
     }
-    setScan('');
+    setRecv((r) => ({ ...r, [line.itemId]: String((Number(r[line.itemId]) || 0) + 1) }));
+    setFlashId(line.itemId);
+    setTimeout(() => setFlashId((x) => (x === line.itemId ? null : x)), 900);
   };
 
   const copyText = async () => {
@@ -134,7 +146,7 @@ export default function PurchaseOrderPage() {
               >
                 <ScanLine className="h-4 w-4 text-brand-600" aria-hidden="true" />
                 <label htmlFor="po-scan" className="sr-only">Scan or type SKU — each scan adds 1</label>
-                <input id="po-scan" value={scan} onChange={(e) => setScan(e.target.value)} placeholder="Scan — each scan adds 1" className="flex-1 bg-transparent text-sm outline-none" />
+                <input id="po-scan" autoFocus value={scan} onChange={(e) => setScan(e.target.value)} placeholder="Scan — each scan adds 1" className="flex-1 bg-transparent text-base outline-none sm:text-sm" />
               </form>
               <ScanToFind product label="Camera" onScan={(c) => void onScan(c)} className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-line px-3 text-sm font-semibold" />
               <Button
@@ -153,8 +165,9 @@ export default function PurchaseOrderPage() {
                   <th className="px-3 py-2 text-right">Ordered</th>
                   <th className="px-3 py-2 text-right">Received</th>
                   {open && <th className="px-3 py-2 text-right">This delivery</th>}
-                  <th className="px-3 py-2 text-right">Unit cost</th>
-                  <th className="px-3 py-2 text-right">Current avg</th>
+                  {open && <th className="px-3 py-2">Expiry · lot (optional)</th>}
+                  {canManage && <th className="px-3 py-2 text-right">Unit cost</th>}
+                  {canManage && <th className="px-3 py-2 text-right">Current avg</th>}
                 </tr>
               </thead>
               <tbody>
@@ -162,7 +175,7 @@ export default function PurchaseOrderPage() {
                   const now = recv[l.itemId] ?? '';
                   const over = Number(now) > l.ordered - l.received;
                   return (
-                    <tr key={l.itemId} className="border-t border-line">
+                    <tr key={l.itemId} className={cn('border-t border-line transition-colors', flashId === l.itemId && 'bg-brand-50')}>
                       <td className="px-3 py-2">
                         <div className="font-semibold text-ink">{l.title}</div>
                         <div className="font-mono text-xs text-muted">{l.sku ?? ''}</div>
@@ -182,8 +195,29 @@ export default function PurchaseOrderPage() {
                           {over && <span className="block text-xs text-amber-800">more than ordered</span>}
                         </td>
                       )}
-                      <td className="px-3 py-2 text-right tabular-nums">{money(l.unitCost)}</td>
-                      <td className="px-3 py-2 text-right tabular-nums text-muted">{money(l.currentCost)}</td>
+                      {open && (
+                        <td className="px-3 py-2">
+                          <div className="flex gap-1.5">
+                            <input
+                              type="date"
+                              aria-label={`Expiry for ${l.title}`}
+                              className={cn(inputCls, 'h-9 w-36')}
+                              value={expiry[l.itemId] ?? ''}
+                              onChange={(e) => setExpiry((x) => ({ ...x, [l.itemId]: e.target.value }))}
+                            />
+                            <input
+                              aria-label={`Lot for ${l.title}`}
+                              className={cn(inputCls, 'h-9 w-24')}
+                              placeholder="Lot"
+                              maxLength={64}
+                              value={lot[l.itemId] ?? ''}
+                              onChange={(e) => setLot((x) => ({ ...x, [l.itemId]: e.target.value }))}
+                            />
+                          </div>
+                        </td>
+                      )}
+                      {canManage && <td className="px-3 py-2 text-right tabular-nums">{money(l.unitCost)}</td>}
+                      {canManage && <td className="px-3 py-2 text-right tabular-nums text-muted">{money(l.currentCost)}</td>}
                     </tr>
                   );
                 })}
@@ -197,7 +231,14 @@ export default function PurchaseOrderPage() {
                 <input id="rc-fr" inputMode="decimal" className={cn(inputCls, 'h-9 w-28 text-right')} value={freight} onChange={(e) => setFreight(e.target.value)} placeholder="0" />
                 <span>spread by value into unit cost</span>
               </div>
-              <Button onClick={() => setConfirm('receive')} disabled={!units}>Receive {units} &amp; push to stores</Button>
+              <div className="flex flex-wrap items-center gap-3">
+                {anyOver && (
+                  <label className="flex items-center gap-2 text-sm text-amber-800">
+                    <input type="checkbox" checked={allowOver} onChange={(e) => setAllowOver(e.target.checked)} /> Received more than ordered
+                  </label>
+                )}
+                <Button onClick={() => setConfirm('receive')} disabled={!units || (anyOver && !allowOver)}>Receive {units} &amp; push to stores</Button>
+              </div>
             </div>
           )}
         </section>
@@ -304,11 +345,20 @@ export default function PurchaseOrderPage() {
           try {
             if (confirm === 'receive') {
               const f = parseMoney(freight);
-              const next = await receivePO(id, { lines: toReceive, freight: f === 'invalid' ? 0 : f ?? 0 });
+              if (f === 'invalid') {
+                toast.error('Freight must be a number');
+                setBusy(false);
+                return;
+              }
+              const next = await receivePO(id, { lines: toReceive, freight: f ?? 0, key: recvKey.current, allowOver });
               setPo(next);
               setRecv({});
+              setExpiry({});
+              setLot({});
               setFreight('');
-              toast.success(`Received ${units} units`);
+              setAllowOver(false);
+              recvKey.current = Math.random().toString(36).slice(2);
+              toast.success(`Received ${units} units — each line is now a batch`);
             } else if (confirm === 'send') {
               setPo(await poAction(id, 'send'));
             } else if (confirm === 'cancel') {

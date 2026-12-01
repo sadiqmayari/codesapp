@@ -35,6 +35,8 @@ export default function PackStationPage() {
   const lookup = useCallback(
     async (raw: string) => {
       const c = raw.trim();
+      // clear the box BEFORE the request so a fast second scan can't merge into this one
+      setCode('');
       if (!c) return;
       setBusy(true);
       try {
@@ -46,7 +48,6 @@ export default function PackStationPage() {
         toast.error(e instanceof ApiError ? e.userMessage : 'Parcel not found');
       } finally {
         setBusy(false);
-        setCode('');
         inputRef.current?.focus();
       }
     },

@@ -15,6 +15,7 @@ import { BillingBlocked } from '@/components/billing-blocked';
 import { UsageWarningBanner } from '@/components/usage-warning-banner';
 import AttendanceAdminToasts from '@/components/attendance-admin-toasts';
 import { AssignmentAlerts } from '@/components/inbox/assignment-alerts';
+import StockAlertToasts from '@/components/inventory/stock-alert-toasts';
 import AppLockWarning from '@/components/app-lock-warning';
 import { InstallAppBanner } from '@/components/install-app-banner';
 import { NotificationGate } from '@/components/notification-gate';
@@ -342,6 +343,7 @@ function Shell({ children }: { children: React.ReactNode }) {
         <UsageWarningBanner onTopSeverityChange={setUsageSeverity} />
         <AttendanceAdminToasts />
         {inboxRole && <AssignmentAlerts />}
+        {(user?.role === 'owner' || user?.role === 'admin') && user?.company?.modules?.inventory && <StockAlertToasts />}
         <AppLockWarning />
         <Navbar
           onToggleSidebar={() => setSidebarOpen((o) => !o)}

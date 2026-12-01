@@ -13,6 +13,8 @@ import { WAREHOUSE_INVENTORY_PATHS } from '@/components/app-shell/nav-config';
  */
 const TABS: Array<{ href: string; label: string }> = [
   { href: '/inventory', label: 'Catalogue' },
+  { href: '/inventory/alerts', label: 'Alerts' },
+  { href: '/inventory/reorder', label: 'Reorder' },
   { href: '/inventory/purchase-orders', label: 'Purchase orders' },
   { href: '/inventory/counts', label: 'Counts' },
   { href: '/inventory/transfers', label: 'Transfers' },

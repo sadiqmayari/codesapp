@@ -546,7 +546,7 @@ export class AgentSkills {
       const stock = await this.stock.stockFor(st.companyId, [...dedup.keys()], st.storeId);
       for (const [gid, s] of stock) {
         const h = dedup.get(gid);
-        if (h) dedup.set(gid, { ...h, available: s.sellable });
+        if (h) dedup.set(gid, { ...h, available: s.sellable, left: Math.max(0, s.available) });
       }
     } catch {
       /* inventory unavailable — keep the store's own flag */
@@ -584,6 +584,8 @@ export class AgentSkills {
         original_price: v.compareAtPrice ? this.money(st, v.compareAtPrice) : undefined,
         discount_percent: v.discountPercent ?? undefined,
         in_stock: v.available,
+        // only when stock is short, so the agent can say "only N left"
+        only_left: v.left != null && v.left > 0 && v.left <= 5 ? v.left : undefined,
       })),
     }));
     return JSON.stringify(out);

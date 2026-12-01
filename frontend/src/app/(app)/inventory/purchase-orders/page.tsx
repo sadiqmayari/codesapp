@@ -41,7 +41,17 @@ export default function PurchaseOrdersPage() {
     { key: 'units', header: 'Received', align: 'right', render: (p) => `${p.received} / ${p.units}` },
     { key: 'total', header: 'Total', align: 'right', render: (p) => money(p.total) },
     { key: 'exp', header: 'Expected', render: (p) => (p.expectedAt ? fmtDate(p.expectedAt) : '—') },
-    { key: 'status', header: 'Status', render: (p) => <Badge tone={PO_STATUS_META[p.status].tone}>{PO_STATUS_META[p.status].label}</Badge> },
+    {
+      key: 'status',
+      header: 'Status',
+      render: (p) => (
+        <span className="flex flex-wrap items-center gap-1">
+          <Badge tone={PO_STATUS_META[p.status].tone}>{PO_STATUS_META[p.status].label}</Badge>
+          {p.autoDrafted && p.status === 'draft' && <Badge tone="violet">Drafted by planner</Badge>}
+          {p.late && <Badge tone="danger">Late</Badge>}
+        </span>
+      ),
+    },
   ];
 
   const bySupplier = (sugg ?? []).reduce<Record<string, ReorderSuggestion[]>>((a, s) => {
@@ -67,7 +77,10 @@ export default function PurchaseOrdersPage() {
           <h2 className="flex items-center gap-2 text-sm font-extrabold text-sky-900">
             <Lightbulb className="h-4 w-4" aria-hidden="true" /> {sugg.length} items should be reordered
           </h2>
-          <p className="text-sm text-sky-900">Based on the last 30 days of sales, lead time and your target cover.</p>
+          <p className="text-sm text-sky-900">
+            From the reorder planner: what really sells, each supplier’s lead time, safety stock and stock on the way.{' '}
+            <Link href="/inventory/reorder" className="font-semibold underline">Open the planner</Link>
+          </p>
           <div className="flex flex-wrap gap-2">
             {Object.entries(bySupplier).map(([k, list]) => (
               <Link
@@ -90,8 +103,11 @@ export default function PurchaseOrdersPage() {
           options={[
             { value: 'open', label: 'Open' },
             { value: 'draft', label: 'Draft' },
+            { value: 'sent', label: 'Sent' },
             { value: 'partial', label: 'Partly received' },
             { value: 'received', label: 'Received' },
+            { value: 'closed', label: 'Closed' },
+            { value: 'cancelled', label: 'Cancelled' },
             { value: '', label: 'All' },
           ]}
           value={values.status}

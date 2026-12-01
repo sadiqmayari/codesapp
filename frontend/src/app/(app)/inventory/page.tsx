@@ -52,14 +52,15 @@ interface StoreRow {
 
 const STATUS_OPTIONS = [
   { value: '', label: 'All' },
+  { value: 'not_counted', label: 'Not counted yet' },
   { value: 'low', label: 'Low' },
   { value: 'out', label: 'Out' },
+  { value: 'oversold', label: 'Oversold' },
   { value: 'in', label: 'In stock' },
   { value: 'incoming', label: 'Incoming' },
   { value: 'unlinked', label: 'In one store only' },
   { value: 'attention', label: 'Push failed' },
   { value: 'bundle', label: 'Bundles' },
-  { value: 'untracked', label: 'Not tracked' },
 ] as const;
 
 const SORT_KEYS: Record<string, string> = { product: 'title', available: 'available', committed: 'committed', incoming: 'incoming', cost: 'cost', sku: 'sku' };
@@ -227,7 +228,13 @@ export default function InventoryPage() {
     if (value === row.available) return;
     try {
       await setItemAvailable(row.id, { available: value, seen: row.available, locationId: query.locationId });
-      setRows((rs) => rs.map((r) => (r.id === row.id ? { ...r, available: value, status: value <= 0 ? 'out' : value <= r.reorderLevel ? 'low' : 'in' } : r)));
+      setRows((rs) =>
+        rs.map((r) => {
+          if (r.id !== row.id) return r;
+          const ready = value - (r.held ?? 0);
+          return { ...r, available: value, readyToSell: ready, status: ready <= 0 ? 'out' : ready <= r.reorderLevel ? 'low' : 'in' };
+        }),
+      );
       void loadSummary();
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
@@ -278,7 +285,6 @@ export default function InventoryPage() {
               {r.itemCode && <span className="rounded bg-sunken px-1.5 font-semibold text-ink">#{r.itemCode}</span>}
               {r.shelfLocation && <span>Shelf {r.shelfLocation}</span>}
               {r.isBundle && <BundleBadge />}
-              {!r.track && <Badge tone="neutral">Not tracked</Badge>}
             </div>
           </div>
         </div>
@@ -319,11 +325,39 @@ export default function InventoryPage() {
       render: (r) =>
         r.isBundle ? (
           <span className="font-extrabold tabular-nums text-violet-700" title="Built from its parts">≈ {r.available}</span>
+        ) : r.counted === false ? (
+          <span className="text-xs font-semibold text-amber-800" title="Nobody counted this yet — the number isn’t trusted">Not counted yet</span>
         ) : (
-          <NumberCell value={r.available} label={`Available for ${itemName(r)}`} onSave={(v) => saveAvailable(r, v)} disabled={!r.track} />
+          <span className="flex flex-col items-end">
+            <NumberCell
+              value={r.available}
+              label={`On the shelf for ${itemName(r)}`}
+              onSave={(v) => saveAvailable(r, v)}
+              // stock in more than one location: edit it per location in the item sheet
+              disabled={!r.track || (!query.locationId && locations.length > 1)}
+            />
+            {(r.oversold ?? 0) > 0 && <span className="text-xs font-bold text-red-700">Oversold {r.oversold}</span>}
+          </span>
         ),
     },
-    { key: 'committed', header: 'Committed', align: 'right', sortable: true, render: (r) => <span className="tabular-nums text-muted">{r.isBundle ? '—' : r.committed}</span> },
+    {
+      key: 'committed',
+      header: 'Held',
+      align: 'right',
+      sortable: true,
+      render: (r) => <span className="tabular-nums text-muted" title="Held by orders not booked yet">{r.isBundle || r.counted === false ? '—' : r.held ?? r.committed}</span>,
+    },
+    {
+      key: 'ready',
+      header: 'Ready to sell',
+      align: 'right',
+      render: (r) =>
+        r.isBundle || r.counted === false ? (
+          <span className="text-muted">—</span>
+        ) : (
+          <span className={cn('font-extrabold tabular-nums', (r.readyToSell ?? r.available) <= 0 ? 'text-red-700' : 'text-ink')}>{r.readyToSell ?? r.available}</span>
+        ),
+    },
     {
       key: 'incoming',
       header: 'Incoming',
@@ -348,7 +382,18 @@ export default function InventoryPage() {
         </span>
       ),
     },
-    { key: 'status', header: 'Status', render: (r) => (r.track ? <StockBadge status={r.status} /> : <span className="text-xs text-muted">—</span>) },
+    {
+      key: 'status',
+      header: 'Status',
+      render: (r) =>
+        r.counted === false && !r.isBundle ? (
+          <Badge tone="warn">Not counted</Badge>
+        ) : (r.oversold ?? 0) > 0 ? (
+          <Badge tone="danger">Oversold</Badge>
+        ) : (
+          <StockBadge status={r.status} />
+        ),
+    },
     { key: 'sync', header: 'Sync', render: (r) => <PushChip listings={r.listings} compact /> },
   ];
 
@@ -406,14 +451,27 @@ export default function InventoryPage() {
       )}
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        <Tile label="Available units" value={summary?.availableUnits} sub={`${summary?.skus ?? 0} items`} onClick={() => set({ status: '' })} />
+        <Tile
+          label="On the shelf"
+          value={summary?.availableUnits}
+          sub={summary?.notCountedCount ? `${summary.notCountedCount} not counted yet` : `${summary?.skus ?? 0} items · ${summary?.heldUnits ?? 0} held`}
+          onClick={() => set({ status: summary?.notCountedCount ? 'not_counted' : '' })}
+          active={values.status === 'not_counted'}
+        />
         <Tile
           label="Stock value"
           value={summary ? money(summary.stockValue) : undefined}
-          sub={summary?.itemsWithoutCost ? `${summary.itemsWithoutCost} items have no cost` : 'at unit cost'}
+          sub={summary?.itemsWithoutCost ? `${summary.itemsWithoutCost} items have no cost` : 'FIFO batch cost'}
         />
-        <Tile label="Low stock" tone="warn" value={summary?.lowCount} sub="at or under reorder point" onClick={() => set({ status: 'low' })} active={values.status === 'low'} />
-        <Tile label="Out of stock" tone="danger" value={summary?.outCount} sub="tracked items at 0" onClick={() => set({ status: 'out' })} active={values.status === 'out'} />
+        <Tile label="Low stock" tone="warn" value={summary?.lowCount} sub="see Alerts for days left" onClick={() => set({ status: 'low' })} active={values.status === 'low'} />
+        <Tile
+          label="Out of stock"
+          tone="danger"
+          value={summary?.outCount}
+          sub={summary?.oversoldCount ? `${summary.oversoldCount} oversold` : 'nothing ready to sell'}
+          onClick={() => set({ status: summary?.oversoldCount ? 'oversold' : 'out' })}
+          active={values.status === 'out' || values.status === 'oversold'}
+        />
         <Tile label="Incoming" tone="info" value={summary?.incomingUnits} sub="on open purchase orders" onClick={() => set({ status: 'incoming' })} active={values.status === 'incoming'} />
         <Tile
           label="Needs attention"

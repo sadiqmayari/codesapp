@@ -5,13 +5,14 @@ import { api, apiFetch } from './api';
 export interface CountSummary {
   id: number;
   number: string;
-  status: 'draft' | 'applied' | 'cancelled';
+  status: 'draft' | 'applied' | 'cancelled' | 'applying';
+  mode?: 'normal' | 'opening';
   location: string;
   scope: string | null;
   blind: boolean;
   lines: number;
   counted: number;
-  variance: number;
+  variance: number | null;
   createdAt: string;
   appliedAt: string | null;
 }
@@ -19,7 +20,8 @@ export interface CountSummary {
 export interface CountDetail {
   id: number;
   number: string;
-  status: 'draft' | 'applied' | 'cancelled';
+  status: 'draft' | 'applied' | 'cancelled' | 'applying';
+  mode?: 'normal' | 'opening';
   blind: boolean;
   scope: string | null;
   locationId: number;
@@ -32,6 +34,7 @@ export interface CountDetail {
     shelf: string | null;
     image: string | null;
     unitCost: number | null;
+    expiryOn?: string | null;
     expected: number | null;
     counted: number | null;
     variance: number | null;
@@ -40,14 +43,17 @@ export interface CountDetail {
 }
 
 export const listCounts = () => apiFetch<CountSummary[]>('/inventory/counts');
-export const createCount = (body: { locationId: number; blind?: boolean; scope?: string; itemIds?: number[] }) =>
+export const createCount = (body: { locationId: number; blind?: boolean; scope?: string; itemIds?: number[]; mode?: 'normal' | 'opening'; allNotCounted?: boolean }) =>
   apiFetch<CountDetail>('/inventory/counts', { method: 'POST', body });
 export const getCount = (id: number) => apiFetch<CountDetail>(`/inventory/counts/${id}`);
 export const scanCount = (id: number, body: { code?: string; itemId?: number; qty?: number }) =>
   apiFetch<CountDetail>(`/inventory/counts/${id}/scan`, { method: 'POST', body });
-export const setCountLine = (id: number, itemId: number, body: { counted: number | null; reason?: string | null }) =>
+export const setCountLine = (id: number, itemId: number, body: { counted: number | null; reason?: string | null; unitCost?: number | null; expiryOn?: string | null }) =>
   apiFetch<CountDetail>(`/inventory/counts/${id}/lines/${itemId}`, { method: 'PATCH', body });
-export const applyCount = (id: number) => apiFetch<{ applied: number }>(`/inventory/counts/${id}/apply`, { method: 'POST' });
+/** Exact scanner lookup (barcode / SKU / item code). */
+export const stockLookup = (code: string) =>
+  apiFetch<{ id: number; title: string; sku: string | null; image: string | null; shelf: string | null; available: number }>('/inventory/stock-lookup', { params: { code } });
+export const applyCount = (id: number) => apiFetch<{ applied: number; opened?: number }>(`/inventory/counts/${id}/apply`, { method: 'POST' });
 export const cancelCount = (id: number) => apiFetch<{ ok: boolean }>(`/inventory/counts/${id}/cancel`, { method: 'POST' });
 
 // ── Transfers ───────────────────────────────────────────────────────────────
@@ -135,6 +141,8 @@ export interface PoSummary {
   total: number;
   expectedAt: string | null;
   createdAt: string;
+  autoDrafted?: boolean;
+  late?: boolean;
 }
 
 export interface PoDetail {
@@ -195,7 +203,16 @@ export const updatePO = (id: number, body: Record<string, unknown>) =>
   apiFetch<PoDetail>(`/inventory/purchase-orders/${id}`, { method: 'PATCH', body });
 export const poAction = (id: number, action: 'send' | 'cancel') =>
   apiFetch<PoDetail>(`/inventory/purchase-orders/${id}/${action}`, { method: 'POST' });
-export const receivePO = (id: number, body: { lines: Array<{ itemId: number; qty: number; unitCost?: number | null }>; freight?: number; note?: string }) =>
+export const receivePO = (
+  id: number,
+  body: {
+    lines: Array<{ itemId: number; qty: number; unitCost?: number | null; expiryOn?: string | null; lotCode?: string | null }>;
+    freight?: number;
+    note?: string;
+    key?: string;
+    allowOver?: boolean;
+  },
+) =>
   apiFetch<PoDetail>(`/inventory/purchase-orders/${id}/receive`, { method: 'POST', body });
 export const recordPoPayment = (id: number, amount: number) =>
   apiFetch<PoDetail>(`/inventory/purchase-orders/${id}/payment`, { method: 'POST', body: { amount } });

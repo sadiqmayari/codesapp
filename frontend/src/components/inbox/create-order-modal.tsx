@@ -211,6 +211,7 @@ export default function CreateOrderModal({
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const warnOverRef = useRef(true);
 
   // Order. Seeded from `prefillItems` (abandoned-cart recovery opens with the
   // shopper's exact cart already in the order). Only lines Shopify gave us a
@@ -354,6 +355,8 @@ export default function CreateOrderModal({
           try {
             const av = await getAvailability({ variantGids: shopify.map((v) => v.variantId), storeId: storeId ?? undefined });
             av.items.forEach((x) => stockBy.set(x.variantId, x));
+            // tenant setting: warn when the cart asks for more than is ready to sell
+            warnOverRef.current = (av as { warnOverAvailable?: boolean }).warnOverAvailable !== false;
           } catch {
             /* inventory off or unavailable — Shopify's own flag stays */
           }
@@ -447,8 +450,8 @@ export default function CreateOrderModal({
       return;
     }
     const already = items.find((it) => it.variantId === v.variantId)?.quantity ?? 0;
-    if (v.stock != null && already + 1 > v.stock) {
-      toast.info(`Only ${v.stock} of ${v.productTitle} available`);
+    if (v.stock != null && already + 1 > v.stock && warnOverRef.current) {
+      toast.info(`Only ${v.stock} of ${v.productTitle} ready to sell`);
     }
     setItems((cur) => {
       const i = cur.findIndex((it) => it.variantId === v.variantId);

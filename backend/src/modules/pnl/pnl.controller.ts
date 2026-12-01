@@ -89,6 +89,7 @@ class UpdateRecurringDto {
   @IsOptional() @IsInt() categoryId?: number;
   @IsOptional() @IsNumber() @Min(0.01) @Max(1e11) amount?: number;
   @IsOptional() @IsInt() @Min(1) @Max(31) dayOfMonth?: number;
+  @IsOptional() @Matches(DAY) startsOn?: string;
   @IsOptional() @IsString() endsOn?: string | null;
   @IsOptional() @IsString() @MaxLength(120) vendor?: string | null;
   @IsOptional() @IsString() @MaxLength(500) note?: string | null;

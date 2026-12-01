@@ -13,6 +13,10 @@ export type Quadrant = 'star' | 'workhorse' | 'niche' | 'dog' | 'dead';
 export interface ProductAnalyticsRow {
   key: string;
   productId: number | null;
+  /** v3: the master item (opens the item sheet) */
+  itemId?: number | null;
+  /** v3: stock counted — its stock numbers are trusted */
+  counted?: boolean;
   title: string;
   image: string | null;
   category: string | null;
@@ -40,6 +44,13 @@ export interface ProductAnalyticsRow {
   suggestedReorderQty: number;
   revPrev: number | null;
   revDeltaPct: number | null;
+  /** v3: net sales that came through an ad */
+  adSales?: number;
+  adShare?: number;
+  /** v3: days it had nothing to sell + what it would have sold */
+  daysOut?: number;
+  lostSales?: number;
+  forecast30?: number;
   abcClass: AbcClass;
   quadrant: Quadrant;
 }
@@ -66,7 +77,11 @@ export interface InventoryProductAnalytics {
     lowStock: Kpi;
     deadStockCount: Kpi;
     deadStockValue: Kpi;
+    notCounted?: Kpi;
+    lostSales?: Kpi;
+    adSales?: Kpi;
   };
+  aging?: { d0_30: number; d31_90: number; d90p: number; expiring60: number };
   abc: { aCount: number; bCount: number; cCount: number; aRevShare: number };
   rows: ProductAnalyticsRow[];
   categoryBreakdown: { key: string; revenue: number; units: number; grossProfit: number }[];

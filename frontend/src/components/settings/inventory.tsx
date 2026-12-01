@@ -168,6 +168,28 @@ export function InventorySection() {
         </div>
       </SettingsCard>
 
+      <SettingsCard
+        title="How CodesApp counts stock"
+        description="CodesApp owns your stock: a booked parcel takes its items off the shelf (oldest batch first), a cancelled booking or a scanned return puts them back, and every store gets CodesApp’s number. Products start once they are counted (Counts → Opening count)."
+      >
+        <Rows>
+          <SettingRow
+            title="Hold stock for"
+            description="Orders waiting to be booked hold their units so nobody sells them twice. Ready to sell = on the shelf − held."
+          >
+            <select
+              aria-label="Hold stock for"
+              className={`${inputCls} w-56`}
+              value={s.holdFor}
+              onChange={(e) => void save({ holdFor: e.target.value as InventorySettings['holdFor'] })}
+            >
+              <option value="all">Every open order</option>
+              <option value="confirmed">Confirmed orders only</option>
+            </select>
+          </SettingRow>
+        </Rows>
+      </SettingsCard>
+
       <SettingsCard title="Selling">
         <Rows>
           {toggle('allowBackorder', 'Allow selling when out of stock', 'Agents and the AI agent may still order an item at 0. Per-item override in the item’s details.')}
@@ -178,16 +200,47 @@ export function InventorySection() {
 
       <SettingsCard title="Alerts">
         <Rows>
-          {toggle('lowStockAlerts', 'Low-stock alerts', 'Notify owners and admins when an item drops to its reorder point.')}
-          {toggle('dailyDigest', 'Daily email digest', 'One email each morning with every low and out-of-stock item.')}
-          {toggle('backInStockOffer', 'Back-in-stock messages', 'When an item comes back, offer to message everyone on its waitlist.')}
+          {toggle('lowStockAlerts', 'Low-stock alerts', 'Owners and admins get a notice when a product will run out before a new delivery can arrive, is out, oversold or expiring.')}
+          {number('safetyDays', 'Extra safety days', 'Low = days of stock left is less than the supplier’s lead time plus these days.', 'days')}
+          {toggle('dailyDigest', 'Morning stock email', 'One email each morning: out, running low, expiring, purchase orders due, oversold.')}
+          {toggle('adsOutOfStockAlert', 'Warn when ads sell products that are running out', 'Shown in Growth → Opportunities.')}
+          {toggle('backInStockOffer', 'Back-in-stock messages', 'When an item comes back, message everyone on its waitlist with the template below.')}
+          {s.backInStockOffer && (
+            <SettingRow title="Back-in-stock template" description="An approved WhatsApp template; {{1}} becomes the product name. Leave empty to only show the list.">
+              <input
+                aria-label="Back-in-stock template id"
+                className={`${inputCls} w-28 text-right`}
+                inputMode="numeric"
+                placeholder="Template id"
+                defaultValue={s.backInStockTemplateId ?? ''}
+                onBlur={(e) => {
+                  const v = e.target.value.trim() === '' ? null : Number(e.target.value);
+                  if (v !== s.backInStockTemplateId && (v == null || Number.isInteger(v))) void save({ backInStockTemplateId: v });
+                }}
+              />
+            </SettingRow>
+          )}
         </Rows>
       </SettingsCard>
 
       <SettingsCard title="Reordering and checks">
         <Rows>
-          {number('targetCoverDays', 'Target stock cover', 'Reorder suggestions aim to hold this many days of sales after the supplier delivers.', 'days')}
-          {number('defaultLeadTimeDays', 'Default supplier lead time', 'Used when an item and its supplier have none.', 'days')}
+          {number('targetCoverDays', 'Target stock cover', 'The planner orders enough for this many days of sales after the supplier delivers.', 'days')}
+          {number('defaultLeadTimeDays', 'Default supplier lead time', 'Used when a product and its supplier have none.', 'days')}
+          <SettingRow title="Safety stock level" description="Higher = more spare stock for sales spikes. 95% suits most stores.">
+            <select
+              aria-label="Safety stock level"
+              className={`${inputCls} w-28`}
+              value={s.serviceLevel}
+              onChange={(e) => void save({ serviceLevel: Number(e.target.value) as InventorySettings['serviceLevel'] })}
+            >
+              <option value={90}>90%</option>
+              <option value={95}>95%</option>
+              <option value={98}>98%</option>
+            </select>
+          </SettingRow>
+          {number('reorderBudget', 'Budget per planner run (0 = none)', 'The most urgent products are filled first when the budget is set.', '')}
+          {toggle('autoDraftPOs', 'Draft purchase orders automatically', 'Every Monday (or sooner if something is urgent) the planner drafts one order per supplier. Nothing is sent without you.')}
           {number('countCadenceDays', 'Count best sellers every', 'Your top items get a stock-count reminder at this interval.', 'days')}
           {number('reconcileMinutes', 'Check stores for missed changes every', 'CodesApp compares each store with its stock and fixes anything a webhook missed.', 'minutes')}
         </Rows>

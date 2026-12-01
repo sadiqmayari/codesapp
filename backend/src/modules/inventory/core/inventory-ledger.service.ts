@@ -28,6 +28,16 @@ export interface LedgerOptions {
   push?: boolean;
   /** a listing whose store already holds this value (its own webhook) */
   skipPushVariantId?: number | null;
+  /** expand bundle items into their components (default true) */
+  expand?: boolean;
+  /** legacy per-write threshold alerts (default off; v3 alerts run in the sweep) */
+  alerts?: boolean;
+  /**
+   * Extra writes inside the SAME transaction, after the levels moved
+   * (InventoryBatchService: FIFO batches + frozen order costs), so stock and
+   * batches can never disagree. Gets only the lines actually applied.
+   */
+  inTx?: (tx: Prisma.TransactionClient, applied: LedgerLine[]) => Promise<void>;
 }
 
 export interface LedgerResult {
@@ -71,9 +81,13 @@ export class InventoryLedgerService {
     if (!clean.length) return [];
 
     // Bundles have no stock of their own — expand into their components.
-    const expanded = await this.expandBundles(companyId, clean);
+    // Lines are locked in (item, location) order so two writers can't deadlock.
+    const expanded = (opts.expand === false ? clean : await this.expandBundles(companyId, clean)).sort(
+      (a, b) => a.itemId - b.itemId || a.locationId - b.locationId,
+    );
 
     const results: LedgerResult[] = [];
+    const appliedLines: LedgerLine[] = [];
     try {
       await this.prisma.$transaction(async (tx) => {
         let n = 0;
@@ -123,8 +137,10 @@ export class InventoryLedgerService {
             },
           });
           results.push({ itemId: l.itemId, locationId: l.locationId, available: after, applied: true });
+          appliedLines.push(l);
         }
-      });
+        if (opts.inTx && appliedLines.length) await opts.inTx(tx, appliedLines);
+      }, { timeout: 30_000 });
     } catch (err) {
       // A concurrent apply with the same idem key won the race — already done.
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
@@ -141,7 +157,9 @@ export class InventoryLedgerService {
       this.emit(companyId, 'inventory.changed', { itemIds: touched, reason: meta.reason });
       const deltaBy = new Map<number, number>();
       for (const l of expanded) deltaBy.set(l.itemId, (deltaBy.get(l.itemId) ?? 0) + Math.trunc(l.delta));
-      await this.alerts(companyId, touched, deltaBy).catch(() => undefined);
+      // v3: stock alerts are evaluated by InventoryInsightsService after each
+      // worker sweep (cooldown, snooze, days of cover) — never per write.
+      if (opts.alerts === true) await this.alerts(companyId, touched, deltaBy).catch(() => undefined);
     }
     return results;
   }
@@ -214,7 +232,7 @@ export class InventoryLedgerService {
     const tenantBackorder = !!(company.inventory_settings as { allowBackorder?: boolean } | null)?.allowBackorder;
     const rows = await this.prisma.inventoryVariant.findMany({
       where: { company_id: companyId, shopify_variant_gid: { in: gids }, item_id: { not: null }, ...(storeId ? { shopify_store_id: storeId } : {}) },
-      select: { shopify_variant_gid: true, item: { select: { id: true, track: true, allow_backorder: true, is_bundle: true, bundle_components: true } } },
+      select: { shopify_variant_gid: true, item: { select: { id: true, track: true, counted_at: true, allow_backorder: true, is_bundle: true, bundle_components: true } } },
     });
     const compIds = new Set<number>();
     for (const r of rows) {
@@ -224,12 +242,18 @@ export class InventoryLedgerService {
     }
     const ids = [...new Set([...rows.map((r) => r.item!.id), ...compIds])];
     const lv = ids.length
-      ? await this.prisma.inventoryLevel.groupBy({ by: ['item_id'], where: { item_id: { in: ids } }, _sum: { available: true } })
+      ? await this.prisma.inventoryLevel.groupBy({
+          by: ['item_id'],
+          where: { company_id: companyId, item_id: { in: ids }, location: { is_active: true } },
+          _sum: { available: true, committed: true },
+        })
       : [];
-    const av = new Map(lv.map((l) => [l.item_id, l._sum.available ?? 0]));
+    // v3: READY TO SELL = on the shelf − held by orders not booked yet
+    const av = new Map(lv.map((l) => [l.item_id, (l._sum.available ?? 0) - Math.max(0, l._sum.committed ?? 0)]));
     for (const r of rows) {
       const it = r.item!;
-      if (!it.track) continue;
+      // an item nobody counted yet has no trusted number — not limited
+      if (!it.track || (!it.counted_at && !it.is_bundle)) continue;
       let available = av.get(it.id) ?? 0;
       if (it.is_bundle) {
         const comps = (Array.isArray(it.bundle_components) ? it.bundle_components : []) as Array<{ itemId?: number; quantity?: number }>;
@@ -256,7 +280,7 @@ export class InventoryLedgerService {
       select: { id: true, title: true, variant_title: true, sku: true, reorder_level: true },
     });
     if (!items.length) return;
-    const lv = await this.prisma.inventoryLevel.groupBy({ by: ['item_id'], where: { item_id: { in: items.map((i) => i.id) } }, _sum: { available: true } });
+    const lv = await this.prisma.inventoryLevel.groupBy({ by: ['item_id'], where: { company_id: companyId, item_id: { in: items.map((i) => i.id) } }, _sum: { available: true } });
     const avBy = new Map(lv.map((l) => [l.item_id, l._sum.available ?? 0]));
     for (const it of items) {
       const after = avBy.get(it.id) ?? 0;
@@ -299,6 +323,16 @@ export class InventoryLedgerService {
     } catch {
       this.webhooks = null;
     }
+  }
+
+  /** Socket to owners/admins (used by the insights sweep). */
+  emitPrivilegedPublic(companyId: number, event: string, payload: unknown): void {
+    this.emitPrivileged(companyId, event, payload);
+  }
+
+  /** Outbound webhook (used by the insights sweep). */
+  webhookPublic(companyId: number, event: string, data: unknown): void {
+    this.webhook(companyId, event, data);
   }
 
   private emitPrivileged(companyId: number, event: string, payload: unknown): void {

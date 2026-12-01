@@ -34,6 +34,7 @@ export type ShopifyStoreRow = {
   adminTokenSet: boolean;
   wcCredentialsSet: boolean;
   webhookSecretSet: boolean;
+  appSecretSet?: boolean;
   status: string;
   isPrimary: boolean;
   tokenInvalid?: boolean;
@@ -56,6 +57,7 @@ interface StoreForm {
   clientId: string;
   clientSecret: string;
   webhookSecret: string;
+  appSecret: string;
   baseUrl: string;
   consumerKey: string;
   consumerSecret: string;
@@ -71,6 +73,7 @@ const EMPTY_FORM: StoreForm = {
   clientId: '',
   clientSecret: '',
   webhookSecret: '',
+  appSecret: '',
   baseUrl: '',
   consumerKey: '',
   consumerSecret: '',
@@ -321,6 +324,7 @@ function StoreSheet({
         }
       }
       if (form.webhookSecret.trim()) body.webhookSecret = form.webhookSecret.trim();
+      if (!woo && form.appSecret.trim()) body.appSecret = form.appSecret.trim();
       const res = await apiFetch<{ grantedScope?: string }>(`/settings/shopify/stores/${s.id}`, {
         method: 'PATCH',
         body,
@@ -454,6 +458,16 @@ function StoreSheet({
       <FormField label="Webhook signing secret" htmlFor="st-whs" hint="Shopify: your custom app’s API secret key. WooCommerce: the secret you set on the webhook.">
         <input id="st-whs" type="password" autoComplete="new-password" value={form.webhookSecret} onChange={(e) => set({ webhookSecret: e.target.value })} placeholder={savedHint(s.webhookSecretSet)} className={inputCls} />
       </FormField>
+
+      {!woo && form.authMode !== 'client_credentials' && (
+        <FormField
+          label="App API secret key (optional)"
+          htmlFor="st-aps"
+          hint="Only if stock and product updates from Shopify aren’t arriving: paste the API secret key of the custom app CodesApp uses. Shopify signs those updates with it."
+        >
+          <input id="st-aps" type="password" autoComplete="new-password" value={form.appSecret} onChange={(e) => set({ appSecret: e.target.value })} placeholder={savedHint(!!s.appSecretSet)} className={inputCls} />
+        </FormField>
+      )}
 
       {!woo && (
         <div className="flex flex-col gap-1.5">

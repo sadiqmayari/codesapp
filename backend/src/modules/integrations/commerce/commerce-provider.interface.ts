@@ -31,6 +31,8 @@ export interface ProductHit {
   image: string | null;
   productUrl: string | null;
   available: boolean;
+  /** v3: units ready to sell when CodesApp counts this item (absent = not counted) */
+  left?: number;
 }
 
 export interface OrderLineItemInput {

@@ -12,7 +12,9 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { StorePill } from '@/components/store-pill';
 import { useToast } from '@/components/toast';
 import { ApiError } from '@/lib/api';
-import { cn, fmtDateTime } from '@/lib/utils';
+import { cn, fmtDate, fmtDateTime } from '@/lib/utils';
+import { BATCH_SOURCE_LABEL, getItemBatches, getItemSuppliers, recostPreview, saveItemSupplier, type ItemBatches, type ItemSupplierTerm } from '@/lib/inventory-v3';
+import { listSuppliers } from '@/lib/inventory-ops';
 import {
   ADJUST_REASONS,
   adjustItem,
@@ -35,7 +37,7 @@ import { setProductStatus } from '@/lib/inventory-products';
 import { getWaitlist, markWaitlistNotified } from '@/lib/inventory';
 import { BundleBadge, inputCls, itemName, money, parseMoney, ProductStatusBadge, PushChip, StockBadge, Thumb } from './shared';
 
-type Tab = 'stock' | 'pricing' | 'ledger' | 'details';
+type Tab = 'stock' | 'batches' | 'pricing' | 'ledger' | 'details';
 
 /**
  * Inventory item sheet: stock by location, linked stores, adjust, pricing per
@@ -117,9 +119,15 @@ export function ItemSheet({
       ) : (
         <div className="flex flex-col gap-4">
           <div className="flex flex-wrap gap-2">
-            <StockBadge status={item.status} />
+            {item.counted === false && !item.isBundle ? (
+              <Badge tone="warn">Not counted yet</Badge>
+            ) : (item.oversold ?? 0) > 0 ? (
+              <Badge tone="danger">Oversold {item.oversold}</Badge>
+            ) : (
+              <StockBadge status={item.status} />
+            )}
             {item.isBundle && <BundleBadge />}
-            {!item.track && <Badge tone="neutral">Not tracked</Badge>}
+            {(item.held ?? 0) > 0 && <Badge tone="info">{item.held} held by orders</Badge>}
             {item.listings.length > 1 && <Badge tone="brand">Shared stock · {item.listings.length} stores</Badge>}
             {item.conflict && <Badge tone="warn">Stores disagree</Badge>}
           </div>
@@ -127,6 +135,7 @@ export function ItemSheet({
             {(
               [
                 ['stock', 'Stock'],
+                ['batches', 'Batches & suppliers'],
                 ['pricing', 'Pricing & cost'],
                 ['ledger', 'Ledger'],
                 ['details', 'Details'],
@@ -147,6 +156,7 @@ export function ItemSheet({
             ))}
           </div>
           {tab === 'stock' && <StockTab item={item} onChanged={changed} />}
+          {tab === 'batches' && <BatchesTab item={item} version={version} />}
           {tab === 'pricing' && <PricingTab item={item} onChanged={changed} />}
           {tab === 'ledger' && <LedgerTab itemId={item.id} version={version} />}
           {tab === 'details' && <DetailsTab item={item} onChanged={changed} />}
@@ -544,7 +554,18 @@ function LinkPicker({ itemId, onLinked }: { itemId: number; onLinked: (d: ItemDe
 function PricingTab({ item, onChanged }: { item: ItemDetail; onChanged: (d?: ItemDetail) => void }) {
   const toast = useToast();
   const [cost, setCost] = useState(item.avgCost != null ? String(item.avgCost) : '');
+  const [from, setFrom] = useState('');
+  const [preview, setPreview] = useState<{ parcels: number; units: number; fromBatches: number } | null>(null);
   const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    setPreview(null);
+    if (!from) return;
+    let live = true;
+    recostPreview(item.id, from).then((r) => live && setPreview(r)).catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [from, item.id]);
   const margin = (price: number | null) =>
     price && item.avgCost != null ? `${Math.round(((price - item.avgCost) / price) * 100)}% margin` : null;
 
@@ -559,11 +580,15 @@ function PricingTab({ item, onChanged }: { item: ItemDetail; onChanged: (d?: Ite
       <section className="flex flex-col gap-2 rounded-xl border border-line p-3">
         <label htmlFor="avg-cost" className="text-sm font-extrabold text-ink">Unit cost</label>
         <p className="text-xs text-muted">
-          Used for stock value, margins and profit reports. Receiving a purchase order updates it automatically (weighted average). Saving
-          here also sets Shopify’s cost per item.
+          CodesApp owns the cost: saving here also sets Shopify’s cost per item. Parcels already booked keep the cost they left with (their
+          batch cost). Pick an earlier date only to correct a wrong cost.
         </p>
-        <div className="flex gap-2">
-          <input id="avg-cost" inputMode="decimal" className={inputCls} value={cost} onChange={(e) => setCost(e.target.value)} placeholder="0" />
+        <div className="flex flex-wrap gap-2">
+          <input id="avg-cost" inputMode="decimal" className={cn(inputCls, 'w-36')} value={cost} onChange={(e) => setCost(e.target.value)} placeholder="0" />
+          <label className="flex items-center gap-1.5 text-xs font-semibold text-muted">
+            From
+            <input type="date" className={cn(inputCls, 'w-40')} value={from} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setFrom(e.target.value)} aria-label="Cost applies from" />
+          </label>
           <Button
             loading={saving}
             onClick={async () => {
@@ -571,8 +596,9 @@ function PricingTab({ item, onChanged }: { item: ItemDetail; onChanged: (d?: Ite
               if (v === 'invalid') return toast.error('Enter a cost like 1250 or 1250.50');
               setSaving(true);
               try {
-                const d = await updateItem(item.id, { avg_cost: v });
-                toast.success('Cost saved');
+                const d = await updateItem(item.id, { avg_cost: v, ...(from ? { cost_effective_from: from } : {}) });
+                toast.success(from && preview?.parcels ? `Cost saved — ${preview.parcels} parcels re-costed` : 'Cost saved');
+                setFrom('');
                 onChanged(d);
               } catch (e) {
                 toast.error(e instanceof ApiError ? e.userMessage : 'Could not save cost');
@@ -584,11 +610,19 @@ function PricingTab({ item, onChanged }: { item: ItemDetail; onChanged: (d?: Ite
             Save cost
           </Button>
         </div>
+        {from && preview && (
+          <div className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            {preview.parcels
+              ? `${preview.parcels} parcels (${preview.units} units) since ${from} were costed by date and will take the new cost.`
+              : `No parcels since ${from} are costed by date.`}
+            {preview.fromBatches ? ` ${preview.fromBatches} parcels came from batches and keep their batch cost.` : ''}
+          </div>
+        )}
         {item.costHistory.length > 0 && (
           <div className="mt-1 flex flex-col gap-1 text-xs text-muted">
             {item.costHistory.map((c, i) => (
               <div key={i} className="flex justify-between gap-2">
-                <span>{money(c.oldCost)} → <b className="text-ink">{money(c.newCost)}</b> · {c.source === 'po' ? `received ${c.ref ?? ''}` : 'set by hand'}</span>
+                <span>{money(c.oldCost)} → <b className="text-ink">{money(c.newCost)}</b> · {c.source === 'po' ? `received ${c.ref ?? ''}` : c.source === 'count' ? `counted ${c.ref ?? ''}` : c.source === 'import' ? 'CSV import' : 'set by hand'}</span>
                 <span>{fmtDateTime(c.at)}</span>
               </div>
             ))}
@@ -654,6 +688,144 @@ function ListingPrice({
   );
 }
 
+/** v3: FIFO batches (oldest used first), what orders hold, and supplier terms. */
+function BatchesTab({ item, version }: { item: ItemDetail; version: number }) {
+  const toast = useToast();
+  const [data, setData] = useState<ItemBatches | null>(null);
+  const [terms, setTerms] = useState<ItemSupplierTerm[] | null>(null);
+  const [suppliers, setSuppliers] = useState<Array<{ id: number; name: string }>>([]);
+  const [add, setAdd] = useState<{ supplierId: string; price: string; moq: string; pack: string; lead: string }>({ supplierId: '', price: '', moq: '', pack: '', lead: '' });
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(() => {
+    getItemBatches(item.id).then(setData).catch(() => setData({ countedAt: null, held: 0, batches: [], costHistory: [] }));
+    getItemSuppliers(item.id).then(setTerms).catch(() => setTerms([]));
+  }, [item.id]);
+  useEffect(() => {
+    load();
+  }, [load, version]);
+  useEffect(() => {
+    listSuppliers().then((s) => setSuppliers(s.map((x) => ({ id: x.id, name: x.name })))).catch(() => undefined);
+  }, []);
+
+  const open = (data?.batches ?? []).filter((b) => b.qtyLeft > 0);
+  const oldestOpen = open.length ? open[open.length - 1].id : null;
+  const value = open.reduce((a, b) => a + b.qtyLeft * b.unitCost, 0);
+
+  const saveTerm = async (body: Parameters<typeof saveItemSupplier>[1]) => {
+    setBusy(true);
+    try {
+      setTerms(await saveItemSupplier(item.id, body));
+      toast.success('Saved');
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.userMessage : 'Could not save');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const num = (v: string) => (v.trim() === '' ? null : Number(v));
+
+  return (
+    <div className="flex flex-col gap-5">
+      {item.counted === false && !item.isBundle && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+          Not counted yet — this product’s stock isn’t trusted and bookings don’t take it out. Count it once (Counts → Opening count) to start
+          FIFO batches.
+        </div>
+      )}
+      <section className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h3 className="text-sm font-extrabold text-ink">Batches (oldest is used first)</h3>
+          <span className="text-xs text-muted">
+            {open.reduce((a, b) => a + b.qtyLeft, 0)} on the shelf · {money(value)} · {data?.held ?? 0} held by orders
+          </span>
+        </div>
+        {!data ? (
+          <SkeletonRows rows={3} />
+        ) : !data.batches.length ? (
+          <p className="text-sm text-muted">No batches yet. They are made by the opening count, purchase orders, CSV imports and found stock.</p>
+        ) : (
+          <div className="overflow-x-auto rounded-xl border border-line">
+            <table className="w-full min-w-[520px] text-sm">
+              <thead className="bg-sunken text-left text-xs text-muted">
+                <tr>
+                  <th className="px-3 py-2">Received</th>
+                  <th className="px-3 py-2">From</th>
+                  <th className="px-3 py-2 text-right">Cost</th>
+                  <th className="px-3 py-2 text-right">In</th>
+                  <th className="px-3 py-2 text-right">Left</th>
+                  <th className="px-3 py-2">Expiry</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.batches.map((b) => {
+                  const soon = b.expiryOn && new Date(`${b.expiryOn}T00:00:00Z`).getTime() < Date.now() + 60 * 86_400_000;
+                  return (
+                    <tr key={b.id} className={cn('border-t border-line', b.qtyLeft <= 0 && 'text-muted')}>
+                      <td className="px-3 py-2">
+                        {fmtDate(b.receivedAt)}
+                        {b.id === oldestOpen && <Badge tone="brand" className="ml-1.5">used next</Badge>}
+                      </td>
+                      <td className="px-3 py-2">{BATCH_SOURCE_LABEL[b.source] ?? b.source}{b.lotCode ? ` · lot ${b.lotCode}` : ''}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{money(b.unitCost)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{b.qtyIn}</td>
+                      <td className="px-3 py-2 text-right font-bold tabular-nums">{b.qtyLeft}</td>
+                      <td className={cn('px-3 py-2', soon && b.qtyLeft > 0 && 'font-semibold text-red-700')}>{b.expiryOn ? fmtDate(`${b.expiryOn}T12:00:00Z`) : '—'}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section className="flex flex-col gap-2">
+        <h3 className="text-sm font-extrabold text-ink">Suppliers</h3>
+        <p className="text-xs text-muted">The reorder planner uses the default supplier’s price, minimum order, pack size and lead time.</p>
+        {(terms ?? []).map((t) => (
+          <div key={t.supplierId} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line p-3 text-sm">
+            <div>
+              <b>{t.supplier}</b> {t.isDefault && <Badge tone="brand">Default</Badge>}
+              <div className="text-xs text-muted">
+                {t.price != null ? `${money(t.price)} each` : 'No price'} · min {t.moq ?? '—'} · pack {t.packSize ?? '—'} · {t.leadDays ?? '—'} days lead
+              </div>
+            </div>
+            <div className="flex gap-1.5">
+              {!t.isDefault && <Button size="sm" variant="ghost" disabled={busy} onClick={() => saveTerm({ supplierId: t.supplierId, isDefault: true })}>Make default</Button>}
+              <Button size="sm" variant="ghost" disabled={busy} onClick={() => saveTerm({ supplierId: t.supplierId, remove: true })}>Remove</Button>
+            </div>
+          </div>
+        ))}
+        <div className="grid grid-cols-2 gap-2 rounded-xl border border-dashed border-line p-3 sm:grid-cols-6">
+          <select aria-label="Supplier" className={cn(inputCls, 'col-span-2')} value={add.supplierId} onChange={(e) => setAdd((a) => ({ ...a, supplierId: e.target.value }))}>
+            <option value="">Add a supplier…</option>
+            {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+          <input aria-label="Price" inputMode="decimal" className={inputCls} placeholder="Price" value={add.price} onChange={(e) => setAdd((a) => ({ ...a, price: e.target.value }))} />
+          <input aria-label="Minimum order" inputMode="numeric" className={inputCls} placeholder="Min order" value={add.moq} onChange={(e) => setAdd((a) => ({ ...a, moq: e.target.value.replace(/\D/g, '') }))} />
+          <input aria-label="Pack size" inputMode="numeric" className={inputCls} placeholder="Pack" value={add.pack} onChange={(e) => setAdd((a) => ({ ...a, pack: e.target.value.replace(/\D/g, '') }))} />
+          <input aria-label="Lead days" inputMode="numeric" className={inputCls} placeholder="Lead days" value={add.lead} onChange={(e) => setAdd((a) => ({ ...a, lead: e.target.value.replace(/\D/g, '') }))} />
+          <Button
+            size="sm"
+            className="col-span-2 sm:col-span-6 sm:justify-self-end"
+            disabled={!add.supplierId || busy}
+            onClick={async () => {
+              const price = add.price.trim() === '' ? null : parseMoney(add.price);
+              if (price === 'invalid') return toast.error('Enter a price like 540');
+              await saveTerm({ supplierId: Number(add.supplierId), price, moq: num(add.moq), packSize: num(add.pack), leadDays: num(add.lead) });
+              setAdd({ supplierId: '', price: '', moq: '', pack: '', lead: '' });
+            }}
+          >
+            Save supplier
+          </Button>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+
 function LedgerTab({ itemId, version }: { itemId: number; version: number }) {
   const [rows, setRows] = useState<Movement[] | null>(null);
   const [total, setTotal] = useState(0);
@@ -715,7 +887,7 @@ export function RefLink({ ref_ }: { ref_: string }) {
   const m = /^#?(\d{3,9})$/.exec(ref_);
   if (m) return <Link href={`/orders/${m[1]}`} className="font-semibold">#{m[1]}</Link>;
   const po = /^po:(.+)$/.exec(ref_);
-  if (po) return <Link href={`/inventory/purchase-orders?q=${encodeURIComponent(po[1])}`} className="font-semibold">{po[1]}</Link>;
+  if (po) return <Link href={`/inventory/purchase-orders?status=&q=${encodeURIComponent(po[1])}`} className="font-semibold">{po[1]}</Link>;
   const ret = /^return:(\d+)$/.exec(ref_);
   if (ret) return <span>Return parcel {ret[1]}</span>;
   return <span>{ref_}</span>;

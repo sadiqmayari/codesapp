@@ -104,6 +104,25 @@ export function buildNeedTiles(m: ManagerData | null, lanes: LaneCounts | null, 
       },
     );
   }
+  if (mods.inventory && m?.stock) {
+    const st = m.stock;
+    const problems = st.oversold + st.out + st.low;
+    tiles.push({
+      key: 'stock',
+      label: 'Stock to act on',
+      value: problems,
+      hint:
+        st.runOutBeforeDelivery.length > 0
+          ? `${st.runOutBeforeDelivery[0].title} runs out before a delivery can arrive`
+          : st.notCounted > 0
+            ? `${st.notCounted} products not counted yet`
+            : `${st.out} out · ${st.low} low · ${st.oversold} oversold${st.expiring ? ` · ${st.expiring} expiring` : ''}`,
+      cta: problems ? 'Reorder' : st.notCounted ? 'Count stock' : 'Stock alerts',
+      href: problems ? '/inventory/reorder' : st.notCounted ? '/inventory/counts?opening=1' : '/inventory/alerts',
+      accent: 'bg-orange-500',
+      chip: st.oversold > 0 ? { text: 'oversold', tone: 'bad' } : st.latePOs > 0 ? { text: `${st.latePOs} PO late`, tone: 'warn' } : null,
+    });
+  }
   if (mods.tickets) {
     tiles.push({
       key: 'tickets',

@@ -19,6 +19,16 @@
 
 ## Entries
 
+### [Shopify] Inventory/product webhooks never processed for any tenant — FIXED Dec-2026
+- **Symptom:** zero `levelWebhook`/`productWebhook` jobs ever; store stock changes only seen by the hourly reconcile; product edits never re-synced.
+- **Cause:** `handleTenantOrderWebhook` verified the HMAC with ONE secret (the store's webhook secret = admin-notifications secret), but subscriptions CodesApp creates via the Admin API are signed with the app's API secret. Every such webhook got a 401, which the global filter doesn't log.
+- **Fix:** `matchShopifyHmac` tries webhook secret + client secret (Dev Dashboard stores) + `app_secret_encrypted` (legacy custom apps, Settings → Stores); failures logged once per store+topic per 10 min. `ensureInventoryWebhook` logs userErrors.
+
+### [Inventory] Sales never reduced CodesApp stock; returns kept adding — FIXED Dec-2026 (v3)
+- **Symptom:** Sois stock deeply negative (Ashwagandha −16,424), 0 `sale` movements, +2,887 units from returns.
+- **Cause:** 108/170 items have Shopify "Track quantity" OFF → store deltas skipped for untracked items, but `restockReturn` still added returns; webhooks were also rejected (above).
+- **Fix:** inventory v3 — CodesApp deducts at booking from its own events (FIFO), returns go back to their batch, store numbers are only recorded; uncounted items are "Not counted yet" until the opening count switches Shopify tracking on.
+
 ### [Growth] TikTok ad spend ~6% lower than TikTok Ads Manager — FIXED Dec-2026
 - **Symptom:** Sois November TikTok spend 1,167,246 in CodesApp vs 1,246,308 in TikTok (every day 4–6K short). Owner caught it while checking the new P&L.
 - **Cause:** (1) the ad-level report (`AUCTION_AD`) doesn't carry spend TikTok books on the campaign without an ad row (Spark / boosted posts, deleted ads); (2) `AdSyncService` writes with `createMany({skipDuplicates})` on unique `(account, date, ad_id)`, so a second row for the same ad/day was silently dropped.

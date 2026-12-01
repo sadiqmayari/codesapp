@@ -1845,9 +1845,9 @@ export class AnalyticsService {
           item_id: number | null;
           item_title: string | null;
           pool_qty: unknown;
+          counted: number | null;
         };
-        const univParams: unknown[] = [companyId];
-        if (storeId) univParams.push(storeId);
+        const univParams: unknown[] = storeId ? [storeId, companyId, storeId] : [companyId];
         const universe = await this.prisma.$queryRawUnsafe<UnivRow[]>(
           `SELECT v.shopify_variant_gid AS variant_gid, v.product_id AS product_id,
                   p.title AS title, p.image_url AS image, p.vendor AS vendor,
@@ -1856,8 +1856,10 @@ export class AnalyticsService {
                   COALESCE(i.avg_cost, v.cost_price, v.shopify_unit_cost) AS cost,
                   v.local_qty AS local_qty, COALESCE(i.reorder_level, v.reorder_level) AS reorder_level,
                   v.is_bundle AS is_bundle,
-                  v.item_id AS item_id, i.title AS item_title,
-                  (SELECT COALESCE(SUM(l.available + l.committed), 0) FROM inventory_levels l WHERE l.item_id = v.item_id) AS pool_qty
+                  v.item_id AS item_id, i.title AS item_title, (i.counted_at IS NOT NULL) AS counted,
+                  (SELECT COALESCE(SUM(GREATEST(l.available, 0)), 0) FROM inventory_levels l
+                    WHERE l.company_id = v.company_id AND l.item_id = v.item_id
+                    ${storeId ? 'AND l.location_id IN (SELECT k.location_id FROM inventory_location_links k WHERE k.company_id = v.company_id AND k.store_id = ?)' : ''}) AS pool_qty
            FROM inventory_variants v
            JOIN inventory_products p ON p.id = v.product_id
            LEFT JOIN inventory_items i ON i.id = v.item_id
@@ -1923,12 +1925,69 @@ export class AnalyticsService {
           return map;
         };
 
-        const [netMap, grossMap, prevNetMap, prevGrossMap] = await Promise.all([
+        // v3: the cost frozen on each booked parcel (FIFO batch / dated cost)
+        const frozenByVariant = async (f: Date, t: Date) => {
+          const params: unknown[] = [companyId, f, t];
+          if (storeId) params.push(storeId);
+          const rows = await this.prisma.$queryRawUnsafe<Array<{ g: string; q: unknown; c: unknown }>>(
+            `SELECT c.variant_gid g, SUM(c.qty) q, SUM(c.cost_total) c
+               FROM order_line_costs c
+               JOIN shopify_orders o ON o.company_id = c.company_id AND o.shopify_order_gid = c.order_gid
+              WHERE c.company_id = ? AND c.replacement = 0 AND c.cancelled_at IS NULL
+                AND o.shopify_created_at >= ? AND o.shopify_created_at < ? AND o.cancelled_at IS NULL
+                AND NOT EXISTS (SELECT 1 FROM shipments s WHERE s.company_id = o.company_id AND s.shopify_order_gid = o.shopify_order_gid AND ${rtoSql('s')})
+                ${storeClauseO}
+              GROUP BY c.variant_gid`,
+            ...params,
+          );
+          return new Map(rows.map((r) => [r.g, { qty: n(r.q), cost: n(r.c) }]));
+        };
+        // sales that came through an ad (Growth attribution, last-touch campaign)
+        const adByVariant = async () => {
+          const params: unknown[] = [companyId, from, to];
+          if (storeId) params.push(storeId);
+          const rows = await this.prisma.$queryRawUnsafe<Array<{ g: string; v: unknown }>>(
+            `SELECT li.variantId g, SUM(li.qty * li.price - li.disc) v
+               FROM growth_order_facts f
+               JOIN shopify_orders o ON o.company_id = f.company_id AND o.shopify_order_gid = f.order_gid
+               JOIN JSON_TABLE(o.line_items, '$[*]' COLUMNS(variantId VARCHAR(120) PATH '$.variantId', qty INT PATH '$.quantity', price DECIMAL(12,2) PATH '$.price', disc DECIMAL(12,2) PATH '$.lineDiscount')) li
+              WHERE f.company_id = ? AND o.shopify_created_at >= ? AND o.shopify_created_at < ? AND f.lt_campaign_id IS NOT NULL AND o.cancelled_at IS NULL
+                ${storeClauseO}
+              GROUP BY li.variantId`,
+            ...params,
+          ).catch(() => []);
+          return new Map(rows.map((r) => [r.g, n(r.v)]));
+        };
+        // days a counted item had nothing to sell (nightly snapshots)
+        const outDaysByItem = async () => {
+          const rows = await this.prisma.$queryRawUnsafe<Array<{ item_id: number; d: unknown }>>(
+            `SELECT item_id, COUNT(*) d FROM (
+               SELECT item_id, day FROM inventory_daily_snapshots
+                WHERE company_id = ? AND day >= DATE(?) AND day < DATE(?)
+                GROUP BY item_id, day HAVING SUM(qty - held) <= 0) x
+              GROUP BY item_id`,
+            companyId, from, to,
+          ).catch(() => []);
+          return new Map(rows.map((r) => [Number(r.item_id), n(r.d)]));
+        };
+
+        const [netMap, grossMap, prevNetMap, prevGrossMap, frozenMap, prevFrozenMap, adMap, outDays] = await Promise.all([
           salesByVariant(from, to, true),
           salesByVariant(from, to, false),
           compare ? salesByVariant(prevFrom, prevTo, true) : Promise.resolve(new Map()),
           compare ? salesByVariant(prevFrom, prevTo, false) : Promise.resolve(new Map()),
+          frozenByVariant(from, to),
+          compare ? frozenByVariant(prevFrom, prevTo) : Promise.resolve(new Map<string, { qty: number; cost: number }>()),
+          adByVariant(),
+          outDaysByItem(),
         ]);
+        /** cost of `units` sold of a variant: frozen parcel cost first, today's cost for the rest */
+        const costOf = (m: Map<string, { qty: number; cost: number }>, gid: string, units: number, unitCost: number) => {
+          const f = m.get(gid);
+          if (!f || f.qty <= 0) return units * unitCost;
+          const covered = Math.min(units, f.qty);
+          return (f.cost / f.qty) * covered + Math.max(0, units - covered) * unitCost;
+        };
 
         // ── Trend (net revenue + units, tenant-local day / ISO-week > 92d). ──
         const weekly = periodDays > 92;
@@ -1983,6 +2042,10 @@ export class AnalyticsService {
           cogs: number;
           unitsGross: number; // incl. returned (return-rate denominator)
           revPrev: number;
+          itemId: number | null;
+          counted: boolean;
+          adSales: number;
+          daysOut: number;
         }
         const byKey = new Map<string, Agg>();
         const consumed = new Set<string>();
@@ -2010,6 +2073,10 @@ export class AnalyticsService {
               cogs: 0,
               unitsGross: 0,
               revPrev: 0,
+              itemId: null,
+              counted: false,
+              adSales: 0,
+              daysOut: 0,
               ...seed,
             };
             byKey.set(key, a);
@@ -2028,9 +2095,7 @@ export class AnalyticsService {
         // its stock (the shared pool) is counted once, never per listing.
         const stockCounted = new Set<number>();
         for (const u of universe) {
-          const k = u.item_id
-            ? `t:${(u.item_title ?? u.title ?? '').trim().toLowerCase()}`
-            : keyFor(u.product_id, (u.title ?? u.variant_gid).trim());
+          const k = u.item_id ? `i:${u.item_id}` : keyFor(u.product_id, (u.title ?? u.variant_gid).trim());
           const a = blank(k, {
             productId: u.product_id,
             title: (u.title ?? '').trim() || '(untitled)',
@@ -2038,14 +2103,16 @@ export class AnalyticsService {
             category: u.category,
             vendor: u.vendor,
             sku: u.sku,
+            itemId: u.item_id,
           });
           if (u.item_id) {
-            if (!stockCounted.has(u.item_id) && !Number(u.is_bundle)) {
+            if (Number(u.counted)) a.counted = true;
+            // only COUNTED stock is a trusted number (v3); never negative
+            if (!stockCounted.has(u.item_id) && !Number(u.is_bundle) && Number(u.counted)) {
               stockCounted.add(u.item_id);
               a.onHand += n(u.pool_qty);
+              a.daysOut = outDays.get(u.item_id) ?? 0;
             }
-          } else if (!Number(u.is_bundle)) {
-            a.onHand += Number(u.local_qty) || 0;
           }
           const cost = n(u.cost);
           const price = n(u.price);
@@ -2063,9 +2130,10 @@ export class AnalyticsService {
             a.unitsNet += net.units;
             a.revGross += net.value;
             a.discount += net.discount;
-            a.cogs += net.units * cost;
+            a.cogs += costOf(frozenMap, u.variant_gid, net.units, cost);
             consumed.add(u.variant_gid);
           }
+          a.adSales += adMap.get(u.variant_gid) ?? 0;
           const gross = grossMap.get(u.variant_gid);
           if (gross) {
             a.unitsGross += gross.units;
@@ -2098,7 +2166,7 @@ export class AnalyticsService {
           >) {
             prevRevenueNet += s.value - s.discount;
             prevUnits += s.units;
-            prevCogs += s.units * (gidCost.get(gid) ?? 0);
+            prevCogs += costOf(prevFrozenMap, gid, s.units, gidCost.get(gid) ?? 0);
           }
           for (const [, s] of prevGrossMap as Map<
             string,
@@ -2115,16 +2183,16 @@ export class AnalyticsService {
           const margin = net > 0 ? (grossProfit / net) * 100 : 0;
           const stockValue = a.onHand * a.cost;
           const sellThrough =
-            a.unitsNet + a.onHand > 0 ? (a.unitsNet / (a.unitsNet + a.onHand)) * 100 : 0;
+            a.counted && a.unitsNet + a.onHand > 0 ? Math.min(100, (a.unitsNet / (a.unitsNet + a.onHand)) * 100) : 0;
           const returnedUnits = Math.max(0, a.unitsGross - a.unitsNet);
           const returnRate = a.unitsGross > 0 ? (returnedUnits / a.unitsGross) * 100 : 0;
           const velocity = a.unitsNet / periodDays;
           const daysOfCover = velocity > 0 ? a.onHand / velocity : null;
-          const reorderFlag =
-            !a.isBundle &&
-            (a.onHand <= a.reorderLevel || (velocity > 0 && a.onHand / velocity < 14));
-          const suggestedReorderQty =
-            velocity > 0 ? Math.max(0, Math.ceil(velocity * 30 - a.onHand)) : 0;
+          // reorder numbers come from the ONE planner (/inventory/reorder); here only a flag
+          const reorderFlag = a.counted && !a.isBundle && velocity > 0 && a.onHand / velocity < 14;
+          const suggestedReorderQty = 0;
+          // lost sales: what it would have sold on the days it was out of stock
+          const lostSales = a.daysOut > 0 && velocity > 0 ? velocity * a.daysOut * (net > 0 && a.unitsNet > 0 ? net / a.unitsNet : a.price) : 0;
           const revPrev = compare ? a.revPrev : null;
           const revDeltaPct =
             compare && a.revPrev > 0
@@ -2133,6 +2201,8 @@ export class AnalyticsService {
           return {
             key: a.key,
             productId: a.productId,
+            itemId: a.itemId,
+            counted: a.counted,
             title: a.title,
             image: a.image,
             category: a.category,
@@ -2160,6 +2230,11 @@ export class AnalyticsService {
             suggestedReorderQty,
             revPrev: revPrev == null ? null : Math.round(revPrev),
             revDeltaPct,
+            adSales: Math.round(a.adSales),
+            adShare: net > 0 ? Math.round((a.adSales / net) * 1000) / 10 : 0,
+            daysOut: a.daysOut,
+            lostSales: Math.round(lostSales),
+            forecast30: Math.round(velocity * 30),
             abcClass: 'C' as 'A' | 'B' | 'C',
             quadrant: 'dog' as 'star' | 'workhorse' | 'niche' | 'dog' | 'dead',
           };
@@ -2244,14 +2319,28 @@ export class AnalyticsService {
         let skus = 0;
         let outOfStock = 0;
         let lowStock = 0;
-        for (const u of universe) {
-          if (Number(u.is_bundle)) continue;
+        let notCounted = 0;
+        for (const r of rowsAll) {
+          if (r.isBundle || r.itemId == null) continue;
           skus++;
-          const q = Number(u.local_qty) || 0;
-          const rl = Number(u.reorder_level) || 0;
-          if (q <= 0) outOfStock++;
-          else if (q <= rl) lowStock++;
+          if (!r.counted) {
+            notCounted++;
+            continue;
+          }
+          if (r.onHand <= 0) outOfStock++;
+          else if (r.onHand <= r.reorderLevel || (r.velocityPerDay > 0 && r.onHand / r.velocityPerDay < 14)) lowStock++;
         }
+        const lostSalesTotal = rowsAll.reduce((s, r) => s + r.lostSales, 0);
+        const adSalesTotal = rowsAll.reduce((s, r) => s + r.adSales, 0);
+        // stock age + expiry risk (FIFO batches)
+        const [ageRow] = await this.prisma.$queryRawUnsafe<Array<{ a: unknown; b: unknown; c: unknown; e: unknown }>>(
+          `SELECT SUM(CASE WHEN received_at >= NOW() - INTERVAL 30 DAY THEN qty_left * unit_cost ELSE 0 END) a,
+                  SUM(CASE WHEN received_at < NOW() - INTERVAL 30 DAY AND received_at >= NOW() - INTERVAL 90 DAY THEN qty_left * unit_cost ELSE 0 END) b,
+                  SUM(CASE WHEN received_at < NOW() - INTERVAL 90 DAY THEN qty_left * unit_cost ELSE 0 END) c,
+                  SUM(CASE WHEN expiry_on IS NOT NULL AND expiry_on <= CURDATE() + INTERVAL 60 DAY THEN qty_left * unit_cost ELSE 0 END) e
+             FROM inventory_batches WHERE company_id = ? AND qty_left > 0`,
+          companyId,
+        ).catch(() => [{ a: 0, b: 0, c: 0, e: 0 }]);
         const deadRows = rowsAll.filter((r) => r.onHand > 0 && r.unitsSold === 0);
         const deadStockCount = deadRows.length;
         const deadStockValue = deadRows.reduce((s, r) => s + r.stockValue, 0);
@@ -2276,7 +2365,7 @@ export class AnalyticsService {
         );
 
         // Keep the payload bounded for huge catalogues.
-        const rows = sorted.slice(0, 2000);
+        const rows = sorted.slice(0, 5000);
 
         return {
           range: { from: from.toISOString(), to: to.toISOString(), periodDays: Math.round(periodDays) },
@@ -2300,6 +2389,15 @@ export class AnalyticsService {
             lowStock: kpi(lowStock, null),
             deadStockCount: kpi(deadStockCount, null),
             deadStockValue: kpi(deadStockValue, null),
+            notCounted: kpi(notCounted, null),
+            lostSales: kpi(lostSalesTotal, null),
+            adSales: kpi(adSalesTotal, null),
+          },
+          aging: {
+            d0_30: Math.round(n(ageRow?.a)),
+            d31_90: Math.round(n(ageRow?.b)),
+            d90p: Math.round(n(ageRow?.c)),
+            expiring60: Math.round(n(ageRow?.e)),
           },
           abc: {
             aCount,

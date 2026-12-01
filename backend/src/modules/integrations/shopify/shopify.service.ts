@@ -38,6 +38,7 @@ import { mirrorLines } from '../../../common/utils/order-lines';
 import { runsBackground } from '../../../common/utils/process-role';
 import { classifySearch, likeContains } from '../../../common/utils/search';
 import { SharedStateService } from '../../../common/services/shared-state.service';
+import { matchShopifyHmac } from './webhook-hmac';
 
 export interface ShopifyOrderPayload {
   id?: number | string;
@@ -1385,63 +1386,6 @@ export class ShopifyService implements OnModuleInit {
   }
 
   /**
-   * Mirror an inventory_levels/update webhook: set the matching variant's qty.
-   * Order-driven changes flow in here — we NEVER decrement on our side, so a
-   * sale can't be double-counted. Skips the echo of our own push.
-   */
-  async applyInventoryLevelWebhook(
-    storeId: number,
-    inventoryItemId: bigint,
-    available: number,
-  ): Promise<void> {
-    const v = await this.prisma.inventoryVariant.findFirst({
-      where: {
-        shopify_store_id: storeId,
-        shopify_inventory_item_id: inventoryItemId,
-      },
-    });
-    if (!v) return;
-    // Loop guard: ignore the webhook that merely echoes the value we just pushed.
-    // The guard is ONE-SHOT — cleared on the echo — so a later genuine change
-    // that happens to land on the same number is not mistaken for an echo.
-    if (v.last_pushed_qty != null && available === v.last_pushed_qty) {
-      await this.prisma.inventoryVariant.update({
-        where: { id: v.id },
-        data: { shopify_qty: available, last_pushed_qty: null, qty_synced_at: new Date() },
-      });
-      return;
-    }
-    const delta = available - v.shopify_qty;
-    // Apply the Shopify-side change as a DELTA to local stock (atomic
-    // increment) so an unpushed local edit is not silently thrown away.
-    await this.prisma.inventoryVariant.update({
-      where: { id: v.id },
-      data: {
-        shopify_qty: available,
-        local_qty: v.local_qty === v.shopify_qty ? available : { increment: delta },
-        last_pushed_qty: null,
-        qty_synced_at: new Date(),
-      },
-    });
-    if (delta !== 0) {
-      await this.prisma.inventoryMovement.create({
-        data: {
-          company_id: v.company_id,
-          shopify_store_id: storeId,
-          variant_id: v.id,
-          delta,
-          qty_after: available,
-          reason: delta < 0 ? 'order_sale' : 'order_cancel',
-        },
-      });
-    }
-  }
-
-  /**
-   * Auto-restock a physically-received RTO parcel. Idempotent per shipment
-   * (ref = "return:{shipmentId}"). Only runs when the tenant opted in.
-   */
-  /**
    * Does CodesApp own return restocking for this tenant? (inventory module on
    * via FeatureService — honours super-admin overrides — AND the tenant's
    * "restock returns" switch.) When true, Shopify's own cancel must NOT restock.
@@ -1453,113 +1397,6 @@ export class ShopifyService implements OnModuleInit {
       select: { inventory_restock_returns: true },
     });
     return !!company?.inventory_restock_returns;
-  }
-
-  async restockFromShipment(
-    companyId: number,
-    shipmentId: number,
-  ): Promise<void> {
-    if (!(await this.ownsReturnRestock(companyId))) return;
-    const ref = `return:${shipmentId}`;
-    const shipment = await this.prisma.shipment.findFirst({
-      where: { id: shipmentId, company_id: companyId },
-      select: { shopify_order_gid: true, shopify_store_id: true },
-    });
-    if (!shipment) return;
-    // Replacement parcels carry "<orderGid>#R<n>" / "ticket:<id>#R<n>" — strip
-    // the suffix to find the order whose items went out.
-    const orderGid = shipment.shopify_order_gid.replace(/#R\d+$/, '');
-    const order = await this.prisma.shopifyOrder.findFirst({
-      where: { company_id: companyId, shopify_order_gid: orderGid },
-      select: { line_items: true, shopify_store_id: true },
-    });
-    const storeId = order?.shopify_store_id ?? shipment.shopify_store_id ?? null;
-    const lines = Array.isArray(order?.line_items)
-      ? (order!.line_items as Array<{ variantId?: string | null; quantity?: number; currentQuantity?: number }>)
-      : [];
-    for (const li of lines) {
-      if (!li.variantId) continue;
-      // Prefer the line's CURRENT quantity (after edits/removals) when mirrored.
-      const qty = Number(li.currentQuantity ?? li.quantity ?? 1);
-      if (!(qty > 0)) continue;
-      const v = await this.prisma.inventoryVariant.findFirst({
-        where: {
-          company_id: companyId,
-          shopify_variant_gid: li.variantId,
-          ...(storeId ? { shopify_store_id: storeId } : {}),
-        },
-      });
-      if (!v) continue;
-      if (v.is_bundle) {
-        // A native bundle has no own stock — the return puts its COMPONENTS back
-        // on the shelf (lineQty × per-bundle quantity each).
-        const comps = Array.isArray(v.bundle_components)
-          ? (v.bundle_components as Array<{ gid?: string; quantity?: number }>)
-          : [];
-        for (const c of comps) {
-          if (!c.gid) continue;
-          const cv = await this.prisma.inventoryVariant.findFirst({
-            where: {
-              company_id: companyId,
-              shopify_variant_gid: c.gid,
-              shopify_store_id: v.shopify_store_id,
-            },
-          });
-          if (!cv || cv.is_bundle) continue;
-          await this.restockOneVariant(
-            companyId,
-            cv,
-            qty * (Number(c.quantity ?? 1) || 1),
-            ref,
-          );
-        }
-        continue;
-      }
-      await this.restockOneVariant(companyId, v, qty, ref);
-    }
-  }
-
-  /** Add `qty` to one (non-bundle) variant's local stock + ledger + push. */
-  private async restockOneVariant(
-    companyId: number,
-    v: { id: number; local_qty: number; shopify_store_id: number },
-    qty: number,
-    ref: string,
-  ): Promise<void> {
-    // Exactly-once PER VARIANT (not per shipment): a crash mid-loop used to
-    // skip every remaining line on retry. Increment atomically + ledger in one tx.
-    const done = await this.prisma.$transaction(async (tx) => {
-      const already = await tx.inventoryMovement.findFirst({
-        where: { company_id: companyId, variant_id: v.id, reason: 'return_restock', ref },
-        select: { id: true },
-      });
-      if (already) return false;
-      const upd = await tx.inventoryVariant.update({
-        where: { id: v.id },
-        data: { local_qty: { increment: qty } },
-        select: { local_qty: true },
-      });
-      await tx.inventoryMovement.create({
-        data: {
-          company_id: companyId,
-          shopify_store_id: v.shopify_store_id,
-          variant_id: v.id,
-          delta: qty,
-          qty_after: upd.local_qty,
-          reason: 'return_restock',
-          ref,
-        },
-      });
-      return true;
-    });
-    if (!done) return;
-    await this.pushVariantQty(companyId, v.id).catch((e) =>
-      this.logger.warn(
-        `restock push failed (variant ${v.id}): ${
-          e instanceof Error ? e.message : String(e)
-        }`,
-      ),
-    );
   }
 
   /** Mark a store's token invalid on a 401 (drives the reconnect prompt). */
@@ -10008,6 +9845,7 @@ export class ShopifyService implements OnModuleInit {
     wc_consumer_key_encrypted?: string | null;
     wc_consumer_secret_encrypted?: string | null;
     webhook_secret_encrypted: string | null;
+    app_secret_encrypted?: string | null;
     status: string;
     is_primary: boolean;
     token_invalid_at?: Date | null;
@@ -10046,6 +9884,7 @@ export class ShopifyService implements OnModuleInit {
       // For a Woo store "credentials present" means the consumer key/secret pair.
       wcCredentialsSet: !!(s.wc_consumer_key_encrypted && s.wc_consumer_secret_encrypted),
       webhookSecretSet: !!s.webhook_secret_encrypted,
+      appSecretSet: !!s.app_secret_encrypted,
       status: s.status,
       isPrimary: s.is_primary,
       // true when Shopify last rejected this store's Admin API token (401) — the
@@ -10246,6 +10085,7 @@ export class ShopifyService implements OnModuleInit {
       apiVersion?: string;
       adminToken?: string; // blank = keep
       webhookSecret?: string; // blank = keep
+      appSecret?: string; // custom app API secret key; '' clears
       status?: string;
       // Shopify Dev Dashboard app (client-credentials auth). blank = keep.
       authMode?: 'legacy' | 'client_credentials';
@@ -10289,6 +10129,10 @@ export class ShopifyService implements OnModuleInit {
     if (dto.webhookSecret !== undefined)
       data.webhook_secret_encrypted = dto.webhookSecret.trim()
         ? this.encryption.encrypt(dto.webhookSecret.trim())
+        : null;
+    if (dto.appSecret !== undefined && store.provider !== 'woocommerce')
+      data.app_secret_encrypted = dto.appSecret.trim()
+        ? this.encryption.encrypt(dto.appSecret.trim())
         : null;
     if (dto.status && ['active', 'inactive'].includes(dto.status))
       data.status = dto.status;
@@ -10669,13 +10513,20 @@ export class ShopifyService implements OnModuleInit {
         'PRODUCTS_UPDATE',
         'PRODUCTS_DELETE',
       ]) {
-        await this.shopifyGraphql(
+        const r = (await this.shopifyGraphql(
           api.shopDomain,
           api.apiVersion,
           api.token,
           mutation,
           { topic, sub: { callbackUrl: url, format: 'JSON' } },
-        ).catch(() => undefined);
+        ).catch((e) => {
+          this.warnWebhookOnce(`sub:${storeId}:${topic}`, `ensureInventoryWebhook ${topic} (store ${storeId}) failed: ${e instanceof Error ? e.message : String(e)}`);
+          return null;
+        })) as { data?: { webhookSubscriptionCreate?: { userErrors?: Array<{ message?: string }> } } } | null;
+        const errs = (r?.data?.webhookSubscriptionCreate?.userErrors ?? [])
+          .map((u) => u.message ?? '')
+          .filter((m) => m && !/already been taken|already exists/i.test(m));
+        if (errs.length) this.warnWebhookOnce(`sub:${storeId}:${topic}`, `ensureInventoryWebhook ${topic} (store ${storeId}): ${errs.join('; ')}`);
       }
     } catch (e) {
       this.logger.warn(
@@ -10774,6 +10625,17 @@ export class ShopifyService implements OnModuleInit {
     return out;
   }
 
+  private readonly webhookWarnedAt = new Map<string, number>();
+  /** Log a webhook problem at most once per key per 10 minutes. */
+  private warnWebhookOnce(key: string, msg: string): void {
+    const now = Date.now();
+    const last = this.webhookWarnedAt.get(key) ?? 0;
+    if (now - last < 10 * 60_000) return;
+    this.webhookWarnedAt.set(key, now);
+    if (this.webhookWarnedAt.size > 2000) this.webhookWarnedAt.clear();
+    this.logger.warn(msg);
+  }
+
   /**
    * Per-tenant Shopify webhook receiver (Phase 2). Resolves the company by
    * the URL key, verifies the HMAC with THAT company's stored signing
@@ -10793,6 +10655,9 @@ export class ShopifyService implements OnModuleInit {
     let company: { id: number } | null = null;
     let storeId: number | null = null;
     let secretEncrypted: string | null = null;
+    // App-created subscriptions (inventory/products) are signed with the app's
+    // own secret, which can differ from the webhook secret above.
+    const extraSecretsEncrypted: string[] = [];
     let storeDomainOnFile: string | null = null;
 
     const store = await this.prisma.shopifyStore.findUnique({
@@ -10801,6 +10666,8 @@ export class ShopifyService implements OnModuleInit {
         id: true,
         company_id: true,
         webhook_secret_encrypted: true,
+        app_secret_encrypted: true,
+        client_secret_encrypted: true,
         shop_domain: true,
       },
     });
@@ -10808,6 +10675,8 @@ export class ShopifyService implements OnModuleInit {
       company = { id: store.company_id };
       storeId = store.id;
       secretEncrypted = store.webhook_secret_encrypted;
+      if (store.app_secret_encrypted) extraSecretsEncrypted.push(store.app_secret_encrypted);
+      if (store.client_secret_encrypted) extraSecretsEncrypted.push(store.client_secret_encrypted);
       storeDomainOnFile = store.shop_domain;
     } else {
       const legacy = await this.prisma.company.findFirst({
@@ -10823,17 +10692,20 @@ export class ShopifyService implements OnModuleInit {
     if (!company) {
       throw new UnauthorizedException('Unknown Shopify webhook key');
     }
-    if (!secretEncrypted) {
+    const secrets: string[] = [];
+    for (const enc of [secretEncrypted, ...extraSecretsEncrypted]) {
+      if (!enc) continue;
+      try {
+        secrets.push(this.encryption.decrypt(enc));
+      } catch {
+        /* unreadable secret — skip it, the others may still verify */
+      }
+    }
+    if (!secrets.length) {
+      this.warnWebhookOnce(`nosecret:${storeId ?? key}`, `Shopify webhook ${topic} for store ${storeId ?? '?'} (company ${company.id}): no signing secret configured — rejected`);
       throw new UnauthorizedException(
         'Shopify webhook secret not configured for this store',
       );
-    }
-
-    let secret: string;
-    try {
-      secret = this.encryption.decrypt(secretEncrypted);
-    } catch {
-      throw new UnauthorizedException('Cannot decrypt Shopify webhook secret');
     }
 
     // Warn-only sanity check: the store's own domain should match the webhook's
@@ -10845,18 +10717,19 @@ export class ShopifyService implements OnModuleInit {
       this.normalizeShopDomain(storeDomainOnFile) !==
         this.normalizeShopDomain(shopDomain)
     ) {
-      this.logger.warn(
+      this.warnWebhookOnce(
+        `domain:${storeId}:${shopDomain}`,
         `Shopify webhook store-domain mismatch (store ${storeId}): on file ${storeDomainOnFile}, header ${shopDomain}`,
       );
     }
 
-    const expected = crypto
-      .createHmac('sha256', secret)
-      .update(rawBody)
-      .digest('base64');
-    const a = Buffer.from(hmacHeader || '', 'utf8');
-    const b = Buffer.from(expected, 'utf8');
-    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    if (matchShopifyHmac(rawBody, hmacHeader, secrets) < 0) {
+      // A 401 is never logged by the global filter — say it here (throttled),
+      // or a whole webhook topic can fail silently for months.
+      this.warnWebhookOnce(
+        `hmac:${storeId ?? key}:${topic}`,
+        `Shopify webhook ${topic} for store ${storeId ?? '?'} (company ${company.id}) failed signature check against ${secrets.length} secret(s) — set the store's "App API secret key" in Settings → Stores`,
+      );
       throw new UnauthorizedException('Invalid Shopify HMAC');
     }
 

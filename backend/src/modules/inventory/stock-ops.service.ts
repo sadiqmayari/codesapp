@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { parse } from 'csv-parse/sync';
 import * as crypto from 'crypto';
@@ -7,25 +7,34 @@ import { CacheService } from '../../common/services/cache.service';
 import { JobQueueService } from '../../common/services/job-queue.service';
 import { clampQuery, likeContains } from '../../common/utils/search';
 import { InventoryLedgerService, INVENTORY_QUEUE } from './core/inventory-ledger.service';
+import { InventoryBatchService } from './core/inventory-batch.service';
 import { spreadLanded, weightedAverage } from './core/cost-math';
-import { suggestReorder } from './core/stock-math';
 import { normBarcode, normSku } from './core/sku';
-import { resolveInventorySettings } from './core/settings';
+import { ReorderPlannerService } from './reorder-planner.service';
 
 const money = (v: unknown) => (v == null ? 0 : Number(v));
+const dayDate = (s?: string | null) => (s && /^\d{4}-\d{2}-\d{2}$/.test(s) ? new Date(`${s}T00:00:00Z`) : null);
 
 /**
- * Warehouse operations on top of the ledger: stock counts, transfers between
- * locations, CSV stock import, suppliers, purchase orders + receiving
- * (landed + weighted-average cost) and reorder suggestions.
+ * Warehouse operations on top of the ledger + FIFO batches: stock counts
+ * (incl. the OPENING count that starts CodesApp's own stock), transfers
+ * between locations, CSV stock import, suppliers, purchase orders and
+ * receiving (each receipt line = one batch at its landed cost).
+ *
+ * Every incoming item / location id is checked against the caller's company.
  */
 @Injectable()
 export class StockOpsService {
+  /** one receive per PO at a time (web process) + client idempotency keys */
+  private readonly receiving = new Map<number, Promise<unknown>>();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly ledger: InventoryLedgerService,
+    private readonly batches: InventoryBatchService,
     private readonly cache: CacheService,
     private readonly jobQueue: JobQueueService,
+    private readonly planner: ReorderPlannerService,
   ) {}
 
   // ── shared ───────────────────────────────────────────────────────────────
@@ -40,13 +49,34 @@ export class StockOpsService {
     return `${prefix}-${String(next).padStart(4, '0')}`;
   }
 
+  /** Create with a fresh number, retrying a duplicate number (two people at once). */
+  private async numbered<T>(companyId: number, prefix: string, table: Parameters<StockOpsService['nextNumber']>[2], create: (number: string) => Promise<T>): Promise<T> {
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        return await create(await this.nextNumber(companyId, prefix, table));
+      } catch (e) {
+        if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') continue;
+        throw e;
+      }
+    }
+    throw new BadRequestException('Could not number it — try again');
+  }
+
   private async assertLocation(companyId: number, id: number) {
     const l = await this.prisma.inventoryLocation.findFirst({ where: { id, company_id: companyId }, select: { id: true, name: true } });
     if (!l) throw new BadRequestException('Location not found');
     return l;
   }
 
-  /** Scan / typed code → item (barcode, SKU, item code; master item or any listing). */
+  /** Every id must be one of this company's items (never trust a client id). */
+  private async assertItems(companyId: number, ids: number[]): Promise<void> {
+    const uniq = [...new Set(ids.filter((x) => Number.isInteger(x) && x > 0))];
+    if (!uniq.length) return;
+    const n = await this.prisma.inventoryItem.count({ where: { company_id: companyId, id: { in: uniq } } });
+    if (n !== uniq.length) throw new NotFoundException('An item was not found');
+  }
+
+  /** Scan / typed code → item (exact: item code, SKU, barcode; master item or any listing). */
   async resolveCode(companyId: number, code: string) {
     const c = (code ?? '').trim();
     if (!c) return null;
@@ -68,11 +98,21 @@ export class StockOpsService {
     return listing?.item_id ?? null;
   }
 
+  /** Exact scanner lookup (counts, receiving, pack) — one item or 404. */
+  async stockLookup(companyId: number, code: string) {
+    const id = await this.resolveCode(companyId, code);
+    if (!id) throw new NotFoundException(`No item with code “${(code ?? '').slice(0, 60)}”`);
+    const names = await this.itemNames(companyId, [id]);
+    const lv = await this.prisma.inventoryLevel.aggregate({ where: { company_id: companyId, item_id: id }, _sum: { available: true } });
+    const n = names.get(id)!;
+    return { id, title: n.title, sku: n.sku, image: n.image, shelf: n.shelf, available: lv._sum.available ?? 0 };
+  }
+
   private async itemNames(companyId: number, ids: number[]) {
-    if (!ids.length) return new Map<number, { title: string; sku: string | null; image: string | null; shelf: string | null; avgCost: number | null }>();
+    if (!ids.length) return new Map<number, { title: string; sku: string | null; image: string | null; shelf: string | null; avgCost: number | null; counted: boolean }>();
     const rows = await this.prisma.inventoryItem.findMany({
       where: { company_id: companyId, id: { in: ids } },
-      select: { id: true, title: true, variant_title: true, sku: true, image_url: true, shelf_location: true, avg_cost: true },
+      select: { id: true, title: true, variant_title: true, sku: true, image_url: true, shelf_location: true, avg_cost: true, counted_at: true },
     });
     return new Map(
       rows.map((r) => [
@@ -83,17 +123,19 @@ export class StockOpsService {
           image: r.image_url,
           shelf: r.shelf_location,
           avgCost: r.avg_cost != null ? Number(r.avg_cost) : null,
+          counted: !!r.counted_at,
         },
       ]),
     );
   }
 
-  private async onHandAt(itemId: number, locationId: number): Promise<number> {
-    const l = await this.prisma.inventoryLevel.findUnique({
-      where: { item_id_location_id: { item_id: itemId, location_id: locationId } },
-      select: { available: true, committed: true },
+  /** What is on the shelf at a location (v3: available = physical; holds are separate). */
+  private async shelfAt(companyId: number, itemId: number, locationId: number): Promise<number> {
+    const l = await this.prisma.inventoryLevel.findFirst({
+      where: { company_id: companyId, item_id: itemId, location_id: locationId },
+      select: { available: true },
     });
-    return (l?.available ?? 0) + (l?.committed ?? 0);
+    return l?.available ?? 0;
   }
 
   /** Lightweight item search for warehouse screens (no cost / prices). */
@@ -105,7 +147,7 @@ export class StockOpsService {
       Array<{ id: number; title: string; variant_title: string | null; sku: string | null; image_url: string | null; shelf_location: string | null; is_bundle: number; available: string | number }>
     >`
       SELECT i.id, i.title, i.variant_title, i.sku, i.image_url, i.shelf_location, i.is_bundle, COALESCE(SUM(l.available), 0) AS available
-      FROM inventory_items i LEFT JOIN inventory_levels l ON l.item_id = i.id
+      FROM inventory_items i LEFT JOIN inventory_levels l ON l.item_id = i.id AND l.company_id = i.company_id
       WHERE i.company_id = ${companyId} AND i.archived_at IS NULL
         AND (i.title LIKE ${like} OR i.variant_title LIKE ${like} OR i.sku LIKE ${like} OR i.item_code LIKE ${like} OR i.barcode LIKE ${like})
       GROUP BY i.id ORDER BY i.title LIMIT 15`;
@@ -117,51 +159,66 @@ export class StockOpsService {
 
   // ── Stock counts ─────────────────────────────────────────────────────────
 
-  async listCounts(companyId: number) {
+  async listCounts(companyId: number, privileged = true) {
     const rows = await this.prisma.stockCount.findMany({
       where: { company_id: companyId },
       orderBy: { created_at: 'desc' },
       take: 100,
-      include: { lines: { select: { expected: true, counted: true } } },
+      include: { lines: { select: { expected: true, counted: true, snapshot_at: true } } },
     });
     const locs = await this.prisma.inventoryLocation.findMany({ where: { company_id: companyId }, select: { id: true, name: true } });
     const lBy = new Map(locs.map((l) => [l.id, l.name]));
-    return rows.map((r) => ({
-      id: r.id,
-      number: r.number,
-      status: r.status,
-      location: lBy.get(r.location_id) ?? '—',
-      scope: r.scope,
-      blind: r.blind,
-      lines: r.lines.length,
-      counted: r.lines.filter((l) => l.counted != null).length,
-      variance: r.lines.reduce((a, l) => a + (l.counted != null ? l.counted - l.expected : 0), 0),
-      createdAt: r.created_at,
-      appliedAt: r.applied_at,
-    }));
+    return rows.map((r) => {
+      // a blind count never reveals expected numbers (or the variance) to counters
+      const hide = r.blind && !privileged && r.status === 'draft';
+      return {
+        id: r.id,
+        number: r.number,
+        status: r.status,
+        mode: r.mode,
+        location: lBy.get(r.location_id) ?? '—',
+        scope: r.scope,
+        blind: r.blind,
+        lines: r.lines.length,
+        counted: r.lines.filter((l) => l.counted != null).length,
+        variance: hide || r.mode === 'opening' ? null : r.lines.reduce((a, l) => a + (l.counted != null ? l.counted - l.expected : 0), 0),
+        createdAt: r.created_at,
+        appliedAt: r.applied_at,
+      };
+    });
   }
 
-  async createCount(companyId: number, dto: { locationId: number; blind?: boolean; scope?: string | null; itemIds?: number[] }, userId: number) {
+  async createCount(companyId: number, dto: { locationId: number; blind?: boolean; scope?: string | null; itemIds?: number[]; mode?: 'normal' | 'opening'; allNotCounted?: boolean }, userId: number) {
     await this.assertLocation(companyId, dto.locationId);
-    for (let attempt = 0; attempt < 3; attempt++) {
-      try {
-        const number = await this.nextNumber(companyId, 'CNT', 'stock_counts');
-        const count = await this.prisma.stockCount.create({
-          data: { company_id: companyId, number, location_id: dto.locationId, blind: dto.blind ?? true, scope: dto.scope?.trim() || null, started_by: userId },
-        });
-        // optional pre-filled scope (e.g. a shelf or the A-class nudge)
-        for (const itemId of (dto.itemIds ?? []).slice(0, 2000)) {
-          await this.prisma.stockCountLine.create({
-            data: { company_id: companyId, count_id: count.id, item_id: itemId, expected: await this.onHandAt(itemId, dto.locationId) },
-          }).catch(() => undefined);
-        }
-        return this.getCount(companyId, count.id, true);
-      } catch (e) {
-        if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') continue;
-        throw e;
-      }
+    const mode = dto.mode === 'opening' ? 'opening' : 'normal';
+    let itemIds = (dto.itemIds ?? []).slice(0, 3000);
+    if (dto.allNotCounted) {
+      const rows = await this.prisma.inventoryItem.findMany({
+        where: { company_id: companyId, archived_at: null, is_bundle: false, counted_at: null },
+        select: { id: true },
+        orderBy: { title: 'asc' },
+        take: 3000,
+      });
+      itemIds = rows.map((r) => r.id);
     }
-    throw new BadRequestException('Could not number the count — try again');
+    await this.assertItems(companyId, itemIds);
+    const count = await this.numbered(companyId, 'CNT', 'stock_counts', (number) =>
+      this.prisma.stockCount.create({
+        data: { company_id: companyId, number, location_id: dto.locationId, blind: mode === 'opening' ? false : dto.blind ?? true, mode, scope: dto.scope?.trim() || null, started_by: userId },
+      }),
+    );
+    if (itemIds.length) {
+      const names = await this.itemNames(companyId, itemIds);
+      // expected is snapshotted at the FIRST scan, not now (sales in between would count twice)
+      await this.prisma.stockCountLine.createMany({
+        data: itemIds.map((itemId) => ({
+          company_id: companyId, count_id: count.id, item_id: itemId, expected: 0,
+          unit_cost: mode === 'opening' ? names.get(itemId)?.avgCost ?? null : null,
+        })),
+        skipDuplicates: true,
+      });
+    }
+    return this.getCount(companyId, count.id, true);
   }
 
   async getCount(companyId: number, id: number, privileged: boolean) {
@@ -169,12 +226,12 @@ export class StockOpsService {
     if (!c) throw new NotFoundException('Count not found');
     const names = await this.itemNames(companyId, c.lines.map((l) => l.item_id));
     const loc = await this.prisma.inventoryLocation.findUnique({ where: { id: c.location_id }, select: { name: true } });
-    // blind: counters never see the expected number until a manager reviews
-    const showExpected = !c.blind || privileged || c.status !== 'draft';
+    const showExpected = c.mode !== 'opening' && (!c.blind || privileged || c.status !== 'draft');
     return {
       id: c.id,
       number: c.number,
       status: c.status,
+      mode: c.mode,
       blind: c.blind,
       scope: c.scope,
       locationId: c.location_id,
@@ -188,64 +245,131 @@ export class StockOpsService {
           sku: n?.sku ?? null,
           shelf: n?.shelf ?? null,
           image: n?.image ?? null,
-          unitCost: n?.avgCost ?? null,
-          expected: showExpected ? l.expected : null,
           counted: l.counted,
-          variance: showExpected && l.counted != null ? l.counted - l.expected : null,
+          unitCost: privileged ? (l.unit_cost != null ? Number(l.unit_cost) : n?.avgCost ?? null) : null,
+          expiryOn: l.expiry_on ? l.expiry_on.toISOString().slice(0, 10) : null,
+          expected: showExpected && l.snapshot_at ? l.expected : null,
+          variance: showExpected && l.snapshot_at && l.counted != null ? l.counted - l.expected : null,
           reason: l.reason,
         };
       }),
     };
   }
 
-  /** One scan = +1 (or `qty`). Unknown codes 404 with the code so the counter can fix it. */
+  /** First touch of a line: freeze what the system expected right now. */
+  private async snapshotLine(companyId: number, countId: number, itemId: number, locationId: number) {
+    const expected = await this.shelfAt(companyId, itemId, locationId);
+    await this.prisma.stockCountLine.updateMany({
+      where: { count_id: countId, item_id: itemId, snapshot_at: null },
+      data: { expected, snapshot_at: new Date() },
+    });
+  }
+
+  /** One scan = +1 (or `qty`). Atomic, so two scanners never lose a count. */
   async scanCount(companyId: number, id: number, dto: { code?: string; itemId?: number; qty?: number }, privileged: boolean) {
     const c = await this.prisma.stockCount.findFirst({ where: { id, company_id: companyId } });
     if (!c) throw new NotFoundException('Count not found');
     if (c.status !== 'draft') throw new BadRequestException('This count is already closed');
     const itemId = dto.itemId ?? (await this.resolveCode(companyId, dto.code ?? ''));
     if (!itemId) throw new NotFoundException(`No item with code “${(dto.code ?? '').slice(0, 60)}”`);
+    await this.assertItems(companyId, [itemId]);
     const qty = Math.trunc(dto.qty ?? 1) || 1;
-    const line = await this.prisma.stockCountLine.findUnique({ where: { count_id_item_id: { count_id: id, item_id: itemId } } });
-    if (line) {
-      await this.prisma.stockCountLine.update({ where: { id: line.id }, data: { counted: Math.max(0, (line.counted ?? 0) + qty) } });
-    } else {
-      await this.prisma.stockCountLine.create({
-        data: { company_id: companyId, count_id: id, item_id: itemId, expected: await this.onHandAt(itemId, c.location_id), counted: Math.max(0, qty) },
-      });
-    }
+    await this.prisma.$executeRaw`
+      INSERT INTO stock_count_lines (company_id, count_id, item_id, expected, counted, updated_at)
+      VALUES (${companyId}, ${id}, ${itemId}, 0, ${Math.max(0, qty)}, NOW(3))
+      ON DUPLICATE KEY UPDATE counted = GREATEST(0, COALESCE(counted, 0) + ${qty}), updated_at = NOW(3)`;
+    await this.snapshotLine(companyId, id, itemId, c.location_id);
     return this.getCount(companyId, id, privileged);
   }
 
-  async setCountLine(companyId: number, id: number, itemId: number, dto: { counted: number | null; reason?: string | null }, privileged: boolean) {
+  async setCountLine(
+    companyId: number,
+    id: number,
+    itemId: number,
+    dto: { counted: number | null; reason?: string | null; unitCost?: number | null; expiryOn?: string | null },
+    privileged: boolean,
+  ) {
     const c = await this.prisma.stockCount.findFirst({ where: { id, company_id: companyId } });
     if (!c || c.status !== 'draft') throw new BadRequestException('This count is closed');
+    await this.assertItems(companyId, [itemId]);
+    const extra = {
+      ...(dto.reason !== undefined ? { reason: dto.reason } : {}),
+      ...(privileged && dto.unitCost !== undefined ? { unit_cost: dto.unitCost } : {}),
+      ...(dto.expiryOn !== undefined ? { expiry_on: dayDate(dto.expiryOn) } : {}),
+    };
     await this.prisma.stockCountLine.upsert({
       where: { count_id_item_id: { count_id: id, item_id: itemId } },
-      create: {
-        company_id: companyId, count_id: id, item_id: itemId,
-        expected: await this.onHandAt(itemId, c.location_id), counted: dto.counted, reason: dto.reason ?? null,
-      },
-      update: { counted: dto.counted, ...(dto.reason !== undefined ? { reason: dto.reason } : {}) },
+      create: { company_id: companyId, count_id: id, item_id: itemId, expected: 0, counted: dto.counted, ...extra },
+      update: { counted: dto.counted, ...extra },
     });
+    await this.snapshotLine(companyId, id, itemId, c.location_id);
     return this.getCount(companyId, id, privileged);
   }
 
-  /** Apply every counted line's variance (counted − snapshot) to the pool, once. */
+  /**
+   * Apply a count, once.
+   * - Opening count, or any line of an item never counted: the counted number
+   *   becomes the stock and ONE batch of it is opened at the line's cost; the
+   *   item is marked counted and Shopify starts tracking it (keep selling at 0).
+   * - Normal count of a counted item: the variance vs the snapshot moves the
+   *   stock — more = a batch at the current cost, less = taken oldest-first.
+   */
   async applyCount(companyId: number, id: number, userId: number) {
+    const claimed = await this.prisma.stockCount.updateMany({ where: { id, company_id: companyId, status: 'draft' }, data: { status: 'applying' } });
+    if (!claimed.count) throw new BadRequestException('Already applied or cancelled');
     const c = await this.prisma.stockCount.findFirst({ where: { id, company_id: companyId }, include: { lines: true } });
     if (!c) throw new NotFoundException('Count not found');
-    if (c.status !== 'draft') throw new BadRequestException('Already applied or cancelled');
-    const lines = c.lines.filter((l) => l.counted != null && l.counted !== l.expected);
-    if (lines.length) {
-      await this.ledger.apply(
-        companyId,
-        lines.map((l) => ({ itemId: l.item_id, locationId: c.location_id, delta: (l.counted as number) - l.expected })),
-        { reason: 'count', ref: c.number, refType: 'count', actorUserId: userId, idemKey: `count:${c.id}` },
-      );
+    try {
+      const lines = c.lines.filter((l) => l.counted != null);
+      const names = await this.itemNames(companyId, lines.map((l) => l.item_id));
+      const opening = lines.filter((l) => c.mode === 'opening' || !names.get(l.item_id)?.counted);
+      const normal = lines.filter((l) => !opening.includes(l) && l.snapshot_at && l.counted !== l.expected);
+      if (opening.length) {
+        const rows = [];
+        for (const l of opening) {
+          const current = await this.shelfAt(companyId, l.item_id, c.location_id);
+          rows.push({
+            itemId: l.item_id, locationId: c.location_id, delta: (l.counted as number) - current, target: l.counted as number,
+            unitCost: l.unit_cost != null ? Number(l.unit_cost) : names.get(l.item_id)?.avgCost ?? null,
+            expiryOn: l.expiry_on,
+          });
+        }
+        await this.batches.applyWithBatches(
+          companyId,
+          rows,
+          { reason: 'count', ref: c.number, refType: 'count', note: 'Opening count', actorUserId: userId, idemKey: `count-open:${c.id}` },
+          { source: 'count', sourceId: c.id, reset: true },
+        );
+        const ids = opening.map((l) => l.item_id);
+        await this.prisma.inventoryItem.updateMany({ where: { company_id: companyId, id: { in: ids }, counted_at: null }, data: { counted_at: new Date(), track: true } });
+        // the cost on the count line becomes the item's cost from today
+        for (const l of opening) {
+          const cost = l.unit_cost != null ? Number(l.unit_cost) : null;
+          const prev = names.get(l.item_id)?.avgCost ?? null;
+          if (cost != null && cost !== prev) {
+            await this.prisma.inventoryItem.update({ where: { id: l.item_id }, data: { avg_cost: cost } });
+            await this.prisma.inventoryCostHistory.create({
+              data: { company_id: companyId, item_id: l.item_id, old_cost: prev, new_cost: cost, source: 'count', ref: c.number, actor_user_id: userId },
+            });
+            await this.jobQueue.enqueue(INVENTORY_QUEUE, { kind: 'pushCost', companyId, itemId: l.item_id }, { dedupKey: `inv2-cost:${l.item_id}` });
+          }
+          await this.jobQueue.enqueue(INVENTORY_QUEUE, { kind: 'enableTracking', companyId, itemId: l.item_id }, { dedupKey: `inv3-track:${l.item_id}`, maxAttempts: 3 });
+        }
+      }
+      if (normal.length) {
+        await this.batches.applyWithBatches(
+          companyId,
+          normal.map((l) => ({ itemId: l.item_id, locationId: c.location_id, delta: (l.counted as number) - l.expected })),
+          { reason: 'count', ref: c.number, refType: 'count', actorUserId: userId, idemKey: `count:${c.id}` },
+          { source: 'count', sourceId: c.id },
+        );
+      }
+      await this.prisma.stockCount.update({ where: { id }, data: { status: 'applied', applied_by: userId, applied_at: new Date() } });
+      return { applied: opening.length + normal.length, opened: opening.length };
+    } catch (e) {
+      await this.prisma.stockCount.update({ where: { id }, data: { status: 'draft' } }).catch(() => undefined);
+      throw e;
     }
-    await this.prisma.stockCount.update({ where: { id }, data: { status: 'applied', applied_by: userId, applied_at: new Date() } });
-    return { applied: lines.length };
   }
 
   async cancelCount(companyId: number, id: number) {
@@ -286,14 +410,16 @@ export class StockOpsService {
     await this.assertLocation(companyId, dto.toLocationId);
     const lines = (dto.lines ?? []).filter((l) => l.itemId && l.qty > 0);
     if (!lines.length) throw new BadRequestException('Add at least one item');
-    const number = await this.nextNumber(companyId, 'TR', 'stock_transfers');
-    const t = await this.prisma.stockTransfer.create({
-      data: {
-        company_id: companyId, number, from_location_id: dto.fromLocationId, to_location_id: dto.toLocationId,
-        note: dto.note?.trim() || null, created_by: userId,
-        lines: { create: lines.map((l) => ({ company_id: companyId, item_id: l.itemId, qty: Math.trunc(l.qty) })) },
-      },
-    });
+    await this.assertItems(companyId, lines.map((l) => l.itemId));
+    const t = await this.numbered(companyId, 'TR', 'stock_transfers', (number) =>
+      this.prisma.stockTransfer.create({
+        data: {
+          company_id: companyId, number, from_location_id: dto.fromLocationId, to_location_id: dto.toLocationId,
+          note: dto.note?.trim() || null, created_by: userId,
+          lines: { create: lines.map((l) => ({ company_id: companyId, item_id: l.itemId, qty: Math.trunc(l.qty) })) },
+        },
+      }),
+    );
     return this.getTransfer(companyId, t.id);
   }
 
@@ -301,7 +427,7 @@ export class StockOpsService {
     const t = await this.prisma.stockTransfer.findFirst({ where: { id, company_id: companyId }, include: { lines: true } });
     if (!t) throw new NotFoundException('Transfer not found');
     const names = await this.itemNames(companyId, t.lines.map((l) => l.item_id));
-    const locs = await this.prisma.inventoryLocation.findMany({ where: { id: { in: [t.from_location_id, t.to_location_id] } }, select: { id: true, name: true } });
+    const locs = await this.prisma.inventoryLocation.findMany({ where: { company_id: companyId, id: { in: [t.from_location_id, t.to_location_id] } }, select: { id: true, name: true } });
     const lBy = new Map(locs.map((l) => [l.id, l.name]));
     return {
       id: t.id, number: t.number, status: t.status, note: t.note,
@@ -312,42 +438,69 @@ export class StockOpsService {
     };
   }
 
+  /** Send: checks the stock is there, takes it out of the oldest batches. */
   async sendTransfer(companyId: number, id: number, userId: number) {
     const t = await this.prisma.stockTransfer.findFirst({ where: { id, company_id: companyId }, include: { lines: true } });
     if (!t || t.status !== 'draft') throw new BadRequestException('Only a draft transfer can be sent');
-    await this.ledger.apply(
+    const names = await this.itemNames(companyId, t.lines.map((l) => l.item_id));
+    for (const l of t.lines) {
+      if (!names.get(l.item_id)?.counted) continue;
+      const have = await this.shelfAt(companyId, l.item_id, t.from_location_id);
+      if (have < l.qty) throw new BadRequestException(`Only ${have} of ${names.get(l.item_id)?.title ?? 'an item'} at the sending location`);
+    }
+    const claimed = await this.prisma.stockTransfer.updateMany({ where: { id, company_id: companyId, status: 'draft' }, data: { status: 'in_transit', sent_at: new Date() } });
+    if (!claimed.count) throw new BadRequestException('Only a draft transfer can be sent');
+    await this.batches.applyWithBatches(
       companyId,
       t.lines.map((l) => ({ itemId: l.item_id, locationId: t.from_location_id, delta: -l.qty })),
       { reason: 'transfer_out', ref: t.number, refType: 'transfer', actorUserId: userId, idemKey: `transfer-out:${t.id}` },
+      { source: 'transfer', sourceId: t.id },
     );
-    await this.prisma.stockTransfer.update({ where: { id }, data: { status: 'in_transit', sent_at: new Date() } });
     return this.getTransfer(companyId, id);
+  }
+
+  /** The batch costs that left on this transfer, per item (to re-open them elsewhere). */
+  private async transferCosts(companyId: number, transferId: number): Promise<Map<number, number | null>> {
+    const moves = await this.prisma.inventoryBatchMove.findMany({ where: { company_id: companyId, ref: `transfer-out:${transferId}` } });
+    const by = new Map<number, { q: number; v: number }>();
+    for (const m of moves) {
+      const e = by.get(m.item_id) ?? { q: 0, v: 0 };
+      e.q += -m.qty;
+      e.v += -m.qty * Number(m.unit_cost);
+      by.set(m.item_id, e);
+    }
+    return new Map([...by.entries()].map(([k, e]) => [k, e.q > 0 ? e.v / e.q : null]));
   }
 
   async receiveTransfer(companyId: number, id: number, userId: number) {
     const t = await this.prisma.stockTransfer.findFirst({ where: { id, company_id: companyId }, include: { lines: true } });
-    if (!t || t.status !== 'in_transit') throw new BadRequestException('Only an in-transit transfer can be received');
-    await this.ledger.apply(
+    if (!t) throw new NotFoundException('Transfer not found');
+    const claimed = await this.prisma.stockTransfer.updateMany({ where: { id, company_id: companyId, status: 'in_transit' }, data: { status: 'received', received_at: new Date() } });
+    if (!claimed.count) throw new BadRequestException('Only an in-transit transfer can be received');
+    const costs = await this.transferCosts(companyId, t.id);
+    await this.batches.applyWithBatches(
       companyId,
-      t.lines.map((l) => ({ itemId: l.item_id, locationId: t.to_location_id, delta: l.qty })),
+      t.lines.map((l) => ({ itemId: l.item_id, locationId: t.to_location_id, delta: l.qty, unitCost: costs.get(l.item_id) ?? null })),
       { reason: 'transfer_in', ref: t.number, refType: 'transfer', actorUserId: userId, idemKey: `transfer-in:${t.id}` },
+      { source: 'transfer', sourceId: t.id },
     );
-    await this.prisma.stockTransfer.update({ where: { id }, data: { status: 'received', received_at: new Date() } });
     return this.getTransfer(companyId, id);
   }
 
   async cancelTransfer(companyId: number, id: number, userId: number) {
     const t = await this.prisma.stockTransfer.findFirst({ where: { id, company_id: companyId }, include: { lines: true } });
-    if (!t || (t.status !== 'draft' && t.status !== 'in_transit')) throw new BadRequestException('This transfer can’t be cancelled');
+    if (!t) throw new NotFoundException('Transfer not found');
+    const claimed = await this.prisma.stockTransfer.updateMany({ where: { id, company_id: companyId, status: { in: ['draft', 'in_transit'] } }, data: { status: 'cancelled' } });
+    if (!claimed.count) throw new BadRequestException('This transfer can’t be cancelled');
     if (t.status === 'in_transit') {
-      // put the stock back where it left
-      await this.ledger.apply(
+      const costs = await this.transferCosts(companyId, t.id);
+      await this.batches.applyWithBatches(
         companyId,
-        t.lines.map((l) => ({ itemId: l.item_id, locationId: t.from_location_id, delta: l.qty })),
+        t.lines.map((l) => ({ itemId: l.item_id, locationId: t.from_location_id, delta: l.qty, unitCost: costs.get(l.item_id) ?? null })),
         { reason: 'transfer_in', ref: t.number, refType: 'transfer', note: 'Transfer cancelled', actorUserId: userId, idemKey: `transfer-cancel:${t.id}` },
+        { source: 'transfer', sourceId: t.id },
       );
     }
-    await this.prisma.stockTransfer.update({ where: { id }, data: { status: 'cancelled' } });
     return this.getTransfer(companyId, id);
   }
 
@@ -356,7 +509,8 @@ export class StockOpsService {
   /**
    * Parse + resolve a stock CSV and return a preview (nothing applied).
    * Columns (any order, header aliases): sku | item code | barcode, then
-   * available / qty / stock (SET) or change / adjust (ADD), optional cost.
+   * available / qty / stock (SET) or change / adjust (ADD), optional cost and
+   * expiry. A code that appears twice: the last row wins.
    */
   async previewImport(companyId: number, buf: Buffer, opts: { locationId: number; mode: 'set' | 'adjust' }) {
     await this.assertLocation(companyId, opts.locationId);
@@ -374,13 +528,15 @@ export class StockOpsService {
       for (const [k, v] of Object.entries(r)) if (names.includes(key(k))) return (v ?? '').trim();
       return '';
     };
-    const rows: Array<{ row: number; code: string; itemId: number | null; title: string | null; current: number | null; value: number | null; delta: number | null; cost: number | null; error: string | null }> = [];
+    type Row = { row: number; code: string; itemId: number | null; title: string | null; current: number | null; value: number | null; delta: number | null; cost: number | null; expiry: string | null; error: string | null };
+    const rows: Row[] = [];
     for (let i = 0; i < records.length; i++) {
       const r = records[i];
       const code = pick(r, ['sku', 'itemcode', 'code', 'barcode', 'ean', 'upc']);
       const rawQty = opts.mode === 'set' ? pick(r, ['available', 'qty', 'quantity', 'stock', 'onhand', 'count']) : pick(r, ['change', 'adjust', 'delta', 'add', 'qty', 'quantity']);
       const rawCost = pick(r, ['cost', 'unitcost', 'costprice']);
-      const base = { row: i + 2, code, itemId: null as number | null, title: null as string | null, current: null as number | null, value: null as number | null, delta: null as number | null, cost: null as number | null, error: null as string | null };
+      const rawExp = pick(r, ['expiry', 'expiryon', 'expires', 'expirydate', 'bestbefore']);
+      const base: Row = { row: i + 2, code, itemId: null, title: null, current: null, value: null, delta: null, cost: null, expiry: null, error: null };
       if (!code) {
         rows.push({ ...base, error: 'No SKU / item code / barcode' });
         continue;
@@ -390,8 +546,7 @@ export class StockOpsService {
         rows.push({ ...base, error: 'No item with this code' });
         continue;
       }
-      const lvl = await this.prisma.inventoryLevel.findUnique({ where: { item_id_location_id: { item_id: itemId, location_id: opts.locationId } }, select: { available: true } });
-      const current = lvl?.available ?? 0;
+      const current = await this.shelfAt(companyId, itemId, opts.locationId);
       const q = rawQty.replace(/,/g, '');
       if (q !== '' && !(opts.mode === 'set' ? /^\d+$/ : /^-?\d+$/).test(q)) {
         rows.push({ ...base, itemId, current, error: `“${rawQty}” is not a whole number` });
@@ -402,15 +557,26 @@ export class StockOpsService {
         rows.push({ ...base, itemId, current, error: `Cost “${rawCost}” is not a number` });
         continue;
       }
+      const expiry = rawExp && /^\d{4}-\d{2}-\d{2}$/.test(rawExp) ? rawExp : null;
+      if (rawExp && !expiry) {
+        rows.push({ ...base, itemId, current, error: `Expiry “${rawExp}” must be YYYY-MM-DD` });
+        continue;
+      }
       const value = q === '' ? null : Number(q);
       const delta = value == null ? null : opts.mode === 'set' ? value - current : value;
-      rows.push({ ...base, itemId, current, value, delta, cost });
+      rows.push({ ...base, itemId, current, value, delta, cost, expiry });
     }
+    // duplicate codes: the last row wins (earlier ones are reported, not applied)
+    const lastIdx = new Map<number, number>();
+    rows.forEach((r, i) => r.itemId && !r.error && lastIdx.set(r.itemId, i));
+    rows.forEach((r, i) => {
+      if (r.itemId && !r.error && lastIdx.get(r.itemId) !== i) r.error = 'Same item again further down — that row is used';
+    });
     const names = await this.itemNames(companyId, rows.map((r) => r.itemId).filter((x): x is number => !!x));
     rows.forEach((r) => (r.title = r.itemId ? names.get(r.itemId)?.title ?? null : null));
     const token = crypto.randomUUID();
-    const ok = rows.filter((r) => !r.error && ((r.delta ?? 0) !== 0 || r.cost != null));
-    this.cache.set(`inv-import:${companyId}:${token}`, { locationId: opts.locationId, rows: ok }, 1800);
+    const ok = rows.filter((r) => !r.error && ((r.delta ?? 0) !== 0 || r.cost != null || (opts.mode === 'set' && r.value != null)));
+    this.cache.set(`inv-import:${companyId}:${token}`, { locationId: opts.locationId, mode: opts.mode, rows: ok }, 1800);
     return {
       token,
       mode: opts.mode,
@@ -422,11 +588,25 @@ export class StockOpsService {
   }
 
   async applyImport(companyId: number, token: string, userId: number) {
-    const plan = this.cache.get<{ locationId: number; rows: Array<{ itemId: number; delta: number | null; cost: number | null }> }>(`inv-import:${companyId}:${token}`);
+    const plan = this.cache.get<{ locationId: number; mode: 'set' | 'adjust'; rows: Array<{ itemId: number; value: number | null; delta: number | null; cost: number | null; expiry: string | null }> }>(
+      `inv-import:${companyId}:${token}`,
+    );
     if (!plan) throw new BadRequestException('This preview expired — upload the file again.');
-    const lines = plan.rows.filter((r) => r.delta).map((r) => ({ itemId: r.itemId, locationId: plan.locationId, delta: r.delta as number }));
+    this.cache.del(`inv-import:${companyId}:${token}`);
+    // recompute against the stock NOW (sales since the preview are not overwritten twice)
+    const lines: Array<{ itemId: number; locationId: number; delta: number; unitCost: number | null; expiryOn: Date | null }> = [];
+    for (const r of plan.rows) {
+      let delta = r.delta ?? 0;
+      if (plan.mode === 'set' && r.value != null) delta = r.value - (await this.shelfAt(companyId, r.itemId, plan.locationId));
+      if (delta) lines.push({ itemId: r.itemId, locationId: plan.locationId, delta, unitCost: r.cost, expiryOn: dayDate(r.expiry) });
+    }
     if (lines.length) {
-      await this.ledger.apply(companyId, lines, { reason: 'import', refType: 'import', actorUserId: userId, idemKey: `import:${token}` });
+      await this.batches.applyWithBatches(
+        companyId,
+        lines,
+        { reason: 'import', refType: 'import', actorUserId: userId, idemKey: `import:${token}` },
+        { source: 'import' },
+      );
     }
     let costs = 0;
     for (const r of plan.rows.filter((x) => x.cost != null)) {
@@ -439,7 +619,6 @@ export class StockOpsService {
       await this.jobQueue.enqueue(INVENTORY_QUEUE, { kind: 'pushCost', companyId, itemId: r.itemId }, { dedupKey: `inv2-cost:${r.itemId}` });
       costs++;
     }
-    this.cache.del(`inv-import:${companyId}:${token}`);
     return { stockChanges: lines.length, costChanges: costs };
   }
 
@@ -450,16 +629,37 @@ export class StockOpsService {
     const rows = await this.prisma.supplier.findMany({
       where: { company_id: companyId, archived_at: null, ...(term ? { name: { contains: term } } : {}) },
       orderBy: { name: 'asc' },
-      include: { orders: { select: { status: true, paid_amount: true, freight: true, lines: { select: { qty_received: true, unit_cost: true } } } }, _count: { select: { items: true } } },
+      include: {
+        orders: { select: { id: true, status: true, paid_amount: true, freight: true, expected_at: true, sent_at: true } },
+        _count: { select: { items: true } },
+      },
     });
+    // what was actually received (receipt cost), not the ordered price
+    const poIds = rows.flatMap((s) => s.orders.map((o) => o.id));
+    const recv = poIds.length
+      ? await this.prisma.$queryRaw<Array<{ po_id: number; v: unknown; at: Date | null }>>`
+          SELECT r.po_id, SUM(l.qty * l.unit_cost) AS v, MIN(r.created_at) AS at
+          FROM goods_receipts r JOIN goods_receipt_lines l ON l.receipt_id = r.id
+          WHERE r.company_id = ${companyId} AND r.po_id IN (${Prisma.join(poIds)})
+          GROUP BY r.po_id`
+      : [];
+    const recvBy = new Map(recv.map((r) => [Number(r.po_id), { v: money(r.v), at: r.at }]));
+    const links = await this.prisma.inventoryItemSupplier.groupBy({ by: ['supplier_id'], where: { company_id: companyId }, _count: { _all: true } });
+    const linkBy = new Map(links.map((l) => [l.supplier_id, l._count._all]));
     return rows.map((s) => {
-      const received = s.orders.reduce((a, o) => a + o.lines.reduce((x, l) => x + l.qty_received * money(l.unit_cost), 0) + (o.status !== 'draft' ? money(o.freight) : 0), 0);
+      const received = s.orders.reduce((a, o) => a + (recvBy.get(o.id)?.v ?? 0) + (o.status !== 'draft' ? money(o.freight) : 0), 0);
       const paid = s.orders.reduce((a, o) => a + money(o.paid_amount), 0);
+      // on time = first receipt on/before the expected date
+      const due = s.orders.filter((o) => o.expected_at && recvBy.get(o.id)?.at);
+      const onTime = due.filter((o) => recvBy.get(o.id)!.at!.getTime() <= o.expected_at!.getTime() + 86_400_000).length;
+      const leads = s.orders.filter((o) => o.sent_at && recvBy.get(o.id)?.at).map((o) => (recvBy.get(o.id)!.at!.getTime() - o.sent_at!.getTime()) / 86_400_000);
       return {
         id: s.id, name: s.name, contactName: s.contact_name, phone: s.phone, email: s.email, address: s.address,
-        notes: s.notes, leadTimeDays: s.lead_time_days, items: s._count.items,
+        notes: s.notes, leadTimeDays: s.lead_time_days, items: Math.max(s._count.items, linkBy.get(s.id) ?? 0),
         openOrders: s.orders.filter((o) => ['sent', 'partial'].includes(o.status)).length,
         balance: Math.round((received - paid) * 100) / 100,
+        onTimePct: due.length ? Math.round((onTime / due.length) * 100) : null,
+        actualLeadDays: leads.length ? Math.round((leads.reduce((a, x) => a + x, 0) / leads.length) * 10) / 10 : null,
       };
     });
   }
@@ -487,6 +687,59 @@ export class StockOpsService {
     return this.listSuppliers(companyId);
   }
 
+  /** Item ↔ supplier terms (price, minimum order, pack size, lead time, default). */
+  async itemSuppliers(companyId: number, itemId: number) {
+    await this.assertItems(companyId, [itemId]);
+    const rows = await this.prisma.inventoryItemSupplier.findMany({ where: { company_id: companyId, item_id: itemId }, orderBy: [{ is_default: 'desc' }, { id: 'asc' }] });
+    const sup = await this.prisma.supplier.findMany({ where: { company_id: companyId, id: { in: rows.map((r) => r.supplier_id) } }, select: { id: true, name: true, lead_time_days: true } });
+    const sBy = new Map(sup.map((s) => [s.id, s]));
+    return rows.map((r) => ({
+      supplierId: r.supplier_id, supplier: sBy.get(r.supplier_id)?.name ?? '—', price: r.price != null ? Number(r.price) : null,
+      moq: r.moq, packSize: r.pack_size, leadDays: r.lead_days ?? sBy.get(r.supplier_id)?.lead_time_days ?? null, isDefault: r.is_default,
+    }));
+  }
+
+  async saveItemSupplier(
+    companyId: number,
+    itemId: number,
+    dto: { supplierId: number; price?: number | null; moq?: number | null; packSize?: number | null; leadDays?: number | null; isDefault?: boolean; remove?: boolean },
+  ) {
+    await this.assertItems(companyId, [itemId]);
+    const s = await this.prisma.supplier.findFirst({ where: { id: dto.supplierId, company_id: companyId } });
+    if (!s) throw new NotFoundException('Supplier not found');
+    if (dto.remove) {
+      await this.prisma.inventoryItemSupplier.deleteMany({ where: { company_id: companyId, item_id: itemId, supplier_id: s.id } });
+      return this.itemSuppliers(companyId, itemId);
+    }
+    const data = {
+      ...(dto.price !== undefined ? { price: dto.price } : {}),
+      ...(dto.moq !== undefined ? { moq: dto.moq == null ? null : Math.max(1, Math.trunc(dto.moq)) } : {}),
+      ...(dto.packSize !== undefined ? { pack_size: dto.packSize == null ? null : Math.max(1, Math.trunc(dto.packSize)) } : {}),
+      ...(dto.leadDays !== undefined ? { lead_days: dto.leadDays == null ? null : Math.max(0, Math.trunc(dto.leadDays)) } : {}),
+    };
+    const any = await this.prisma.inventoryItemSupplier.count({ where: { company_id: companyId, item_id: itemId } });
+    const isDefault = dto.isDefault ?? any === 0;
+    await this.prisma.$transaction(async (tx) => {
+      if (isDefault) await tx.inventoryItemSupplier.updateMany({ where: { company_id: companyId, item_id: itemId }, data: { is_default: false } });
+      await tx.inventoryItemSupplier.upsert({
+        where: { company_id_item_id_supplier_id: { company_id: companyId, item_id: itemId, supplier_id: s.id } },
+        create: { company_id: companyId, item_id: itemId, supplier_id: s.id, is_default: isDefault, ...data },
+        update: { ...data, ...(dto.isDefault !== undefined || isDefault ? { is_default: isDefault } : {}) },
+      });
+      if (isDefault) await tx.inventoryItem.update({ where: { id: itemId }, data: { supplier_id: s.id } });
+    });
+    return this.itemSuppliers(companyId, itemId);
+  }
+
+  /** Bulk: set one supplier as the default for many items. */
+  async bulkSetSupplier(companyId: number, itemIds: number[], supplierId: number) {
+    await this.assertItems(companyId, itemIds);
+    const s = await this.prisma.supplier.findFirst({ where: { id: supplierId, company_id: companyId } });
+    if (!s) throw new NotFoundException('Supplier not found');
+    for (const itemId of itemIds.slice(0, 2000)) await this.saveItemSupplier(companyId, itemId, { supplierId, isDefault: true });
+    return { updated: Math.min(itemIds.length, 2000) };
+  }
+
   // ── Purchase orders ──────────────────────────────────────────────────────
 
   async listPOs(companyId: number, f: { status?: string; q?: string }) {
@@ -507,17 +760,19 @@ export class StockOpsService {
       id: p.id,
       number: p.number,
       status: p.status,
+      autoDrafted: p.auto_drafted,
       supplier: p.supplier?.name ?? null,
       location: lBy.get(p.location_id) ?? '—',
       units: p.lines.reduce((a, l) => a + l.qty_ordered, 0),
       received: p.lines.reduce((a, l) => a + l.qty_received, 0),
       total: Math.round((p.lines.reduce((a, l) => a + l.qty_ordered * money(l.unit_cost), 0) + money(p.freight)) * 100) / 100,
       expectedAt: p.expected_at,
+      late: !!(p.expected_at && ['sent', 'partial'].includes(p.status) && p.expected_at.getTime() < Date.now() - 86_400_000),
       createdAt: p.created_at,
     }));
   }
 
-  async getPO(companyId: number, id: number) {
+  async getPO(companyId: number, id: number, privileged = true) {
     const p = await this.prisma.purchaseOrder.findFirst({
       where: { id, company_id: companyId },
       include: { supplier: true, lines: true, receipts: { include: { lines: true }, orderBy: { created_at: 'desc' } } },
@@ -526,30 +781,33 @@ export class StockOpsService {
     const names = await this.itemNames(companyId, p.lines.map((l) => l.item_id));
     const loc = await this.prisma.inventoryLocation.findUnique({ where: { id: p.location_id }, select: { name: true } });
     const itemsTotal = p.lines.reduce((a, l) => a + l.qty_ordered * money(l.unit_cost), 0);
+    // warehouse staff count units; they don't see prices
+    const c = (v: number) => (privileged ? v : null);
     return {
       id: p.id,
       number: p.number,
       status: p.status,
+      autoDrafted: p.auto_drafted,
       supplier: p.supplier ? { id: p.supplier.id, name: p.supplier.name, phone: p.supplier.phone, email: p.supplier.email } : null,
       locationId: p.location_id,
       location: loc?.name ?? '—',
       expectedAt: p.expected_at,
       sentAt: p.sent_at,
       notes: p.notes,
-      freight: money(p.freight),
-      paid: money(p.paid_amount),
-      itemsTotal: Math.round(itemsTotal * 100) / 100,
-      balance: Math.round((itemsTotal + money(p.freight) - money(p.paid_amount)) * 100) / 100,
+      freight: c(money(p.freight)),
+      paid: c(money(p.paid_amount)),
+      itemsTotal: c(Math.round(itemsTotal * 100) / 100),
+      balance: c(Math.round((itemsTotal + money(p.freight) - money(p.paid_amount)) * 100) / 100),
       createdAt: p.created_at,
       lines: p.lines.map((l) => ({
         itemId: l.item_id,
         title: names.get(l.item_id)?.title ?? 'Item',
         sku: names.get(l.item_id)?.sku ?? null,
         image: names.get(l.item_id)?.image ?? null,
-        currentCost: names.get(l.item_id)?.avgCost ?? null,
+        currentCost: privileged ? names.get(l.item_id)?.avgCost ?? null : null,
         ordered: l.qty_ordered,
         received: l.qty_received,
-        unitCost: money(l.unit_cost),
+        unitCost: c(money(l.unit_cost)),
       })),
       receipts: p.receipts.map((r) => ({ id: r.id, number: r.number, at: r.created_at, units: r.lines.reduce((a, l) => a + l.qty, 0), note: r.note })),
     };
@@ -557,37 +815,34 @@ export class StockOpsService {
 
   async createPO(
     companyId: number,
-    dto: { supplierId?: number | null; locationId: number; expectedAt?: string | null; notes?: string | null; freight?: number; lines: Array<{ itemId: number; qty: number; unitCost?: number | null }> },
-    userId: number,
+    dto: { supplierId?: number | null; locationId: number; expectedAt?: string | null; notes?: string | null; freight?: number; autoDrafted?: boolean; lines: Array<{ itemId: number; qty: number; unitCost?: number | null }> },
+    userId: number | null,
   ) {
     await this.assertLocation(companyId, dto.locationId);
     const lines = (dto.lines ?? []).filter((l) => l.itemId && l.qty > 0);
     if (!lines.length) throw new BadRequestException('Add at least one item');
-    const names = await this.itemNames(companyId, lines.map((l) => l.itemId));
-    if (names.size !== new Set(lines.map((l) => l.itemId)).size) throw new BadRequestException('An item was not found');
-    for (let attempt = 0; attempt < 3; attempt++) {
-      try {
-        const number = await this.nextNumber(companyId, 'PO', 'purchase_orders');
-        const po = await this.prisma.purchaseOrder.create({
-          data: {
-            company_id: companyId, number, supplier_id: dto.supplierId ?? null, location_id: dto.locationId,
-            expected_at: dto.expectedAt ? new Date(dto.expectedAt) : null, notes: dto.notes?.trim() || null,
-            freight: dto.freight ?? 0, created_by: userId,
-            lines: {
-              create: lines.map((l) => ({
-                company_id: companyId, item_id: l.itemId, qty_ordered: Math.trunc(l.qty),
-                unit_cost: l.unitCost ?? names.get(l.itemId)?.avgCost ?? 0,
-              })),
-            },
-          },
-        });
-        return this.getPO(companyId, po.id);
-      } catch (e) {
-        if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') continue;
-        throw e;
-      }
+    await this.assertItems(companyId, lines.map((l) => l.itemId));
+    if (dto.supplierId) {
+      const s = await this.prisma.supplier.findFirst({ where: { id: dto.supplierId, company_id: companyId } });
+      if (!s) throw new NotFoundException('Supplier not found');
     }
-    throw new BadRequestException('Could not number the order — try again');
+    const names = await this.itemNames(companyId, lines.map((l) => l.itemId));
+    const po = await this.numbered(companyId, 'PO', 'purchase_orders', (number) =>
+      this.prisma.purchaseOrder.create({
+        data: {
+          company_id: companyId, number, supplier_id: dto.supplierId ?? null, location_id: dto.locationId,
+          expected_at: dto.expectedAt ? new Date(dto.expectedAt) : null, notes: dto.notes?.trim() || null,
+          freight: dto.freight ?? 0, created_by: userId, auto_drafted: !!dto.autoDrafted,
+          lines: {
+            create: lines.map((l) => ({
+              company_id: companyId, item_id: l.itemId, qty_ordered: Math.trunc(l.qty),
+              unit_cost: l.unitCost ?? names.get(l.itemId)?.avgCost ?? 0,
+            })),
+          },
+        },
+      }),
+    );
+    return this.getPO(companyId, po.id);
   }
 
   async updatePO(
@@ -602,6 +857,11 @@ export class StockOpsService {
       if (p.status !== 'draft') throw new BadRequestException('Change the location before sending the order');
       await this.assertLocation(companyId, dto.locationId);
     }
+    if (dto.supplierId) {
+      const s = await this.prisma.supplier.findFirst({ where: { id: dto.supplierId, company_id: companyId } });
+      if (!s) throw new NotFoundException('Supplier not found');
+    }
+    if (dto.lines) await this.assertItems(companyId, dto.lines.map((l) => l.itemId));
     await this.prisma.$transaction(async (tx) => {
       await tx.purchaseOrder.update({
         where: { id },
@@ -636,14 +896,13 @@ export class StockOpsService {
         }
       }
     });
-    // incoming follows the ordered − received of a sent order
     if (p.status !== 'draft') await this.syncIncoming(companyId, id, p.lines, p.location_id);
     return this.getPO(companyId, id);
   }
 
   /** Recompute this PO's contribution to `incoming` after line edits. */
   private async syncIncoming(companyId: number, poId: number, before: Array<{ item_id: number; qty_ordered: number; qty_received: number }>, locationId: number) {
-    const after = await this.prisma.purchaseOrderLine.findMany({ where: { po_id: poId } });
+    const after = await this.prisma.purchaseOrderLine.findMany({ where: { po_id: poId, company_id: companyId } });
     const prev = new Map(before.map((l) => [l.item_id, l.qty_ordered - l.qty_received]));
     const next = new Map(after.map((l) => [l.item_id, l.qty_ordered - l.qty_received]));
     for (const itemId of new Set([...prev.keys(), ...next.keys()])) {
@@ -653,48 +912,105 @@ export class StockOpsService {
   }
 
   async sendPO(companyId: number, id: number) {
+    const claimed = await this.prisma.purchaseOrder.updateMany({ where: { id, company_id: companyId, status: 'draft' }, data: { status: 'sent', sent_at: new Date() } });
+    if (!claimed.count) throw new BadRequestException('Only a draft order can be sent');
     const p = await this.prisma.purchaseOrder.findFirst({ where: { id, company_id: companyId }, include: { lines: true } });
-    if (!p || p.status !== 'draft') throw new BadRequestException('Only a draft order can be sent');
-    for (const l of p.lines) await this.ledger.setCounters(companyId, l.item_id, p.location_id, { incomingDelta: l.qty_ordered });
-    await this.prisma.purchaseOrder.update({ where: { id }, data: { status: 'sent', sent_at: new Date() } });
-    this.ledger.emit(companyId, 'inventory.changed', { itemIds: p.lines.map((l) => l.item_id), po: p.number });
+    for (const l of p!.lines) await this.ledger.setCounters(companyId, l.item_id, p!.location_id, { incomingDelta: l.qty_ordered });
+    this.ledger.emit(companyId, 'inventory.changed', { itemIds: p!.lines.map((l) => l.item_id), po: p!.number });
     return this.getPO(companyId, id);
   }
 
   /**
-   * Receive (part of) an order: stock in at the order's location, freight
-   * spread by value into a landed unit cost, weighted-average cost updated
-   * (and pushed to the stores), incoming reduced, receipt numbered.
+   * Receive (part of) an order: one batch per line at its landed cost
+   * (expiry + lot optional), stock in at the order's location, display
+   * average cost updated, incoming reduced, receipt numbered.
+   * Safe against double-clicks: one receive per PO at a time + an optional
+   * client idempotency key. Over-receiving needs `allowOver`. Only owners /
+   * admins may change the unit cost.
    */
   async receivePO(
     companyId: number,
     id: number,
-    dto: { lines: Array<{ itemId: number; qty: number; unitCost?: number | null }>; freight?: number; note?: string | null },
+    dto: {
+      lines: Array<{ itemId: number; qty: number; unitCost?: number | null; expiryOn?: string | null; lotCode?: string | null }>;
+      freight?: number;
+      note?: string | null;
+      key?: string | null;
+      allowOver?: boolean;
+    },
     userId: number,
+    privileged = true,
   ) {
-    const p = await this.prisma.purchaseOrder.findFirst({ where: { id, company_id: companyId }, include: { lines: true } });
+    const idem = dto.key ? `po-recv:${companyId}:${id}:${dto.key.slice(0, 64)}` : null;
+    if (idem && this.cache.get(idem)) return this.getPO(companyId, id, privileged);
+    const running = this.receiving.get(id);
+    if (running) {
+      await running.catch(() => undefined);
+      if (idem && this.cache.get(idem)) return this.getPO(companyId, id, privileged);
+      throw new ConflictException('This order is being received right now — refresh and check before receiving again.');
+    }
+    const work = this.doReceive(companyId, id, dto, userId, privileged);
+    this.receiving.set(id, work);
+    try {
+      const out = await work;
+      if (idem) this.cache.set(idem, 1, 3600);
+      return out;
+    } finally {
+      this.receiving.delete(id);
+    }
+  }
+
+  private async doReceive(
+    companyId: number,
+    id: number,
+    dto: Parameters<StockOpsService['receivePO']>[2],
+    userId: number,
+    privileged: boolean,
+  ) {
+    const p = await this.prisma.purchaseOrder.findFirst({ where: { id, company_id: companyId }, include: { lines: true, receipts: { select: { id: true } } } });
     if (!p) throw new NotFoundException('Purchase order not found');
     if (p.status === 'draft') await this.sendPO(companyId, id);
     else if (!['sent', 'partial'].includes(p.status)) throw new BadRequestException('This order is closed');
     const byItem = new Map(p.lines.map((l) => [l.item_id, l]));
     const lines = (dto.lines ?? [])
       .filter((l) => l.qty > 0 && byItem.has(l.itemId))
-      .map((l) => ({ ...l, qty: Math.trunc(l.qty), unitCost: l.unitCost ?? money(byItem.get(l.itemId)!.unit_cost) }));
+      .map((l) => {
+        const line = byItem.get(l.itemId)!;
+        const remaining = Math.max(0, line.qty_ordered - line.qty_received);
+        const qty = Math.trunc(l.qty);
+        if (qty > remaining && !dto.allowOver) {
+          throw new BadRequestException(`More than ordered for an item (${qty} vs ${remaining} still due). Tick “received more than ordered” to accept it.`);
+        }
+        return {
+          ...l,
+          qty,
+          unitCost: privileged && l.unitCost != null ? l.unitCost : money(line.unit_cost),
+          expiryOn: dayDate(l.expiryOn ?? null),
+          lotCode: l.lotCode?.trim().slice(0, 64) || null,
+        };
+      });
     if (!lines.length) throw new BadRequestException('Enter how many arrived');
-    const landed = spreadLanded(lines.map((l) => ({ qty: l.qty, unitCost: l.unitCost })), dto.freight ?? 0);
-    const number = await this.nextNumber(companyId, 'GRN', 'goods_receipts');
-    const receipt = await this.prisma.goodsReceipt.create({
-      data: {
-        company_id: companyId, po_id: id, number, freight: dto.freight ?? 0, received_by: userId, note: dto.note?.trim() || null,
-        lines: { create: lines.map((l, i) => ({ company_id: companyId, item_id: l.itemId, qty: l.qty, unit_cost: l.unitCost, landed_cost: landed[i] })) },
-      },
-    });
-    // weighted-average cost BEFORE the stock lands (old qty = current on hand, all locations)
+    // the PO's own freight is spread once (on the first receipt); receipt freight on its own receipt
+    const freight = (dto.freight ?? 0) + (p.receipts.length === 0 ? money(p.freight) : 0);
+    const landed = spreadLanded(lines.map((l) => ({ qty: l.qty, unitCost: l.unitCost })), freight);
+    const receipt = await this.numbered(companyId, 'GRN', 'goods_receipts', (number) =>
+      this.prisma.goodsReceipt.create({
+        data: {
+          company_id: companyId, po_id: id, number, freight: dto.freight ?? 0, received_by: userId, note: dto.note?.trim() || null,
+          lines: {
+            create: lines.map((l, i) => ({
+              company_id: companyId, item_id: l.itemId, qty: l.qty, unit_cost: l.unitCost, landed_cost: landed[i], expiry_on: l.expiryOn, lot_code: l.lotCode,
+            })),
+          },
+        },
+      }),
+    );
+    // display average cost (FIFO batches carry the real per-batch cost)
     for (let i = 0; i < lines.length; i++) {
       const l = lines[i];
       const item = await this.prisma.inventoryItem.findFirst({ where: { id: l.itemId, company_id: companyId }, select: { avg_cost: true } });
-      const lv = await this.prisma.inventoryLevel.aggregate({ where: { item_id: l.itemId }, _sum: { available: true, committed: true } });
-      const oldQty = (lv._sum.available ?? 0) + (lv._sum.committed ?? 0);
+      const lv = await this.prisma.inventoryLevel.aggregate({ where: { company_id: companyId, item_id: l.itemId }, _sum: { available: true } });
+      const oldQty = Math.max(0, lv._sum.available ?? 0);
       const next = weightedAverage({ oldQty, oldCost: item?.avg_cost != null ? Number(item.avg_cost) : null, inQty: l.qty, inCost: landed[i] });
       if (item && (item.avg_cost == null || Number(item.avg_cost) !== next)) {
         await this.prisma.inventoryItem.update({ where: { id: l.itemId }, data: { avg_cost: next } });
@@ -704,10 +1020,11 @@ export class StockOpsService {
         await this.jobQueue.enqueue(INVENTORY_QUEUE, { kind: 'pushCost', companyId, itemId: l.itemId }, { dedupKey: `inv2-cost:${l.itemId}` });
       }
     }
-    await this.ledger.apply(
+    await this.batches.applyWithBatches(
       companyId,
-      lines.map((l) => ({ itemId: l.itemId, locationId: p.location_id, delta: l.qty })),
-      { reason: 'po_receive', ref: `po:${p.number}`, refType: 'po', note: number, actorUserId: userId, idemKey: `grn:${receipt.id}` },
+      lines.map((l, i) => ({ itemId: l.itemId, locationId: p.location_id, delta: l.qty, unitCost: landed[i], expiryOn: l.expiryOn, lotCode: l.lotCode })),
+      { reason: 'po_receive', ref: `po:${p.number}`, refType: 'po', note: receipt.number, actorUserId: userId, idemKey: `grn:${receipt.id}` },
+      { source: 'po', sourceId: receipt.id },
     );
     for (const l of lines) {
       const line = byItem.get(l.itemId)!;
@@ -715,25 +1032,36 @@ export class StockOpsService {
       await this.prisma.purchaseOrderLine.update({ where: { id: line.id }, data: { qty_received: { increment: l.qty } } });
       await this.ledger.setCounters(companyId, l.itemId, p.location_id, { incomingDelta: -Math.min(remaining, l.qty) });
     }
-    const after = await this.prisma.purchaseOrderLine.findMany({ where: { po_id: id } });
+    const after = await this.prisma.purchaseOrderLine.findMany({ where: { po_id: id, company_id: companyId } });
     const done = after.every((l) => l.qty_received >= l.qty_ordered);
     await this.prisma.purchaseOrder.update({
       where: { id },
       data: { status: done ? 'received' : 'partial', ...(dto.freight ? { freight: { increment: dto.freight } } : {}) },
     });
-    return this.getPO(companyId, id);
+    // supplier lead time learns from this delivery
+    if (p.supplier_id && p.sent_at && p.receipts.length === 0) {
+      const days = Math.max(0, Math.round((Date.now() - p.sent_at.getTime()) / 86_400_000));
+      for (const l of lines) {
+        await this.prisma.inventoryItemSupplier.updateMany({ where: { company_id: companyId, item_id: l.itemId, supplier_id: p.supplier_id }, data: { lead_days: days } });
+      }
+    }
+    return this.getPO(companyId, id, privileged);
   }
 
   async cancelPO(companyId: number, id: number) {
     const p = await this.prisma.purchaseOrder.findFirst({ where: { id, company_id: companyId }, include: { lines: true } });
     if (!p || !['draft', 'sent', 'partial'].includes(p.status)) throw new BadRequestException('This order can’t be cancelled');
+    const claimed = await this.prisma.purchaseOrder.updateMany({
+      where: { id, company_id: companyId, status: p.status },
+      data: { status: p.status === 'partial' ? 'closed' : 'cancelled' },
+    });
+    if (!claimed.count) throw new BadRequestException('This order changed — refresh and try again');
     if (p.status !== 'draft') {
       for (const l of p.lines) {
         const rem = Math.max(0, l.qty_ordered - l.qty_received);
         if (rem) await this.ledger.setCounters(companyId, l.item_id, p.location_id, { incomingDelta: -rem });
       }
     }
-    await this.prisma.purchaseOrder.update({ where: { id }, data: { status: p.status === 'partial' ? 'closed' : 'cancelled' } });
     return this.getPO(companyId, id);
   }
 
@@ -744,48 +1072,9 @@ export class StockOpsService {
     return this.getPO(companyId, id);
   }
 
-  // ── Reorder suggestions ──────────────────────────────────────────────────
-
+  /** One planner for the whole app (see ReorderPlannerService). */
   async reorderSuggestions(companyId: number, f: { supplierId?: number; locationId?: number }) {
-    const c = await this.prisma.company.findUnique({ where: { id: companyId }, select: { inventory_settings: true } });
-    const settings = resolveInventorySettings(c?.inventory_settings);
-    const rows = await this.prisma.$queryRaw<
-      Array<{ id: number; title: string; variant_title: string | null; sku: string | null; image_url: string | null; reorder_level: number; reorder_qty: number | null;
-        lead: number | null; s_lead: number | null; supplier_id: number | null; supplier: string | null; avg_cost: string | number | null;
-        available: string | number; incoming: string | number; sold: string | number | null }>
-    >`
-      SELECT i.id, i.title, i.variant_title, i.sku, i.image_url, i.reorder_level, i.reorder_qty, i.lead_time_days AS lead,
-             s.lead_time_days AS s_lead, i.supplier_id, s.name AS supplier, i.avg_cost,
-             COALESCE(SUM(l.available), 0) AS available, COALESCE(SUM(l.incoming), 0) AS incoming,
-             (SELECT SUM(-m.delta) FROM inventory_movements m WHERE m.company_id = ${companyId} AND m.item_id = i.id
-                AND m.reason = 'sale' AND m.created_at >= NOW() - INTERVAL 30 DAY) AS sold
-      FROM inventory_items i
-      LEFT JOIN suppliers s ON s.id = i.supplier_id
-      LEFT JOIN inventory_levels l ON l.item_id = i.id ${f.locationId ? Prisma.sql`AND l.location_id = ${f.locationId}` : Prisma.empty}
-      WHERE i.company_id = ${companyId} AND i.archived_at IS NULL AND i.track = 1 AND i.is_bundle = 0
-        ${f.supplierId ? Prisma.sql`AND i.supplier_id = ${f.supplierId}` : Prisma.empty}
-      GROUP BY i.id
-      LIMIT 3000`;
-    const out = rows
-      .map((r) => {
-        const perDay = Number(r.sold ?? 0) / 30;
-        const available = Number(r.available);
-        const incoming = Number(r.incoming);
-        const lead = r.lead ?? r.s_lead ?? settings.defaultLeadTimeDays;
-        const qty = suggestReorder({ available, incoming, unitsPerDay: perDay, leadTimeDays: lead, coverDays: settings.targetCoverDays, reorderQty: r.reorder_qty });
-        const underPoint = available + incoming <= r.reorder_level;
-        const final = qty || (underPoint ? Math.max(r.reorder_qty ?? 1, r.reorder_level - available - incoming + 1) : 0);
-        return {
-          itemId: r.id,
-          title: [r.title, r.variant_title && r.variant_title !== 'Default Title' ? r.variant_title : null].filter(Boolean).join(' · '),
-          sku: r.sku, image: r.image_url, supplierId: r.supplier_id, supplier: r.supplier,
-          available, incoming, soldPerDay: Math.round(perDay * 100) / 100, leadTimeDays: lead,
-          daysCover: perDay > 0 ? Math.round(available / perDay) : null,
-          suggested: final, unitCost: r.avg_cost != null ? Number(r.avg_cost) : null,
-        };
-      })
-      .filter((r) => r.suggested > 0)
-      .sort((a, b) => (a.daysCover ?? 9999) - (b.daysCover ?? 9999));
-    return out;
+    const plan = await this.planner.plan(companyId, f);
+    return plan.rows.filter((r) => r.suggested > 0);
   }
 }

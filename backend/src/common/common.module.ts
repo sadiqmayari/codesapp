@@ -20,6 +20,8 @@ import { OrderAttributionService } from './services/order-attribution.service';
 import { WorkHoursLockService } from './services/work-hours-lock.service';
 import { TicketHooksService } from './services/ticket-hooks.service';
 import { InventoryLedgerService } from '../modules/inventory/core/inventory-ledger.service';
+import { InventoryBatchService } from '../modules/inventory/core/inventory-batch.service';
+import { InventoryHoldsService } from '../modules/inventory/core/inventory-holds.service';
 
 @Global()
 @Module({
@@ -43,6 +45,8 @@ import { InventoryLedgerService } from '../modules/inventory/core/inventory-ledg
     SharedStateService,
     OrderAttributionService,
     InventoryLedgerService,
+    InventoryBatchService,
+    InventoryHoldsService,
     WorkHoursLockService,
     TicketHooksService,
   ],
@@ -66,6 +70,8 @@ import { InventoryLedgerService } from '../modules/inventory/core/inventory-ledg
     SharedStateService,
     OrderAttributionService,
     InventoryLedgerService,
+    InventoryBatchService,
+    InventoryHoldsService,
     WorkHoursLockService,
     TicketHooksService,
   ],

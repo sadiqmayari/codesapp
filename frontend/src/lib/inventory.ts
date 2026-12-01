@@ -59,7 +59,14 @@ export interface InventoryItem {
   track: boolean;
   allowBackorder: boolean;
   isBundle: boolean;
+  /** v3: someone counted it — its stock number is trusted */
+  counted?: boolean;
+  countedAt?: string | null;
+  /** v3: on the shelf / held by unbooked orders / ready to sell */
   available: number;
+  held?: number;
+  readyToSell?: number;
+  oversold?: number;
   committed: number;
   incoming: number;
   onHand: number;
@@ -104,6 +111,9 @@ export interface InventorySummary {
   stockValue: number;
   lowCount: number;
   outCount: number;
+  oversoldCount?: number;
+  notCountedCount?: number;
+  heldUnits?: number;
   incomingUnits: number;
   itemsWithoutCost: number;
   pushFailed: number;
@@ -157,6 +167,12 @@ export interface InventorySettings {
   defaultLeadTimeDays: number;
   countCadenceDays: number;
   reconcileMinutes: number;
+  holdFor: 'all' | 'confirmed';
+  safetyDays: number;
+  serviceLevel: 90 | 95 | 98;
+  reorderBudget: number;
+  autoDraftPOs: boolean;
+  backInStockTemplateId: number | null;
 }
 
 export interface AvailabilityHit {
@@ -272,7 +288,7 @@ export const itemForVariant = (variantId: number) =>
 export const updateItem = (id: number, patch: Record<string, unknown>) =>
   apiFetch<ItemDetail>(`/inventory/items/${id}`, { method: 'PATCH', body: patch });
 
-export const adjustItem = (id: number, body: { locationId: number; delta: number; reason: string; note?: string }) =>
+export const adjustItem = (id: number, body: { locationId: number; delta: number; reason: string; note?: string; unitCost?: number | null; expiryOn?: string | null }) =>
   apiFetch<ItemDetail>(`/inventory/items/${id}/adjust`, { method: 'POST', body });
 
 export const setItemAvailable = (id: number, body: { locationId?: number; available: number; seen?: number | null }) =>

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, ChevronLeft, ChevronRight, Plus, Receipt, Repeat, Tags, Trash2, Upload } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, Pencil, Plus, Receipt, Repeat, Tags, Trash2, Upload } from 'lucide-react';
 import { ApiError } from '@/lib/api';
 import { useToast } from '@/components/toast';
 import { Card, CardHeader } from '@/components/ui/card';
@@ -13,6 +13,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { SkeletonRows } from '@/components/ui/skeleton';
 import { ConfirmDialog, Modal } from '@/components/ui/modal';
 import { ExpenseSheet } from '@/components/pnl/expense-sheet';
+import { RecurringSheet } from '@/components/pnl/recurring-sheet';
 import { formatMoney } from '@/lib/money';
 import { cn, fmtDate, zonedMonthString } from '@/lib/utils';
 import {
@@ -61,6 +62,7 @@ export default function ExpensesPage() {
   const [recurring, setRecurring] = useState<RecurringExpense[] | null>(null);
   const [sheet, setSheet] = useState<{ open: boolean; expense: Expense | null }>({ open: false, expense: null });
   const [confirmDelete, setConfirmDelete] = useState<Expense | null>(null);
+  const [editRec, setEditRec] = useState<RecurringExpense | null>(null);
   const [catsOpen, setCatsOpen] = useState(false);
   const [newCat, setNewCat] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
@@ -387,7 +389,8 @@ export default function ExpensesPage() {
                   <th scope="col" className="px-3 py-2.5 text-left">Paid to</th>
                   <th scope="col" className="px-3 py-2.5 text-left">Every month on</th>
                   <th scope="col" className="px-3 py-2.5 text-right">Amount</th>
-                  <th scope="col" className="px-5 py-2.5 text-right">Active</th>
+                  <th scope="col" className="px-3 py-2.5 text-right">Active</th>
+                  <th scope="col" className="px-5 py-2.5"><span className="sr-only">Edit</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -400,7 +403,7 @@ export default function ExpensesPage() {
                       <div className="text-xs text-muted">from {fmtDate(`${r.startsOn}T12:00:00Z`)}{r.endsOn ? ` until ${fmtDate(`${r.endsOn}T12:00:00Z`)}` : ''}</div>
                     </td>
                     <td className="px-3 py-2.5 text-right font-bold tabular-nums">{m(r.amount)}</td>
-                    <td className="px-5 py-2.5 text-right">
+                    <td className="px-3 py-2.5 text-right">
                       <Switch
                         checked={r.active}
                         label={`${r.category} active`}
@@ -411,6 +414,11 @@ export default function ExpensesPage() {
                         }
                       />
                     </td>
+                    <td className="px-5 py-2.5 text-right">
+                      <button type="button" onClick={() => setEditRec(r)} className="rounded-md p-1.5 text-muted hover:bg-sunken hover:text-ink" aria-label={`Edit ${r.category}`}>
+                        <Pencil className="h-4 w-4" />
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -418,6 +426,15 @@ export default function ExpensesPage() {
           </div>
         )}
       </Card>
+
+      <RecurringSheet
+        open={!!editRec}
+        row={editRec}
+        categories={categories}
+        money={m}
+        onClose={() => setEditRec(null)}
+        onSaved={() => { void loadRecurring(); refreshAll(); }}
+      />
 
       <ExpenseSheet
         open={sheet.open}

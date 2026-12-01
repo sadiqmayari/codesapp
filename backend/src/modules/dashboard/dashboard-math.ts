@@ -74,6 +74,8 @@ export interface BriefSignals {
   deliveryRatePrev: number | null;
   /** Currency symbol for money in the brief ("Rs", "$"). */
   money?: string;
+  /** Inventory v3: best-sellers that run out before a new delivery could arrive. */
+  stockRunOut?: Array<{ title: string; stockoutOn: string | null }>;
 }
 
 export interface BriefItem {
@@ -123,6 +125,19 @@ export function buildBrief(s: BriefSignals): BriefItem[] {
       cta: best ? 'Set city courier' : 'Review city',
       href: '/settings/couriers',
       weight: 50 + (s.hotspot.rtoRate - s.storeRtoRate),
+    });
+  }
+
+  if (s.stockRunOut?.length) {
+    const top = s.stockRunOut[0];
+    const n = s.stockRunOut.length;
+    out.push({
+      tone: 'bad',
+      text: n === 1 ? `${top.title} runs out${top.stockoutOn ? ` on ${top.stockoutOn}` : ''}, before a new delivery can arrive.` : `${n} best-sellers run out before a new delivery can arrive (first: ${top.title}).`,
+      why: 'Based on what sells per day and each supplier’s lead time.',
+      cta: 'Open reorder planner',
+      href: '/inventory/reorder',
+      weight: 55 + Math.min(25, n * 5),
     });
   }
 

@@ -6,6 +6,7 @@ import { CacheService } from '../../common/services/cache.service';
 import { FeatureService } from '../../common/services/feature.service';
 import { PlatformSettingService } from '../../common/services/platform-setting.service';
 import { AiMeteringService } from '../ai/ai-metering.service';
+import { InventoryInsightsService } from '../inventory/inventory-insights.service';
 import { AnalyticsService } from '../analytics/analytics.service';
 import { InvoiceGeneratorService } from '../billing/invoice-generator.service';
 import { resolveEffectiveLimits } from '../../common/utils/effective-limits';
@@ -46,6 +47,7 @@ export class DashboardService {
     private readonly platform: PlatformSettingService,
     private readonly aiMetering: AiMeteringService,
     private readonly analytics: AnalyticsService,
+    private readonly stockInsights: InventoryInsightsService,
   ) {}
 
   // ───────────────────────── helpers ─────────────────────────
@@ -89,7 +91,7 @@ export class DashboardService {
       const prevTo = new Date(from.getTime() - 1);
       const prevFrom = new Date(prevTo.getTime() - spanMs);
 
-      const [needs, sparks, ads, quality, flow, heat, target, hotspots, cod, convo, unconfirmedOld] =
+      const [needs, sparks, ads, quality, flow, heat, target, hotspots, cod, convo, unconfirmedOld, stock] =
         await Promise.all([
           this.safe('needs', () => this.needs(companyId, mods.tickets)),
           this.safe('sparks', () => this.sparks(companyId, off)),
@@ -102,6 +104,7 @@ export class DashboardService {
           this.safe('cod', () => this.codReceivable(companyId)),
           this.safe('convo', () => this.conversations(companyId, from, to, prevFrom, prevTo)),
           this.safe('unconfirmed', () => this.unconfirmedOlderThan(companyId, DAY)),
+          mods.inventory ? this.safe('stock', () => this.stockInsights.summary(companyId)) : Promise.resolve(null),
         ]);
       const curRow = await this.safe('cur', () =>
         this.prisma.shopifyOrder.findFirst({
@@ -122,6 +125,7 @@ export class DashboardService {
         deliveryRate: quality?.deliveryRate ?? null,
         deliveryRatePrev: quality?.deliveryRatePrev ?? null,
         money: currencySymbol(curRow?.currency ?? null),
+        stockRunOut: stock?.runOutBeforeDelivery?.map((r) => ({ title: r.title, stockoutOn: r.stockoutOn })) ?? [],
       };
 
       return {
@@ -135,6 +139,7 @@ export class DashboardService {
         hotspots,
         cod,
         conversations: convo,
+        stock,
         brief: buildBrief(signals),
         modules: mods,
       };

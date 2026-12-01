@@ -318,7 +318,7 @@ export function ManagerHome({
       {show('needs') && (
         <section aria-labelledby="dash-needs">
           <SectionTitle id="dash-needs" title="Needs you now" aside={<span className="text-[13px] text-muted">Live · clears as your team works</span>} />
-          <TaskTiles tiles={buildNeedTiles(mgr, lanes, { couriers: has('couriers'), tickets: has('tickets') })} loading={!mgr || !lanes} />
+          <TaskTiles tiles={buildNeedTiles(mgr, lanes, { couriers: has('couriers'), tickets: has('tickets'), inventory: has('inventory') })} loading={!mgr || !lanes} />
         </section>
       )}
 

@@ -54,6 +54,18 @@ export interface ManagerData {
     cities: { city: string; parcels: number; rtoRate: number; bestCourier: { courier: string; deliveryRate: number } | null }[];
   } | null;
   cod: { amount: number; parcels: number; oldestDays: number | null } | null;
+  /** inventory v3 (only when the inventory module is on) */
+  stock?: {
+    counted: number;
+    notCounted: number;
+    oversold: number;
+    out: number;
+    low: number;
+    expiring: number;
+    latePOs: number;
+    staleHolds: number;
+    runOutBeforeDelivery: Array<{ itemId: number; title: string; stockoutOn: string | null }>;
+  } | null;
   conversations: {
     chats: number;
     openChats: number;

@@ -4,10 +4,13 @@ import { GrowthQueryService, RangeQuery } from './growth-query.service';
 import { GrowthMirrorService } from '../store/growth-mirror.service';
 import { AdAccountsService } from './ad-accounts.service';
 import { n } from '../growth.util';
+import { ReorderPlannerService } from '../../inventory/reorder-planner.service';
+import { resolveInventorySettings } from '../../inventory/core/settings';
+import { FeatureService } from '../../../common/services/feature.service';
 
 export interface Opportunity {
   id: string;
-  kind: 'scale' | 'cut' | 'fatigue' | 'geo' | 'capi' | 'data' | 'setup';
+  kind: 'scale' | 'cut' | 'fatigue' | 'geo' | 'capi' | 'data' | 'setup' | 'stock';
   severity: 'good' | 'bad' | 'warn' | 'info';
   title: string;
   detail: string;
@@ -47,6 +50,8 @@ export class GrowthOpportunityService {
     private readonly query: GrowthQueryService,
     private readonly mirror: GrowthMirrorService,
     private readonly accounts: AdAccountsService,
+    private readonly planner: ReorderPlannerService,
+    private readonly features: FeatureService,
   ) {}
 
   async list(companyId: number, q: RangeQuery): Promise<Opportunity[]> {
@@ -163,8 +168,44 @@ export class GrowthOpportunityService {
         impact: null, impactLabel: '+8–15% ROAS typical' });
     }
 
+    out.push(...(await this.stockRules(companyId).catch(() => [])));
+
     const rank = { bad: 0, good: 1, warn: 2, info: 3 } as const;
     return out.sort((a, b) => (b.impact ?? -1) - (a.impact ?? -1) || rank[a.severity] - rank[b.severity]);
+  }
+
+  /**
+   * Ads are sending buyers to products that are out of stock or run out
+   * within a week (inventory v3, counted items only). Wires the
+   * `adsOutOfStockAlert` inventory setting.
+   */
+  private async stockRules(companyId: number): Promise<Opportunity[]> {
+    if (!(await this.features.inventoryEnabled(companyId))) return [];
+    const c = await this.prisma.company.findUnique({ where: { id: companyId }, select: { inventory_settings: true } });
+    if (!resolveInventorySettings(c?.inventory_settings).adsOutOfStockAlert) return [];
+    const adItems = await this.prisma.$queryRaw<Array<{ item_id: number; orders: bigint | number }>>`
+      SELECT v.item_id, COUNT(DISTINCT o.id) AS orders
+      FROM growth_order_facts f
+      JOIN shopify_orders o ON o.company_id = f.company_id AND o.shopify_order_gid = f.order_gid
+      JOIN JSON_TABLE(o.line_items, '$[*]' COLUMNS(variantId VARCHAR(120) PATH '$.variantId')) li
+      JOIN inventory_variants v ON v.company_id = o.company_id AND v.shopify_store_id = o.shopify_store_id
+        AND v.shopify_variant_gid COLLATE utf8mb4_general_ci = li.variantId COLLATE utf8mb4_general_ci
+      WHERE f.company_id = ${companyId} AND f.order_date >= CURDATE() - INTERVAL 7 DAY AND f.lt_campaign_id IS NOT NULL AND v.item_id IS NOT NULL
+      GROUP BY v.item_id`;
+    if (!adItems.length) return [];
+    const ordersBy = new Map(adItems.map((r) => [Number(r.item_id), Number(r.orders)]));
+    const { rows } = await this.planner.plan(companyId, { itemIds: [...ordersBy.keys()] });
+    const short = rows
+      .filter((r) => r.counted && (r.readyToSell <= 0 || (r.daysCover != null && r.daysCover < 7)))
+      .sort((a, b) => (ordersBy.get(b.itemId) ?? 0) - (ordersBy.get(a.itemId) ?? 0))
+      .slice(0, 5);
+    if (!short.length) return [];
+    return [{
+      id: 'stock:ads', kind: 'stock', severity: 'bad',
+      title: `Ads are selling ${short.length === 1 ? 'a product that is' : `${short.length} products that are`} running out`,
+      detail: short.map((r) => `${r.title}: ${r.readyToSell <= 0 ? 'out of stock' : `${r.daysCover} days left`} (${ordersBy.get(r.itemId)} ad orders this week)`).join(' · ') + '. Pause or move budget until stock arrives, or reorder now.',
+      impact: null, impactLabel: 'Stock',
+    }];
   }
 
   /** Cities whose RTO rate on ad-driven orders is far above the store average. */

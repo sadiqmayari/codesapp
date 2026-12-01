@@ -219,7 +219,12 @@ export class ExpensesService {
       catName = c.name;
     }
     if (i.amount !== undefined) data.amount = Math.round(Number(i.amount) * 100) / 100;
-    if (i.incurredOn !== undefined) data.incurred_on = day(i.incurredOn);
+    if (i.incurredOn !== undefined) {
+      if (cur.recurring_id && i.incurredOn.slice(0, 7) !== ymd(cur.incurred_on)!.slice(0, 7)) {
+        throw new BadRequestException('This row belongs to a monthly expense. To change when it started, edit the monthly expense instead.');
+      }
+      data.incurred_on = day(i.incurredOn);
+    }
     if (i.paidOn !== undefined) data.paid_on = i.paidOn ? day(i.paidOn) : null;
     if (i.vendor !== undefined) data.vendor = clean(i.vendor, 120);
     if (i.note !== undefined) data.note = clean(i.note, 500);
@@ -369,6 +374,13 @@ export class ExpensesService {
       data.amount = Math.round(a * 100) / 100;
     }
     if (i.dayOfMonth !== undefined) data.day_of_month = Math.min(31, Math.max(1, Math.round(i.dayOfMonth)));
+    const starts = i.startsOn !== undefined ? i.startsOn : ymd(cur.starts_on)!;
+    if (i.startsOn !== undefined) {
+      if (!DAY_RE.test(i.startsOn)) throw new BadRequestException('Enter the start date');
+      data.starts_on = day(i.startsOn);
+    }
+    const ends = i.endsOn !== undefined ? i.endsOn : ymd(cur.ends_on);
+    if (ends && (!DAY_RE.test(ends) || ends < starts)) throw new BadRequestException('End date must be after the start date');
     if (i.endsOn !== undefined) data.ends_on = i.endsOn ? day(i.endsOn) : null;
     if (i.vendor !== undefined) data.vendor = clean(i.vendor, 120);
     if (i.note !== undefined) data.note = clean(i.note, 500);
@@ -376,7 +388,9 @@ export class ExpensesService {
     if (i.active !== undefined) data.active = !!i.active;
     const row = await this.prisma.recurringExpense.update({ where: { id }, data });
     await this.audit(companyId, userId, 'expense.recurring_updated', id, i as Record<string, unknown>);
-    // Changes apply to months not generated yet; already-created expenses stay as they are.
+    // Amount/vendor changes apply to months not created yet; an earlier start
+    // date fills the months now missing.
+    if (row.active) await this.generateFor(companyId, id);
     return row;
   }
 
@@ -393,8 +407,19 @@ export class ExpensesService {
     });
     let made = 0;
     for (const r of rows) {
-      const months = dueMonths({ startsOn: ymd(r.starts_on)!, endsOn: ymd(r.ends_on), last: r.last_generated_month, upTo });
-      if (!months.length) continue;
+      // Every month from the start date that has no row of this bill yet
+      // (a deleted row counts as handled — the owner removed it on purpose).
+      const all = dueMonths({ startsOn: ymd(r.starts_on)!, endsOn: ymd(r.ends_on), last: null, upTo });
+      if (!all.length) continue;
+      const existing = await this.prisma.expense.findMany({ where: { company_id: companyId, recurring_id: r.id }, select: { incurred_on: true } });
+      const have = new Set(existing.map((e) => ymd(e.incurred_on)!.slice(0, 7)));
+      const months = all.filter((m) => !have.has(m));
+      if (!months.length) {
+        if (r.last_generated_month !== all[all.length - 1]) {
+          await this.prisma.recurringExpense.update({ where: { id: r.id }, data: { last_generated_month: all[all.length - 1] } });
+        }
+        continue;
+      }
       const data = months.map((m) => {
         const d = dayInMonth(m, r.day_of_month);
         return {
@@ -404,7 +429,7 @@ export class ExpensesService {
         };
       });
       const res = await this.prisma.expense.createMany({ data, skipDuplicates: true });
-      await this.prisma.recurringExpense.update({ where: { id: r.id }, data: { last_generated_month: months[months.length - 1] } });
+      await this.prisma.recurringExpense.update({ where: { id: r.id }, data: { last_generated_month: all[all.length - 1] } });
       made += res.count;
     }
     if (made) this.pnl.bump(companyId);

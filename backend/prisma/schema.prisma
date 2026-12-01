@@ -1357,7 +1357,8 @@ model InventoryMovement {
   created_at       DateTime @default(now())
 
   company Company           @relation(fields: [company_id], references: [id])
-  variant InventoryVariant? @relation(fields: [variant_id], references: [id], onDelete: Cascade)
+  // SetNull: deleting a store listing must never erase stock history.
+  variant InventoryVariant? @relation(fields: [variant_id], references: [id], onDelete: SetNull)
   item    InventoryItem?    @relation(fields: [item_id], references: [id], onDelete: Cascade)
 
   @@unique([company_id, idem_key])
@@ -1397,6 +1398,9 @@ model InventoryItem {
   bundle_components Json?
   supplier_id       Int?
   notes             String?   @db.Text
+  // v3: set by the opening count. NULL = "not counted yet": the stock number
+  // is not trusted and bookings don't move it (cost is still recorded).
+  counted_at        DateTime?
   archived_at       DateTime?
   created_at        DateTime  @default(now())
   updated_at        DateTime  @updatedAt
@@ -1520,20 +1524,22 @@ model Supplier {
 
 // draft → sent → partial → received → closed | cancelled
 model PurchaseOrder {
-  id          Int       @id @default(autoincrement())
-  company_id  Int
-  number      String    @db.VarChar(32)
-  supplier_id Int?
-  location_id Int
-  status      String    @default("draft") @db.VarChar(12)
-  expected_at DateTime?
-  sent_at     DateTime?
-  notes       String?   @db.Text
-  freight     Decimal   @default(0) @db.Decimal(12, 2)
-  paid_amount Decimal   @default(0) @db.Decimal(14, 2)
-  created_by  Int?
-  created_at  DateTime  @default(now())
-  updated_at  DateTime  @updatedAt
+  id           Int       @id @default(autoincrement())
+  company_id   Int
+  number       String    @db.VarChar(32)
+  supplier_id  Int?
+  location_id  Int
+  status       String    @default("draft") @db.VarChar(12)
+  expected_at  DateTime?
+  sent_at      DateTime?
+  notes        String?   @db.Text
+  freight      Decimal   @default(0) @db.Decimal(12, 2)
+  paid_amount  Decimal   @default(0) @db.Decimal(14, 2)
+  // v3: drafted by the reorder planner (never sent automatically)
+  auto_drafted Boolean   @default(false)
+  created_by   Int?
+  created_at   DateTime  @default(now())
+  updated_at   DateTime  @updatedAt
 
   supplier Supplier?           @relation(fields: [supplier_id], references: [id], onDelete: SetNull)
   lines    PurchaseOrderLine[]
@@ -1578,13 +1584,15 @@ model GoodsReceipt {
 }
 
 model GoodsReceiptLine {
-  id          Int     @id @default(autoincrement())
+  id          Int       @id @default(autoincrement())
   company_id  Int
   receipt_id  Int
   item_id     Int
   qty         Int
-  unit_cost   Decimal @db.Decimal(12, 2)
-  landed_cost Decimal @db.Decimal(12, 2)
+  unit_cost   Decimal   @db.Decimal(12, 2)
+  landed_cost Decimal   @db.Decimal(12, 2)
+  expiry_on   DateTime? @db.Date
+  lot_code    String?   @db.VarChar(64)
 
   receipt GoodsReceipt @relation(fields: [receipt_id], references: [id], onDelete: Cascade)
 
@@ -1599,6 +1607,8 @@ model StockCount {
   location_id Int
   status      String    @default("draft") @db.VarChar(12)
   blind       Boolean   @default(true)
+  // normal | opening (opening = first count: opens batches at a cost)
+  mode        String    @default("normal") @db.VarChar(12)
   scope       String?   @db.VarChar(160)
   started_by  Int?
   applied_by  Int?
@@ -1614,15 +1624,20 @@ model StockCount {
 }
 
 model StockCountLine {
-  id         Int      @id @default(autoincrement())
-  company_id Int
-  count_id   Int
-  item_id    Int
+  id          Int       @id @default(autoincrement())
+  company_id  Int
+  count_id    Int
+  item_id     Int
   // on_hand snapshot when the line was first counted
-  expected   Int
-  counted    Int?
-  reason     String?  @db.VarChar(24)
-  updated_at DateTime @updatedAt
+  expected    Int
+  counted     Int?
+  reason      String?   @db.VarChar(24)
+  // v3: opening counts carry the cost + expiry of what was counted
+  unit_cost   Decimal?  @db.Decimal(14, 4)
+  expiry_on   DateTime? @db.Date
+  // expected is snapshotted at the FIRST scan, not at creation
+  snapshot_at DateTime?
+  updated_at  DateTime  @updatedAt
 
   count StockCount @relation(fields: [count_id], references: [id], onDelete: Cascade)
 
@@ -1673,9 +1688,12 @@ model InventoryCostHistory {
   source        String   @db.VarChar(16)
   ref           String?  @db.VarChar(120)
   actor_user_id Int?
+  // v3: the cost applies from this moment (dated costs, costAt()).
+  effective_at  DateTime @default(now())
   created_at    DateTime @default(now())
 
   @@index([company_id, item_id])
+  @@index([company_id, item_id, effective_at])
   @@map("inventory_cost_history")
 }
 
@@ -1692,6 +1710,165 @@ model StockWaitlist {
   @@unique([company_id, item_id, contact_id])
   @@index([company_id, item_id, notified_at])
   @@map("stock_waitlist")
+}
+
+// ── Inventory v3: FIFO batches, holds, frozen order costs ──────────────────
+// One delivery / opening count of an item at a location, at one unit cost.
+// Units leave the OLDEST batch first (FIFO). Written ONLY by
+// InventoryBatchService inside the ledger transaction.
+model InventoryBatch {
+  id          Int       @id @default(autoincrement())
+  company_id  Int
+  item_id     Int
+  location_id Int
+  // count | po | import | opening | adjust | transfer | return
+  source      String    @db.VarChar(16)
+  source_id   Int?
+  received_at DateTime
+  unit_cost   Decimal   @db.Decimal(14, 4)
+  qty_in      Int
+  qty_left    Int
+  expiry_on   DateTime? @db.Date
+  lot_code    String?   @db.VarChar(64)
+  created_at  DateTime  @default(now())
+
+  @@index([company_id, item_id, location_id, received_at, id])
+  @@index([company_id, expiry_on])
+  @@map("inventory_batches")
+}
+
+// Every unit that entered or left a batch. kind = ship | unship | return |
+// adjust_out | adjust_in | transfer_out | transfer_in. Exactly-once per
+// (kind, ref, line_key, batch).
+model InventoryBatchMove {
+  id          Int      @id @default(autoincrement())
+  company_id  Int
+  batch_id    Int
+  item_id     Int
+  kind        String   @db.VarChar(16)
+  // ship:{shipmentId}:{leg} | count:{id} | transfer:{id} | adjust:{key}
+  ref         String   @db.VarChar(80)
+  line_key    String   @db.VarChar(160)
+  shipment_id Int?
+  // signed: negative = left the batch
+  qty         Int
+  unit_cost   Decimal  @db.Decimal(14, 4)
+  at          DateTime @default(now())
+
+  @@unique([company_id, kind, ref, line_key, batch_id])
+  @@index([company_id, shipment_id])
+  @@index([company_id, item_id, at])
+  @@map("inventory_batch_moves")
+}
+
+// Product cost frozen on each parcel line when it is booked with a courier.
+// The ONE source of COGS for the P&L, Growth and analytics.
+model OrderLineCost {
+  id            Int       @id @default(autoincrement())
+  company_id    Int
+  shipment_id   Int
+  // booking leg: a re-booked shipment row gets the next leg
+  leg           Int       @default(1)
+  order_gid     String    @db.VarChar(120)
+  // the ordered line's variant gid (a bundle rolls its parts' cost up here)
+  variant_gid   String    @db.VarChar(120)
+  item_id       Int?
+  qty           Int
+  cost_total    Decimal   @db.Decimal(14, 2)
+  // fifo = costed from batches; dated = costAt(ship time); none = no cost known
+  method        String    @db.VarChar(8)
+  no_stock_qty  Int       @default(0)
+  // replacement / resend parcel (not part of the order's sales)
+  replacement   Boolean   @default(false)
+  shipped_at    DateTime
+  returned_qty  Int       @default(0)
+  returned_cost Decimal   @default(0) @db.Decimal(14, 2)
+  returned_at   DateTime?
+  cancelled_at  DateTime?
+  created_at    DateTime  @default(now())
+
+  @@unique([company_id, shipment_id, leg, variant_gid])
+  @@index([company_id, shipped_at])
+  @@index([company_id, order_gid])
+  @@index([company_id, returned_at])
+  @@map("order_line_costs")
+}
+
+// Units reserved by an order that is not booked yet. Ready to sell =
+// available − held. Released on cancel/archive, ended at booking.
+model InventoryHold {
+  id          Int       @id @default(autoincrement())
+  company_id  Int
+  item_id     Int
+  location_id Int
+  order_gid   String    @db.VarChar(120)
+  qty         Int
+  created_at  DateTime  @default(now())
+  updated_at  DateTime  @updatedAt
+  released_at DateTime?
+  // booked | cancelled | archived | fulfilled | removed | sweep
+  reason      String?   @db.VarChar(20)
+
+  @@unique([company_id, order_gid, item_id])
+  @@index([company_id, item_id, released_at])
+  @@index([company_id, released_at, created_at])
+  @@map("inventory_holds")
+}
+
+// Item ↔ supplier terms for the reorder planner.
+model InventoryItemSupplier {
+  id          Int      @id @default(autoincrement())
+  company_id  Int
+  item_id     Int
+  supplier_id Int
+  price       Decimal? @db.Decimal(14, 4)
+  moq         Int?
+  pack_size   Int?
+  lead_days   Int?
+  is_default  Boolean  @default(false)
+  created_at  DateTime @default(now())
+  updated_at  DateTime @updatedAt
+
+  @@unique([company_id, item_id, supplier_id])
+  @@index([company_id, supplier_id])
+  @@map("inventory_item_suppliers")
+}
+
+// One row per (item, location, kind): cooldown, snooze and history.
+model InventoryAlert {
+  id            Int       @id @default(autoincrement())
+  company_id    Int
+  item_id       Int
+  location_id   Int       @default(0)
+  // low | out | back | expiring | oversold
+  kind          String    @db.VarChar(12)
+  // open | snoozed | done
+  state         String    @default("open") @db.VarChar(10)
+  detail        Json?
+  snooze_until  DateTime?
+  first_at      DateTime  @default(now())
+  last_fired_at DateTime  @default(now())
+  resolved_at   DateTime?
+
+  @@unique([company_id, item_id, location_id, kind])
+  @@index([company_id, state])
+  @@map("inventory_alerts")
+}
+
+// Nightly stock picture (worker): stock history, aging, stockout days.
+model InventoryDailySnapshot {
+  id          Int      @id @default(autoincrement())
+  company_id  Int
+  day         DateTime @db.Date
+  item_id     Int
+  location_id Int
+  qty         Int
+  held        Int      @default(0)
+  value       Decimal  @db.Decimal(14, 2)
+
+  @@unique([company_id, day, item_id, location_id])
+  @@index([company_id, item_id, day])
+  @@map("inventory_daily_snapshots")
 }
 
 // One row per (create/edit product, store) write — status chips + retry.
@@ -2344,6 +2521,10 @@ model ShopifyStore {
   wc_consumer_secret_encrypted String?       @db.Text
   webhook_key                  String        @unique @db.VarChar(160)
   webhook_secret_encrypted     String?       @db.Text
+  // Optional custom-app API secret key: app-created webhook subscriptions
+  // (inventory/products) are signed with it, which can differ from the
+  // admin-notifications secret above. Both are tried.
+  app_secret_encrypted         String?       @db.Text
   active_events                Json          @default("[]")
   status                       ShopifyStatus @default(active)
   is_primary                   Boolean       @default(false)

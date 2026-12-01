@@ -1,9 +1,11 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { clampQuery, likeContains } from '../../common/utils/search';
 import { JobQueueService } from '../../common/services/job-queue.service';
 import { InventoryLedgerService, INVENTORY_QUEUE } from './core/inventory-ledger.service';
+import { InventoryBatchService } from './core/inventory-batch.service';
+import { InventoryHoldsService } from './core/inventory-holds.service';
 import { ADJUST_REASONS, buildable, daysCover, isMovementReason, limitingComponents, MovementReason, statusOf, StockStatus } from './core/stock-math';
 import { unitCostOf } from './core/cost-math';
 import { resolveInventorySettings } from './core/settings';
@@ -35,6 +37,7 @@ interface ItemRow {
   reorder_level: number;
   avg_cost: string | number | null;
   track: number | boolean;
+  counted_at?: Date | null;
   allow_backorder: number | boolean;
   is_bundle: number | boolean;
   bundle_components: unknown;
@@ -57,6 +60,8 @@ export class InventoryService {
     private readonly prisma: PrismaService,
     private readonly ledger: InventoryLedgerService,
     private readonly jobQueue: JobQueueService,
+    private readonly batches: InventoryBatchService,
+    private readonly holds: InventoryHoldsService,
   ) {}
 
   // ── Board ────────────────────────────────────────────────────────────────
@@ -80,8 +85,14 @@ export class InventoryService {
     } else if (f.status === 'attention') {
       parts.push(Prisma.sql`EXISTS (SELECT 1 FROM inventory_variants av WHERE av.item_id = i.id AND
         (av.qty_push_status = 'error' OR av.price_push_status = 'error' OR av.cost_push_status = 'error'))`);
-    } else if (f.status === 'untracked') {
-      parts.push(Prisma.sql`i.track = 0`);
+    } else if (f.status === 'untracked' || f.status === 'not_counted') {
+      // v3: an item nobody counted yet — its number isn't trusted
+      parts.push(Prisma.sql`i.counted_at IS NULL AND i.is_bundle = 0`);
+    } else if (f.status === 'oversold') {
+      parts.push(Prisma.sql`i.counted_at IS NOT NULL`);
+    } else if (f.status === 'out' || f.status === 'low' || f.status === 'in') {
+      // stock status only means something for counted items (bundles pass, filtered after)
+      parts.push(Prisma.sql`(i.counted_at IS NOT NULL OR i.is_bundle = 1)`);
     } else if (f.status === 'bundle') {
       parts.push(Prisma.sql`i.is_bundle = 1`);
     }
@@ -91,7 +102,9 @@ export class InventoryService {
   private havingSql(f: ItemFilters): Prisma.Sql {
     // bundles have no own stock: they pass the stock filters here and are
     // filtered after their buildable count is computed
-    const avail = Prisma.sql`COALESCE(SUM(l.available), 0)`;
+    // v3: ready to sell = on the shelf − held by unbooked orders
+    const avail = Prisma.sql`COALESCE(SUM(l.available), 0) - COALESCE(SUM(l.committed), 0)`;
+    if (f.status === 'oversold') return Prisma.sql`HAVING COALESCE(SUM(l.available), 0) < 0`;
     if (f.status === 'out') return Prisma.sql`HAVING (MAX(i.is_bundle) = 1 OR ${avail} <= 0)`;
     if (f.status === 'low')
       return Prisma.sql`HAVING (MAX(i.is_bundle) = 1 OR (${avail} > 0 AND ${avail} <= MAX(i.reorder_level)))`;
@@ -127,11 +140,11 @@ export class InventoryService {
     const locJoin = f.locationId ? Prisma.sql`AND l.location_id = ${f.locationId}` : Prisma.empty;
     const rows = await this.prisma.$queryRaw<ItemRow[]>`
       SELECT i.id, i.title, i.variant_title, i.sku, i.barcode, i.image_url, i.item_code, i.alias, i.category,
-             i.shelf_location, i.reorder_level, i.avg_cost, i.track, i.allow_backorder, i.is_bundle, i.bundle_components,
+             i.shelf_location, i.reorder_level, i.avg_cost, i.track, i.allow_backorder, i.is_bundle, i.bundle_components, i.counted_at,
              COALESCE(SUM(l.available), 0) AS available, COALESCE(SUM(l.committed), 0) AS committed,
              COALESCE(SUM(l.incoming), 0) AS incoming
       FROM inventory_items i
-      LEFT JOIN inventory_levels l ON l.item_id = i.id ${locJoin}
+      LEFT JOIN inventory_levels l ON l.item_id = i.id AND l.company_id = i.company_id ${locJoin}
       WHERE ${where}
       GROUP BY i.id
       ${having}
@@ -140,7 +153,7 @@ export class InventoryService {
     const cnt = await this.prisma.$queryRaw<{ c: bigint }[]>`
       SELECT COUNT(*) AS c FROM (
         SELECT i.id FROM inventory_items i
-        LEFT JOIN inventory_levels l ON l.item_id = i.id ${locJoin}
+        LEFT JOIN inventory_levels l ON l.item_id = i.id AND l.company_id = i.company_id ${locJoin}
         WHERE ${where} GROUP BY i.id ${having}
       ) x`;
     const data = await this.hydrate(companyId, rows, f.locationId);
@@ -227,9 +240,12 @@ export class InventoryService {
           ),
         );
       const sold30 = soldBy.get(Number(r.id)) ?? 0;
+      const counted = !!r.counted_at || b(r.is_bundle);
+      const held = n(r.committed);
+      const ready = available - (b(r.is_bundle) ? 0 : held);
       const firstCost = ls.map((l) => unitCostOf({ costPrice: l.cost_price, shopifyUnitCost: l.shopify_unit_cost })).find((c) => c != null) ?? null;
       const prices = ls.map((l) => (l.price == null ? null : Number(l.price))).filter((p): p is number => p != null);
-      const status: StockStatus = statusOf(available, Number(r.reorder_level));
+      const status: StockStatus = statusOf(ready, Number(r.reorder_level));
       return {
         id: Number(r.id),
         title: r.title,
@@ -246,15 +262,21 @@ export class InventoryService {
         track: b(r.track),
         allowBackorder: b(r.allow_backorder),
         isBundle: b(r.is_bundle),
+        // v3: on the shelf / held by unbooked orders / ready to sell
+        counted,
+        countedAt: r.counted_at ?? null,
         available,
-        committed: n(r.committed),
+        held,
+        readyToSell: ready,
+        oversold: counted && available < 0 ? -available : 0,
+        committed: held,
         incoming: n(r.incoming),
-        onHand: available + n(r.committed),
+        onHand: available,
         status,
         components,
-        conflict,
+        conflict: counted && conflict,
         sold30,
-        daysCover: daysCover(available, sold30 / 30),
+        daysCover: counted ? daysCover(ready, sold30 / 30) : null,
         priceMin: prices.length ? Math.min(...prices) : null,
         priceMax: prices.length ? Math.max(...prices) : null,
         listings: ls.map((l) => {
@@ -297,30 +319,38 @@ export class InventoryService {
       ? Prisma.sql`AND EXISTS (SELECT 1 FROM inventory_variants sv WHERE sv.item_id = i.id AND sv.shopify_store_id = ${storeId})`
       : Prisma.empty;
     const locSql = locationId ? Prisma.sql`AND l.location_id = ${locationId}` : Prisma.empty;
+    // v3: counted items only (an uncounted number isn't trusted); ready = shelf − held
     const [agg] = await this.prisma.$queryRaw<
-      Array<{ skus: bigint; units: string | number; value: string | number; low: string | number; out_c: string | number; incoming: string | number; no_cost: string | number }>
+      Array<{ skus: bigint; units: string | number; value: string | number; low: string | number; out_c: string | number; incoming: string | number; no_cost: string | number; oversold: string | number; not_counted: string | number; held: string | number }>
     >`
       SELECT COUNT(*) AS skus,
-             COALESCE(SUM(GREATEST(x.avail, 0)), 0) AS units,
-             COALESCE(SUM(GREATEST(x.avail + x.comm, 0) * COALESCE(x.cost, 0)), 0) AS value,
-             COALESCE(SUM(CASE WHEN x.avail > 0 AND x.avail <= x.reorder THEN 1 ELSE 0 END), 0) AS low,
-             COALESCE(SUM(CASE WHEN x.avail <= 0 THEN 1 ELSE 0 END), 0) AS out_c,
+             COALESCE(SUM(CASE WHEN x.counted THEN GREATEST(x.avail, 0) ELSE 0 END), 0) AS units,
+             COALESCE(SUM(CASE WHEN x.counted THEN COALESCE(x.bval, GREATEST(x.avail, 0) * COALESCE(x.cost, 0)) ELSE 0 END), 0) AS value,
+             COALESCE(SUM(CASE WHEN x.counted AND x.avail - x.comm > 0 AND x.avail - x.comm <= x.reorder THEN 1 ELSE 0 END), 0) AS low,
+             COALESCE(SUM(CASE WHEN x.counted AND x.avail - x.comm <= 0 THEN 1 ELSE 0 END), 0) AS out_c,
+             COALESCE(SUM(CASE WHEN x.counted AND x.avail < 0 THEN 1 ELSE 0 END), 0) AS oversold,
+             COALESCE(SUM(CASE WHEN x.counted THEN 0 ELSE 1 END), 0) AS not_counted,
+             COALESCE(SUM(CASE WHEN x.counted THEN x.comm ELSE 0 END), 0) AS held,
              COALESCE(SUM(x.inc), 0) AS incoming,
              COALESCE(SUM(CASE WHEN x.cost IS NULL THEN 1 ELSE 0 END), 0) AS no_cost
       FROM (
-        SELECT i.id, i.reorder_level AS reorder,
+        SELECT i.id, i.reorder_level AS reorder, (i.counted_at IS NOT NULL) AS counted,
                COALESCE(i.avg_cost, (SELECT COALESCE(cv.cost_price, cv.shopify_unit_cost) FROM inventory_variants cv
-                                     WHERE cv.item_id = i.id AND COALESCE(cv.cost_price, cv.shopify_unit_cost) IS NOT NULL LIMIT 1)) AS cost,
+                                     WHERE cv.item_id = i.id AND COALESCE(cv.cost_price, cv.shopify_unit_cost) IS NOT NULL
+                                     ORDER BY cv.id LIMIT 1)) AS cost,
+               (SELECT SUM(b.qty_left * b.unit_cost) FROM inventory_batches b WHERE b.company_id = i.company_id AND b.item_id = i.id AND b.qty_left > 0
+                  ${locationId ? Prisma.sql`AND b.location_id = ${locationId}` : Prisma.empty}) AS bval,
                COALESCE(SUM(l.available), 0) AS avail, COALESCE(SUM(l.committed), 0) AS comm, COALESCE(SUM(l.incoming), 0) AS inc
         FROM inventory_items i
-        LEFT JOIN inventory_levels l ON l.item_id = i.id ${locSql}
-        WHERE i.company_id = ${companyId} AND i.archived_at IS NULL AND i.is_bundle = 0 AND i.track = 1 ${storeSql}
+        LEFT JOIN inventory_levels l ON l.item_id = i.id AND l.company_id = i.company_id ${locSql}
+        WHERE i.company_id = ${companyId} AND i.archived_at IS NULL AND i.is_bundle = 0 ${storeSql}
         GROUP BY i.id
       ) x`;
     const [attn] = await this.prisma.$queryRaw<Array<{ c: bigint }>>`
       SELECT COUNT(DISTINCT v.item_id) AS c FROM inventory_variants v
       WHERE v.company_id = ${companyId} AND v.item_id IS NOT NULL
-        AND (v.qty_push_status = 'error' OR v.price_push_status = 'error' OR v.cost_push_status = 'error')`;
+        AND (v.qty_push_status = 'error' OR v.price_push_status = 'error' OR v.cost_push_status = 'error')
+        ${storeId ? Prisma.sql`AND v.shopify_store_id = ${storeId}` : Prisma.empty}`;
     const conflicts = await this.conflicts(companyId);
     const company = await this.prisma.company.findUnique({ where: { id: companyId }, select: { inventory_v2_at: true } });
     const unlinked = await this.prisma.inventoryVariant.count({ where: { company_id: companyId, item_id: null } });
@@ -335,6 +365,9 @@ export class InventoryService {
       stockValue: n(agg?.value),
       lowCount: n(agg?.low),
       outCount: n(agg?.out_c),
+      oversoldCount: n(agg?.oversold),
+      notCountedCount: n(agg?.not_counted),
+      heldUnits: n(agg?.held),
       incomingUnits: n(agg?.incoming),
       itemsWithoutCost: n(agg?.no_cost),
       pushFailed: Number(attn?.c ?? 0),
@@ -364,7 +397,7 @@ export class InventoryService {
     if (!item) throw new NotFoundException('Item not found');
     const [row] = await this.prisma.$queryRaw<ItemRow[]>`
       SELECT i.id, i.title, i.variant_title, i.sku, i.barcode, i.image_url, i.item_code, i.alias, i.category,
-             i.shelf_location, i.reorder_level, i.avg_cost, i.track, i.allow_backorder, i.is_bundle, i.bundle_components,
+             i.shelf_location, i.reorder_level, i.avg_cost, i.track, i.allow_backorder, i.is_bundle, i.bundle_components, i.counted_at,
              COALESCE(SUM(l.available), 0) AS available, COALESCE(SUM(l.committed), 0) AS committed, COALESCE(SUM(l.incoming), 0) AS incoming
       FROM inventory_items i LEFT JOIN inventory_levels l ON l.item_id = i.id
       WHERE i.id = ${id} AND i.company_id = ${companyId} GROUP BY i.id`;
@@ -429,6 +462,8 @@ export class InventoryService {
       item_code?: string | null; alias?: string | null; category?: string | null; shelf_location?: string | null;
       reorder_level?: number; reorder_qty?: number | null; lead_time_days?: number | null; avg_cost?: number | null;
       track?: boolean; allow_backorder?: boolean; notes?: string | null; supplier_id?: number | null; title?: string;
+      /** v3: the new cost applies from this day (YYYY-MM-DD, default today) */
+      cost_effective_from?: string | null;
     },
     actorUserId?: number,
   ) {
@@ -475,12 +510,20 @@ export class InventoryService {
     }
     await this.prisma.inventoryItem.update({ where: { id }, data });
     if (costChanged) {
+      const eff = this.effectiveFrom(dto.cost_effective_from);
       await this.prisma.inventoryCostHistory.create({
         data: {
           company_id: companyId, item_id: id,
           old_cost: item.avg_cost, new_cost: dto.avg_cost ?? null, source: 'manual', actor_user_id: actorUserId ?? null,
+          effective_at: eff,
         },
       });
+      // a cleared cost must not fall back to a stale listing copy
+      if (dto.avg_cost == null) {
+        await this.prisma.inventoryVariant.updateMany({ where: { company_id: companyId, item_id: id }, data: { cost_price: null } });
+      }
+      // parcels costed by date (not from a batch) since that day take the new cost
+      if (dto.avg_cost != null) await this.recostDated(companyId, id, eff, Number(dto.avg_cost));
       if (dto.avg_cost != null) {
         await this.prisma.inventoryVariant.updateMany({
           where: { company_id: companyId, item_id: id, provider: 'shopify' },
@@ -494,22 +537,60 @@ export class InventoryService {
     return this.getItem(companyId, id);
   }
 
+  /** A cost-change day (YYYY-MM-DD) → the instant it applies from; default now. */
+  private effectiveFrom(day?: string | null): Date {
+    if (day && /^\d{4}-\d{2}-\d{2}$/.test(day)) {
+      const d = new Date(`${day}T00:00:00Z`);
+      if (d.getTime() <= Date.now()) return d;
+    }
+    return new Date();
+  }
+
+  /** Parcels costed by DATE (item not counted / no batch) since `from` take the new cost. */
+  private async recostDated(companyId: number, itemId: number, from: Date, cost: number): Promise<number> {
+    const n = await this.prisma.$executeRaw`
+      UPDATE order_line_costs SET cost_total = ROUND(qty * ${cost}, 2), method = 'dated',
+             returned_cost = CASE WHEN returned_at IS NULL THEN returned_cost ELSE ROUND(qty * ${cost}, 2) END
+      WHERE company_id = ${companyId} AND item_id = ${itemId} AND method IN ('dated', 'none')
+        AND cancelled_at IS NULL AND shipped_at >= ${from}`;
+    return Number(n);
+  }
+
+  /** How many parcels a back-dated cost change would re-cost (shown before saving). */
+  async recostPreview(companyId: number, itemId: number, day: string) {
+    await this.assertItem(companyId, itemId);
+    const from = this.effectiveFrom(day);
+    const rows = await this.prisma.$queryRaw<Array<{ k: bigint | number; u: unknown; fifo: bigint | number }>>`
+      SELECT SUM(method IN ('dated','none')) AS k, SUM(CASE WHEN method IN ('dated','none') THEN qty ELSE 0 END) AS u,
+             SUM(method = 'fifo') AS fifo
+      FROM order_line_costs
+      WHERE company_id = ${companyId} AND item_id = ${itemId} AND cancelled_at IS NULL AND shipped_at >= ${from}`;
+    return { from: from.toISOString().slice(0, 10), parcels: Number(rows[0]?.k ?? 0), units: Number(rows[0]?.u ?? 0), fromBatches: Number(rows[0]?.fifo ?? 0) };
+  }
+
   async adjust(
     companyId: number,
     id: number,
-    dto: { locationId: number; delta: number; reason: string; note?: string | null },
+    dto: { locationId: number; delta: number; reason: string; note?: string | null; unitCost?: number | null; expiryOn?: string | null },
     actorUserId?: number,
   ) {
-    await this.assertItem(companyId, id);
+    const item = await this.assertItem(companyId, id);
     await this.assertLocation(companyId, dto.locationId);
     if (!ADJUST_REASONS.includes(dto.reason as MovementReason)) throw new BadRequestException('Pick a reason for the adjustment');
     const delta = Math.trunc(dto.delta);
     if (!delta) throw new BadRequestException('Change must not be 0');
-    await this.ledger.apply(
-      companyId,
-      [{ itemId: id, locationId: dto.locationId, delta }],
-      { reason: dto.reason as MovementReason, note: dto.note ?? null, refType: 'manual', actorUserId: actorUserId ?? null },
-    );
+    const meta = { reason: dto.reason as MovementReason, note: dto.note ?? null, refType: 'manual', actorUserId: actorUserId ?? null };
+    if (item.counted_at) {
+      // counted stock keeps its batches: found units open a batch, losses leave the oldest
+      await this.batches.applyWithBatches(
+        companyId,
+        [{ itemId: id, locationId: dto.locationId, delta, unitCost: dto.unitCost ?? null, expiryOn: dto.expiryOn ? new Date(`${dto.expiryOn}T00:00:00Z`) : null }],
+        { ...meta, idemKey: `adjust:${id}:${Date.now()}:${Math.random().toString(36).slice(2, 8)}` },
+        { source: 'adjust' },
+      );
+    } else {
+      await this.ledger.apply(companyId, [{ itemId: id, locationId: dto.locationId, delta }], meta);
+    }
     return this.getItem(companyId, id);
   }
 
@@ -519,10 +600,28 @@ export class InventoryService {
     dto: { locationId?: number; available: number; seen?: number | null },
     actorUserId?: number,
   ) {
-    await this.assertItem(companyId, id);
+    const item = await this.assertItem(companyId, id);
     const locationId = dto.locationId ?? (await this.defaultLocation(companyId));
     if (!locationId) throw new BadRequestException('Add a location first (Settings → Inventory).');
     await this.assertLocation(companyId, locationId);
+    if (item.counted_at) {
+      // counted stock: the change opens a batch (more) or leaves the oldest (less)
+      const lvl = await this.prisma.inventoryLevel.findFirst({ where: { company_id: companyId, item_id: id, location_id: locationId }, select: { available: true } });
+      const current = lvl?.available ?? 0;
+      if (dto.seen != null && dto.seen !== current) {
+        throw new ConflictException({ message: `Stock changed to ${current} since you opened it — check and try again.`, current });
+      }
+      const delta = Math.max(0, Math.trunc(dto.available)) - current;
+      if (delta) {
+        await this.batches.applyWithBatches(
+          companyId,
+          [{ itemId: id, locationId, delta }],
+          { reason: 'set', refType: 'manual', actorUserId: actorUserId ?? null, idemKey: `set:${id}:${Date.now()}` },
+          { source: 'adjust' },
+        );
+      }
+      return this.getItem(companyId, id);
+    }
     await this.ledger.setAvailable(companyId, id, locationId, dto.available, dto.seen, {
       reason: 'set', refType: 'manual', actorUserId: actorUserId ?? null,
     });
@@ -679,6 +778,7 @@ export class InventoryService {
   /** Resolve: set the pool to the chosen number and push it to every linked store. */
   async resolveConflict(companyId: number, dto: { itemId: number; locationId: number; available: number }, actorUserId?: number) {
     await this.assertItem(companyId, dto.itemId);
+    await this.assertLocation(companyId, dto.locationId);
     await this.ledger.setAvailable(companyId, dto.itemId, dto.locationId, dto.available, undefined, {
       reason: 'adjust_recount', note: 'Conflict resolved', refType: 'manual', actorUserId: actorUserId ?? null,
     });
@@ -704,11 +804,21 @@ export class InventoryService {
         if (!ADJUST_REASONS.includes(dto.reason as MovementReason)) throw new BadRequestException('Pick a reason');
         const delta = Math.trunc(dto.delta ?? 0);
         if (!delta) throw new BadRequestException('Change must not be 0');
-        await this.ledger.apply(
-          companyId,
-          ok.map((itemId) => ({ itemId, locationId: dto.locationId!, delta })),
-          { reason: dto.reason as MovementReason, note: dto.note ?? null, refType: 'manual', actorUserId: actorUserId ?? null },
+        const meta = { reason: dto.reason as MovementReason, note: dto.note ?? null, refType: 'manual', actorUserId: actorUserId ?? null };
+        const counted = new Set(
+          (await this.prisma.inventoryItem.findMany({ where: { company_id: companyId, id: { in: ok }, counted_at: { not: null } }, select: { id: true } })).map((x) => x.id),
         );
+        const withBatches = ok.filter((i) => counted.has(i));
+        const plain = ok.filter((i) => !counted.has(i));
+        if (withBatches.length) {
+          await this.batches.applyWithBatches(
+            companyId,
+            withBatches.map((itemId) => ({ itemId, locationId: dto.locationId!, delta })),
+            { ...meta, idemKey: `bulk-adjust:${Date.now()}:${Math.random().toString(36).slice(2, 8)}` },
+            { source: 'adjust' },
+          );
+        }
+        if (plain.length) await this.ledger.apply(companyId, plain.map((itemId) => ({ itemId, locationId: dto.locationId!, delta })), meta);
         break;
       }
       case 'category':
@@ -971,7 +1081,7 @@ export class InventoryService {
       take: 50,
       include: {
         product: { select: { title: true, image_url: true, status: true } },
-        item: { select: { id: true, item_code: true, alias: true, shelf_location: true, track: true, allow_backorder: true, is_bundle: true, bundle_components: true } },
+        item: { select: { id: true, item_code: true, alias: true, shelf_location: true, track: true, counted_at: true, allow_backorder: true, is_bundle: true, bundle_components: true } },
       },
     });
     const itemIds = [...new Set(rows.map((r) => r.item_id!))];
@@ -979,11 +1089,13 @@ export class InventoryService {
     rows.forEach((r) => r.item?.is_bundle && this.components(r.item.bundle_components).forEach((c) => bundleComp.add(c.itemId)));
     const allIds = [...new Set([...itemIds, ...bundleComp])];
     const lv = allIds.length
-      ? await this.prisma.inventoryLevel.groupBy({ by: ['item_id'], where: { item_id: { in: allIds } }, _sum: { available: true } })
+      ? await this.prisma.inventoryLevel.groupBy({ by: ['item_id'], where: { company_id: companyId, item_id: { in: allIds } }, _sum: { available: true, committed: true } })
       : [];
-    const avBy = new Map(lv.map((l) => [l.item_id, l._sum.available ?? 0]));
+    // v3: ready to sell = shelf − held by unbooked orders
+    const avBy = new Map(lv.map((l) => [l.item_id, (l._sum.available ?? 0) - Math.max(0, l._sum.committed ?? 0)]));
     return {
       allowBackorder: settings.allowBackorder,
+      warnOverAvailable: settings.warnOverAvailable,
       items: rows.map((r) => {
         const it = r.item!;
         const available = it.is_bundle
@@ -1001,9 +1113,9 @@ export class InventoryService {
           shelf: it.shelf_location,
           image: r.product.image_url,
           price: r.price != null ? String(r.price) : null,
-          tracked: it.track,
+          tracked: it.track && (!!it.counted_at || it.is_bundle),
           available,
-          sellable: !it.track || available > 0 || it.allow_backorder || settings.allowBackorder,
+          sellable: !(it.track && (!!it.counted_at || it.is_bundle)) || available > 0 || it.allow_backorder || settings.allowBackorder,
           productStatus: r.product.status,
         };
       }),
@@ -1015,6 +1127,7 @@ export class InventoryService {
   /** A customer asked for an out-of-stock item (from a chat). Idempotent. */
   async addToWaitlist(companyId: number, dto: { variantGid?: string; itemId?: number; conversationId?: number; contactId?: number }, userId: number) {
     let itemId = dto.itemId ?? null;
+    if (itemId) await this.assertItem(companyId, itemId);
     if (!itemId && dto.variantGid) {
       const v = await this.prisma.inventoryVariant.findFirst({
         where: { company_id: companyId, shopify_variant_gid: dto.variantGid, item_id: { not: null } },
@@ -1024,6 +1137,10 @@ export class InventoryService {
     }
     if (!itemId) throw new BadRequestException('This product is not in inventory yet');
     let contactId = dto.contactId ?? null;
+    if (contactId) {
+      const ct = await this.prisma.contact.findFirst({ where: { id: contactId, company_id: companyId }, select: { id: true } });
+      if (!ct) throw new BadRequestException('Customer not found');
+    }
     if (!contactId && dto.conversationId) {
       const c = await this.prisma.conversation.findFirst({ where: { id: dto.conversationId, company_id: companyId }, select: { contact_id: true } });
       contactId = c?.contact_id ?? null;
@@ -1059,8 +1176,9 @@ export class InventoryService {
   // ── helpers ──────────────────────────────────────────────────────────────
 
   private async assertItem(companyId: number, id: number) {
-    const it = await this.prisma.inventoryItem.findFirst({ where: { id, company_id: companyId }, select: { id: true } });
+    const it = await this.prisma.inventoryItem.findFirst({ where: { id, company_id: companyId }, select: { id: true, counted_at: true } });
     if (!it) throw new NotFoundException('Item not found');
+    return it;
   }
 
   private async assertLocation(companyId: number, id: number) {

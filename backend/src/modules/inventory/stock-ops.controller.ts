@@ -2,7 +2,7 @@ import { Body, Controller, Get, Param, ParseIntPipe, Patch, Post, Query, Uploade
 import { AuthGuard } from '@nestjs/passport';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsInt, IsNumber, IsOptional, IsString, Max, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, Max, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { TenantGuard } from '../../common/guards/tenant.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { ModuleGuard } from '../../common/guards/module.guard';
@@ -21,13 +21,18 @@ class QtyLine {
   @IsInt() itemId!: number;
   @IsInt() @Min(0) @Max(1e7) qty!: number;
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(99_999_999) unitCost?: number | null;
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(10) expiryOn?: string | null;
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(64) lotCode?: string | null;
 }
 
 class CreateCountDto {
   @IsInt() locationId!: number;
   @IsOptional() @IsBoolean() blind?: boolean;
   @IsOptional() @IsString() @MaxLength(160) scope?: string;
-  @IsOptional() @IsArray() @ArrayMaxSize(2000) @IsInt({ each: true }) itemIds?: number[];
+  @IsOptional() @IsArray() @ArrayMaxSize(3000) @IsInt({ each: true }) itemIds?: number[];
+  @IsOptional() @IsIn(['normal', 'opening']) mode?: 'normal' | 'opening';
+  /** opening count: pre-fill every item not counted yet */
+  @IsOptional() @IsBoolean() allNotCounted?: boolean;
 }
 class ScanDto {
   @IsOptional() @IsString() @MaxLength(160) code?: string;
@@ -37,6 +42,8 @@ class ScanDto {
 class CountLineDto {
   @ValidateIf((_, v) => v !== null) @IsInt() @Min(0) @Max(1e7) counted!: number | null;
   @IsOptional() @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(24) reason?: string | null;
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsNumber({ maxDecimalPlaces: 4 }) @Min(0) @Max(99_999_999) unitCost?: number | null;
+  @IsOptional() @ValidateIf((_, v) => v !== null) @IsString() @MaxLength(10) expiryOn?: string | null;
 }
 class TransferDto {
   @IsInt() fromLocationId!: number;
@@ -66,6 +73,9 @@ class ReceiveDto {
   @IsArray() @ArrayMaxSize(500) @ValidateNested({ each: true }) @Type(() => QtyLine) lines!: QtyLine[];
   @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(99_999_999) freight?: number;
   @IsOptional() @IsString() @MaxLength(500) note?: string;
+  /** client idempotency key — a double-click receives once */
+  @IsOptional() @IsString() @MaxLength(64) key?: string;
+  @IsOptional() @IsBoolean() allowOver?: boolean;
 }
 class PaymentDto {
   @IsNumber({ maxDecimalPlaces: 2 }) @Min(0.01) @Max(99_999_999) amount!: number;
@@ -86,10 +96,16 @@ export class StockOpsController {
     return this.ops.stockSearch(u.companyId, q ?? '');
   }
 
+  /** Exact scanner lookup (barcode / SKU / item code). */
+  @Get('stock-lookup')
+  stockLookup(@CurrentUser() u: CU, @Query('code') code?: string) {
+    return this.ops.stockLookup(u.companyId, code ?? '');
+  }
+
   // ── counts ──
   @Get('counts')
   counts(@CurrentUser() u: CU) {
-    return this.ops.listCounts(u.companyId);
+    return this.ops.listCounts(u.companyId, isPriv(u));
   }
   @Post('counts')
   createCount(@CurrentUser() u: CU, @Body() dto: CreateCountDto) {
@@ -200,7 +216,7 @@ export class StockOpsController {
   }
   @Get('purchase-orders/:id')
   po(@CurrentUser() u: CU, @Param('id', ParseIntPipe) id: number) {
-    return this.ops.getPO(u.companyId, id);
+    return this.ops.getPO(u.companyId, id, isPriv(u));
   }
   @Patch('purchase-orders/:id')
   @Roles(...PRIVILEGED)
@@ -214,7 +230,7 @@ export class StockOpsController {
   }
   @Post('purchase-orders/:id/receive')
   receivePO(@CurrentUser() u: CU, @Param('id', ParseIntPipe) id: number, @Body() dto: ReceiveDto) {
-    return this.ops.receivePO(u.companyId, id, dto, u.userId);
+    return this.ops.receivePO(u.companyId, id, dto, u.userId, isPriv(u));
   }
   @Post('purchase-orders/:id/cancel')
   @Roles(...PRIVILEGED)
