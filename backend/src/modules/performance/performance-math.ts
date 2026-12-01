@@ -26,6 +26,8 @@ export interface OrderFacts {
   /** Parcel came back (rtoSql rule: received OR status returned/failed). */
   returned: boolean;
   delivered: boolean;
+  /** Handed to a courier (a non-replacement parcel that wasn't cancelled before pickup). */
+  shipped?: boolean;
   /** Ledger value used only when the order isn't in the mirror yet. */
   fallbackValue: number | null;
   source: string | null;
@@ -54,6 +56,8 @@ export interface SalesStats {
   returnedValue: number;
   cancelled: number;
   cancelledValue: number;
+  /** Orders handed to a courier (funnel step; returned ones included). */
+  shipped: number;
   /** Kept orders recovered from abandoned carts (subset of kept). */
   carts: number;
   /** Net per currency (multi-store tenants can sell in two). */
@@ -66,7 +70,7 @@ export function emptySales(): SalesStats {
     placed: 0, kept: 0, net: 0, gross: 0,
     delivered: 0, deliveredValue: 0, pending: 0, pendingValue: 0,
     returned: 0, returnedValue: 0, cancelled: 0, cancelledValue: 0,
-    carts: 0, byCurrency: {}, currency: null,
+    shipped: 0, carts: 0, byCurrency: {}, currency: null,
   };
 }
 
@@ -89,6 +93,7 @@ export function addOrder(s: SalesStats, o: OrderFacts): SalesStats {
   const gross = o.gross ?? value;
   s.placed += 1;
   s.gross += gross;
+  if (o.shipped || o.delivered || o.returned) s.shipped += 1;
   const outcome = outcomeOf(o);
   if (outcome === 'returned') {
     s.returned += 1;

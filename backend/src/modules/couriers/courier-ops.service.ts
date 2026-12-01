@@ -128,6 +128,7 @@ export class CourierOpsService {
     // A cancelled booking earns no booking/packing commission.
     await this.attribution.remove(companyId, shipment.shopify_order_gid, 'booked');
     await this.attribution.remove(companyId, shipment.shopify_order_gid, 'packed');
+    await this.attribution.remove(companyId, shipment.shopify_order_gid, 'dispatched');
 
     this.logger.log(
       `Cancel booking shipment ${shipment.id} order ${shipment.shopify_order_name ?? shipment.shopify_order_gid}: courier=${cancelledAtCourier} unfulfilled=${unfulfilled}`,

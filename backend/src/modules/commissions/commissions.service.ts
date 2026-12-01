@@ -133,8 +133,11 @@ export class CommissionsService {
   /** Earned − reversed orders per user for one sales plan. */
   private async orderUnits(companyId: number, cfg: PlanConfig, start: Date, end: Date) {
     const since = new Date(start.getTime() - LOOKBACK_DAYS * 86_400_000);
+    // No upper bound on the CREDIT time: an order placed on the 31st and
+    // confirmed on the 1st has its credit after `end` but earns in THIS month
+    // (it used to be paid in neither month). The earn date decides the month.
     const credit = await this.prisma.orderAttribution.findMany({
-      where: { company_id: companyId, kind: cfg.creditTo, at: { gte: since, lt: end } },
+      where: { company_id: companyId, kind: cfg.creditTo, at: { gte: since } },
       select: { order_gid: true, user_id: true, at: true, value: true, source: true },
     });
     const out = new Map<number, { count: number; value: number }>();
@@ -142,7 +145,8 @@ export class CommissionsService {
     const gids = credit.map((c) => c.order_gid);
 
     const orders = new Map<string, { created: Date | null; cancelled: Date | null; manualConfirmed: Date | null; value: number | null }>();
-    const ships = new Map<string, { delivered: Date | null; rtoAt: Date | null }>();
+    // rto = returned (rtoSql rule); rtoAt null with rto true = date unknown.
+    const ships = new Map<string, { delivered: Date | null; rto: boolean; rtoAt: Date | null }>();
     const confirmedAt = new Map<string, Date>();
     const createdSource = new Map<string, string | null>();
     for (let i = 0; i < gids.length; i += CHUNK) {
@@ -156,8 +160,9 @@ export class CommissionsService {
           },
         }),
         this.prisma.shipment.findMany({
-          where: { company_id: companyId, shopify_order_gid: { in: part } },
-          select: { shopify_order_gid: true, status: true, delivered_at: true, received_at: true, failed_at: true, cancelled_at: true, updated_at: true },
+          // Replacement parcels never decide the original order's outcome.
+          where: { company_id: companyId, shopify_order_gid: { in: part }, is_replacement: false },
+          select: { shopify_order_gid: true, status: true, delivered_at: true, received_at: true, failed_at: true, cancelled_at: true, booked_at: true },
         }),
         this.prisma.orderAttribution.findMany({
           where: { company_id: companyId, order_gid: { in: part }, kind: { in: ['confirmed', 'created'] } },
@@ -178,9 +183,17 @@ export class CommissionsService {
       }
       for (const s of ss) {
         const rto = s.received_at != null || s.status === 'returned' || s.status === 'failed';
+        // Only STAMPED dates (never updated_at — it moves on every edit and
+        // shifted orders into later months, so an approved month could pay
+        // an order again). delivered_at stays even if the parcel later comes
+        // back, so a delivered-then-returned order still earns AND reverses.
+        const delivered = s.delivered_at ?? (s.status === 'delivered' ? s.booked_at : null);
+        const rtoAt = rto ? s.failed_at ?? s.received_at ?? s.cancelled_at ?? null : null;
+        const cur = ships.get(s.shopify_order_gid);
         ships.set(s.shopify_order_gid, {
-          delivered: s.status === 'delivered' ? s.delivered_at ?? s.updated_at : null,
-          rtoAt: rto ? s.failed_at ?? s.received_at ?? s.cancelled_at ?? s.updated_at : null,
+          delivered: cur?.delivered ?? delivered,
+          rto: (cur?.rto ?? false) || rto,
+          rtoAt: cur?.rtoAt ?? rtoAt,
         });
       }
       for (const a of attrs) {
@@ -204,7 +217,10 @@ export class CommissionsService {
             ? confirmedAt.get(c.order_gid) ?? o?.manualConfirmed ?? (cfg.creditTo === 'confirmed' ? c.at : null)
             : s?.delivered ?? null;
       if (!earnAt) continue;
-      const reversals = [o?.cancelled ?? null, s?.rtoAt ?? null].filter((d): d is Date => !!d);
+      // A return with no stamped date counts as reversed AT the earn date:
+      // never earned, and no later minus line that could move around.
+      const rtoAt = s?.rto ? s.rtoAt ?? earnAt : null;
+      const reversals = [o?.cancelled ?? null, rtoAt].filter((d): d is Date => !!d);
       const reversalAt = reversals.length ? new Date(Math.min(...reversals.map((d) => d.getTime()))) : null;
       const value = o?.value ?? (c.value != null ? Number(c.value) : 0);
 

@@ -19,6 +19,7 @@ import type { CreateReplacementDto } from './dto/create-replacement.dto';
 import { isPrivileged } from '../../common/auth/roles';
 import { TicketHooksService } from '../../common/services/ticket-hooks.service';
 import { FeatureService } from '../../common/services/feature.service';
+import { OrderAttributionService } from '../../common/services/order-attribution.service';
 import {
   agentTicketWhere,
   fillTemplate,
@@ -60,6 +61,7 @@ export class ReplacementShipmentService {
     private readonly jobQueue: JobQueueService,
     private readonly ticketHooks: TicketHooksService,
     private readonly features: FeatureService,
+    private readonly attribution: OrderAttributionService,
   ) {}
 
   /** Tickets with a booking in flight in this process (double-submit guard). */
@@ -578,6 +580,10 @@ export class ReplacementShipmentService {
         created_by_user_id: userId,
       },
     });
+    // Booking a replacement is ops work like any booking (ops board +
+    // ops commission). Keyed on the suffixed gid, so it never touches the
+    // original order's credits or sales.
+    void this.attribution.record(companyId, userId, 'booked', { gid: suffixedGid, name: replacementRef }, { force: true });
 
     // Inventory: the replacement's units leave the shelf (exactly once). The
     // inventory worker maps the variants → master items → the store's default

@@ -32,6 +32,7 @@ import { PublicModule } from './modules/public/public.module';
 import { SalesAgentModule } from './modules/sales-agent/sales-agent.module';
 import { AiModule } from './modules/ai/ai.module';
 import { GamificationModule } from './modules/gamification/gamification.module';
+import { PerformanceModule } from './modules/performance/performance.module';
 import { CouriersModule } from './modules/couriers/couriers.module';
 import { CallsModule } from './modules/calls/calls.module';
 import { PaymentsModule } from './modules/payments/payments.module';
@@ -83,6 +84,7 @@ import { AppController } from './app.controller';
     SalesAgentModule,
     AiModule,
     GamificationModule,
+    PerformanceModule,
     CouriersModule,
     CallsModule,
     PaymentsModule,

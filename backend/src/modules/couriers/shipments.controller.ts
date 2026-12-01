@@ -956,7 +956,7 @@ export class ShipmentsController {
 
   @Post(':id/resolve-address-issue')
   resolveAddressIssue(
-    @CurrentUser() user: { companyId: number },
+    @CurrentUser() user: { companyId: number; userId: number },
     @Param('id', ParseIntPipe) id: number,
     @Body() body: { courierType?: string },
   ) {
@@ -964,6 +964,7 @@ export class ShipmentsController {
       user.companyId,
       id,
       asCourierType(body?.courierType),
+      user.userId,
     );
   }
 

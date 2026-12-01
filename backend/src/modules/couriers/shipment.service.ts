@@ -1039,6 +1039,13 @@ export class ShipmentService implements OnModuleInit {
       }
     }
 
+    // A cancelled order earns no booking / packing / dispatch commission.
+    if (shipment) {
+      for (const kind of ['booked', 'packed', 'dispatched'] as const) {
+        await this.attribution.remove(companyId, orderGid, kind);
+      }
+    }
+
     // Mark our shipment cancelled (kept as a record, not deleted).
     if (shipment && shipment.status !== 'cancelled') {
       await this.prisma.shipment
@@ -3354,6 +3361,8 @@ export class ShipmentService implements OnModuleInit {
       );
     }
     await this.prisma.shipment.delete({ where: { id: shipment.id } });
+    // Never reached a courier → the reservation's booking credit goes too.
+    await this.attribution.remove(companyId, shipment.shopify_order_gid, 'booked');
     return { reverted: true };
   }
 
@@ -3363,6 +3372,7 @@ export class ShipmentService implements OnModuleInit {
     companyId: number,
     shipmentId: number,
     courierType?: CourierType,
+    userId?: number,
   ) {
     const shipment = await this.getShipment(companyId, shipmentId);
     if (shipment.status !== 'address_issue') {
@@ -3391,6 +3401,16 @@ export class ShipmentService implements OnModuleInit {
           : {}),
       },
     });
+    // Whoever resolves + books it gets the booking credit (was nobody).
+    if (userId) {
+      void this.attribution.record(
+        companyId,
+        userId,
+        'booked',
+        { gid: shipment.shopify_order_gid, name: shipment.shopify_order_name },
+        { force: true },
+      );
+    }
     await this.jobQueue.enqueue(
       COURIER_BOOKING_QUEUE,
       { shipmentId: shipment.id } satisfies BookJobPayload,

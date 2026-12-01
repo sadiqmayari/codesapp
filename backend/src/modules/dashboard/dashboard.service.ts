@@ -2,6 +2,7 @@ import { resolveTicketSettings } from '../tickets/ticket-rules';
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { AgentPerformanceService } from '../../common/services/agent-performance.service';
 import { CacheService } from '../../common/services/cache.service';
 import { FeatureService } from '../../common/services/feature.service';
 import { PlatformSettingService } from '../../common/services/platform-setting.service';
@@ -48,6 +49,7 @@ export class DashboardService {
     private readonly aiMetering: AiMeteringService,
     private readonly analytics: AnalyticsService,
     private readonly stockInsights: InventoryInsightsService,
+    private readonly perf: AgentPerformanceService,
   ) {}
 
   // ───────────────────────── helpers ─────────────────────────
@@ -727,24 +729,15 @@ export class DashboardService {
   }
 
   private async myCounts(companyId: number, userId: number, from: Date, to: Date) {
-    const [[m], [a], [o]] = await Promise.all([
-      this.prisma.$queryRawUnsafe<{ c: bigint }[]>(
-        `SELECT COUNT(DISTINCT conversation_id) c FROM messages
-          WHERE company_id = ? AND user_id = ? AND direction = 'outbound' AND created_at >= ? AND created_at < ?`,
-        companyId, userId, from, to,
-      ),
-      this.prisma.$queryRawUnsafe<{ confirmed: bigint }[]>(
-        `SELECT SUM(action = 'order_confirmed') confirmed FROM agent_activity
-          WHERE company_id = ? AND user_id = ? AND created_at >= ? AND created_at < ?`,
-        companyId, userId, from, to,
-      ),
-      this.prisma.$queryRawUnsafe<{ c: bigint }[]>(
-        `SELECT COUNT(*) c FROM order_attributions
-          WHERE company_id = ? AND user_id = ? AND kind = 'created' AND at >= ? AND at < ?`,
-        companyId, userId, from, to,
-      ).catch(() => [{ c: 0n }]),
-    ]);
-    return { replies: n(m?.c), confirmed: n(a?.confirmed), created: n(o?.c) };
+    // Same engine as the leaderboard + commissions: replies from messages,
+    // confirmed + created (KEPT orders, by placed day) from the ONE ledger.
+    const team = await this.perf.team(companyId, from, to, { withChats: true });
+    const me = team.rows.find((r) => r.userId === userId);
+    return {
+      replies: me?.chats ?? 0,
+      confirmed: me?.confirmed ?? 0,
+      created: me?.sales.kept ?? 0,
+    };
   }
 
   // ───────────────────────── plan & access ─────────────────────────

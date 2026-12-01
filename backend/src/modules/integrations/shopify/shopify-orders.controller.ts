@@ -701,18 +701,6 @@ export class ShopifyOrdersController {
   }
 
   /**
-   * Reconcile cancelled/voided state for existing orders so ones cancelled
-   * before cancellation accounting shipped stop counting. Owner/admin only
-   * (hits the Shopify Admin API + rewrites order accounting). Background job.
-   */
-  @Post('sync-cancellations')
-  @UseGuards(RolesGuard)
-  @Roles('owner', 'admin')
-  syncCancellations(@CurrentUser() user: { companyId: number }) {
-    return this.shopifyService.requestCancellationSync(user.companyId);
-  }
-
-  /**
    * Backfill order origin (abandoned-cart vs inbox) from the Shopify
    * "Abandoned Checkout" tag so historical recovery counts are correct.
    * Owner/admin only. Background job.

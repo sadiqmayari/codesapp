@@ -1,7 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CacheService } from '../../common/services/cache.service';
-import { AnalyticsService } from '../analytics/analytics.service';
 import {
   BadgeDef,
   BadgeMetric,
@@ -16,29 +15,19 @@ import { CreateContestDto, UpdateContestDto } from './dtos/contest.dto';
 import { SetTargetDto, TARGET_PERIODS, TargetPeriod } from './dtos/target.dto';
 import { UpdateGameConfigDto } from './dtos/config.dto';
 import { isPrivileged as isPrivilegedRole } from '../../common/auth/roles';
+import { AgentPerformanceService } from '../../common/services/agent-performance.service';
+import {
+  MIN_REPLIES_FOR_SPEED,
+  conversionOf,
+  salesPoints,
+} from '../performance/performance-math';
 
 const CONFIG_TTL_SEC = 300;
 const BOARD_TTL_SEC = 60;
-/** Minimum sample before a ratio earns a bonus or a badge (1 lucky reply or
- *  1 chat with 1 order used to score the maximum). */
-const MIN_REPLIES_FOR_SPEED = 10;
-const MIN_CHATS_FOR_CONVERSION = 10;
 /** Roles that run the team, not compete in it. */
 const NOT_RANKED_ROLES = new Set(['owner', 'admin', 'super_admin']);
 
 type Actor = { userId: number; companyId: number; role: string };
-
-/** One agent's raw metrics from AnalyticsService.agentMetrics + derived fields. */
-interface AgentMetric {
-  userId: number;
-  name: string;
-  sent: number;
-  conversations: number;
-  medianRespSec: number | null;
-  orders: number;
-  orderValue: number;
-  currency: string | null;
-}
 
 interface EnrichedAgent {
   userId: number;
@@ -52,10 +41,6 @@ interface EnrichedAgent {
   conversionRate: number;
   cartsRecovered: number;
   points: number;
-}
-
-function clamp01(v: number): number {
-  return Math.max(0, Math.min(1, v));
 }
 
 function num(v: unknown, fallback = 0): number {
@@ -91,7 +76,7 @@ export class GamificationService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly cache: CacheService,
-    private readonly analytics: AnalyticsService,
+    private readonly perf: AgentPerformanceService,
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -218,98 +203,46 @@ export class GamificationService {
     return new Set(users.filter((u) => !NOT_RANKED_ROLES.has(u.role)).map((u) => u.id));
   }
 
+  /**
+   * Sales-board agents for a window, from the shared engine (one ledger — the
+   * same numbers as commissions and every report). `orders` = kept orders the
+   * agent created, `orderValue` = their net sales.
+   */
   private async enrich(companyId: number, from: Date, to: Date, config: GameConfig) {
-    const [metrics, cartsByUser, rankable] = await Promise.all([
-      this.analytics.agentMetrics(companyId, from, to) as Promise<AgentMetric[]>,
-      this.cartsRecoveredByUser(companyId, from, to),
+    const [team, rankable] = await Promise.all([
+      this.perf.team(companyId, from, to, { withChats: true }),
       this.rankableUserIds(companyId),
     ]);
-    const active = metrics.filter(
-      (m) => rankable.has(m.userId) && (m.sent > 0 || m.orders > 0),
-    );
-    return active.map<EnrichedAgent>((m) => {
-      const chats = m.conversations;
-      // Orders aren't tied to chats (off-chat + recovered-cart orders), so the
-      // raw ratio could exceed 1 — clamp, and require a real sample.
-      const conversionRate =
-        chats >= MIN_CHATS_FOR_CONVERSION ? clamp01(m.orders / chats) : 0;
-      const cartsRecovered = cartsByUser.get(m.userId) ?? 0;
-      return {
-        userId: m.userId,
-        name: m.name,
-        sent: m.sent,
-        orders: m.orders,
-        orderValue: m.orderValue,
-        currency: m.currency,
-        chats,
-        medianRespSec: m.medianRespSec,
-        conversionRate,
-        cartsRecovered,
-        points: this.computePoints(m, conversionRate, cartsRecovered, config),
-      };
-    });
-  }
-
-  /**
-   * Abandoned carts recovered per agent in the window, credited to the agent who
-   * CREATED the recovery order (`pending_order_hashes.created_by_user_id` on an
-   * abandoned-source order) — NOT to whoever the cart was assigned to. Carts are
-   * rarely assigned, but the agent who worked the cart and created the order is
-   * always recorded, so this is the true "recovered by" signal. Matches the
-   * abandoned subset that `AnalyticsService.agentOrders` now counts. Tenant-scoped,
-   * never throws.
-   */
-  private async cartsRecoveredByUser(
-    companyId: number,
-    from: Date,
-    to: Date,
-  ): Promise<Map<number, number>> {
-    const map = new Map<number, number>();
-    try {
-      const rows = await this.prisma.$queryRawUnsafe<
-        Array<{ userId: number; n: bigint }>
-      >(
-        `SELECT created_by_user_id userId, COUNT(*) n
-         FROM pending_order_hashes
-         WHERE company_id = ?
-           AND source = 'abandoned_cart'
-           AND status = 'created'
-           AND cancelled_at IS NULL
-           AND created_by_user_id IS NOT NULL
-           AND created_at >= ? AND created_at <= ?
-         GROUP BY created_by_user_id`,
-        companyId,
-        from,
-        to,
-      );
-      for (const r of rows) map.set(Number(r.userId), Number(r.n));
-    } catch {
-      /* best-effort */
-    }
-    return map;
-  }
-
-  private computePoints(
-    m: AgentMetric,
-    conversionRate: number,
-    cartsRecovered: number,
-    config: GameConfig,
-  ): number {
-    const p = config.points;
-    const s = config.speed;
-    let speedFactor = 0;
-    if (m.medianRespSec != null && m.sent >= MIN_REPLIES_FOR_SPEED) {
-      const span = Math.max(1, s.slowSec - s.fastSec);
-      speedFactor = clamp01((s.slowSec - m.medianRespSec) / span);
-    }
-    return (
-      p.perOrder * m.orders +
-      p.perRevenue1000 * (m.orderValue / 1000) +
-      p.perChat * m.conversations +
-      p.perCartRecovered * cartsRecovered +
-      p.conversionBonusMax * conversionRate +
-      p.speedBonusMax * speedFactor
-    );
+    const pc = {
+      ...config.points,
+      fastSec: config.speed.fastSec,
+      slowSec: config.speed.slowSec,
+    };
+    return team.rows
+      .filter((r) => rankable.has(r.userId) && (r.replies > 0 || r.sales.placed > 0))
+      .map<EnrichedAgent>((r) => ({
+        userId: r.userId,
+        name: r.name,
+        sent: r.replies,
+        orders: r.sales.kept,
+        orderValue: r.sales.net,
+        currency: r.sales.currency ?? team.currency,
+        chats: r.chats,
+        medianRespSec: r.medianRespSec,
+        conversionRate: conversionOf(r.sales.kept, r.chats),
+        cartsRecovered: r.sales.carts,
+        points: salesPoints(
+          {
+            kept: r.sales.kept,
+            carts: r.sales.carts,
+            net: r.sales.net,
+            chats: r.chats,
+            replies: r.replies,
+            medianRespSec: r.medianRespSec,
+          },
+          pc,
+        ),
+      }));
   }
 
   private metricValue(e: EnrichedAgent, metric: BadgeMetric): number | null {
@@ -551,6 +484,13 @@ export class GamificationService {
     if (!rows.length) return [];
 
     const config = await this.getConfig(companyId);
+    const frozenRows = await this.prisma.agentContestResult.findMany({
+      where: { company_id: companyId, contest_id: { in: rows.map((r) => Number(r.id)) } },
+      select: { contest_id: true, standings: true },
+    });
+    const frozenById = new Map(
+      frozenRows.map((f) => [f.contest_id, (f.standings as Array<{ userId: number; name: string; value: number }>) ?? []]),
+    );
     // Compute standings per contest window (windows are usually few / shared).
     const out = [];
     for (const r of rows) {
@@ -561,8 +501,13 @@ export class GamificationService {
         ? r.metric
         : 'orders') as GameMetric;
       // Only compute standings for active/ended contests (scheduled = no data yet).
+      // An ENDED contest reads its frozen result (written once at the end by
+      // the worker) — later returns or weight changes never rewrite a winner.
       let standings: Array<{ userId: number; name: string; value: number }> = [];
-      if (status !== 'scheduled') {
+      const frozen = status === 'ended' ? frozenById.get(Number(r.id)) : undefined;
+      if (frozen) {
+        standings = frozen;
+      } else if (status !== 'scheduled') {
         const enriched = await this.enrich(companyId, startsAt, endsAt, config);
         standings = enriched
           .map((e) => ({
@@ -595,6 +540,61 @@ export class GamificationService {
       });
     }
     return out;
+  }
+
+  /**
+   * Freeze every ended contest that has no result yet (worker tick). Uses the
+   * contest's own window and the CURRENT weights at the moment it ends.
+   */
+  async freezeEndedContests(companyId: number): Promise<number> {
+    const ended = await this.prisma.$queryRawUnsafe<
+      Array<{ id: number; metric: string; starts_at: Date; ends_at: Date }>
+    >(
+      `SELECT c.id, c.metric, c.starts_at, c.ends_at
+         FROM agent_contests c
+         LEFT JOIN agent_contest_results r ON r.contest_id = c.id
+        WHERE c.company_id = ? AND c.ends_at < NOW() AND r.id IS NULL
+        ORDER BY c.ends_at ASC LIMIT 20`,
+      companyId,
+    );
+    if (!ended.length) return 0;
+    const config = await this.getConfig(companyId);
+    let n = 0;
+    for (const c of ended) {
+      const metric = (GAME_METRICS.includes(c.metric as GameMetric) ? c.metric : 'orders') as GameMetric;
+      const enriched = await this.enrich(companyId, new Date(c.starts_at), new Date(c.ends_at), config);
+      const standings = enriched
+        .map((e) => ({ userId: e.userId, name: e.name, value: Math.round(this.projectMetric(e, metric) * 100) / 100 }))
+        .sort((a, b) => b.value - a.value || a.name.localeCompare(b.name));
+      await this.prisma.agentContestResult
+        .create({
+          data: {
+            company_id: companyId,
+            contest_id: Number(c.id),
+            standings: standings as unknown as object,
+            config: config as unknown as object,
+          },
+        })
+        .then(() => n++)
+        .catch(() => undefined); // unique contest_id: another tick won
+    }
+    return n;
+  }
+
+  /** Contest wins per user (frozen results, rank 1 with a value > 0). */
+  async contestWins(companyId: number): Promise<Map<number, number>> {
+    const rows = await this.prisma.agentContestResult.findMany({
+      where: { company_id: companyId },
+      select: { standings: true },
+    });
+    const m = new Map<number, number>();
+    for (const r of rows) {
+      const st = (r.standings as Array<{ userId: number; value: number }>) ?? [];
+      const top = st[0];
+      if (!top || !(top.value > 0)) continue;
+      for (const s of st) if (s.value === top.value) m.set(s.userId, (m.get(s.userId) ?? 0) + 1);
+    }
+    return m;
   }
 
   async createContest(actor: Actor, dto: CreateContestDto) {

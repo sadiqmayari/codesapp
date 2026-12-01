@@ -2,6 +2,7 @@ import { resolveEffectiveLimits } from '../../common/utils/effective-limits';
 import { afterDiscountSql, grossSql, netOrderSql, salesFromRow, salesSelectSql } from '../../common/utils/sales';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { AgentPerformanceService } from '../../common/services/agent-performance.service';
 import { rtoAtSql, rtoSql } from '../../common/utils/shipment-outcome';
 import { shipBasisSales } from '../../common/utils/sales-by-ship';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -45,6 +46,7 @@ export class AnalyticsService {
     private readonly prisma: PrismaService,
     private readonly cache: CacheService,
     private readonly config: ConfigService,
+    private readonly perf: AgentPerformanceService,
   ) {}
 
   private resolveRange(dto: DateRangeDto): { from: Date; to: Date } {
@@ -445,7 +447,7 @@ export class AnalyticsService {
           ? this.orderKpis(companyId, prevFrom, prevTo, storeId, basis)
           : Promise.resolve(null),
         this.ordersByCourier(companyId, from, to, storeId),
-        this.agentOrders(companyId, from, to),
+        this.agentOrders(companyId, from, to, storeId),
         this.ordersTrend(companyId, from, to, granularity, off, storeId),
         this.prisma.shopifyStore.findMany({
           where: { company_id: companyId, status: 'active' },
@@ -1140,190 +1142,50 @@ export class AnalyticsService {
         orderValue: m.orderValue,
         currency: m.currency,
       }))
-      .filter((a) => a.sent > 0);
+      // Order-only agents (no replies in the window) used to vanish here.
+      .filter((a) => a.sent > 0 || a.orders > 0);
   }
 
   /**
-   * Shared per-agent metric engine (public — consumed by the leaderboard above
-   * AND the GamificationModule). Returns EVERY agent with an attributed
-   * outbound in the window, merged with the orders they created. Returns:
+   * Per-agent metrics for the Analytics dashboard leaderboard and the
+   * gamification layer — a thin view over the shared engine
+   * (AgentPerformanceService). `orders` = KEPT orders the agent created
+   * (cancelled + returned removed), `orderValue` = their NET sales.
    * `{ userId, name, sent, conversations, medianRespSec, orders, orderValue, currency }`.
-   * No `sent>0`/activity filter is applied here — callers decide who to hide.
    */
   async agentMetrics(companyId: number, from: Date, to: Date) {
-    const [rows, orderRows] = await Promise.all([
-      this.prisma.$queryRawUnsafe<
-        {
-          userId: number;
-          name: string;
-          sent: bigint;
-          convos: bigint;
-          median_resp_sec: number | null;
-        }[]
-      >(
-        // Inner-most CTE scans ALL messages of conversations that had an
-        // outbound in the window (so LAG can see a preceding inbound that landed
-        // just before `from`); the middle WHERE keeps only outbound-in-window
-        // rows. MEDIAN is window-only in MariaDB (and COUNT(DISTINCT) can't be a
-        // window fn), so we attach the per-agent median (constant across the
-        // partition) to each row via a window, then GROUP BY to count sent /
-        // distinct convos and pick the median with MAX (it's the same value).
-        `SELECT u.id userId, u.name name, agg.sent, agg.convos, agg.median_resp_sec
-         FROM (
-           SELECT attributed_user_id,
-                  COUNT(*) sent,
-                  COUNT(DISTINCT conversation_id) convos,
-                  MAX(median_resp_sec) median_resp_sec
-           FROM (
-             SELECT seq.conversation_id,
-                    seq.attributed_user_id,
-                    MEDIAN(
-                      CASE WHEN seq.prev_dir = 'inbound'
-                             AND TIMESTAMPDIFF(SECOND, seq.prev_ts, seq.created_at)
-                                 BETWEEN 0 AND ${RESPONSE_WINDOW_SEC}
-                           THEN TIMESTAMPDIFF(SECOND, seq.prev_ts, seq.created_at)
-                      END
-                    ) OVER (PARTITION BY seq.attributed_user_id) median_resp_sec
-             FROM (
-               SELECT m.conversation_id,
-                      m.created_at,
-                      m.direction,
-                      m.user_id attributed_user_id,
-                      LAG(m.created_at) OVER w prev_ts,
-                      LAG(m.direction)  OVER w prev_dir
-               FROM messages m
-               WHERE m.company_id = ?
-                 AND m.conversation_id IN (
-                   SELECT DISTINCT conversation_id FROM messages
-                   WHERE company_id = ? AND direction = 'outbound'
-                     AND created_at >= ? AND created_at <= ?
-                 )
-               WINDOW w AS (PARTITION BY m.conversation_id ORDER BY m.created_at, m.id)
-             ) seq
-             WHERE seq.direction = 'outbound'
-               AND seq.created_at >= ? AND seq.created_at <= ?
-               AND seq.attributed_user_id IS NOT NULL
-           ) z
-           GROUP BY attributed_user_id
-         ) agg
-         JOIN users u ON u.id = agg.attributed_user_id
-         WHERE u.company_id = ? AND u.role <> 'super_admin'
-         ORDER BY agg.sent DESC, u.name ASC`,
-        companyId,
-        companyId,
-        from,
-        to,
-        from,
-        to,
-        companyId,
-      ),
-      this.agentOrders(companyId, from, to),
-    ]);
-
-    const ordersByUser = new Map<
-      number,
-      { orders: number; amount: number; currency: string | null }
-    >();
-    for (const o of orderRows) ordersByUser.set(o.userId, o);
-
-    const messageUserIds = new Set(rows.map((r) => n(r.userId)));
-    const merged = rows.map((r) => {
-      const o = ordersByUser.get(n(r.userId));
-      return {
-        userId: n(r.userId),
-        name: r.name,
-        sent: n(r.sent),
-        conversations: n(r.convos),
-        // Robust median response time in seconds (null when no in-window reply).
-        medianRespSec:
-          r.median_resp_sec == null ? null : Math.round(n(r.median_resp_sec)),
-        orders: o?.orders ?? 0,
-        orderValue: o?.amount ?? 0,
-        currency: o?.currency ?? null,
-      };
-    });
-
-    // An agent can create orders (a recovered cart, an off-chat order) without
-    // sending a message in the window. Those wouldn't appear in the message-based
-    // rows above, so add them here — otherwise their orders vanish from the
-    // leaderboard entirely.
-    for (const o of orderRows) {
-      if (messageUserIds.has(o.userId)) continue;
-      merged.push({
-        userId: o.userId,
-        name: o.name,
-        sent: 0,
-        conversations: 0,
-        medianRespSec: null,
-        orders: o.orders,
-        orderValue: o.amount,
-        currency: o.currency,
-      });
-    }
-    return merged;
+    const team = await this.perf.team(companyId, from, to, { withChats: true });
+    return team.rows.map((r) => ({
+      userId: r.userId,
+      name: r.name,
+      sent: r.replies,
+      conversations: r.chats,
+      medianRespSec: r.medianRespSec,
+      orders: r.sales.kept,
+      orderValue: r.sales.net,
+      currency: r.sales.currency ?? team.currency,
+    }));
   }
 
   /**
-   * Orders created by each agent in the window, with total order value.
-   * Sourced from `pending_order_hashes` — the row written the instant an agent
-   * submits the Create-order modal (`created_by_user_id` = the creator), which
-   * is the authoritative "an agent created this order" record. Only `created`
-   * rows count (a real order exists). `order_total` is captured at completion
-   * (raw column, no Prisma model field) → summed here; orders placed before that
-   * capture shipped contribute to the count but 0 to the value.
-   *
-   * Orders cancelled or voided on Shopify (`cancelled_at` stamped by
-   * `applyOrderCancellationState`) are excluded from BOTH the count and the
-   * amount — the row is kept as a record, it just stops counting.
-   *
-   * Orders recovered from the Abandoned Checkouts flow (`source='abandoned_cart'`)
-   * ARE counted here: the agent who worked the cart and created the order did
-   * real work and it belongs in their leaderboard total, exactly like an
-   * inbox-created order. (The company-level abandoned "recovered revenue" KPI is
-   * a separate figure and is unaffected — no double count in the leaderboard.)
+   * Orders created by each agent in the window (by the day the order was
+   * placed). From the ONE ledger via AgentPerformanceService: `orders` = kept
+   * orders, `amount` = NET sales (cancelled + returned out), `gross` = before
+   * discounts/cancellations/returns. Store-scoped when `storeId` is given.
    */
-  async agentOrders(companyId: number, from: Date, to: Date) {
-    const rows = await this.prisma.$queryRawUnsafe<
-      {
-        userId: number;
-        name: string;
-        orders: bigint;
-        amount: number | null;
-        currency: string | null;
-      }[]
-    >(
-      // Value = NET sales of the agent's orders from the live order mirror (after
-      // discounts, minus cancelled/returned); falls back to the creation-time
-      // total only for orders not mirrored yet.
-      `SELECT u.id userId, u.name name,
-              COUNT(*) orders,
-              COALESCE(SUM(CASE WHEN mo.id IS NULL THEN poh.order_total ELSE ${netOrderSql('mo')} END), 0) amount,
-              COALESCE(SUM(CASE WHEN mo.id IS NULL THEN poh.order_total ELSE ${grossSql('mo')} END), 0) gross,
-              MAX(poh.order_currency) currency
-       FROM pending_order_hashes poh
-       JOIN users u ON u.id = poh.created_by_user_id
-       LEFT JOIN shopify_orders mo ON mo.company_id = poh.company_id AND mo.shopify_order_gid COLLATE utf8mb4_general_ci = poh.order_gid COLLATE utf8mb4_general_ci
-       WHERE poh.company_id = ?
-         AND poh.status = 'created'
-         AND poh.cancelled_at IS NULL
-         AND poh.created_by_user_id IS NOT NULL
-         AND poh.created_at >= ? AND poh.created_at <= ?
-         AND u.role <> 'super_admin'
-       GROUP BY u.id, u.name
-       ORDER BY orders DESC, amount DESC`,
-      companyId,
-      from,
-      to,
-    );
-    return rows.map((r) => ({
-      userId: n(r.userId),
-      name: r.name,
-      orders: n(r.orders),
-      // amount = Net sales; gross = before discounts/cancellations/returns.
-      amount: Math.round(n(r.amount) * 100) / 100,
-      gross: Math.round(n((r as { gross?: unknown }).gross) * 100) / 100,
-      currency: r.currency,
-    }));
+  async agentOrders(companyId: number, from: Date, to: Date, storeId?: number) {
+    const team = await this.perf.team(companyId, from, to, { storeId });
+    return team.rows
+      .filter((r) => r.sales.placed > 0)
+      .map((r) => ({
+        userId: r.userId,
+        name: r.name,
+        orders: r.sales.kept,
+        amount: r.sales.net,
+        gross: r.sales.gross,
+        currency: r.sales.currency ?? team.currency,
+      }))
+      .sort((x, y) => y.orders - x.orders || y.amount - x.amount);
   }
 
   // ── Agent Performance report (owner/admin) ──────────────────────────────
@@ -1334,16 +1196,19 @@ export class AnalyticsService {
   }
 
   private async buildAgentsReport(companyId: number, from: Date, to: Date) {
-    const [users, activity, callDistinct, created, delivery] = await Promise.all([
+    const [users, activity, callDistinct, team] = await Promise.all([
       this.prisma.$queryRawUnsafe<
         { id: number; name: string; role: string; status: string }[]
       >(
         `SELECT id, name, role, status FROM users WHERE company_id = ? AND role <> 'super_admin'`,
         companyId,
       ),
+      // agent_activity keeps the NON-order actions (address fixes, cancels,
+      // logged calls). Confirmations come from the ledger below.
       this.prisma.$queryRawUnsafe<{ uid: number; action: string; c: bigint }[]>(
         `SELECT user_id uid, action, COUNT(*) c FROM agent_activity
           WHERE company_id = ? AND created_at >= ? AND created_at <= ?
+            AND action <> 'order_confirmed'
           GROUP BY user_id, action`,
         companyId,
         from,
@@ -1362,42 +1227,22 @@ export class AnalyticsService {
         from,
         to,
       ),
-      this.prisma.$queryRawUnsafe<
-        { uid: number; created: bigint; value: number | null; currency: string | null }[]
-      >(
-        `SELECT poh.created_by_user_id uid, COUNT(*) created,
-                COALESCE(SUM(CASE WHEN mo.id IS NULL THEN poh.order_total ELSE ${netOrderSql('mo')} END), 0) value,
-                MAX(poh.order_currency) currency
-           FROM pending_order_hashes poh
-           LEFT JOIN shopify_orders mo ON mo.company_id = poh.company_id AND mo.shopify_order_gid COLLATE utf8mb4_general_ci = poh.order_gid COLLATE utf8mb4_general_ci
-          WHERE poh.company_id = ? AND poh.status = 'created' AND poh.cancelled_at IS NULL
-            AND poh.created_by_user_id IS NOT NULL
-            AND poh.created_at >= ? AND poh.created_at <= ?
-          GROUP BY poh.created_by_user_id`,
-        companyId,
-        from,
-        to,
-      ),
-      this.prisma.$queryRawUnsafe<
-        { uid: number; delivered: bigint; failed: bigint }[]
-      >(
-        // DISTINCT order_gid so a multi-shipment order (replacement parcel)
-        // isn't double-counted by the join.
-        `SELECT poh.created_by_user_id uid,
-                COUNT(DISTINCT CASE WHEN s.status = 'delivered' THEN poh.order_gid END) delivered,
-                COUNT(DISTINCT CASE WHEN ${rtoSql('s')} THEN poh.order_gid END) failed
-           FROM pending_order_hashes poh
-           JOIN shipments s ON s.company_id = poh.company_id
-             AND s.shopify_order_gid = poh.order_gid
-          WHERE poh.company_id = ? AND poh.status = 'created'
-            AND poh.created_by_user_id IS NOT NULL
-            AND poh.created_at >= ? AND poh.created_at <= ?
-          GROUP BY poh.created_by_user_id`,
-        companyId,
-        from,
-        to,
-      ),
+      // Orders created / value / delivered / returned / confirmed: the ONE
+      // ledger (same numbers as the leaderboard and commissions).
+      this.perf.team(companyId, from, to),
     ]);
+    const created = team.rows.map((r) => ({
+      uid: r.userId,
+      created: r.sales.kept,
+      value: r.sales.net,
+      currency: r.sales.currency ?? team.currency,
+    }));
+    const delivery = team.rows.map((r) => ({
+      uid: r.userId,
+      delivered: r.sales.delivered,
+      failed: r.sales.returned,
+    }));
+    const confirmedBy = new Map(team.rows.map((r) => [r.userId, r.confirmed]));
 
     type Row = {
       userId: number;
@@ -1446,10 +1291,13 @@ export class AnalyticsService {
       if (!known(a.uid)) continue;
       const r = row(n(a.uid));
       const c = n(a.c);
-      if (a.action === 'order_confirmed') r.confirmed += c;
-      else if (a.action === 'address_corrected') r.addressCorrected += c;
+      if (a.action === 'address_corrected') r.addressCorrected += c;
       else if (a.action === 'order_cancelled') r.cancelled += c;
       else if (a.action === 'contact_logged') r.loggedContacts += c;
+    }
+    for (const [uid, c] of confirmedBy) {
+      if (!known(uid)) continue;
+      row(n(uid)).confirmed = c;
     }
     for (const c of callDistinct) {
       if (!known(c.uid)) continue;

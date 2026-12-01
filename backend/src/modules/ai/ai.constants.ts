@@ -143,6 +143,7 @@ export type AiFeature =
   | 'embedding'
   | 'address_quality'
   | 'growth'
+  | 'performance'
   | 'sales'
   | 'agent'
   | 'shadow'

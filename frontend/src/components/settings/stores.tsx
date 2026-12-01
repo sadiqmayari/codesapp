@@ -202,7 +202,6 @@ export function StoresSection() {
         </SettingsCard>
       )}
 
-      {count > 0 && <CancelledOrdersCard />}
 
       {open && (
         <StoreSheet
@@ -832,39 +831,5 @@ function LegacyConnection({ onConnectStore }: { onConnectStore: () => void }) {
         </Button>
       </div>
     </SettingsCard>
-  );
-}
-
-/**
- * Reconciles cancelled/voided state for orders created BEFORE cancellation
- * accounting shipped. Ongoing cancellations are handled automatically by the
- * orders/cancelled webhook — this is the one-time (re-runnable) catch-up.
- */
-function CancelledOrdersCard() {
-  const toast = useToast();
-  const [busy, setBusy] = useState(false);
-
-  const sync = async () => {
-    setBusy(true);
-    try {
-      await apiFetch<{ started: boolean }>('/shopify/sync-cancellations', { method: 'POST' });
-      toast.success('Reconciliation started — cancelled orders will drop out of your totals shortly.');
-    } catch (e) {
-      toast.error(e instanceof ApiError ? e.userMessage : 'Failed to start reconciliation');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <SettingsCard
-      title="Cancelled & voided orders"
-      description="Orders cancelled or voided in the store drop out of counts and revenue automatically (the record stays in Orders, badged “Cancelled”)."
-      action={
-        <Button variant="secondary" size="sm" loading={busy} onClick={sync}>
-          Re-check old orders
-        </Button>
-      }
-    />
   );
 }

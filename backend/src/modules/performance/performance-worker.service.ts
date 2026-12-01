@@ -1,0 +1,295 @@
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { PrismaService } from '../../prisma/prisma.service';
+import { FeatureService } from '../../common/services/feature.service';
+import { AgentPerformanceService } from '../../common/services/agent-performance.service';
+import { runsBackground } from '../../common/utils/process-role';
+import { InboxGateway } from '../inbox/inbox.gateway';
+import { CommissionsService } from '../commissions/commissions.service';
+import { GamificationService } from '../gamification/gamification.service';
+import { addDays, dayKind, localParts, resolveWeeklyOff } from '../attendance/schedule';
+import { PerformanceCoachService, weekKey } from './performance-coach.service';
+import { PerformanceService, boardOf } from './performance.service';
+import {
+  ACHIEVEMENTS,
+  AchievementInput,
+  DEFAULT_OPS_POINTS,
+  earnedAchievements,
+  opsPoints,
+  packAccuracy,
+  rankOf,
+  returnRate,
+  salesPoints,
+} from './performance-math';
+
+const TICK_MS = 30 * 60_000;
+/** First run per tenant snapshots this many finished days (XP + streak history). */
+const FIRST_RUN_DAYS = 35;
+const NOT_RANKED = new Set(['owner', 'admin', 'super_admin']);
+
+/**
+ * Performance background work — WORKER process only (`runsBackground()`):
+ *  - one ledger backfill per tenant per process start (INSERT IGNORE, cheap)
+ *  - freeze ended contests
+ *  - nightly snapshot of each finished tenant day (points → XP, active →
+ *    streaks, month-to-date rank → rank movement), then achievements
+ *  - weekly AI coach (Monday from 09:00 tenant time)
+ * Every step is per-tenant try/catch: one tenant can't stop the others.
+ */
+@Injectable()
+export class PerformanceWorkerService implements OnModuleInit, OnModuleDestroy {
+  private readonly log = new Logger(PerformanceWorkerService.name);
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private boot: ReturnType<typeof setTimeout> | null = null;
+  private running = false;
+  private backfilled = new Set<number>();
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly features: FeatureService,
+    private readonly perf: AgentPerformanceService,
+    private readonly hub: PerformanceService,
+    private readonly coach: PerformanceCoachService,
+    private readonly commissions: CommissionsService,
+    private readonly game: GamificationService,
+    private readonly gateway: InboxGateway,
+  ) {}
+
+  onModuleInit() {
+    if (!runsBackground()) return;
+    this.boot = setTimeout(() => void this.tick(), 90_000);
+    this.timer = setInterval(() => void this.tick(), TICK_MS);
+  }
+
+  onModuleDestroy() {
+    if (this.timer) clearInterval(this.timer);
+    if (this.boot) clearTimeout(this.boot);
+  }
+
+  async tick() {
+    if (this.running) return;
+    this.running = true;
+    try {
+      const ids = await this.features.companiesWith('leaderboard');
+      for (const companyId of ids) {
+        try {
+          await this.forCompany(companyId);
+        } catch (e) {
+          this.log.warn(`performance tick co=${companyId}: ${e instanceof Error ? e.message : e}`);
+        }
+      }
+    } finally {
+      this.running = false;
+    }
+  }
+
+  private async forCompany(companyId: number) {
+    if (!this.backfilled.has(companyId)) {
+      // Older orders/confirmations/bookings → the one ledger (idempotent).
+      await this.commissions.backfill(companyId).catch(() => undefined);
+      this.backfilled.add(companyId);
+    }
+    await this.game.freezeEndedContests(companyId).catch(() => undefined);
+    const co = await this.prisma.company.findUnique({ where: { id: companyId }, select: { timezone: true } });
+    const tz = co?.timezone ?? null;
+    await this.snapshots(companyId, tz);
+    await this.weeklyCoach(companyId, tz);
+  }
+
+  // ── nightly snapshots ─────────────────────────────────────────────────
+  private async snapshots(companyId: number, tz: string | null) {
+    const today = localParts(new Date(), tz).dateStr;
+    const yesterday = addDays(today, -1);
+    const last = await this.prisma.performanceDailySnapshot.findFirst({
+      where: { company_id: companyId },
+      orderBy: { day: 'desc' },
+      select: { day: true },
+    });
+    const lastDay = last ? last.day.toISOString().slice(0, 10) : addDays(yesterday, -FIRST_RUN_DAYS);
+    if (lastDay >= yesterday) return;
+    let d = addDays(lastDay, 1);
+    let n = 0;
+    while (d <= yesterday && n < FIRST_RUN_DAYS) {
+      await this.snapshotDay(companyId, tz, d, d === yesterday);
+      d = addDays(d, 1);
+      n++;
+    }
+    await this.achievements(companyId, tz);
+  }
+
+  private async snapshotDay(companyId: number, tz: string | null, day: string, withRank: boolean) {
+    const { from, to } = this.hub.dayBounds(day, tz);
+    const [team, game, users] = await Promise.all([
+      this.perf.team(companyId, from, to, { withChats: true }),
+      this.game.getConfig(companyId),
+      this.prisma.user.findMany({
+        where: { company_id: companyId, status: { not: 'suspended' } },
+        select: { id: true, role: true },
+      }),
+    ]);
+    const pc = { ...game.points, fastSec: game.speed.fastSec, slowSec: game.speed.slowSec };
+    const byId = new Map(team.rows.map((r) => [r.userId, r]));
+    const eligible = users.filter((u) => !NOT_RANKED.has(u.role));
+
+    // Month-to-date ranks only for the newest day (rank movement arrows).
+    const monthRank = new Map<string, Map<number, { points: number; rank: number }>>();
+    if (withRank) {
+      const mStart = this.hub.dayBounds(`${day.slice(0, 7)}-01`, tz).from;
+      const mtd = await this.perf.team(companyId, mStart, to, { withChats: true });
+      const mById = new Map(mtd.rows.map((r) => [r.userId, r]));
+      for (const board of ['sales', 'ops'] as const) {
+        const pts = eligible
+          .filter((u) => boardOf(u.role) === board)
+          .map((u) => {
+            const r = mById.get(u.id);
+            const p = !r ? 0 : board === 'ops' ? opsPoints(r.ops, DEFAULT_OPS_POINTS) : salesPoints({ kept: r.sales.kept, carts: r.sales.carts, net: r.sales.net, chats: r.chats, replies: r.replies, medianRespSec: r.medianRespSec }, pc);
+            return { userId: u.id, value: Math.round(p) };
+          });
+        const ranks = rankOf(pts);
+        monthRank.set(board, new Map(pts.map((p) => [p.userId, { points: p.value, rank: ranks.get(p.userId) ?? 0 }])));
+      }
+    }
+
+    const rows = eligible.map((u) => {
+      const board = boardOf(u.role);
+      const r = byId.get(u.id);
+      const pts = !r
+        ? 0
+        : board === 'ops'
+          ? opsPoints(r.ops, DEFAULT_OPS_POINTS)
+          : salesPoints({ kept: r.sales.kept, carts: r.sales.carts, net: r.sales.net, chats: r.chats, replies: r.replies, medianRespSec: r.medianRespSec }, pc);
+      const active = !!r && (board === 'ops' ? r.ops.packed + r.ops.booked + r.ops.returnsReceived > 0 : r.sales.placed + r.confirmed > 0);
+      const m = monthRank.get(board)?.get(u.id);
+      return {
+        company_id: companyId,
+        user_id: u.id,
+        day: new Date(`${day}T00:00:00.000Z`),
+        board,
+        day_points: Math.round(pts),
+        month_points: m?.points ?? 0,
+        rank: m?.rank ?? 0,
+        active,
+      };
+    });
+    if (rows.length) await this.prisma.performanceDailySnapshot.createMany({ data: rows, skipDuplicates: true });
+  }
+
+  // ── achievements ──────────────────────────────────────────────────────
+  private async achievements(companyId: number, tz: string | null) {
+    const today = localParts(new Date(), tz).dateStr;
+    const users = await this.prisma.user.findMany({
+      where: { company_id: companyId, status: { not: 'suspended' } },
+      select: { id: true, name: true, role: true },
+    });
+    const eligible = users.filter((u) => !NOT_RANKED.has(u.role));
+    if (!eligible.length) return;
+    const have = await this.prisma.agentAchievement.findMany({
+      where: { company_id: companyId },
+      select: { user_id: true, key: true },
+    });
+    const got = new Set(have.map((h) => `${h.user_id}:${h.key}`));
+    const lifeFrom = new Date(Date.now() - 365 * 86_400_000);
+    const monthFrom = this.hub.dayBounds(`${today.slice(0, 7)}-01`, tz).from;
+    const weekFrom = this.hub.dayBounds(addDays(today, -7), tz).from;
+    const now = new Date();
+    const [life, month, week, wins] = await Promise.all([
+      this.perf.team(companyId, lifeFrom, now),
+      this.perf.team(companyId, monthFrom, now),
+      this.perf.team(companyId, weekFrom, now, { withChats: true }),
+      this.game.contestWins(companyId),
+    ]);
+    const L = new Map(life.rows.map((r) => [r.userId, r]));
+    const M = new Map(month.rows.map((r) => [r.userId, r]));
+    const W = new Map(week.rows.map((r) => [r.userId, r]));
+    const streakBy = await this.streaks(companyId);
+
+    const fresh: { user_id: number; key: string; name: string }[] = [];
+    for (const u of eligible) {
+      const board = boardOf(u.role);
+      const l = L.get(u.id);
+      const m = M.get(u.id);
+      const w = W.get(u.id);
+      const confirmedOfMine = l ? Math.min(l.confirmed, l.sales.kept) : 0;
+      const input: AchievementInput = {
+        board,
+        lifetimeKept: l?.sales.kept ?? 0,
+        lifetimeCarts: l?.sales.carts ?? 0,
+        lifetimePacked: l?.ops.packed ?? 0,
+        packAccuracy: l ? packAccuracy(l.ops) : null,
+        streak: streakBy.get(`${u.id}:${board}`) ?? 0,
+        bestWeekMedianRespSec: w && w.replies >= 50 ? w.medianRespSec : null,
+        monthReturnRate: m ? returnRate(m.sales) : null,
+        monthResolved: m ? m.sales.delivered + m.sales.returned : 0,
+        confirmRate: l && l.sales.kept ? confirmedOfMine / l.sales.kept : null,
+        contestWins: wins.get(u.id) ?? 0,
+      };
+      for (const key of earnedAchievements(input)) {
+        if (!got.has(`${u.id}:${key}`)) fresh.push({ user_id: u.id, key, name: u.name });
+      }
+    }
+    if (!fresh.length) return;
+    await this.prisma.agentAchievement.createMany({
+      data: fresh.map((f) => ({ company_id: companyId, user_id: f.user_id, key: f.key })),
+      skipDuplicates: true,
+    });
+    const names = new Map(ACHIEVEMENTS.map((a) => [a.key, a.name]));
+    for (const f of fresh) {
+      try {
+        this.gateway.emitToCompany(companyId, 'performance.event', {
+          kind: 'achievement',
+          userId: f.user_id,
+          achievement: names.get(f.key) ?? f.key,
+          at: new Date().toISOString(),
+        });
+      } catch {
+        /* socket down */
+      }
+    }
+  }
+
+  /** Current streak per user×board from the snapshots (newest first). Days
+   *  off (weekly off, holidays) neither break nor extend a streak. */
+  private async streaks(companyId: number): Promise<Map<string, number>> {
+    const since = new Date(Date.now() - 70 * 86_400_000);
+    const [rows, co, hol] = await Promise.all([
+      this.prisma.performanceDailySnapshot.findMany({
+        where: { company_id: companyId, day: { gte: since } },
+        select: { user_id: true, board: true, day: true, active: true },
+        orderBy: { day: 'desc' },
+      }),
+      this.prisma.company.findUnique({ where: { id: companyId }, select: { attendance_weekly_off: true } }),
+      this.prisma.attendanceHoliday.findMany({ where: { company_id: companyId, date: { gte: since } }, select: { date: true } }),
+    ]);
+    const cal = {
+      weeklyOff: resolveWeeklyOff(co?.attendance_weekly_off, [0]),
+      holidays: new Set(hol.map((h) => h.date.toISOString().slice(0, 10))),
+    };
+    const out = new Map<string, number>();
+    const done = new Set<string>();
+    for (const r of rows) {
+      const k = `${r.user_id}:${r.board}`;
+      if (done.has(k)) continue;
+      if (dayKind(r.day.toISOString().slice(0, 10), cal) !== 'work') continue;
+      if (r.active) out.set(k, (out.get(k) ?? 0) + 1);
+      else done.add(k);
+    }
+    return out;
+  }
+
+  // ── weekly coach ──────────────────────────────────────────────────────
+  private async weeklyCoach(companyId: number, tz: string | null) {
+    const lp = localParts(new Date(), tz);
+    const week = weekKey(lp.dateStr);
+    if (lp.minutes < 9 * 60) return;
+    const exists = await this.prisma.performanceInsight.findUnique({
+      where: { company_id_user_id_week: { company_id: companyId, user_id: 0, week } },
+      select: { id: true },
+    });
+    if (exists) return;
+    await this.coach.build(companyId, 0, week);
+    const agents = await this.prisma.user.findMany({
+      where: { company_id: companyId, status: 'active', role: { in: ['agent', 'fulfillment', 'member'] as never } },
+      select: { id: true },
+    });
+    for (const a of agents) await this.coach.build(companyId, a.id, week).catch(() => undefined);
+  }
+}

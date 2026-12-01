@@ -1,5 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 import { PrismaService } from '../../prisma/prisma.service';
+
+/** Kinds announced on the Performance hub live feed (no money in the payload). */
+const FEED_KINDS = new Set(['created', 'confirmed', 'packed']);
 
 export type AttributionKind =
   | 'created'
@@ -21,7 +25,31 @@ export type AttributionKind =
 export class OrderAttributionService {
   private readonly log = new Logger(OrderAttributionService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly moduleRef: ModuleRef,
+  ) {}
+
+  /** `performance.event {kind, userId, orderName}` to the tenant room. Lazily
+   *  resolved gateway (CommonModule can't import InboxModule). Never throws. */
+  private announce(companyId: number, kind: string, userId: number, orderName: string | null, source: string | null) {
+    if (!FEED_KINDS.has(kind)) return;
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const { InboxGateway } = require('../../modules/inbox/inbox.gateway');
+      const gw = this.moduleRef.get(InboxGateway, { strict: false }) as {
+        emitToCompany?: (c: number, e: string, p: unknown) => void;
+      };
+      gw?.emitToCompany?.(companyId, 'performance.event', {
+        kind: kind === 'created' && source === 'abandoned_cart' ? 'cart' : kind,
+        userId,
+        orderName,
+        at: new Date().toISOString(),
+      });
+    } catch {
+      /* socket down / gateway not in this process */
+    }
+  }
 
   async record(
     companyId: number,
@@ -41,11 +69,17 @@ export class OrderAttributionService {
         source: order.source?.slice(0, 24) ?? null,
         at: opts.at ?? new Date(),
       };
+      const before = await this.prisma.orderAttribution.findUnique({
+        where: { company_id_order_gid_kind: { company_id: companyId, order_gid: gid, kind } },
+        select: { id: true },
+      });
       await this.prisma.orderAttribution.upsert({
         where: { company_id_order_gid_kind: { company_id: companyId, order_gid: gid, kind } },
         create: { company_id: companyId, order_gid: gid, kind, ...data },
         update: opts.force ? data : {},
       });
+      // Only NEW work goes on the live feed (not backfills / re-clicks).
+      if (!before && !opts.at) this.announce(companyId, kind, userId, data.order_name, data.source);
     } catch (e) {
       this.log.debug(`attribution ${kind} failed for ${gid}: ${(e as Error).message}`);
     }

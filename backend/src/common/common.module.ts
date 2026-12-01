@@ -17,6 +17,7 @@ import { WabaSubscriptionService } from './services/waba-subscription.service';
 import { CallingReadinessService } from './services/calling-readiness.service';
 import { SharedStateService } from './services/shared-state.service';
 import { OrderAttributionService } from './services/order-attribution.service';
+import { AgentPerformanceService } from './services/agent-performance.service';
 import { WorkHoursLockService } from './services/work-hours-lock.service';
 import { TicketHooksService } from './services/ticket-hooks.service';
 import { InventoryLedgerService } from '../modules/inventory/core/inventory-ledger.service';
@@ -44,6 +45,7 @@ import { InventoryHoldsService } from '../modules/inventory/core/inventory-holds
     CallingReadinessService,
     SharedStateService,
     OrderAttributionService,
+    AgentPerformanceService,
     InventoryLedgerService,
     InventoryBatchService,
     InventoryHoldsService,
@@ -69,6 +71,7 @@ import { InventoryHoldsService } from '../modules/inventory/core/inventory-holds
     CallingReadinessService,
     SharedStateService,
     OrderAttributionService,
+    AgentPerformanceService,
     InventoryLedgerService,
     InventoryBatchService,
     InventoryHoldsService,

@@ -3966,3 +3966,77 @@ model RecurringExpense {
   @@index([company_id, active])
   @@map("recurring_expenses")
 }
+
+// ── Performance hub (Dec-2026) ───────────────────────────────────────────
+// Contest standings frozen at the contest's end (so later returns / weight
+// changes never rewrite a winner). One row per contest.
+model AgentContestResult {
+  id         Int      @id @default(autoincrement())
+  company_id Int
+  contest_id Int      @unique
+  standings  Json
+  config     Json?
+  frozen_at  DateTime @default(now())
+
+  @@index([company_id])
+  @@map("agent_contest_results")
+}
+
+// Manager coaching notes on a team member (visible to that member).
+model PerformanceNote {
+  id         Int      @id @default(autoincrement())
+  company_id Int
+  user_id    Int
+  author_id  Int
+  body       String   @db.Text
+  created_at DateTime @default(now())
+
+  @@index([company_id, user_id])
+  @@map("performance_notes")
+}
+
+// Weekly AI-coach output. user_id 0 = the team view.
+model PerformanceInsight {
+  id         Int      @id @default(autoincrement())
+  company_id Int
+  user_id    Int      @default(0)
+  week       String   @db.VarChar(10)
+  data       Json
+  created_at DateTime @default(now())
+
+  @@unique([company_id, user_id, week])
+  @@map("performance_insights")
+}
+
+// Achievements unlocked (once each). Keys = ACHIEVEMENTS in performance-math.
+model AgentAchievement {
+  id          Int      @id @default(autoincrement())
+  company_id  Int
+  user_id     Int
+  key         String   @db.VarChar(40)
+  unlocked_at DateTime @default(now())
+
+  @@unique([company_id, user_id, key])
+  @@index([company_id, unlocked_at])
+  @@map("agent_achievements")
+}
+
+// Nightly per-person snapshot for a finished tenant day: that day's points
+// (XP = their sum), month-to-date points + rank (rank movement) and whether
+// the person was active (streaks). board = 'sales' | 'ops'.
+model PerformanceDailySnapshot {
+  id           Int      @id @default(autoincrement())
+  company_id   Int
+  user_id      Int
+  day          DateTime @db.Date
+  board        String   @db.VarChar(8)
+  day_points   Int      @default(0)
+  month_points Int      @default(0)
+  rank         Int      @default(0)
+  active       Boolean  @default(false)
+  created_at   DateTime @default(now())
+
+  @@unique([company_id, user_id, day, board], map: "perf_daily_snap_co_user_day_board_key")
+  @@index([company_id, day], map: "perf_daily_snap_co_day_idx")
+  @@map("performance_daily_snapshots")
+}

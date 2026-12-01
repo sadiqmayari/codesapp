@@ -562,7 +562,9 @@ export class ShopifyService implements OnModuleInit {
         `KB sync (company ${job.companyId}, store ${job.storeId ?? 'primary'}): ${res.products} products, ${res.policies} policies, mode=${res.mode}`,
       );
     } else if (job.kind === 'syncCancellations') {
-      await this.syncOrderCancellations(job.companyId);
+      // Retired (Dec-2026): the Orders board reconcile refreshes cancelled
+      // state for every store. A job queued before the deploy is dropped.
+      this.logger.log(`syncCancellations job ignored (retired) company=${job.companyId}`);
     } else if (job.kind === 'syncOrderSources') {
       await this.syncOrderSources(job.companyId);
     } else if (job.kind === 'healEmptyLines') {
@@ -2003,83 +2005,6 @@ export class ShopifyService implements OnModuleInit {
       order.cancelled_at ?? null,
       order.financial_status ?? null,
     );
-  }
-
-  /**
-   * One-time (re-runnable) reconciliation: ask Shopify for the current
-   * cancelled/voided state of every tracked order and stamp the local rows, so
-   * orders cancelled BEFORE cancellation accounting shipped stop counting too.
-   *
-   * Runs on the `shopify` job queue (`kind:'syncCancellations'`) — paging the
-   * whole order history exceeds an HTTP request budget, same reasoning as
-   * syncKnowledge. Safe to re-run: the UPDATE is idempotent and also CLEARS the
-   * flag on orders that are no longer cancelled.
-   */
-  async syncOrderCancellations(
-    companyId: number,
-  ): Promise<{ checked: number; cancelled: number; cleared: number }> {
-    const api = await this.requireAdminApi(companyId);
-    const rows = await this.prisma.$queryRawUnsafe<Array<{ order_gid: string }>>(
-      `SELECT order_gid FROM pending_order_hashes
-        WHERE company_id = ? AND status = 'created' AND order_gid IS NOT NULL`,
-      companyId,
-    );
-    const gids = Array.from(new Set(rows.map((r) => r.order_gid).filter(Boolean)));
-
-    type Node = {
-      id: string;
-      cancelledAt?: string | null;
-      displayFinancialStatus?: string | null;
-    };
-    type Res = {
-      data?: { nodes?: Array<Node | null> };
-      errors?: Array<{ message: string }>;
-    };
-    const query = `query($ids: [ID!]!) {
-      nodes(ids: $ids) {
-        ... on Order { id cancelledAt displayFinancialStatus }
-      }
-    }`;
-
-    let checked = 0;
-    let cancelled = 0;
-    let cleared = 0;
-    for (let i = 0; i < gids.length; i += 100) {
-      const chunk = gids.slice(i, i + 100);
-      let res: Res | undefined;
-      try {
-        res = await this.shopifyGraphql<Res>(
-          api.shopDomain,
-          api.apiVersion,
-          api.token,
-          query,
-          { ids: chunk },
-        );
-      } catch (e) {
-        this.logger.warn(
-          `syncOrderCancellations chunk failed (company ${companyId}): ${
-            e instanceof Error ? e.message : e
-          }`,
-        );
-        continue; // one bad page must not abort the whole reconciliation
-      }
-      for (const node of res?.data?.nodes ?? []) {
-        if (!node?.id) continue;
-        checked++;
-        const wasCancelled = await this.applyCancellationFlag(
-          companyId,
-          node.id,
-          node.cancelledAt ?? null,
-          node.displayFinancialStatus ?? null,
-        );
-        if (wasCancelled === 'cancelled') cancelled++;
-        else if (wasCancelled === 'cleared') cleared++;
-      }
-    }
-    this.logger.log(
-      `syncOrderCancellations company=${companyId}: checked=${checked} cancelled=${cancelled} cleared=${cleared}`,
-    );
-    return { checked, cancelled, cleared };
   }
 
   /**
@@ -5726,21 +5651,6 @@ export class ShopifyService implements OnModuleInit {
         companyId,
       });
     }
-  }
-
-  /**
-   * Kick off the cancelled/voided reconciliation in the background (paging the
-   * full order history exceeds an HTTP request budget — never run it inline).
-   */
-  async requestCancellationSync(
-    companyId: number,
-  ): Promise<{ started: boolean }> {
-    await this.requireAdminApi(companyId); // throws a clean 4xx if not connected
-    await this.jobQueue.enqueue('shopify', {
-      kind: 'syncCancellations',
-      companyId,
-    });
-    return { started: true };
   }
 
   /**
