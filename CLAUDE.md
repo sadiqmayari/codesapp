@@ -964,6 +964,8 @@ SALES_FROM_EMAIL=            # default sadiq@codentra.pk — domain must be veri
 SALES_UNSUB_SECRET=          # optional; default derived from JWT_SECRET
 SALES_SMTP_USER=             # optional own mailbox for outreach (e.g. sadiq@codentra.pk); Hostinger SMTP only sends AS the logged-in mailbox
 SALES_SMTP_PASS=             # its password (+ optional SALES_SMTP_HOST/PORT, default SMTP_HOST/PORT)
+# DEX (Daraz Express) GLOBAL push webhook /webhooks/couriers/dex (one URL, all tenants).
+DEX_WEBHOOK_TOKEN=           # shared secret DEX sends in the `api-token` header; unset = endpoint open
 ```
 
 ---

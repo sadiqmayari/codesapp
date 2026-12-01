@@ -19,6 +19,7 @@ import {
 import type { Request, Response } from 'express';
 import { CourierType } from '@prisma/client';
 import * as crypto from 'crypto';
+import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../prisma/prisma.service';
 import { EncryptionService } from '../../common/services/encryption.service';
 import { ShipmentTrackingService } from './shipment-tracking.service';
@@ -56,6 +57,7 @@ export class CourierWebhookController {
     private readonly tracking: ShipmentTrackingService,
     private readonly encryption: EncryptionService,
     private readonly cache: CacheService,
+    private readonly config: ConfigService,
   ) {}
 
   /**
@@ -116,7 +118,18 @@ export class CourierWebhookController {
 
   @Post('dex')
   @HttpCode(HttpStatus.OK)
-  receiveDex(@Body() body: unknown, @Req() req: Request) {
+  receiveDex(
+    @Headers('api-token') apiToken: string | undefined,
+    @Body() body: unknown,
+    @Req() req: Request,
+  ) {
+    // Shared secret DEX sends in the `api-token` header (one token, all
+    // tenants). Unset env = open (setup phase only).
+    const expected = (this.config.get<string>('DEX_WEBHOOK_TOKEN') || '').trim();
+    if (expected && !this.tokenEq((apiToken || '').trim(), expected)) {
+      this.logger.warn(`dex push rejected: bad api-token ua=${String(req.headers['user-agent'] ?? '').slice(0, 120)}`);
+      throw new UnauthorizedException('Invalid api-token.');
+    }
     this.logger.log(
       `dex push (not processed yet) ua=${String(req.headers['user-agent'] ?? '').slice(0, 120)} ` +
         `body=${JSON.stringify(body ?? null).slice(0, 1000)}`,
