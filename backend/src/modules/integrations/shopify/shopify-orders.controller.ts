@@ -51,7 +51,11 @@ type EditItemsBody = {
 };
 
 @Controller('shopify')
-@UseGuards(AuthGuard('jwt'), TenantGuard)
+@UseGuards(AuthGuard('jwt'), TenantGuard, RolesGuard)
+// Default for routes without their own @Roles: the order roles. Content,
+// PR, HR, uploaders and packers used to reach create-order, notes, tags,
+// customers and abandoned checkouts directly.
+@Roles(...INBOX_ROLES, 'fulfillment', 'finance')
 export class ShopifyOrdersController {
   constructor(
     private readonly shopifyService: ShopifyService,

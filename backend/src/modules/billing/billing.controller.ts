@@ -10,6 +10,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
+import { INBOX_ROLES, PRIVILEGED } from '../../common/auth/roles';
 import { TenantGuard } from '../../common/guards/tenant.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
@@ -24,6 +25,8 @@ export class BillingController {
   constructor(private readonly billing: BillingService) {}
 
   @Get('plan-request')
+  @UseGuards(RolesGuard)
+  @Roles(...PRIVILEGED)
   getPlanRequest(@CurrentUser() user: { companyId: number }) {
     return this.billing.getMyPlanRequest(user.companyId);
   }
@@ -46,6 +49,8 @@ export class BillingController {
   }
 
   @Get('invoices')
+  @UseGuards(RolesGuard)
+  @Roles(...PRIVILEGED)
   listInvoices(
     @CurrentUser() user: { companyId: number },
     @Query() dto: ListInvoicesDto,
@@ -59,6 +64,8 @@ export class BillingController {
   }
 
   @Get('invoices/:id')
+  @UseGuards(RolesGuard)
+  @Roles(...PRIVILEGED)
   getInvoice(
     @CurrentUser() user: { companyId: number },
     @Param('id', ParseIntPipe) id: number,

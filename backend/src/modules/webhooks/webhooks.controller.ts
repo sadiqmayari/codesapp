@@ -11,6 +11,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
+import { INBOX_ROLES, PRIVILEGED } from '../../common/auth/roles';
 import { TenantGuard } from '../../common/guards/tenant.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
@@ -21,7 +22,9 @@ import { UpdateEndpointDto } from './dtos/update-endpoint.dto';
 import { ListLogsDto } from './dtos/list-logs.dto';
 
 @Controller('webhooks')
-@UseGuards(AuthGuard('jwt'), TenantGuard)
+@UseGuards(AuthGuard('jwt'), TenantGuard, RolesGuard)
+// Webhook config + delivery logs are owner/admin only (reads were open to every role).
+@Roles(...PRIVILEGED)
 export class WebhooksController {
   constructor(private readonly webhooks: WebhooksService) {}
 

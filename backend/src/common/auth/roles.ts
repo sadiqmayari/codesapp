@@ -61,6 +61,8 @@ export function teamManageError(
   newRole?: string | null,
 ): string | null {
   if (targetRole === 'owner') return 'The owner cannot be modified';
+  // There is one owner; ownership is never handed out through team edits.
+  if (newRole === 'owner') return 'Ownership can’t be assigned here';
   if (actorRole === 'owner') return null;
   if (actorRole === 'admin') {
     if (targetRole === 'admin') return 'Only the owner can manage admins';

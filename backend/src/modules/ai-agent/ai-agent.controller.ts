@@ -10,6 +10,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
+import { INBOX_ROLES, PRIVILEGED } from '../../common/auth/roles';
 import { TenantGuard } from '../../common/guards/tenant.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
@@ -30,7 +31,9 @@ interface Viewer {
  * knowledge endpoints live in AiModule (no Inbox dependency).
  */
 @Controller('ai/agent')
-@UseGuards(AuthGuard('jwt'), TenantGuard)
+@UseGuards(AuthGuard('jwt'), TenantGuard, RolesGuard)
+// Inbox roles + fulfillment (order drawer chat); was open to every role.
+@Roles(...INBOX_ROLES, 'fulfillment')
 export class AiAgentController {
   constructor(
     private readonly runtime: AgentRuntimeService,

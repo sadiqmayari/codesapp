@@ -7,6 +7,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
+import { INBOX_ROLES, PRIVILEGED } from '../../common/auth/roles';
 import { TenantGuard } from '../../common/guards/tenant.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
@@ -22,7 +23,9 @@ type AuthUser = { companyId: number; userId: number };
  * is available to any authenticated tenant user (agents review their own chats).
  */
 @Controller('ai')
-@UseGuards(AuthGuard('jwt'), TenantGuard)
+@UseGuards(AuthGuard('jwt'), TenantGuard, RolesGuard)
+// Inbox roles + fulfillment; was open to every role.
+@Roles(...INBOX_ROLES, 'fulfillment')
 export class ObservabilityController {
   constructor(private readonly observability: ObservabilityService) {}
 

@@ -606,14 +606,16 @@ export class AttendanceService {
    */
   private payHidden(viewer: Viewer | undefined, target: { userId: number; role: string }): boolean {
     if (!viewer || viewer.role !== 'hr_manager') return false;
-    return target.role === 'admin' || target.userId === viewer.userId;
+    // Admins, the viewer themself, and any OTHER HR manager (two HR managers
+    // used to see each other's pay).
+    return target.role === 'admin' || target.role === 'hr_manager' || target.userId === viewer.userId;
   }
 
   /** 403 when an HR manager tries to change an admin's pay. */
   private async assertCanTouchPay(companyId: number, actor: Viewer, userId: number) {
     if (actor.role !== 'hr_manager') return;
     const u = await this.prisma.user.findFirst({ where: { id: userId, company_id: companyId }, select: { role: true } });
-    if (u?.role === 'admin') throw new ForbiddenException("HR managers can't change an admin's pay. Ask the owner.");
+    if (u?.role === 'admin' || u?.role === 'hr_manager') throw new ForbiddenException("HR managers can't change an admin's or another HR manager's pay. Ask the owner.");
   }
 
   async listMembers(companyId: number, viewer?: Viewer) {

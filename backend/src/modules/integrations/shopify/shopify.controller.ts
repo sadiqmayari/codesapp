@@ -13,6 +13,9 @@ import {
 import { AuthGuard } from '@nestjs/passport';
 import { Request } from 'express';
 import { ShopifyService } from './shopify.service';
+import { RolesGuard } from '../../../common/guards/roles.guard';
+import { Roles } from '../../../common/decorators/roles.decorator';
+import { INBOX_ROLES, PRIVILEGED } from '../../../common/auth/roles';
 import { TenantGuard } from '../../../common/guards/tenant.guard';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 
@@ -56,7 +59,9 @@ export class ShopifyController {
   }
 
   @Delete('disconnect')
-  @UseGuards(AuthGuard('jwt'), TenantGuard)
+  // Owner/admin only — any staff member could disconnect the store.
+  @UseGuards(AuthGuard('jwt'), TenantGuard, RolesGuard)
+  @Roles(...PRIVILEGED)
   disconnect(@CurrentUser() user: { companyId: number }) {
     return this.shopifyService.disconnect(user.companyId);
   }

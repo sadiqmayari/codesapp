@@ -17,13 +17,16 @@ import { Roles } from '../../common/decorators/roles.decorator';
 import { ImportUrlDto, TestQuestionDto } from './dto/agent-profile.dto';
 import { AiRagService } from './ai-rag.service';
 import { AuthGuard } from '@nestjs/passport';
+import { INBOX_ROLES, PRIVILEGED } from '../../common/auth/roles';
 import { TenantGuard } from '../../common/guards/tenant.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AiKnowledgeService } from './ai-knowledge.service';
 import { CreateKnowledgeDto, UpdateKnowledgeDto } from './dto/knowledge.dto';
 
 @Controller('ai/knowledge')
-@UseGuards(AuthGuard('jwt'), TenantGuard)
+@UseGuards(AuthGuard('jwt'), TenantGuard, RolesGuard)
+// Knowledge base: inbox roles only (was open to every role).
+@Roles(...INBOX_ROLES)
 export class AiKnowledgeController {
   constructor(
     private readonly knowledge: AiKnowledgeService,

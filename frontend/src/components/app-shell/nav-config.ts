@@ -216,6 +216,10 @@ const OWNER_ONLY_PATHS = [
   '/orders/analytics',
   '/orders/agents',
   '/orders/attribution',
+  '/billing',
+  '/webhooks',
+  '/finance',
+  '/ad-report',
 ];
 export function isOwnerOnlyPath(p: string): boolean {
   return OWNER_ONLY_PATHS.some((b) => under(p, b));

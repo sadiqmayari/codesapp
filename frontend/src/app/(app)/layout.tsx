@@ -83,7 +83,10 @@ function Shell({ children }: { children: React.ReactNode }) {
   const { on } = useSocket();
   const { user, refreshCompany } = useAuth();
   const meId = user?.id ?? 0;
-  const inboxRole = hasInbox(user) || user?.role === 'fulfillment';
+  // Unread-chat polling + chimes: only roles with the inbox list. Fulfillment
+  // opens chats from orders but GET /inbox/conversations 403s for it.
+  const inboxRole = hasInbox(user);
+  const alertsRole = inboxRole || user?.role === 'fulfillment';
   const blocked = blockedModuleFor(pathname, user?.company?.modules);
   const myRole = user?.role;
   const isAgent = myRole !== 'owner' && myRole !== 'admin';
@@ -342,7 +345,7 @@ function Shell({ children }: { children: React.ReactNode }) {
         <InstallAppBanner />
         <UsageWarningBanner onTopSeverityChange={setUsageSeverity} />
         <AttendanceAdminToasts />
-        {inboxRole && <AssignmentAlerts />}
+        {alertsRole && <AssignmentAlerts />}
         {(user?.role === 'owner' || user?.role === 'admin') && user?.company?.modules?.inventory && <StockAlertToasts />}
         <AppLockWarning />
         <Navbar
