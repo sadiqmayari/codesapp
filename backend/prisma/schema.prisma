@@ -1732,7 +1732,7 @@ model InventoryBatch {
   lot_code    String?   @db.VarChar(64)
   created_at  DateTime  @default(now())
 
-  @@index([company_id, item_id, location_id, received_at, id])
+  @@index([company_id, item_id, location_id, received_at, id], map: "inventory_batches_fifo_idx")
   @@index([company_id, expiry_on])
   @@map("inventory_batches")
 }
@@ -1866,7 +1866,7 @@ model InventoryDailySnapshot {
   held        Int      @default(0)
   value       Decimal  @db.Decimal(14, 2)
 
-  @@unique([company_id, day, item_id, location_id])
+  @@unique([company_id, day, item_id, location_id], map: "inventory_daily_snapshots_day_item_loc_key")
   @@index([company_id, item_id, day])
   @@map("inventory_daily_snapshots")
 }

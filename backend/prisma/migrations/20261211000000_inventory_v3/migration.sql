@@ -1,26 +1,27 @@
+-- Re-runnable (IF [NOT] EXISTS): a first attempt failed on an over-long index name.
 -- Inventory v3 (Dec-2026): CodesApp owns stock + FIFO cost. Additive only,
 -- plus one FK rule change (movements survive a deleted store listing).
 
 -- Ledger history must never be deleted with a store listing.
-ALTER TABLE `inventory_movements` DROP FOREIGN KEY `inventory_movements_variant_fk`;
-ALTER TABLE `inventory_movements` ADD CONSTRAINT `inventory_movements_variant_id_fkey` FOREIGN KEY (`variant_id`) REFERENCES `inventory_variants`(`id`) ON DELETE SET NULL ON UPDATE CASCADE;
+ALTER TABLE `inventory_movements` DROP FOREIGN KEY IF EXISTS `inventory_movements_variant_fk`;
+ALTER TABLE `inventory_movements` ADD CONSTRAINT `inventory_movements_variant_id_fkey` FOREIGN KEY IF NOT EXISTS (`variant_id`) REFERENCES `inventory_variants`(`id`) ON DELETE SET NULL ON UPDATE CASCADE;
 
-ALTER TABLE `shopify_stores` ADD COLUMN `app_secret_encrypted` TEXT NULL;
+ALTER TABLE `shopify_stores` ADD COLUMN IF NOT EXISTS `app_secret_encrypted` TEXT NULL;
 
-ALTER TABLE `inventory_items` ADD COLUMN `counted_at` DATETIME(3) NULL;
+ALTER TABLE `inventory_items` ADD COLUMN IF NOT EXISTS `counted_at` DATETIME(3) NULL;
 
-ALTER TABLE `inventory_cost_history` ADD COLUMN `effective_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3);
+ALTER TABLE `inventory_cost_history` ADD COLUMN IF NOT EXISTS `effective_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3);
 UPDATE `inventory_cost_history` SET `effective_at` = `created_at`;
-CREATE INDEX `inventory_cost_history_company_id_item_id_effective_at_idx` ON `inventory_cost_history`(`company_id`, `item_id`, `effective_at`);
+CREATE INDEX IF NOT EXISTS `inventory_cost_history_company_id_item_id_effective_at_idx` ON `inventory_cost_history`(`company_id`, `item_id`, `effective_at`);
 
-ALTER TABLE `goods_receipt_lines` ADD COLUMN `expiry_on` DATE NULL, ADD COLUMN `lot_code` VARCHAR(64) NULL;
+ALTER TABLE `goods_receipt_lines` ADD COLUMN IF NOT EXISTS `expiry_on` DATE NULL, ADD COLUMN IF NOT EXISTS `lot_code` VARCHAR(64) NULL;
 
-ALTER TABLE `stock_counts` ADD COLUMN `mode` VARCHAR(12) NOT NULL DEFAULT 'normal';
-ALTER TABLE `stock_count_lines` ADD COLUMN `unit_cost` DECIMAL(14, 4) NULL, ADD COLUMN `expiry_on` DATE NULL, ADD COLUMN `snapshot_at` DATETIME(3) NULL;
+ALTER TABLE `stock_counts` ADD COLUMN IF NOT EXISTS `mode` VARCHAR(12) NOT NULL DEFAULT 'normal';
+ALTER TABLE `stock_count_lines` ADD COLUMN IF NOT EXISTS `unit_cost` DECIMAL(14, 4) NULL, ADD COLUMN IF NOT EXISTS `expiry_on` DATE NULL, ADD COLUMN IF NOT EXISTS `snapshot_at` DATETIME(3) NULL;
 
-ALTER TABLE `purchase_orders` ADD COLUMN `auto_drafted` BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE `purchase_orders` ADD COLUMN IF NOT EXISTS `auto_drafted` BOOLEAN NOT NULL DEFAULT false;
 
-CREATE TABLE `inventory_batches` (
+CREATE TABLE IF NOT EXISTS `inventory_batches` (
   `id` INTEGER NOT NULL AUTO_INCREMENT,
   `company_id` INTEGER NOT NULL,
   `item_id` INTEGER NOT NULL,
@@ -34,12 +35,12 @@ CREATE TABLE `inventory_batches` (
   `expiry_on` DATE NULL,
   `lot_code` VARCHAR(64) NULL,
   `created_at` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
-  INDEX `inventory_batches_company_id_item_id_location_id_received_at_id_idx`(`company_id`, `item_id`, `location_id`, `received_at`, `id`),
+  INDEX `inventory_batches_fifo_idx`(`company_id`, `item_id`, `location_id`, `received_at`, `id`),
   INDEX `inventory_batches_company_id_expiry_on_idx`(`company_id`, `expiry_on`),
   PRIMARY KEY (`id`)
 );
 
-CREATE TABLE `inventory_batch_moves` (
+CREATE TABLE IF NOT EXISTS `inventory_batch_moves` (
   `id` INTEGER NOT NULL AUTO_INCREMENT,
   `company_id` INTEGER NOT NULL,
   `batch_id` INTEGER NOT NULL,
@@ -57,7 +58,7 @@ CREATE TABLE `inventory_batch_moves` (
   PRIMARY KEY (`id`)
 );
 
-CREATE TABLE `order_line_costs` (
+CREATE TABLE IF NOT EXISTS `order_line_costs` (
   `id` INTEGER NOT NULL AUTO_INCREMENT,
   `company_id` INTEGER NOT NULL,
   `shipment_id` INTEGER NOT NULL,
@@ -83,7 +84,7 @@ CREATE TABLE `order_line_costs` (
   PRIMARY KEY (`id`)
 );
 
-CREATE TABLE `inventory_holds` (
+CREATE TABLE IF NOT EXISTS `inventory_holds` (
   `id` INTEGER NOT NULL AUTO_INCREMENT,
   `company_id` INTEGER NOT NULL,
   `item_id` INTEGER NOT NULL,
@@ -100,7 +101,7 @@ CREATE TABLE `inventory_holds` (
   PRIMARY KEY (`id`)
 );
 
-CREATE TABLE `inventory_item_suppliers` (
+CREATE TABLE IF NOT EXISTS `inventory_item_suppliers` (
   `id` INTEGER NOT NULL AUTO_INCREMENT,
   `company_id` INTEGER NOT NULL,
   `item_id` INTEGER NOT NULL,
@@ -117,7 +118,7 @@ CREATE TABLE `inventory_item_suppliers` (
   PRIMARY KEY (`id`)
 );
 
-CREATE TABLE `inventory_alerts` (
+CREATE TABLE IF NOT EXISTS `inventory_alerts` (
   `id` INTEGER NOT NULL AUTO_INCREMENT,
   `company_id` INTEGER NOT NULL,
   `item_id` INTEGER NOT NULL,
@@ -134,7 +135,7 @@ CREATE TABLE `inventory_alerts` (
   PRIMARY KEY (`id`)
 );
 
-CREATE TABLE `inventory_daily_snapshots` (
+CREATE TABLE IF NOT EXISTS `inventory_daily_snapshots` (
   `id` INTEGER NOT NULL AUTO_INCREMENT,
   `company_id` INTEGER NOT NULL,
   `day` DATE NOT NULL,
@@ -143,7 +144,7 @@ CREATE TABLE `inventory_daily_snapshots` (
   `qty` INTEGER NOT NULL,
   `held` INTEGER NOT NULL DEFAULT 0,
   `value` DECIMAL(14, 2) NOT NULL,
-  UNIQUE INDEX `inventory_daily_snapshots_company_id_day_item_id_location_id_key`(`company_id`, `day`, `item_id`, `location_id`),
+  UNIQUE INDEX `inventory_daily_snapshots_day_item_loc_key`(`company_id`, `day`, `item_id`, `location_id`),
   INDEX `inventory_daily_snapshots_company_id_item_id_day_idx`(`company_id`, `item_id`, `day`),
   PRIMARY KEY (`id`)
 );
