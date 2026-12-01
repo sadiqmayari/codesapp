@@ -91,6 +91,40 @@ export class CourierWebhookController {
   }
 
   /**
+   * GLOBAL Daraz / DEX push receiver (ONE URL for every tenant — Daraz pushes
+   * per app, AppKey 506678). PLACEHOLDER: only ACKs + logs so the Daraz Open
+   * Platform push-URL check passes. Real handler (signature check with the app
+   * secret, route by seller_id → tenant, background processing) comes with the
+   * Daraz integration. Static routes declared before `:courier/:webhookKey`.
+   */
+  @Get('dex')
+  @Head('dex')
+  verifyDex(@Query() query: Record<string, unknown>, @Req() req: Request, @Res() res: Response) {
+    this.logger.log(
+      `dex verify ${req.method} query=${JSON.stringify(query).slice(0, 300)} ` +
+        `ua=${String(req.headers['user-agent'] ?? '').slice(0, 120)}`,
+    );
+    const challenge = ['challenge', 'hub.challenge', 'echo']
+      .map((k) => query[k])
+      .find((v) => typeof v === 'string' && v.length > 0 && v.length <= 500) as string | undefined;
+    if (challenge) {
+      res.status(200).type('text/plain').send(challenge);
+      return;
+    }
+    res.status(200).json({ success: true, data: { received: true }, message: 'OK' });
+  }
+
+  @Post('dex')
+  @HttpCode(HttpStatus.OK)
+  receiveDex(@Body() body: unknown, @Req() req: Request) {
+    this.logger.log(
+      `dex push (not processed yet) ua=${String(req.headers['user-agent'] ?? '').slice(0, 120)} ` +
+        `body=${JSON.stringify(body ?? null).slice(0, 1000)}`,
+    );
+    return { received: true };
+  }
+
+  /**
    * Verification ping. Courier portals (TCS Envio "Webhook Setup") hit the URL
    * with GET/HEAD before they let the tenant enable it — without this route the
    * ping got 404 and TCS showed "account is not webhook-verified". A valid key
