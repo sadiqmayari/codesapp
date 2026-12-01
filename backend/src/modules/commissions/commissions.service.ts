@@ -28,7 +28,7 @@ export interface PlanStatement {
   planName: string;
   metric: Metric;
   config: PlanConfig;
-  rows: (PlanResult & { name: string; role: string })[];
+  rows: (PlanResult & { name: string; role: string; count: number; value: number })[];
   total: number;
 }
 
@@ -284,7 +284,14 @@ export class CommissionsService {
     }
     const byId = new Map(eligible.map((m) => [m.id, m]));
     const rows = computePlan(plan.config, map)
-      .map((r) => ({ ...r, name: byId.get(r.userId)?.name ?? 'Teammate', role: byId.get(r.userId)?.role ?? '' }))
+      .map((r) => ({
+        ...r,
+        // Both figures behind the payout (e.g. 142 parcels · Rs 747,277).
+        count: map.get(r.userId)?.count ?? 0,
+        value: map.get(r.userId)?.value ?? 0,
+        name: byId.get(r.userId)?.name ?? 'Teammate',
+        role: byId.get(r.userId)?.role ?? '',
+      }))
       .sort((a, b) => b.amount - a.amount || b.units - a.units);
     return {
       planId: plan.id,
@@ -399,6 +406,9 @@ export class CommissionsService {
         planName: p.name,
         metric: p.metric,
         basis: p.config.basis,
+        earnOn: p.metric === 'orders' ? p.config.earnOn : null,
+        orders: row?.count ?? 0,
+        value: row?.value ?? 0,
         units: x,
         amount: row?.amount ?? 0,
         detail: row?.detail ?? '',

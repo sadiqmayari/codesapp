@@ -12,7 +12,7 @@ import { cn, fmtDateTime } from '@/lib/utils';
 import { Panel, Avatar, Chip } from '@/components/dashboard/kit';
 import { KpiTile, LevelChip, PeriodPicker, StreakChip, usePeriod } from '@/components/performance/kit';
 import { CoachCard } from '@/components/performance/coach-card';
-import { OrderFunnel } from '@/components/performance/funnel';
+import { OrderFunnel, funnelFromSales } from '@/components/performance/funnel';
 import { fmtMoney, fmtMoneyShort, addNote, deleteNote, fmtDuration, getAgentProfile, pct, type AgentProfile } from '@/lib/performance';
 import { ROLE_LABELS } from '@/lib/crm-types';
 
@@ -206,8 +206,7 @@ export default function AgentProfilePage() {
             )}
           </Panel>
         </div>
-        {!ops && r && <OrderFunnel s={r.sales} />}
-        {!ops && !r && data && <OrderFunnel s={{ placed: 0, kept: 0, delivered: 0, returned: 0, carts: 0 }} />}
+        {!ops && r && <OrderFunnel f={funnelFromSales(r.sales)} currency={cur} />}
       </div>
 
       {!ops && data && (

@@ -2,72 +2,119 @@
 
 import { Panel } from '@/components/dashboard/kit';
 import { cn } from '@/lib/utils';
-import type { SalesStats } from '@/lib/performance';
+import { fmtMoney, type FunnelSteps, type SalesStats } from '@/lib/performance';
+
+/** Funnel steps from one person's stats (amounts only when visible). */
+export function funnelFromSales(s: SalesStats): FunnelSteps {
+  const v = (x: number | undefined) => (s.net == null ? null : Math.round(x ?? 0));
+  return {
+    created: { n: s.placed, value: v((s.net ?? 0) + (s.returnedValue ?? 0) + (s.cancelledValue ?? 0)) },
+    shipped: { n: s.shipped ?? 0, value: v(s.shippedValue) },
+    delivered: { n: s.delivered, value: v(s.deliveredValue) },
+    inTransit: { n: s.inTransit ?? 0, value: v(s.inTransitValue) },
+    failedOut: { n: s.failedOut ?? 0, value: v(s.failedOutValue) },
+    returnedBack: { n: s.returnedBack ?? 0, value: v(s.returnedBackValue) },
+    cancelled: { n: s.cancelled ?? 0, value: v(s.cancelledValue) },
+    notShipped: { n: s.notShipped ?? 0, value: v(s.notShippedValue) },
+    net: { n: s.kept, value: s.net ?? null },
+  };
+}
+
+const COLOR = {
+  shipped: 'bg-cyan-600',
+  delivered: 'bg-emerald-500',
+  inTransit: 'bg-blue-500',
+  failedOut: 'bg-amber-500',
+  returnedBack: 'bg-red-500',
+  cancelled: 'bg-gray-400',
+  notShipped: 'bg-gray-300 dark:bg-gray-600',
+};
 
 /**
- * Order funnel on ONE base so every card agrees:
- * Created → Shipped (% of created) → Delivered / Returned / On the way
- * (% of SHIPPED — the same base as the return rate everywhere).
+ * Where every order created in the period is now — count + amount (after
+ * discount, no shipping/tax) per step. Delivered / in transit / failed /
+ * returned are shares of SHIPPED, the same base as the return rate.
  */
-export function OrderFunnel({ s, description }: { s: SalesStats; description?: string }) {
-  const placed = s.placed || 0;
-  const shipped = s.shipped ?? 0;
-  const onTheWay = Math.max(0, shipped - s.delivered - s.returned);
-  const cancelled = s.cancelled ?? 0;
-  const notShipped = Math.max(0, placed - shipped - cancelled);
-  const ofShipped = (n: number) => (shipped ? Math.round((n / shipped) * 100) : 0);
+export function OrderFunnel({
+  f,
+  currency,
+  title = 'Where the orders are now',
+  description,
+}: {
+  f: FunnelSteps;
+  currency?: string | null;
+  title?: string;
+  description?: string;
+}) {
+  const created = f.created.n;
+  const shipped = f.shipped.n;
+  const money = f.created.value != null;
+  const ofShipped = (n: number) => (shipped ? `${((n / shipped) * 100).toFixed(1)}% of shipped` : '');
+  const back = f.failedOut.n + f.returnedBack.n;
 
-  const main = [
-    { label: 'Created', n: placed, pct: placed ? 100 : 0, note: '', color: 'bg-navy' },
-    { label: 'Shipped', n: shipped, pct: placed ? Math.round((shipped / placed) * 100) : 0, note: 'of created', color: 'bg-cyan-600' },
-    { label: 'Delivered', n: s.delivered, pct: ofShipped(s.delivered), note: 'of shipped', color: 'bg-emerald-500' },
-    { label: 'Returned', n: s.returned, pct: ofShipped(s.returned), note: 'of shipped', color: 'bg-red-500' },
-    { label: 'Still on the way', n: onTheWay, pct: ofShipped(onTheWay), note: 'of shipped', color: 'bg-amber-400' },
-  ];
+  const Row = ({
+    label,
+    n,
+    value,
+    share,
+    pct,
+    color,
+    indent,
+    strong,
+  }: {
+    label: string;
+    n: number;
+    value: number | null;
+    share?: string;
+    pct: number;
+    color?: string;
+    indent?: boolean;
+    strong?: boolean;
+  }) => (
+    <div className={cn('py-2', indent && 'pl-4')}>
+      <div className="flex items-baseline justify-between gap-3 text-[13px]">
+        <span className={cn('text-ink', strong ? 'font-bold' : 'font-semibold')}>{label}</span>
+        <span className="flex items-baseline gap-3 tabular-nums">
+          {share && <span className="hidden text-xs text-muted sm:inline">{share}</span>}
+          <span className="w-12 text-right font-extrabold text-ink">{n.toLocaleString()}</span>
+          {money && <span className="w-28 text-right text-muted">{fmtMoney(value, currency)}</span>}
+        </span>
+      </div>
+      {color && (
+        <div className="mt-1 h-2 overflow-hidden rounded-full bg-sunken">
+          <div className={cn('h-full rounded-full', color)} style={{ width: `${Math.max(0, Math.min(100, pct))}%` }} />
+        </div>
+      )}
+    </div>
+  );
 
   return (
-    <Panel title="Order funnel" description={description ?? `${placed} orders created in this period`}>
-      {placed === 0 ? (
+    <Panel
+      title={title}
+      description={description ?? `${created.toLocaleString()} orders created in this period${money ? ' · amounts after discount' : ''}`}
+    >
+      {created === 0 ? (
         <p className="text-sm text-muted">No orders in this period.</p>
       ) : (
-        <>
-          <div className="space-y-3">
-            {main.map((x, i) => (
-              <div key={x.label} className={cn(i >= 2 && 'pl-3')}>
-                <div className="flex justify-between gap-2 text-[13px]">
-                  <span className="font-semibold text-ink">{x.label}</span>
-                  <span className="font-extrabold tabular-nums text-ink">
-                    {x.n.toLocaleString()}{' '}
-                    {i > 0 && (
-                      <span className="font-semibold text-muted">
-                        {x.pct}% {x.note}
-                      </span>
-                    )}
-                  </span>
-                </div>
-                <div className="mt-1 h-2.5 overflow-hidden rounded-full bg-sunken">
-                  <div className={cn('h-full rounded-full', x.color)} style={{ width: `${x.pct}%` }} />
-                </div>
-              </div>
-            ))}
+        <div className="divide-y divide-line/70">
+          <Row label="Orders created" n={created} value={f.created.value} pct={100} strong />
+          <Row label="Shipped" n={shipped} value={f.shipped.value} share={`${((shipped / created) * 100).toFixed(1)}% of created`} pct={(shipped / created) * 100} color={COLOR.shipped} />
+          <Row indent label="Delivered" n={f.delivered.n} value={f.delivered.value} share={ofShipped(f.delivered.n)} pct={shipped ? (f.delivered.n / shipped) * 100 : 0} color={COLOR.delivered} />
+          <Row indent label="In transit" n={f.inTransit.n} value={f.inTransit.value} share={ofShipped(f.inTransit.n)} pct={shipped ? (f.inTransit.n / shipped) * 100 : 0} color={COLOR.inTransit} />
+          <Row indent label="Failed, not back yet" n={f.failedOut.n} value={f.failedOut.value} share={ofShipped(f.failedOut.n)} pct={shipped ? (f.failedOut.n / shipped) * 100 : 0} color={COLOR.failedOut} />
+          <Row indent label="Physically returned" n={f.returnedBack.n} value={f.returnedBack.value} share={ofShipped(f.returnedBack.n)} pct={shipped ? (f.returnedBack.n / shipped) * 100 : 0} color={COLOR.returnedBack} />
+          <Row label="Cancelled before shipping" n={f.cancelled.n} value={f.cancelled.value} share={`${((f.cancelled.n / created) * 100).toFixed(1)}% of created`} pct={(f.cancelled.n / created) * 100} color={COLOR.cancelled} />
+          <Row label="Not shipped yet" n={f.notShipped.n} value={f.notShipped.value} pct={(f.notShipped.n / created) * 100} color={COLOR.notShipped} />
+          <div className="flex flex-wrap items-baseline justify-between gap-2 pt-3 text-[13px]">
+            <span className="text-muted">
+              Return rate <b className="text-ink">{shipped ? `${((back / shipped) * 100).toFixed(1)}%` : '—'}</b> ({back} of {shipped} shipped)
+            </span>
+            <span className="text-muted">
+              Net sales <b className="text-ink">{money ? fmtMoney(f.net.value, currency) : `${f.net.n} orders`}</b>
+              {money && <> · {f.net.n} orders kept</>}
+            </span>
           </div>
-          {(cancelled > 0 || notShipped > 0) && (
-            <div className="mt-4 space-y-1 border-t border-line pt-3 text-[13px] text-muted">
-              {notShipped > 0 && (
-                <div className="flex justify-between">
-                  <span>Not shipped yet</span>
-                  <span className="font-bold tabular-nums">{notShipped.toLocaleString()}</span>
-                </div>
-              )}
-              {cancelled > 0 && (
-                <div className="flex justify-between">
-                  <span>Cancelled before shipping</span>
-                  <span className="font-bold tabular-nums">{cancelled.toLocaleString()}</span>
-                </div>
-              )}
-            </div>
-          )}
-        </>
+        </div>
       )}
     </Panel>
   );

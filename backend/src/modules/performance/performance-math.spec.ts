@@ -221,3 +221,20 @@ describe('targets', () => {
     expect(paceOf(metricDef('return_rate'), null, 0.15, 0.5, 10).status).toBe('no_data');
   });
 });
+
+describe('funnel split (Ahmed, November)', () => {
+  it('created 249 = shipped 211 + cancelled 35 + not shipped 3; shipped = 130 + 29 + 9 + 43', () => {
+    const s = emptySales();
+    const add = (n: number, o: Partial<OrderFacts>) => { for (let i = 0; i < n; i++) addOrder(s, order(o)); };
+    add(130, { delivered: true, shipped: true });
+    add(29, { shipped: true });
+    add(9, { returned: true, shipped: true });
+    add(43, { returned: true, shipped: true, received: true, cancelled: true });
+    add(35, { cancelled: true });
+    add(3, {});
+    finishSales(s);
+    expect([s.placed, s.shipped, s.delivered, s.inTransit, s.failedOut, s.returnedBack, s.cancelled, s.notShipped]).toEqual([249, 211, 130, 29, 9, 43, 35, 3]);
+    expect(s.kept).toBe(162);
+    expect(returnRate(s)).toBeCloseTo(52 / 211);
+  });
+});

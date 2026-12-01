@@ -19,8 +19,31 @@ export interface SalesStats {
   pendingValue?: number;
   returnedValue?: number;
   cancelled?: number;
+  cancelledValue?: number;
   shipped?: number;
+  shippedValue?: number;
+  inTransit?: number;
+  inTransitValue?: number;
+  notShipped?: number;
+  notShippedValue?: number;
+  failedOut?: number;
+  failedOutValue?: number;
+  returnedBack?: number;
+  returnedBackValue?: number;
   currency?: string | null;
+}
+
+export type FunnelStep = { n: number; value: number | null };
+export interface FunnelSteps {
+  created: FunnelStep;
+  shipped: FunnelStep;
+  delivered: FunnelStep;
+  inTransit: FunnelStep;
+  failedOut: FunnelStep;
+  returnedBack: FunnelStep;
+  cancelled: FunnelStep;
+  notShipped: FunnelStep;
+  net: FunnelStep;
 }
 
 export interface OpsCounts {
@@ -58,6 +81,7 @@ export interface TeamRow {
 
 export interface TeamView {
   board: Board;
+  funnel: FunnelSteps;
   range: { from: string; to: string };
   currency: string | null;
   days: string[];
@@ -107,7 +131,18 @@ export interface MyView {
   commission: {
     month: string;
     total?: number;
-    plans: { planId: number; planName: string; units: number; amount: number; detail: string; next: { at: number; label: string } | null }[];
+    plans: {
+      planId: number;
+      planName: string;
+      basis: 'count' | 'value';
+      earnOn: 'placed' | 'confirmed' | 'delivered' | null;
+      orders: number;
+      value: number;
+      units: number;
+      amount: number;
+      detail: string;
+      next: { at: number; label: string } | null;
+    }[];
   } | null;
   targets: import('@/lib/contests').TargetItem[];
 }

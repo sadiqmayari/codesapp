@@ -14,6 +14,7 @@ import { LiveFeed } from './live-feed';
 import { CoachCard } from './coach-card';
 import { ReplyHeatmap } from './heatmap';
 import { HeadToHead } from './head-to-head';
+import { OrderFunnel } from './funnel';
 
 function sumSpark(view: TeamView, pick: (i: number) => number) {
   return view.days.map((_, i) => pick(i));
@@ -57,11 +58,11 @@ export function TeamViewPanel({
     if (!view) return;
     const head = board === 'ops'
       ? ['Rank', 'Name', 'Points', 'Packed', 'Booked', 'Returns received', 'Pack errors', 'Accuracy', 'Commission']
-      : ['Rank', 'Name', 'Points', 'Orders created', 'Net sales', 'Delivered', 'Returned', 'Return %', 'Confirmed', 'Chats', 'First reply (s)', 'Commission'];
+      : ['Rank', 'Name', 'Points', 'Created', 'Cancelled before shipping', 'Not shipped yet', 'Shipped', 'Delivered', 'Delivered (Rs)', 'In transit', 'Failed, not back yet', 'Physically returned', 'Return % (of shipped)', 'Net sales (Rs, after discount)', 'Confirmed', 'Chats', 'First reply (s)', 'Commission'];
     const lines = view.rows.map((r) =>
       board === 'ops'
         ? [r.rank, r.name, r.points, r.ops.packed, r.ops.booked, r.ops.returnsReceived, r.ops.packErrors, r.packAccuracy == null ? '' : (r.packAccuracy * 100).toFixed(1), r.commission ?? '']
-        : [r.rank, r.name, r.points, r.sales.kept, r.sales.net ?? '', r.sales.delivered, r.sales.returned, r.returnRate == null ? '' : (r.returnRate * 100).toFixed(1), r.confirmed, r.chats, r.medianRespSec ?? '', r.commission ?? ''],
+        : [r.rank, r.name, r.points, r.sales.placed, r.sales.cancelled ?? '', r.sales.notShipped ?? '', r.sales.shipped ?? '', r.sales.delivered, r.sales.deliveredValue ?? '', r.sales.inTransit ?? '', r.sales.failedOut ?? '', r.sales.returnedBack ?? '', r.returnRate == null ? '' : (r.returnRate * 100).toFixed(1), r.sales.net ?? '', r.confirmed, r.chats, r.medianRespSec ?? '', r.commission ?? ''],
     );
     const esc = (v: unknown) => {
       const s = String(v ?? '');
@@ -90,25 +91,35 @@ export function TeamViewPanel({
         </div>
       ) : board === 'sales' ? (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-          <KpiTile label="Orders created" value={view.totals.kept.toLocaleString()} sub={`${view.totals.placed.toLocaleString()} placed`} spark={teamSpark} />
-          {privileged && <KpiTile label="Net sales" value={fmtMoney(view.totals.net, cur)} sub="placed − cancelled − returned" />}
-          {privileged && (
-            <KpiTile
-              label="Delivered"
-              value={fmtMoney(view.totals.deliveredValue, cur)}
-              sub={view.totals.net ? `${Math.round(((view.totals.deliveredValue ?? 0) / view.totals.net) * 100)}% of net` : undefined}
-            />
-          )}
+          <KpiTile
+            label="Orders created"
+            value={view.funnel.created.n.toLocaleString()}
+            sub={privileged ? fmtMoney(view.funnel.created.value, cur) : 'every order the team created'}
+            spark={teamSpark}
+          />
+          <KpiTile
+            label="Shipped"
+            value={view.funnel.shipped.n.toLocaleString()}
+            sub={`${view.funnel.created.n ? ((view.funnel.shipped.n / view.funnel.created.n) * 100).toFixed(1) : '0'}% of created`}
+          />
+          <KpiTile
+            label="Delivered"
+            value={view.funnel.delivered.n.toLocaleString()}
+            sub={privileged ? fmtMoney(view.funnel.delivered.value, cur) : `${pct(view.funnel.shipped.n ? view.funnel.delivered.n / view.funnel.shipped.n : null, 1)} of shipped`}
+          />
           <KpiTile
             label="Return rate"
-            value={pct(view.totals.shipped ? view.totals.returned / view.totals.shipped : null, 1)}
-            sub={`${view.totals.returned} of ${view.totals.shipped} shipped`}
-            subTone={view.totals.returned ? 'bad' : 'flat'}
+            value={pct(view.funnel.shipped.n ? (view.funnel.failedOut.n + view.funnel.returnedBack.n) / view.funnel.shipped.n : null, 1)}
+            sub={`${view.funnel.failedOut.n + view.funnel.returnedBack.n} of ${view.funnel.shipped.n} shipped came back`}
+            subTone={view.funnel.failedOut.n + view.funnel.returnedBack.n ? 'bad' : 'flat'}
           />
-          <KpiTile label="Confirmed" value={view.totals.confirmed.toLocaleString()} />
-          <KpiTile label="First reply" value={fmtDuration(view.totals.medianRespSec)} sub="team median" />
-          {view.totals.commission != null && (
-            <KpiTile label="Commission due" value={fmtMoney(view.totals.commission, cur)} sub="this month · draft until payroll" />
+          {privileged && (
+            <KpiTile label="Net sales" value={fmtMoney(view.funnel.net.value, cur)} sub={`${view.funnel.net.n.toLocaleString()} orders kept`} />
+          )}
+          {view.totals.commission != null ? (
+            <KpiTile label="Commission due" value={fmtMoney(view.totals.commission, cur)} sub="this month so far · each plan's rule · draft until payroll" />
+          ) : (
+            <KpiTile label="First reply" value={fmtDuration(view.totals.medianRespSec)} sub="team median" />
           )}
         </div>
       ) : (
@@ -147,8 +158,8 @@ export function TeamViewPanel({
             }
           />
         </div>
-        <div className="flex min-w-0 flex-[1_1_320px] flex-col">
-          <LiveFeed names={names} />
+        <div className="flex min-w-0 flex-[1_1_360px] flex-col">
+          {board === 'sales' && view ? <OrderFunnel f={view.funnel} currency={cur} /> : <LiveFeed names={names} />}
         </div>
       </div>
 
@@ -195,7 +206,7 @@ export function TeamViewPanel({
           <p className="py-8 text-center text-sm text-muted">Nobody on this board yet.</p>
         ) : (
           <div className="-mx-5 overflow-x-auto">
-            <table className="w-full min-w-[900px] text-sm">
+            <table className="w-full min-w-[1100px] text-sm">
               <thead>
                 <tr className="border-b border-line text-left text-xs font-bold text-muted">
                   <th className="px-5 py-2.5">#</th>
@@ -206,9 +217,13 @@ export function TeamViewPanel({
                   {board === 'sales' ? (
                     <>
                       <th className="px-3 py-2.5 text-right">Created</th>
-                      {privileged && <th className="px-3 py-2.5 text-right">Net sales</th>}
+                      <th className="px-3 py-2.5 text-right">Shipped</th>
+                      <th className="px-3 py-2.5 text-right">Delivered</th>
+                      <th className="px-3 py-2.5 text-right">In transit</th>
+                      <th className="px-3 py-2.5 text-right" title="Failed (on the way back) + physically returned">Came back</th>
+                      <th className="px-3 py-2.5 text-right" title="Came back ÷ shipped">Return %</th>
+                      {privileged && <th className="px-3 py-2.5 text-right" title="After discount · placed − cancelled − returned">Net sales</th>}
                       <th className="px-3 py-2.5 text-right">Confirmed</th>
-                      <th className="px-3 py-2.5 text-right" title="Returned ÷ shipped">Return %</th>
                       <th className="px-3 py-2.5 text-right">First reply</th>
                     </>
                   ) : (
@@ -254,9 +269,21 @@ export function TeamViewPanel({
                     </td>
                     {board === 'sales' ? (
                       <>
-                        <td className="px-3 py-2.5 text-right tabular-nums">{r.sales.kept}</td>
-                        {privileged && <td className="px-3 py-2.5 text-right tabular-nums">{fmtMoney(r.sales.net ?? null, cur)}</td>}
-                        <td className="px-3 py-2.5 text-right tabular-nums">{r.confirmed}</td>
+                        <td className="px-3 py-2.5 text-right tabular-nums">
+                          <b>{r.sales.placed}</b>
+                          {r.sales.cancelled ? <span className="block text-xs text-muted">{r.sales.cancelled} cancelled</span> : null}
+                        </td>
+                        <td className="px-3 py-2.5 text-right tabular-nums">{r.sales.shipped ?? 0}</td>
+                        <td className="px-3 py-2.5 text-right tabular-nums">{r.sales.delivered}</td>
+                        <td className="px-3 py-2.5 text-right tabular-nums">{r.sales.inTransit ?? 0}</td>
+                        <td className="px-3 py-2.5 text-right tabular-nums">
+                          {r.sales.returned}
+                          {r.sales.returned ? (
+                            <span className="block text-xs text-muted">
+                              {r.sales.returnedBack ?? 0} back · {r.sales.failedOut ?? 0} on the way
+                            </span>
+                          ) : null}
+                        </td>
                         <td className="px-3 py-2.5 text-right">
                           {r.returnRate == null ? (
                             <span className="text-muted">—</span>
@@ -264,6 +291,8 @@ export function TeamViewPanel({
                             <Chip tone={r.returnRate >= 0.25 ? 'bad' : r.returnRate >= 0.15 ? 'warn' : 'good'}>{pct(r.returnRate, 1)}</Chip>
                           )}
                         </td>
+                        {privileged && <td className="px-3 py-2.5 text-right tabular-nums">{fmtMoney(r.sales.net ?? null, cur)}</td>}
+                        <td className="px-3 py-2.5 text-right tabular-nums">{r.confirmed}</td>
                         <td className="px-3 py-2.5 text-right tabular-nums">{fmtDuration(r.medianRespSec)}</td>
                       </>
                     ) : (
@@ -303,13 +332,19 @@ export function TeamViewPanel({
         <div className="min-w-0 flex-[999_1_560px]">
           <CoachCard canRefresh={privileged} />
         </div>
-        {privileged && board === 'sales' && (
-          <div className="min-w-0 flex-[1_1_380px]">
-            <ReplyHeatmap range={range} />
+        {board === 'sales' && (
+          <div className="flex min-w-0 flex-[1_1_320px] flex-col">
+            <LiveFeed names={names} />
           </div>
         )}
       </div>
-
+      {privileged && board === 'sales' && (
+        <div className="flex flex-wrap gap-5">
+          <div className="min-w-0 flex-[1_1_380px]">
+            <ReplyHeatmap range={range} />
+          </div>
+        </div>
+      )}
       {privileged && board === 'sales' && view && view.rows.length >= 2 && <HeadToHead rows={view.rows} currency={cur} />}
     </div>
   );

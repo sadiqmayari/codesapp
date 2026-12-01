@@ -182,7 +182,11 @@ export class PerformanceService {
           spark,
           sales: money
             ? r.sales
-            : { placed: r.sales.placed, kept: r.sales.kept, shipped: r.sales.shipped, delivered: r.sales.delivered, returned: r.sales.returned, cancelled: r.sales.cancelled, carts: r.sales.carts },
+            : {
+                placed: r.sales.placed, kept: r.sales.kept, shipped: r.sales.shipped, delivered: r.sales.delivered,
+                returned: r.sales.returned, cancelled: r.sales.cancelled, carts: r.sales.carts,
+                inTransit: r.sales.inTransit, notShipped: r.sales.notShipped, failedOut: r.sales.failedOut, returnedBack: r.sales.returnedBack,
+              },
           moneyHidden: !money,
           confirmed: r.confirmed,
           ops: r.ops,
@@ -216,8 +220,27 @@ export class PerformanceService {
       commission: commission ? Math.round([...commission.values()].reduce((a, b) => a + b, 0)) : null,
       medianRespSec: this.median(all.map((r) => r.medianRespSec).filter((v): v is number => v != null)),
     };
+    // Order funnel for the whole board: counts for everyone, after-discount
+    // amounts for owners/admins only.
+    const money = isPrivileged(viewer.role);
+    const step = (n: (r: AgentPerf) => number, v: (r: AgentPerf) => number) => ({
+      n: sum(n),
+      value: money ? Math.round(sum(v)) : null,
+    });
+    const funnel = {
+      created: step((r) => r.sales.placed, (r) => r.sales.net + r.sales.returnedValue + r.sales.cancelledValue),
+      shipped: step((r) => r.sales.shipped, (r) => r.sales.shippedValue),
+      delivered: step((r) => r.sales.delivered, (r) => r.sales.deliveredValue),
+      inTransit: step((r) => r.sales.inTransit, (r) => r.sales.inTransitValue),
+      failedOut: step((r) => r.sales.failedOut, (r) => r.sales.failedOutValue),
+      returnedBack: step((r) => r.sales.returnedBack, (r) => r.sales.returnedBackValue),
+      cancelled: step((r) => r.sales.cancelled, (r) => r.sales.cancelledValue),
+      notShipped: step((r) => r.sales.notShipped, (r) => r.sales.notShippedValue),
+      net: step((r) => r.sales.kept, (r) => r.sales.net),
+    };
     return {
       board,
+      funnel,
       range: { from: from.toISOString(), to: to.toISOString() },
       currency: team.currency,
       days: days.slice(-30),
@@ -231,7 +254,9 @@ export class PerformanceService {
       userId: u.id, name: u.name, role: u.role, status: 'active',
       sales: {
         placed: 0, kept: 0, net: 0, gross: 0, delivered: 0, deliveredValue: 0, pending: 0, pendingValue: 0,
-        returned: 0, returnedValue: 0, cancelled: 0, cancelledValue: 0, shipped: 0, carts: 0, byCurrency: {}, currency: null,
+        returned: 0, returnedValue: 0, cancelled: 0, cancelledValue: 0, shipped: 0, shippedValue: 0,
+        inTransit: 0, inTransitValue: 0, notShipped: 0, notShippedValue: 0, failedOut: 0, failedOutValue: 0,
+        returnedBack: 0, returnedBackValue: 0, carts: 0, byCurrency: {}, currency: null,
       },
       confirmed: 0,
       ops: { packed: 0, booked: 0, dispatched: 0, returnsReceived: 0, packErrors: 0 },

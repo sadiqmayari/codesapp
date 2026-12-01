@@ -11,7 +11,7 @@ import { KpiTile, StreakChip } from './kit';
 import { TrendChart } from './trend-chart';
 import { CoachCard } from './coach-card';
 import { PACE, PERIOD_LABEL, fmtMetric } from '@/lib/contests';
-import { OrderFunnel } from './funnel';
+import { OrderFunnel, funnelFromSales } from './funnel';
 
 const ACH_ICON: Record<string, LucideIcon> = {
   first_100: Star,
@@ -143,9 +143,9 @@ export function MyViewPanel({ range, firstName, userId }: { range: { from: strin
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          <KpiTile label="Orders I created" value={me?.sales.kept ?? 0} sub={`${me?.sales.placed ?? 0} placed`} spark={me?.spark} />
+          <KpiTile label="Orders I created" value={me?.sales.placed ?? 0} sub={fmtMoney(me ? (me.sales.net ?? 0) + (me.sales.returnedValue ?? 0) + (me.sales.cancelledValue ?? 0) : null, cur)} spark={me?.spark} />
+          <KpiTile label="Delivered" value={me?.sales.delivered ?? 0} sub={`${fmtMoney(me?.sales.deliveredValue ?? null, cur)} · ${me?.sales.inTransit ?? 0} in transit`} />
           <KpiTile label="Orders I confirmed" value={me?.confirmed ?? 0} />
-          <KpiTile label="Delivered" value={me?.sales.delivered ?? 0} sub={`${me?.sales.pending ?? 0} still on the way`} />
           <KpiTile
             label="My return rate"
             value={pct(me?.returnRate ?? null, 1)}
@@ -169,7 +169,7 @@ export function MyViewPanel({ range, firstName, userId }: { range: { from: strin
         </div>
         {!ops && me && (
           <div className="min-w-0 flex-[1_1_340px]">
-            <OrderFunnel s={me.sales} description={`${me.sales.placed} orders I created in this period`} />
+            <OrderFunnel f={funnelFromSales(me.sales)} currency={cur} title="My orders — where they are now" description={`${me.sales.placed} orders I created in this period · amounts after discount`} />
           </div>
         )}
       </div>
@@ -188,7 +188,21 @@ export function MyViewPanel({ range, firstName, userId }: { range: { from: strin
                       <span className="text-sm font-bold text-ink">{p.planName}</span>
                       <span className="text-sm font-extrabold tabular-nums text-ink">{fmtMoney(p.amount, cur)}</span>
                     </div>
-                    <div className="mt-0.5 text-xs text-muted">{p.detail || `${p.units} units`}</div>
+                    {p.earnOn === 'delivered' ? (
+                      <div className="mt-0.5 text-xs text-muted">
+                        Paid on parcels delivered this month: <b className="text-ink">{p.orders.toLocaleString()}</b>
+                        {p.basis === 'value' && <> · {fmtMoney(p.value, cur)} after discount</>}
+                        {p.detail && <> · {p.detail}</>}
+                      </div>
+                    ) : p.earnOn ? (
+                      <div className="mt-0.5 text-xs text-muted">
+                        Paid on orders {p.earnOn === 'placed' ? 'placed' : 'confirmed'} this month: <b className="text-ink">{p.orders.toLocaleString()}</b>
+                        {p.basis === 'value' && <> · {fmtMoney(p.value, cur)} after discount</>}
+                        {p.detail && <> · {p.detail}</>}
+                      </div>
+                    ) : (
+                      <div className="mt-0.5 text-xs text-muted">{p.detail || `${p.units} units`}</div>
+                    )}
                     {p.next && <div className="mt-1 text-xs font-semibold text-violet-700 dark:text-violet-300">Next: {p.next.label} at {p.next.at}</div>}
                   </li>
                 ))}

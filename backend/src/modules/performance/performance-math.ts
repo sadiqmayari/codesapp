@@ -28,6 +28,8 @@ export interface OrderFacts {
   delivered: boolean;
   /** Handed to a courier (a non-replacement parcel that wasn't cancelled before pickup). */
   shipped?: boolean;
+  /** The returned parcel was scanned back in at the warehouse. */
+  received?: boolean;
   /** Ledger value used only when the order isn't in the mirror yet. */
   fallbackValue: number | null;
   source: string | null;
@@ -58,6 +60,17 @@ export interface SalesStats {
   cancelledValue: number;
   /** Orders handed to a courier (funnel step; returned ones included). */
   shipped: number;
+  shippedValue: number;
+  /** Funnel split (after-discount values). in transit + not shipped = pending. */
+  inTransit: number;
+  inTransitValue: number;
+  notShipped: number;
+  notShippedValue: number;
+  /** Returned = failed on the way back (not received yet) + physically received. */
+  failedOut: number;
+  failedOutValue: number;
+  returnedBack: number;
+  returnedBackValue: number;
   /** Kept orders recovered from abandoned carts (subset of kept). */
   carts: number;
   /** Net per currency (multi-store tenants can sell in two). */
@@ -70,7 +83,8 @@ export function emptySales(): SalesStats {
     placed: 0, kept: 0, net: 0, gross: 0,
     delivered: 0, deliveredValue: 0, pending: 0, pendingValue: 0,
     returned: 0, returnedValue: 0, cancelled: 0, cancelledValue: 0,
-    shipped: 0, carts: 0, byCurrency: {}, currency: null,
+    shipped: 0, shippedValue: 0, inTransit: 0, inTransitValue: 0, notShipped: 0, notShippedValue: 0,
+    failedOut: 0, failedOutValue: 0, returnedBack: 0, returnedBackValue: 0, carts: 0, byCurrency: {}, currency: null,
   };
 }
 
@@ -93,11 +107,22 @@ export function addOrder(s: SalesStats, o: OrderFacts): SalesStats {
   const gross = o.gross ?? value;
   s.placed += 1;
   s.gross += gross;
-  if (o.shipped || o.delivered || o.returned) s.shipped += 1;
+  const shipped = !!(o.shipped || o.delivered || o.returned);
+  if (shipped) {
+    s.shipped += 1;
+    s.shippedValue += value;
+  }
   const outcome = outcomeOf(o);
   if (outcome === 'returned') {
     s.returned += 1;
     s.returnedValue += value;
+    if (o.received) {
+      s.returnedBack += 1;
+      s.returnedBackValue += value;
+    } else {
+      s.failedOut += 1;
+      s.failedOutValue += value;
+    }
   } else if (outcome === 'cancelled') {
     s.cancelled += 1;
     s.cancelledValue += value;
@@ -112,6 +137,13 @@ export function addOrder(s: SalesStats, o: OrderFacts): SalesStats {
     } else {
       s.pending += 1;
       s.pendingValue += value;
+      if (shipped) {
+        s.inTransit += 1;
+        s.inTransitValue += value;
+      } else {
+        s.notShipped += 1;
+        s.notShippedValue += value;
+      }
     }
   }
   return s;
@@ -119,7 +151,7 @@ export function addOrder(s: SalesStats, o: OrderFacts): SalesStats {
 
 /** Round money + pick the headline currency (the one with most net). */
 export function finishSales(s: SalesStats): SalesStats {
-  for (const k of ['net', 'gross', 'deliveredValue', 'pendingValue', 'returnedValue', 'cancelledValue'] as const) {
+  for (const k of ['net', 'gross', 'deliveredValue', 'pendingValue', 'returnedValue', 'cancelledValue', 'shippedValue', 'inTransitValue', 'notShippedValue', 'failedOutValue', 'returnedBackValue'] as const) {
     s[k] = r2(s[k]);
   }
   for (const c of Object.keys(s.byCurrency)) s.byCurrency[c] = r2(s.byCurrency[c]);

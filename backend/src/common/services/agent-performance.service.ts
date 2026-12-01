@@ -157,6 +157,7 @@ export class AgentPerformanceService {
         returned: f?.returned ?? false,
         delivered: f?.delivered ?? false,
         shipped: f?.shipped ?? false,
+        received: f?.received ?? false,
         fallbackValue: c.value != null ? Number(c.value) : null,
         source: c.source,
       };
@@ -209,6 +210,7 @@ export class AgentPerformanceService {
         returned: boolean;
         delivered: boolean;
         shipped: boolean;
+        received: boolean;
         storeId: number | null;
         orderName: string | null;
         city: string | null;
@@ -220,7 +222,7 @@ export class AgentPerformanceService {
     const uniq = Array.from(new Set(gids));
     const out = new Map<string, {
       placedAt: Date | null; net: number | null; gross: number | null; currency: string | null;
-      cancelled: boolean; returned: boolean; delivered: boolean; shipped: boolean; storeId: number | null;
+      cancelled: boolean; returned: boolean; delivered: boolean; shipped: boolean; received: boolean; storeId: number | null;
       orderName: string | null; city: string | null; customerName: string | null; returnReason: string | null;
     }>();
     for (let i = 0; i < uniq.length; i += CHUNK) {
@@ -243,10 +245,13 @@ export class AgentPerformanceService {
           },
         }),
       ]);
-      const shipBy = new Map<string, { returned: boolean; delivered: boolean; shipped: boolean; reason: string | null }>();
+      const shipBy = new Map<string, { returned: boolean; delivered: boolean; shipped: boolean; received: boolean; reason: string | null }>();
       for (const s of ships) {
-        const cur = shipBy.get(s.shopify_order_gid) ?? { returned: false, delivered: false, shipped: false, reason: null };
-        if (s.booked_at != null && s.status !== 'address_issue') cur.shipped = true;
+        const cur = shipBy.get(s.shopify_order_gid) ?? { returned: false, delivered: false, shipped: false, received: false, reason: null };
+        // Shipped = handed to a courier. A booking cancelled before pickup
+        // (status cancelled, never received back) never left the building.
+        if (s.booked_at != null && s.status !== 'address_issue' && !(s.status === 'cancelled' && s.received_at == null)) cur.shipped = true;
+        if (s.received_at != null) cur.received = true;
         // rtoSql rule (common/utils/shipment-outcome.ts).
         if (s.received_at != null || s.status === 'returned' || s.status === 'failed') {
           cur.returned = true;
@@ -271,6 +276,7 @@ export class AgentPerformanceService {
           returned: sh?.returned ?? false,
           delivered: (sh?.delivered ?? false) && !(sh?.returned ?? false),
           shipped: sh?.shipped ?? false,
+          received: sh?.received ?? false,
           storeId: o.shopify_store_id,
           orderName: o.order_name,
           city: o.city,
