@@ -182,7 +182,7 @@ export class PerformanceService {
           spark,
           sales: money
             ? r.sales
-            : { placed: r.sales.placed, kept: r.sales.kept, delivered: r.sales.delivered, returned: r.sales.returned, carts: r.sales.carts },
+            : { placed: r.sales.placed, kept: r.sales.kept, shipped: r.sales.shipped, delivered: r.sales.delivered, returned: r.sales.returned, cancelled: r.sales.cancelled, carts: r.sales.carts },
           moneyHidden: !money,
           confirmed: r.confirmed,
           ops: r.ops,
@@ -206,6 +206,7 @@ export class PerformanceService {
       kept: sum((r) => r.sales.kept),
       confirmed: sum((r) => r.confirmed),
       delivered: sum((r) => r.sales.delivered),
+      shipped: sum((r) => r.sales.shipped),
       returned: sum((r) => r.sales.returned),
       packed: sum((r) => r.ops.packed),
       booked: sum((r) => r.ops.booked),
@@ -438,7 +439,8 @@ export class PerformanceService {
       })),
       teamAvg: {
         kept: view.rows.length ? Math.round(view.rows.reduce((t, r) => t + (r.sales.kept ?? 0), 0) / view.rows.length) : 0,
-        returnRate: this.avg(view.rows.map((r) => r.returnRate)),
+        // Team rate on the same base: all returned ÷ all shipped.
+        returnRate: view.totals.shipped ? view.totals.returned / view.totals.shipped : null,
         medianRespSec: view.totals.medianRespSec,
       },
       commission,
@@ -446,10 +448,6 @@ export class PerformanceService {
     };
   }
 
-  private avg(xs: (number | null)[]): number | null {
-    const v = xs.filter((x): x is number => x != null);
-    return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
-  }
 
   /** team() for a viewer's own board, bypassing the board role check. */
   private async teamFor(viewer: Viewer, q: { from?: string; to?: string }, board: Board) {
@@ -506,7 +504,7 @@ export class PerformanceService {
     const money = this.canSeeMoney(viewer, userId, board);
     const facts = await this.perf.orderFacts(viewer.companyId, credits.map((c) => c.order_gid));
 
-    const cities = new Map<string, { orders: number; returned: number; delivered: number }>();
+    const cities = new Map<string, { orders: number; shipped: number; returned: number; delivered: number }>();
     const reasons = new Map<string, number>();
     const orders: Array<Record<string, unknown>> = [];
     for (const c of credits) {
@@ -517,8 +515,9 @@ export class PerformanceService {
       const status = f?.returned ? 'returned' : f?.cancelled ? 'cancelled' : f?.delivered ? 'delivered' : f?.shipped ? 'in_transit' : 'not_shipped';
       const city = (f?.city ?? '').trim() || 'Unknown';
       const ck = city.replace(/\s+/g, ' ').toLowerCase();
-      const cur = cities.get(ck) ?? { orders: 0, returned: 0, delivered: 0 };
-      if (status !== 'cancelled') cur.orders += 1;
+      const cur = cities.get(ck) ?? { orders: 0, shipped: 0, returned: 0, delivered: 0 };
+      cur.orders += 1;
+      if (f?.shipped || f?.delivered || f?.returned) cur.shipped += 1;
       if (status === 'returned') {
         cur.returned += 1;
         const reason = this.reasonLabel(f?.returnReason ?? null);
@@ -553,14 +552,16 @@ export class PerformanceService {
         day: d,
         net: money ? Math.round(us?.get(d)?.net ?? 0) : null,
         kept: us?.get(d)?.kept ?? 0,
+        shipped: us?.get(d)?.shipped ?? 0,
         returned: us?.get(d)?.returned ?? 0,
         packed: us?.get(d)?.packed ?? 0,
       })),
       cities: [...cities.entries()]
-        .map(([k, v]) => ({ city: k.replace(/\b\w/g, (m) => m.toUpperCase()), ...v, rate: v.delivered + v.returned ? v.returned / (v.delivered + v.returned) : null }))
-        .sort((a, b) => b.orders - a.orders)
-        .slice(0, 8),
-      reasons: [...reasons.entries()].map(([label, n]) => ({ label, n })).sort((a, b) => b.n - a.n).slice(0, 6),
+        // ALL cities, so the Returned column adds up to the profile total;
+        // rate = returned ÷ shipped (the one rule).
+        .map(([k, v]) => ({ city: k.replace(/\b\w/g, (m) => m.toUpperCase()), ...v, rate: v.shipped ? v.returned / v.shipped : null }))
+        .sort((a, b) => b.orders - a.orders || b.returned - a.returned),
+      reasons: [...reasons.entries()].map(([label, n]) => ({ label, n })).sort((a, b) => b.n - a.n),
       orders,
       activity: activity.map((a) => ({ kind: a.kind, orderName: a.order_name, at: a.at.toISOString() })),
       notes: notes.map((n) => ({ id: n.id, body: n.body, authorId: n.author_id, at: n.created_at.toISOString() })),

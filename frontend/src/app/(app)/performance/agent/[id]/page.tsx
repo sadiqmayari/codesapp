@@ -12,7 +12,8 @@ import { cn, fmtDateTime } from '@/lib/utils';
 import { Panel, Avatar, Chip } from '@/components/dashboard/kit';
 import { KpiTile, LevelChip, PeriodPicker, StreakChip, usePeriod } from '@/components/performance/kit';
 import { CoachCard } from '@/components/performance/coach-card';
-import { addNote, deleteNote, fmtDuration, fmtMoneyShort, getAgentProfile, pct, type AgentProfile } from '@/lib/performance';
+import { OrderFunnel } from '@/components/performance/funnel';
+import { fmtMoney, fmtMoneyShort, addNote, deleteNote, fmtDuration, getAgentProfile, pct, type AgentProfile } from '@/lib/performance';
 import { ROLE_LABELS } from '@/lib/crm-types';
 
 const STATUS: Record<string, { label: string; tone: 'good' | 'bad' | 'warn' | 'flat' | 'violet' }> = {
@@ -44,6 +45,7 @@ export default function AgentProfilePage() {
   const [err, setErr] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
+  const [allCities, setAllCities] = useState(false);
 
   const load = useCallback(() => {
     setErr(null);
@@ -94,11 +96,12 @@ export default function AgentProfilePage() {
   const ops = data?.board === 'ops';
   const cur = data?.currency ?? null;
   const t = data?.teamTotals;
-  const teamRR = t && t.delivered + t.returned ? t.returned / (t.delivered + t.returned) : null;
+  const teamRR = t && t.shipped ? t.returned / t.shipped : null;
   const chartRows = (data?.daily ?? []).map((d) => ({
     day: d.day.slice(5).replace('-', '/'),
     value: ops ? d.packed : data?.moneyHidden ? d.kept : d.net ?? 0,
-    rr: d.kept + d.returned ? Math.round((d.returned / (d.kept + d.returned)) * 100) : null,
+    // Same base as every other card: returned ÷ shipped (orders placed that day).
+    rr: d.shipped ? Math.round((d.returned / d.shipped) * 100) : null,
   }));
 
   return (
@@ -152,15 +155,15 @@ export default function AgentProfilePage() {
               <KpiTile label="Dispatched" value={r.ops.dispatched} />
               <KpiTile label="Returns received" value={r.ops.returnsReceived} />
               <KpiTile label="Accuracy" value={pct(r.packAccuracy, 1)} sub={`${r.ops.packErrors} wrong-item tickets`} subTone={r.ops.packErrors ? 'bad' : 'good'} />
-              <KpiTile label="Commission" value={r.commission == null ? '—' : fmtMoneyShort(r.commission, cur)} sub="this month" />
+              <KpiTile label="Commission" value={r.commission == null ? '—' : fmtMoney(r.commission, cur)} sub="this month" />
             </>
           ) : (
             <>
               {!data.moneyHidden && (
                 <KpiTile
                   label="Net sales"
-                  value={fmtMoneyShort(r.sales.net ?? null, cur)}
-                  sub={`${fmtMoneyShort(r.sales.deliveredValue ?? 0, cur)} delivered`}
+                  value={fmtMoney(r.sales.net ?? null, cur)}
+                  sub={`${fmtMoney(r.sales.deliveredValue ?? 0, cur)} delivered`}
                 />
               )}
               <KpiTile label="Orders created" value={r.sales.kept} sub={`${r.sales.placed} placed`} />
@@ -168,11 +171,11 @@ export default function AgentProfilePage() {
               <KpiTile
                 label="Return rate"
                 value={pct(r.returnRate, 1)}
-                sub={`team ${pct(teamRR, 1)}`}
+                sub={`${r.sales.returned} of ${r.sales.shipped ?? 0} shipped · team ${pct(teamRR, 1)}`}
                 subTone={r.returnRate != null && teamRR != null ? (r.returnRate <= teamRR ? 'good' : 'bad') : 'flat'}
               />
               <KpiTile label="First reply" value={fmtDuration(r.medianRespSec)} sub={`team ${fmtDuration(t?.medianRespSec ?? null)}`} />
-              {r.commission != null && <KpiTile label="Commission" value={fmtMoneyShort(r.commission, cur)} sub="this month" />}
+              {r.commission != null && <KpiTile label="Commission" value={fmtMoney(r.commission, cur)} sub="this month" />}
             </>
           )}
         </div>
@@ -182,7 +185,7 @@ export default function AgentProfilePage() {
         <div className="xl:col-span-2">
           <Panel
             title={ops ? 'Parcels packed · daily' : data?.moneyHidden ? 'Orders · daily' : 'Net sales and returns · daily'}
-            description={ops ? undefined : 'Bars = per day · line = share returned'}
+            description={ops ? undefined : 'Bars = per day (by order date) · line = share of that day’s shipped orders that came back'}
           >
             {!data ? (
               <div className="h-[220px] animate-pulse rounded-xl bg-sunken" />
@@ -203,71 +206,59 @@ export default function AgentProfilePage() {
             )}
           </Panel>
         </div>
-        {!ops && (
-          <Panel title="Order funnel" description="Orders created in this period">
-            {r ? (
-              <div className="space-y-3">
-                {[
-                  { label: 'Created', n: r.sales.placed, c: 'bg-navy' },
-                  { label: 'Kept', n: r.sales.kept, c: 'bg-blue-600' },
-                  { label: 'Shipped', n: r.sales.shipped ?? 0, c: 'bg-cyan-600' },
-                  { label: 'Delivered', n: r.sales.delivered, c: 'bg-emerald-500' },
-                  { label: 'Returned', n: r.sales.returned, c: 'bg-red-500' },
-                ].map((s, i) => {
-                  const p = r.sales.placed ? Math.round((s.n / r.sales.placed) * 100) : 0;
-                  return (
-                    <div key={s.label}>
-                      <div className="flex justify-between text-[13px]">
-                        <span className="font-semibold text-ink">{s.label}</span>
-                        <span className="font-extrabold tabular-nums text-ink">
-                          {s.n} {i > 0 && <span className="font-semibold text-muted">{p}%</span>}
-                        </span>
-                      </div>
-                      <div className="mt-1 h-2.5 overflow-hidden rounded-full bg-sunken">
-                        <div className={cn('h-full rounded-full', s.c)} style={{ width: `${i === 0 ? (r.sales.placed ? 100 : 0) : p}%` }} />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <p className="text-sm text-muted">No orders in this period.</p>
-            )}
-          </Panel>
-        )}
+        {!ops && r && <OrderFunnel s={r.sales} />}
+        {!ops && !r && data && <OrderFunnel s={{ placed: 0, kept: 0, delivered: 0, returned: 0, carts: 0 }} />}
       </div>
 
       {!ops && data && (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-          <Panel title="Returns by city">
+          <Panel title="Returns by city" description="Rate = returned ÷ shipped">
             {data.cities.length === 0 ? (
               <p className="text-sm text-muted">No orders yet.</p>
             ) : (
-              <table className="w-full text-[13px]">
-                <thead>
-                  <tr className="border-b border-line text-left text-xs font-bold text-muted">
-                    <th className="py-2">City</th>
-                    <th className="py-2 text-right">Orders</th>
-                    <th className="py-2 text-right">Returned</th>
-                    <th className="py-2 text-right">Rate</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.cities.map((c) => (
-                    <tr key={c.city} className="border-b border-line/60 last:border-0">
-                      <td className="py-2 font-semibold text-ink">{c.city}</td>
-                      <td className="py-2 text-right tabular-nums">{c.orders}</td>
-                      <td className="py-2 text-right tabular-nums">{c.returned}</td>
-                      <td className="py-2 text-right">
-                        {c.rate == null ? <span className="text-muted">—</span> : <Chip tone={c.rate >= 0.25 ? 'bad' : c.rate >= 0.15 ? 'warn' : 'good'}>{pct(c.rate)}</Chip>}
-                      </td>
+              <>
+                <table className="w-full text-[13px]">
+                  <thead>
+                    <tr className="border-b border-line text-left text-xs font-bold text-muted">
+                      <th className="py-2">City</th>
+                      <th className="py-2 text-right">Orders</th>
+                      <th className="py-2 text-right">Shipped</th>
+                      <th className="py-2 text-right">Returned</th>
+                      <th className="py-2 text-right">Rate</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {(allCities ? data.cities : data.cities.slice(0, 8)).map((c) => (
+                      <tr key={c.city} className="border-b border-line/60 last:border-0">
+                        <td className="py-2 font-semibold text-ink">{c.city}</td>
+                        <td className="py-2 text-right tabular-nums">{c.orders}</td>
+                        <td className="py-2 text-right tabular-nums">{c.shipped}</td>
+                        <td className="py-2 text-right tabular-nums">{c.returned}</td>
+                        <td className="py-2 text-right">
+                          {c.rate == null ? <span className="text-muted">—</span> : <Chip tone={c.rate >= 0.25 ? 'bad' : c.rate >= 0.15 ? 'warn' : 'good'}>{pct(c.rate)}</Chip>}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr className="border-t border-line text-[13px] font-extrabold text-ink">
+                      <td className="py-2">All cities</td>
+                      <td className="py-2 text-right tabular-nums">{data.cities.reduce((t, c) => t + c.orders, 0)}</td>
+                      <td className="py-2 text-right tabular-nums">{data.cities.reduce((t, c) => t + c.shipped, 0)}</td>
+                      <td className="py-2 text-right tabular-nums">{data.cities.reduce((t, c) => t + c.returned, 0)}</td>
+                      <td className="py-2 text-right">{pct(r?.returnRate ?? null)}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+                {data.cities.length > 8 && (
+                  <button type="button" onClick={() => setAllCities((v) => !v)} className="mt-2 text-[13px] font-bold text-brand-700 hover:underline dark:text-brand-300">
+                    {allCities ? 'Show top 8' : `Show all ${data.cities.length} cities`}
+                  </button>
+                )}
+              </>
             )}
           </Panel>
-          <Panel title="Why orders came back">
+          <Panel title="Why orders came back" description={`${data.reasons.reduce((t, x) => t + x.n, 0)} returned parcels`}>
             {data.reasons.length === 0 ? (
               <p className="text-sm text-muted">No returns in this period.</p>
             ) : (
@@ -324,7 +315,7 @@ export default function AgentProfilePage() {
                             </td>
                             <td className="px-3 py-2 text-ink">{o.customer ?? '—'}</td>
                             <td className="px-3 py-2 text-ink">{o.city ?? '—'}</td>
-                            {!data.moneyHidden && <td className="px-3 py-2 text-right tabular-nums">{fmtMoneyShort(o.net, cur)}</td>}
+                            {!data.moneyHidden && <td className="px-3 py-2 text-right tabular-nums">{fmtMoney(o.net, cur)}</td>}
                             <td className="px-3 py-2">
                               <Chip tone={STATUS[o.status]?.tone ?? 'flat'}>{STATUS[o.status]?.label ?? o.status}</Chip>
                             </td>

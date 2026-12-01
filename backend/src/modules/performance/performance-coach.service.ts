@@ -111,11 +111,12 @@ export class PerformanceCoachService {
     const tips: CoachTip[] = [];
     const rows = team.rows;
 
-    // 1) Worst return rate vs the team (needs 10+ settled orders).
-    const settled = rows.filter((r) => (r.sales.delivered ?? 0) + (r.sales.returned ?? 0) >= 10 && r.returnRate != null);
+    // 1) Worst return rate vs the team (needs 10+ shipped orders).
+    // Return rate = returned ÷ shipped (one rule app-wide); 10+ shipped to judge.
+    const settled = rows.filter((r) => (r.sales.shipped ?? 0) >= 10 && r.returnRate != null);
     const teamRate =
       settled.reduce((t, r) => t + (r.sales.returned ?? 0), 0) /
-      Math.max(1, settled.reduce((t, r) => t + (r.sales.delivered ?? 0) + (r.sales.returned ?? 0), 0));
+      Math.max(1, settled.reduce((t, r) => t + (r.sales.shipped ?? 0), 0));
     const worst = [...settled].sort((a, b) => (b.returnRate ?? 0) - (a.returnRate ?? 0))[0];
     if (worst && worst.returnRate! >= Math.max(0.15, teamRate * 1.4)) {
       const prof = await this.perf.agent(owner, worst.userId, { from: w.from, to: w.to }).catch(() => null);
@@ -125,7 +126,7 @@ export class PerformanceCoachService {
         tag: 'returns',
         title: `${worst.name}'s returns are high`,
         body:
-          `${Math.round(worst.returnRate! * 100)}% of ${worst.name}'s settled orders came back vs ${Math.round(teamRate * 100)}% for the team` +
+          `${Math.round(worst.returnRate! * 100)}% of ${worst.name}'s shipped orders came back vs ${Math.round(teamRate * 100)}% for the team` +
           (city ? `; ${city.returned} of them from ${city.city}` : '') +
           (reason ? `. Most common reason: ${reason.label.toLowerCase()}.` : '.'),
         href: `/performance/agent/${worst.userId}`,
@@ -212,21 +213,21 @@ export class PerformanceCoachService {
 
     // Returns vs team + city.
     const rr = me.returnRate;
-    const teamRows = team.rows.filter((r) => r.returnRate != null);
-    const teamRate = teamRows.length ? teamRows.reduce((t, r) => t + (r.returnRate ?? 0), 0) / teamRows.length : null;
-    if (rr != null && teamRate != null && (me.sales.delivered ?? 0) + (me.sales.returned ?? 0) >= 10) {
+    const teamShipped = team.rows.reduce((t, r) => t + (r.sales.shipped ?? 0), 0);
+    const teamRate = teamShipped ? team.rows.reduce((t, r) => t + (r.sales.returned ?? 0), 0) / teamShipped : null;
+    if (rr != null && teamRate != null && (me.sales.shipped ?? 0) >= 10) {
       if (rr > teamRate * 1.25) {
         const prof = await this.perf.agent(owner, userId, { from: w.from, to: w.to }).catch(() => null);
         const reason = prof?.reasons[0];
         tips.push({
           tag: 'returns',
           title: 'Your returns are above the team',
-          body: `${Math.round(rr * 100)}% of your settled orders came back (team ${Math.round(teamRate * 100)}%)` + (reason ? `; most were "${reason.label.toLowerCase()}". Ask for a good delivery time when you confirm.` : '.'),
+          body: `${Math.round(rr * 100)}% of your shipped orders came back (team ${Math.round(teamRate * 100)}%)` + (reason ? `; most were "${reason.label.toLowerCase()}". Ask for a good delivery time when you confirm.` : '.'),
           href: null,
           action: null,
         });
       } else if (rr < teamRate * 0.8) {
-        tips.push({ tag: 'win', title: 'Your returns are low — keep it up', body: `Only ${Math.round(rr * 100)}% of your settled orders came back (team ${Math.round(teamRate * 100)}%).`, href: null, action: null });
+        tips.push({ tag: 'win', title: 'Your returns are low — keep it up', body: `Only ${Math.round(rr * 100)}% of your shipped orders came back (team ${Math.round(teamRate * 100)}%).`, href: null, action: null });
       }
     }
     // Reply speed.

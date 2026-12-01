@@ -5,11 +5,12 @@ import Link from 'next/link';
 import { Award, Zap, Crown, Flame, PackageCheck, ShieldCheck, ShoppingCart, Star, Target, type LucideIcon } from 'lucide-react';
 import { Panel, Avatar, Chip } from '@/components/dashboard/kit';
 import { ApiError } from '@/lib/api';
-import { getMe, fmtDuration, fmtMoneyShort, pct, type MyView } from '@/lib/performance';
+import { fmtMoney, getMe, fmtDuration, pct, type MyView } from '@/lib/performance';
 import { cn } from '@/lib/utils';
 import { KpiTile, StreakChip } from './kit';
 import { TrendChart } from './trend-chart';
 import { CoachCard } from './coach-card';
+import { OrderFunnel } from './funnel';
 
 const ACH_ICON: Record<string, LucideIcon> = {
   first_100: Star,
@@ -115,16 +116,16 @@ export function MyViewPanel({ range, firstName, userId }: { range: { from: strin
             <>
               <HeroStat label="Packed" value={(me?.ops.packed ?? 0).toLocaleString()} />
               <HeroStat label="Accuracy" value={pct(me?.packAccuracy ?? null, 1)} />
-              <HeroStat label="Commission" value={commissionTotal == null ? '—' : fmtMoneyShort(commissionTotal, cur)} accent />
+              <HeroStat label="Commission" value={commissionTotal == null ? '—' : fmtMoney(commissionTotal, cur)} accent />
             </>
           ) : (
             <>
               <HeroStat
                 label="Net sales"
-                value={fmtMoneyShort(me?.sales.net ?? null, cur)}
-                sub={me ? `${fmtMoneyShort(me.sales.deliveredValue ?? 0, cur)} delivered · ${fmtMoneyShort(me.sales.pendingValue ?? 0, cur)} pending` : undefined}
+                value={fmtMoney(me?.sales.net ?? null, cur)}
+                sub={me ? `${fmtMoney(me.sales.deliveredValue ?? 0, cur)} delivered · ${fmtMoney(me.sales.pendingValue ?? 0, cur)} pending` : undefined}
               />
-              <HeroStat label="Commission" value={commissionTotal == null ? '—' : fmtMoneyShort(commissionTotal, cur)} sub="this month so far" accent />
+              <HeroStat label="Commission" value={commissionTotal == null ? '—' : fmtMoney(commissionTotal, cur)} sub="this month so far" accent />
               <HeroStat label="First reply" value={fmtDuration(me?.medianRespSec ?? null)} sub={`team ${fmtDuration(data.teamAvg.medianRespSec)}`} />
             </>
           )}
@@ -147,7 +148,7 @@ export function MyViewPanel({ range, firstName, userId }: { range: { from: strin
           <KpiTile
             label="My return rate"
             value={pct(me?.returnRate ?? null, 1)}
-            sub={`team ${pct(data.teamAvg.returnRate, 1)}`}
+            sub={`${me?.sales.returned ?? 0} of ${me?.sales.shipped ?? 0} shipped · team ${pct(data.teamAvg.returnRate, 1)}`}
             subTone={me?.returnRate != null && data.teamAvg.returnRate != null ? (me.returnRate <= data.teamAvg.returnRate ? 'good' : 'bad') : 'flat'}
           />
         </div>
@@ -167,7 +168,7 @@ export function MyViewPanel({ range, firstName, userId }: { range: { from: strin
         </div>
         {!ops && me && (
           <div className="min-w-0 flex-[1_1_340px]">
-            <Funnel me={me} />
+            <OrderFunnel s={me.sales} description={`${me.sales.placed} orders I created in this period`} />
           </div>
         )}
       </div>
@@ -184,7 +185,7 @@ export function MyViewPanel({ range, firstName, userId }: { range: { from: strin
                   <li key={p.planId} className="rounded-xl border border-line p-3">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-sm font-bold text-ink">{p.planName}</span>
-                      <span className="text-sm font-extrabold tabular-nums text-ink">{fmtMoneyShort(p.amount, cur)}</span>
+                      <span className="text-sm font-extrabold tabular-nums text-ink">{fmtMoney(p.amount, cur)}</span>
                     </div>
                     <div className="mt-0.5 text-xs text-muted">{p.detail || `${p.units} units`}</div>
                     {p.next && <div className="mt-1 text-xs font-semibold text-violet-700 dark:text-violet-300">Next: {p.next.label} at {p.next.at}</div>}
@@ -272,38 +273,5 @@ function HeroStat({ label, value, sub, accent }: { label: string; value: string;
       <div className={cn('truncate text-xl font-extrabold', accent && 'text-[#5FE3A1]')}>{value}</div>
       {sub && <div className="truncate text-xs text-[#9FB0C4]">{sub}</div>}
     </div>
-  );
-}
-
-function Funnel({ me }: { me: NonNullable<MyView['me']> }) {
-  const placed = me.sales.placed || 0;
-  const steps = [
-    { label: 'Created', n: placed, color: 'bg-navy' },
-    { label: 'Kept', n: me.sales.kept, color: 'bg-blue-600' },
-    { label: 'Shipped', n: me.sales.shipped ?? 0, color: 'bg-cyan-600' },
-    { label: 'Delivered', n: me.sales.delivered, color: 'bg-emerald-500' },
-    { label: 'Returned', n: me.sales.returned, color: 'bg-red-500' },
-  ];
-  return (
-    <Panel title="My order funnel" description={`${placed} orders I created in this period`}>
-      <div className="space-y-3">
-        {steps.map((s, i) => {
-          const p = placed ? Math.round((s.n / placed) * 100) : 0;
-          return (
-            <div key={s.label}>
-              <div className="flex justify-between text-[13px]">
-                <span className="font-semibold text-ink">{s.label}</span>
-                <span className="font-extrabold tabular-nums text-ink">
-                  {s.n} {i > 0 && <span className="font-semibold text-muted">{p}%</span>}
-                </span>
-              </div>
-              <div className="mt-1 h-3 overflow-hidden rounded-full bg-sunken">
-                <div className={cn('h-full rounded-full', s.color)} style={{ width: `${i === 0 ? (placed ? 100 : 0) : p}%` }} />
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </Panel>
   );
 }

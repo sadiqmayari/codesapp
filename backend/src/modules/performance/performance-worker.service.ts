@@ -218,7 +218,7 @@ export class PerformanceWorkerService implements OnModuleInit, OnModuleDestroy {
         streak: streakBy.get(`${u.id}:${board}`) ?? 0,
         bestWeekMedianRespSec: w && w.replies >= 50 ? w.medianRespSec : null,
         monthReturnRate: m ? returnRate(m.sales) : null,
-        monthResolved: m ? m.sales.delivered + m.sales.returned : 0,
+        monthShipped: m ? m.sales.shipped : 0,
         confirmRate: l && l.sales.kept ? confirmedOfMine / l.sales.kept : null,
         contestWins: wins.get(u.id) ?? 0,
       };

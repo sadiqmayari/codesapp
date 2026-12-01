@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { Panel } from '@/components/dashboard/kit';
-import { fmtDuration, fmtMoneyShort, pct, type TeamRow } from '@/lib/performance';
+import { fmtMoney, fmtDuration, pct, type TeamRow } from '@/lib/performance';
 
 type Metric = { label: string; get: (r: TeamRow) => number | null; fmt: (v: number | null) => string; lowerBetter?: boolean };
 
@@ -15,7 +15,7 @@ export function HeadToHead({ rows, currency }: { rows: TeamRow[]; currency: stri
 
   const metrics: Metric[] = useMemo(
     () => [
-      { label: 'Net sales', get: (r) => r.sales.net ?? null, fmt: (v) => fmtMoneyShort(v, currency) },
+      { label: 'Net sales', get: (r) => r.sales.net ?? null, fmt: (v) => fmtMoney(v, currency) },
       { label: 'Orders created', get: (r) => r.sales.kept, fmt: (v) => String(v ?? 0) },
       { label: 'Confirmed', get: (r) => r.confirmed, fmt: (v) => String(v ?? 0) },
       { label: 'Return rate', get: (r) => r.returnRate, fmt: (v) => pct(v, 1), lowerBetter: true },

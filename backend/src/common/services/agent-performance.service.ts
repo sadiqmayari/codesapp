@@ -43,6 +43,8 @@ export interface AgentPerf {
 export interface DayStats {
   net: number;
   kept: number;
+  /** Orders placed that day which were handed to a courier (return-rate base). */
+  shipped: number;
   returned: number;
   confirmed: number;
   packed: number;
@@ -399,7 +401,7 @@ export class AgentPerformanceService {
       let u = out.get(uid);
       if (!u) out.set(uid, (u = new Map()));
       let d = u.get(day);
-      if (!d) u.set(day, (d = { net: 0, kept: 0, returned: 0, confirmed: 0, packed: 0, booked: 0, dispatched: 0, returnsReceived: 0 }));
+      if (!d) u.set(day, (d = { net: 0, kept: 0, shipped: 0, returned: 0, confirmed: 0, packed: 0, booked: 0, dispatched: 0, returnsReceived: 0 }));
       return d;
     };
     for (const c of credits) {
@@ -417,6 +419,7 @@ export class AgentPerformanceService {
         const d = cell(c.user_id, localParts(placedAt, tz).dateStr);
         d.net += one.net;
         d.kept += one.kept;
+        d.shipped += one.shipped;
         d.returned += one.returned;
         continue;
       }

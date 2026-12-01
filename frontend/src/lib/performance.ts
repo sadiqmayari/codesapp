@@ -1,4 +1,5 @@
 import { apiFetch } from '@/lib/api';
+import { formatMoney } from '@/lib/money';
 
 /** Performance hub API (/api/performance). One engine behind every number. */
 
@@ -66,6 +67,7 @@ export interface TeamView {
     kept: number;
     confirmed: number;
     delivered: number;
+    shipped: number;
     returned: number;
     packed: number;
     booked: number;
@@ -142,8 +144,8 @@ export interface AgentProfile {
   rankOf: number;
   teamTotals: TeamView['totals'];
   days: string[];
-  daily: { day: string; net: number | null; kept: number; returned: number; packed: number }[];
-  cities: { city: string; orders: number; returned: number; delivered: number; rate: number | null }[];
+  daily: { day: string; net: number | null; kept: number; shipped: number; returned: number; packed: number }[];
+  cities: { city: string; orders: number; shipped: number; returned: number; delivered: number; rate: number | null }[];
   reasons: { label: string; n: number }[];
   orders: { orderName: string | null; customer: string | null; city: string | null; net: number | null; status: string; placedAt: string }[];
   activity: { kind: string; orderName: string | null; at: string }[];
@@ -181,7 +183,13 @@ export function fmtDuration(sec: number | null | undefined): string {
   return `${Math.floor(m / 60)}h ${m % 60}m`;
 }
 
-/** Compact money: Rs 412K / Rs 1.84M. */
+/** Full money, the way people read it: "Rs 865,240" (never 865K). */
+export function fmtMoney(v: number | null | undefined, currency?: string | null): string {
+  if (v == null) return '—';
+  return formatMoney(Math.round(v), currency ?? 'PKR');
+}
+
+/** Compact money for CHART AXES ONLY: Rs 412K / Rs 1.84M. */
 export function fmtMoneyShort(v: number | null | undefined, currency?: string | null): string {
   if (v == null) return '—';
   const sym = currency === 'PKR' || !currency ? 'Rs ' : `${currency} `;

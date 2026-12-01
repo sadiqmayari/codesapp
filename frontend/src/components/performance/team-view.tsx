@@ -6,7 +6,7 @@ import { Download } from 'lucide-react';
 import { Panel, Avatar, Chip } from '@/components/dashboard/kit';
 import { useLatestRequest } from '@/lib/use-list-query';
 import { isAbortError } from '@/lib/api';
-import { getTeam, fmtDuration, fmtMoneyShort, pct, type Board, type TeamView } from '@/lib/performance';
+import { fmtMoney, getTeam, fmtDuration, pct, type Board, type TeamView } from '@/lib/performance';
 import { cn } from '@/lib/utils';
 import { KpiTile, LevelChip, MoveArrow, Spark, StreakChip } from './kit';
 import { TrendChart } from './trend-chart';
@@ -91,24 +91,24 @@ export function TeamViewPanel({
       ) : board === 'sales' ? (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
           <KpiTile label="Orders created" value={view.totals.kept.toLocaleString()} sub={`${view.totals.placed.toLocaleString()} placed`} spark={teamSpark} />
-          {privileged && <KpiTile label="Net sales" value={fmtMoneyShort(view.totals.net, cur)} sub="placed − cancelled − returned" />}
+          {privileged && <KpiTile label="Net sales" value={fmtMoney(view.totals.net, cur)} sub="placed − cancelled − returned" />}
           {privileged && (
             <KpiTile
               label="Delivered"
-              value={fmtMoneyShort(view.totals.deliveredValue, cur)}
+              value={fmtMoney(view.totals.deliveredValue, cur)}
               sub={view.totals.net ? `${Math.round(((view.totals.deliveredValue ?? 0) / view.totals.net) * 100)}% of net` : undefined}
             />
           )}
           <KpiTile
             label="Return rate"
-            value={pct(view.totals.delivered + view.totals.returned ? view.totals.returned / (view.totals.delivered + view.totals.returned) : null, 1)}
-            sub={`${view.totals.returned} returned`}
+            value={pct(view.totals.shipped ? view.totals.returned / view.totals.shipped : null, 1)}
+            sub={`${view.totals.returned} of ${view.totals.shipped} shipped`}
             subTone={view.totals.returned ? 'bad' : 'flat'}
           />
           <KpiTile label="Confirmed" value={view.totals.confirmed.toLocaleString()} />
           <KpiTile label="First reply" value={fmtDuration(view.totals.medianRespSec)} sub="team median" />
           {view.totals.commission != null && (
-            <KpiTile label="Commission due" value={fmtMoneyShort(view.totals.commission, cur)} sub="this month · draft until payroll" />
+            <KpiTile label="Commission due" value={fmtMoney(view.totals.commission, cur)} sub="this month · draft until payroll" />
           )}
         </div>
       ) : (
@@ -118,7 +118,7 @@ export function TeamViewPanel({
           <KpiTile label="Returns received" value={view.totals.returnsReceived.toLocaleString()} />
           <KpiTile label="Team members" value={view.rows.length} />
           {view.totals.commission != null && (
-            <KpiTile label="Commission due" value={fmtMoneyShort(view.totals.commission, cur)} sub="this month · draft until payroll" />
+            <KpiTile label="Commission due" value={fmtMoney(view.totals.commission, cur)} sub="this month · draft until payroll" />
           )}
         </div>
       )}
@@ -208,7 +208,7 @@ export function TeamViewPanel({
                       <th className="px-3 py-2.5 text-right">Created</th>
                       {privileged && <th className="px-3 py-2.5 text-right">Net sales</th>}
                       <th className="px-3 py-2.5 text-right">Confirmed</th>
-                      <th className="px-3 py-2.5 text-right">Return %</th>
+                      <th className="px-3 py-2.5 text-right" title="Returned ÷ shipped">Return %</th>
                       <th className="px-3 py-2.5 text-right">First reply</th>
                     </>
                   ) : (
@@ -255,7 +255,7 @@ export function TeamViewPanel({
                     {board === 'sales' ? (
                       <>
                         <td className="px-3 py-2.5 text-right tabular-nums">{r.sales.kept}</td>
-                        {privileged && <td className="px-3 py-2.5 text-right tabular-nums">{fmtMoneyShort(r.sales.net ?? null, cur)}</td>}
+                        {privileged && <td className="px-3 py-2.5 text-right tabular-nums">{fmtMoney(r.sales.net ?? null, cur)}</td>}
                         <td className="px-3 py-2.5 text-right tabular-nums">{r.confirmed}</td>
                         <td className="px-3 py-2.5 text-right">
                           {r.returnRate == null ? (
@@ -277,7 +277,7 @@ export function TeamViewPanel({
                       </>
                     )}
                     {view.totals.commission != null && (
-                      <td className="px-3 py-2.5 text-right font-bold tabular-nums">{r.commission == null ? '—' : fmtMoneyShort(r.commission, cur)}</td>
+                      <td className="px-3 py-2.5 text-right font-bold tabular-nums">{r.commission == null ? '—' : fmtMoney(r.commission, cur)}</td>
                     )}
                     {board === 'sales' && (
                       <td className="px-5 py-2.5">

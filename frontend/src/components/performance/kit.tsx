@@ -2,7 +2,16 @@
 
 import { useMemo, useState } from 'react';
 import { Flame } from 'lucide-react';
-import { cn, zonedDayRange, zonedMonthRange, zonedTodayRange, zonedWeekRange } from '@/lib/utils';
+import {
+  cn,
+  zonedDayRange,
+  zonedLastWeekRange,
+  zonedMonthRange,
+  zonedPresetRange,
+  zonedTodayRange,
+  zonedWeekRange,
+  zonedYesterdayRange,
+} from '@/lib/utils';
 
 /** Small line sparkline (no axes). */
 export function Spark({
@@ -104,34 +113,73 @@ export function KpiTile({
   );
 }
 
-export type Period = 'today' | 'week' | 'month' | 'custom';
+export type Period =
+  | 'today'
+  | 'yesterday'
+  | 'week'
+  | 'last_week'
+  | 'month'
+  | 'last_month'
+  | 'last7'
+  | 'last30'
+  | 'last90'
+  | 'custom';
 
-/** Tenant-clock period picker state (same windows as the old leaderboard). */
+export const PERIOD_LABEL: Record<Period, string> = {
+  today: 'Today',
+  yesterday: 'Yesterday',
+  week: 'This week',
+  last_week: 'Last week',
+  month: 'This month',
+  last_month: 'Last month',
+  last7: 'Last 7 days',
+  last30: 'Last 30 days',
+  last90: 'Last 90 days',
+  custom: 'Custom',
+};
+const QUICK: Period[] = ['today', 'yesterday', 'week', 'month'];
+const MORE: Period[] = ['last_week', 'last_month', 'last7', 'last30', 'last90', 'custom'];
+
+/** Tenant-clock period picker state (every window lands on the workspace's own days). */
 export function usePeriod(initial: Period = 'month') {
   const [period, setPeriod] = useState<Period>(initial);
   const [customFrom, setCustomFrom] = useState('');
   const [customTo, setCustomTo] = useState('');
   const range = useMemo(() => {
-    if (period === 'today') return zonedTodayRange();
-    if (period === 'week') return zonedWeekRange();
-    if (period === 'month') return zonedMonthRange(0);
-    const r = zonedDayRange(customFrom, customTo);
-    return { from: r.from ?? zonedMonthRange(0).from, to: r.to ?? new Date().toISOString() };
+    switch (period) {
+      case 'today':
+        return zonedTodayRange();
+      case 'yesterday':
+        return zonedYesterdayRange();
+      case 'week':
+        return zonedWeekRange();
+      case 'last_week':
+        return zonedLastWeekRange();
+      case 'month':
+        return zonedMonthRange(0);
+      case 'last_month':
+        return zonedMonthRange(-1);
+      case 'last7':
+        return zonedPresetRange(6);
+      case 'last30':
+        return zonedPresetRange(29);
+      case 'last90':
+        return zonedPresetRange(89);
+      default: {
+        const r = zonedDayRange(customFrom, customTo);
+        return { from: r.from ?? zonedMonthRange(0).from, to: r.to ?? new Date().toISOString() };
+      }
+    }
   }, [period, customFrom, customTo]);
   return { period, setPeriod, customFrom, setCustomFrom, customTo, setCustomTo, range };
 }
 
 export function PeriodPicker({ p }: { p: ReturnType<typeof usePeriod> }) {
-  const opts: [Period, string][] = [
-    ['today', 'Today'],
-    ['week', 'Week'],
-    ['month', 'Month'],
-    ['custom', 'Custom'],
-  ];
+  const inMore = MORE.includes(p.period);
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <div className="inline-flex rounded-xl bg-sunken p-1" role="group" aria-label="Period">
-        {opts.map(([k, label]) => (
+      <div className="inline-flex flex-wrap rounded-xl bg-sunken p-1" role="group" aria-label="Period">
+        {QUICK.map((k) => (
           <button
             key={k}
             type="button"
@@ -142,9 +190,26 @@ export function PeriodPicker({ p }: { p: ReturnType<typeof usePeriod> }) {
               p.period === k ? 'bg-surface text-ink shadow-sm' : 'text-muted hover:text-ink',
             )}
           >
-            {label}
+            {PERIOD_LABEL[k]}
           </button>
         ))}
+        <label className="sr-only" htmlFor="perf-more">More periods</label>
+        <select
+          id="perf-more"
+          value={inMore ? p.period : ''}
+          onChange={(e) => e.target.value && p.setPeriod(e.target.value as Period)}
+          className={cn(
+            'min-h-[34px] cursor-pointer rounded-lg border-0 bg-transparent pl-3 pr-7 text-[13px] font-semibold focus:ring-0',
+            inMore ? 'bg-surface text-ink shadow-sm' : 'text-muted',
+          )}
+        >
+          <option value="">More…</option>
+          {MORE.map((k) => (
+            <option key={k} value={k}>
+              {PERIOD_LABEL[k]}
+            </option>
+          ))}
+        </select>
       </div>
       {p.period === 'custom' && (
         <div className="flex items-center gap-1.5 text-sm">

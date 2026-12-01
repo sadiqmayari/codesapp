@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Panel } from '@/components/dashboard/kit';
-import { getTrend, fmtMoneyShort, type Board, type TrendView } from '@/lib/performance';
+import { fmtMoney, fmtMoneyShort, getTrend, type Board, type TrendView } from '@/lib/performance';
 import { cn } from '@/lib/utils';
 import { LINE_COLORS } from './kit';
 
@@ -51,7 +51,9 @@ export function TrendChart({
       return row;
     }) ?? [];
   const isMoney = metric === 'net';
-  const fmt = (v: number) => (isMoney ? fmtMoneyShort(v, currency) : String(Math.round(v * 10) / 10));
+  const fmt = (v: number) => (isMoney ? fmtMoney(v, currency) : String(Math.round(v * 10) / 10));
+  // Axis labels only may be short (Rs 40K); tooltips show the full figure.
+  const axisFmt = (v: number) => (isMoney ? fmtMoneyShort(v, currency) : String(Math.round(v * 10) / 10));
 
   return (
     <Panel
@@ -91,7 +93,7 @@ export function TrendChart({
               <LineChart data={rows} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
                 <CartesianGrid stroke="rgb(var(--line))" vertical={false} />
                 <XAxis dataKey="day" tick={{ fontSize: 11, fill: 'rgb(var(--muted))' }} tickLine={false} axisLine={false} minTickGap={24} />
-                <YAxis tick={{ fontSize: 11, fill: 'rgb(var(--muted))' }} tickLine={false} axisLine={false} width={56} tickFormatter={fmt} />
+                <YAxis tick={{ fontSize: 11, fill: 'rgb(var(--muted))' }} tickLine={false} axisLine={false} width={56} tickFormatter={axisFmt} />
                 <Tooltip
                   formatter={(v: number, name: string) => [
                     fmt(v),

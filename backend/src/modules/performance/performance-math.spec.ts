@@ -134,13 +134,13 @@ describe('levels + streaks', () => {
 });
 
 describe('returnRate + achievements', () => {
-  it('return rate over resolved orders only', () => {
-    expect(returnRate({ delivered: 0, returned: 0 })).toBeNull();
-    expect(returnRate({ delivered: 9, returned: 1 })).toBeCloseTo(0.1);
+  it('return rate = returned ÷ shipped (Ahmed: 52 of 211 = 24.6%)', () => {
+    expect(returnRate({ shipped: 0, returned: 0 })).toBeNull();
+    expect(returnRate({ shipped: 211, returned: 52 })).toBeCloseTo(0.2464, 3);
   });
   it('board-specific achievements', () => {
     const base = {
-      lifetimeKept: 120, streak: 8, bestWeekMedianRespSec: 50, monthReturnRate: 0.05, monthResolved: 30,
+      lifetimeKept: 120, streak: 8, bestWeekMedianRespSec: 50, monthReturnRate: 0.05, monthShipped: 30,
       lifetimeCarts: 2, confirmRate: 0.5, contestWins: 0, lifetimePacked: 1500, packAccuracy: 1,
     };
     expect(earnedAchievements({ ...base, board: 'sales' }).sort()).toEqual(['clean_month', 'first_100', 'speed_demon', 'streak_7'].sort());

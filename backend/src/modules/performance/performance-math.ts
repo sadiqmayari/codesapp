@@ -128,10 +128,14 @@ export function finishSales(s: SalesStats): SalesStats {
   return s;
 }
 
-/** Return rate over RESOLVED orders (delivered + returned), 0..1, null if none. */
-export function returnRate(s: Pick<SalesStats, 'delivered' | 'returned'>): number | null {
-  const resolved = s.delivered + s.returned;
-  return resolved > 0 ? s.returned / resolved : null;
+/**
+ * THE return rate (owner choice 2026-12-01): returned ÷ SHIPPED parcels
+ * (parcels still on the way count in the base). 0..1, null when nothing
+ * shipped. Every card — tiles, table, funnel, cities, chart, coach,
+ * contests, targets — uses this one rule.
+ */
+export function returnRate(s: Pick<SalesStats, 'shipped' | 'returned'>): number | null {
+  return s.shipped > 0 ? s.returned / s.shipped : null;
 }
 
 // ── Points ────────────────────────────────────────────────────────────────
@@ -318,7 +322,8 @@ export interface AchievementInput {
   streak: number;
   bestWeekMedianRespSec: number | null;
   monthReturnRate: number | null;
-  monthResolved: number;
+  /** Orders shipped this month (min sample for the return-rate badge). */
+  monthShipped: number;
   lifetimeCarts: number;
   confirmRate: number | null;
   contestWins: number;
@@ -339,7 +344,7 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { key: 'first_100', name: 'First 100', hint: '100 orders created', board: 'sales', test: (a) => a.lifetimeKept >= 100 },
   { key: 'orders_500', name: 'Five hundred', hint: '500 orders created', board: 'sales', test: (a) => a.lifetimeKept >= 500 },
   { key: 'speed_demon', name: 'Speed demon', hint: 'Median first reply under 1 min for a week', board: 'sales', test: (a) => a.bestWeekMedianRespSec != null && a.bestWeekMedianRespSec <= 60 },
-  { key: 'clean_month', name: 'Clean month', hint: 'Return rate under 10% (20+ settled orders)', board: 'sales', test: (a) => a.monthResolved >= 20 && a.monthReturnRate != null && a.monthReturnRate < 0.1 },
+  { key: 'clean_month', name: 'Clean month', hint: 'Return rate under 10% (20+ shipped)', board: 'sales', test: (a) => a.monthShipped >= 20 && a.monthReturnRate != null && a.monthReturnRate < 0.1 },
   { key: 'cart_saver', name: 'Cart saver', hint: '10 abandoned carts recovered', board: 'sales', test: (a) => a.lifetimeCarts >= 10 },
   { key: 'sharpshooter', name: 'Sharpshooter', hint: '95% of your orders confirmed', board: 'sales', test: (a) => a.confirmRate != null && a.confirmRate >= 0.95 && a.lifetimeKept >= 30 },
   { key: 'streak_7', name: '7-day streak', hint: 'Active 7 work days in a row', board: 'any', test: (a) => a.streak >= 7 },

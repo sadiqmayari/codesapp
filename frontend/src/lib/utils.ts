@@ -266,6 +266,13 @@ export function zonedWeekRange(): { from: string; to: string } {
   return { from: from.toISOString(), to: now.toISOString() };
 }
 
+/** Tenant-calendar "last week": previous Monday 00:00 → just before this Monday. */
+export function zonedLastWeekRange(): { from: string; to: string } {
+  const thisMon = new Date(zonedWeekRange().from);
+  const lastMon = zonedStartOfDay(new Date(thisMon.getTime() - 7 * 86_400_000 + 12 * 3600_000));
+  return { from: lastMon.toISOString(), to: new Date(thisMon.getTime() - 1).toISOString() };
+}
+
 function formatDDMMMYYYY(d: Date): string {
   const parts = DATE_PARTS.formatToParts(d);
   const day = parts.find((p) => p.type === 'day')?.value ?? '';
