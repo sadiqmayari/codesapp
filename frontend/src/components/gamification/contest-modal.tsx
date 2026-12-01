@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { getActiveTimeZone } from '@/lib/utils';
 import { Modal } from '@/components/ui/modal';
 import { useToast } from '@/components/toast';
 import { ApiError } from '@/lib/api';
@@ -21,14 +22,48 @@ const METRICS: GameMetric[] = [
   'points',
 ];
 
-/** ISO instant → value for a <input type="datetime-local"> (local wall time). */
+/** Wall-clock parts of an instant on the WORKSPACE clock (not the browser's). */
+function tenantParts(d: Date) {
+  const p = new Intl.DateTimeFormat('en-US', {
+    timeZone: getActiveTimeZone(),
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+    .formatToParts(d)
+    .reduce<Record<string, string>>((a, x) => {
+      if (x.type !== 'literal') a[x.type] = x.value;
+      return a;
+    }, {});
+  return p;
+}
+
+/** ISO instant → <input type="datetime-local"> value, in workspace time. */
 function toLocalInput(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(
-    d.getHours(),
-  )}:${pad(d.getMinutes())}`;
+  const p = tenantParts(d);
+  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
+}
+
+/** <input type="datetime-local"> value (workspace wall time) → UTC instant.
+ *  An admin whose laptop is on another time zone used to shift every contest. */
+function fromLocalInput(v: string): Date {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(v);
+  if (!m) return new Date(NaN);
+  const wall = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
+  // Offset of the workspace zone at (about) that instant, applied twice so a
+  // DST change between the guess and the answer settles.
+  let t = wall;
+  for (let i = 0; i < 2; i++) {
+    const p = tenantParts(new Date(t));
+    const asUtc = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute);
+    t = wall - (asUtc - t);
+  }
+  return new Date(t);
 }
 
 export function ContestModal({
@@ -63,8 +98,8 @@ export function ContestModal({
 
   const save = async () => {
     if (!canSave) return;
-    const start = new Date(startsAt);
-    const end = new Date(endsAt);
+    const start = fromLocalInput(startsAt);
+    const end = fromLocalInput(endsAt);
     if (end <= start) {
       toast.error('End must be after the start.');
       return;

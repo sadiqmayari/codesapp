@@ -282,7 +282,7 @@ export function AgentHome() {
             <Link href="/inbox" className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-line px-3 text-[13px] font-bold text-ink hover:border-emerald-500">
               <Zap size={14} aria-hidden="true" /> Quick replies live in the composer (type /)
             </Link>
-            {has('leaderboard') && <PanelLink href="/leaderboard">Leaderboard</PanelLink>}
+            {has('leaderboard') && <PanelLink href="/performance">My performance</PanelLink>}
           </div>
         </Panel>
       </div>

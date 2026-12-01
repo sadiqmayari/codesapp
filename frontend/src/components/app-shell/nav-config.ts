@@ -67,16 +67,18 @@ export function buildNav(user: AuthUser | null): NavSection[] {
   // A module the super-admin hasn't granted is hidden. `null` (old /auth/me) = show.
   const has = (k: string) => (mods ? mods[k] === true : true);
 
-  if (role === 'hr_manager') return flat([TEAM]);
+  // Performance hub (module `leaderboard`): every per-person number in one place.
+  const perf: NavItem[] = has('leaderboard') ? [{ href: '/performance', label: 'Performance', icon: Trophy }] : [];
+  if (role === 'hr_manager') return flat([TEAM, ...perf]);
   // Warehouse floor work (counts, transfers, receiving POs) when the tenant runs inventory.
   const stock: NavItem[] =
     user?.company?.inventoryEnabled && has('inventory') ? [{ href: '/inventory/counts', label: 'Stock', icon: Boxes }] : [];
   if (role === 'member')
-    return flat([TEAM, ...(has('pack') ? [{ href: '/orders/pack', label: 'Pack station', icon: PackageCheck }] : []), ...stock]);
+    return flat([TEAM, ...(has('pack') ? [{ href: '/orders/pack', label: 'Pack station', icon: PackageCheck }] : []), ...stock, ...perf]);
   if (role === 'finance')
     return flat([{ href: '/finance', label: 'Finance', icon: Wallet }, TEAM]);
   if (role === 'fulfillment')
-    return flat([{ href: '/orders', label: 'Orders', icon: ShoppingBag }, ...stock, TEAM]);
+    return flat([{ href: '/orders', label: 'Orders', icon: ShoppingBag }, ...stock, ...perf, TEAM]);
   const posts: NavItem[] = has('social_publish') ? [{ href: '/content/posts', label: 'Posts', icon: Send }] : [];
   if (role === 'content_manager')
     return flat([
@@ -150,7 +152,7 @@ export function buildNav(user: AuthUser | null): NavSection[] {
       items: [
         ...(isOwnerAdmin ? [{ href: '/analytics', label: 'Analytics', icon: BarChart3 }] : []),
         ...(isOwnerAdmin && has('pnl') ? [{ href: '/pnl', label: 'Profit & loss', icon: Calculator }] : []),
-        ...(has('leaderboard') ? [{ href: '/leaderboard', label: 'Leaderboard', icon: Trophy }] : []),
+        ...perf,
       ],
     },
     {
@@ -201,6 +203,9 @@ const FULFILLMENT_BLOCKED_ORDER_PATHS = [
   '/orders/abandoned',
 ];
 
+/** The Performance hub — fulfillment, member and HR reach it too (own views). */
+const perfPath = (p: string) => under(p, '/performance');
+
 /** Owner/admin-only screens (company money, settings of record). The agent
  *  role is a full-nav role, so it isn't in `lockedAccessFor`; this keeps a
  *  typed URL from landing an agent on a page whose API would only 403. */
@@ -241,6 +246,7 @@ export function lockedAccessFor(role: string | undefined): LockedAccess | null {
         allowed: (p) =>
           self(p) ||
           warehouse(p) ||
+          perfPath(p) ||
           (under(p, '/orders') && !FULFILLMENT_BLOCKED_ORDER_PATHS.some((b) => under(p, b))),
       };
     case 'content_manager':
@@ -254,9 +260,9 @@ export function lockedAccessFor(role: string | undefined): LockedAccess | null {
       return { home: '/content', allowed: (p) => self(p) || under(p, '/content') || under(p, '/pr') };
     case 'member':
       // Warehouse packers are often members.
-      return { home: '/team-chat', allowed: (p) => self(p) || p === '/orders/pack' || warehouse(p) };
+      return { home: '/team-chat', allowed: (p) => self(p) || p === '/orders/pack' || warehouse(p) || perfPath(p) };
     case 'hr_manager':
-      return { home: '/team-chat', allowed: (p) => self(p) };
+      return { home: '/team-chat', allowed: (p) => self(p) || perfPath(p) };
     default:
       return null;
   }
@@ -269,7 +275,8 @@ export const MODULE_ROUTES: { prefix: string; module: string; label: string }[] 
   { prefix: '/content/posts', module: 'social_publish', label: 'Facebook & Instagram posts' },
   { prefix: '/content', module: 'content', label: 'Content' },
   { prefix: '/pr', module: 'pr', label: 'PR' },
-  { prefix: '/leaderboard', module: 'leaderboard', label: 'Leaderboard' },
+  { prefix: '/leaderboard', module: 'leaderboard', label: 'Performance' },
+  { prefix: '/performance', module: 'leaderboard', label: 'Performance' },
   { prefix: '/tickets', module: 'tickets', label: 'Tickets' },
   { prefix: '/comments', module: 'social_comments', label: 'Social comments' },
   { prefix: '/orders/pack', module: 'pack', label: 'Pack station' },

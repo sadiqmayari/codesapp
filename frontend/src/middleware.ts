@@ -32,6 +32,7 @@ const PROTECTED_PREFIXES = [
   '/tickets',
   '/comments',
   '/leaderboard',
+  '/performance',
   '/team-chat',
 ];
 

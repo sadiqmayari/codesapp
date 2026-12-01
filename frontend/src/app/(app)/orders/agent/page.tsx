@@ -1,7 +1,14 @@
 'use client';
 
-import { OrdersList } from '@/components/orders/orders-list';
+import { useEffect } from 'react';
+import { useRouter } from 'next/navigation';
 
-export default function AgentOrdersPage() {
-  return <OrdersList scope="agent" />;
+/** Moved into the Performance hub (one page for every per-person number). */
+export default function MovedToPerformance() {
+  const router = useRouter();
+  useEffect(() => {
+    router.replace('/performance');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return null;
 }

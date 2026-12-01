@@ -238,7 +238,7 @@ export function TeamToday({
         </div>
       )}
       <div className="mt-3 flex flex-wrap gap-4">
-        <PanelLink href="/orders/agents">Full agent report</PanelLink>
+        <PanelLink href="/performance">Full team performance</PanelLink>
         {showAttendance && <PanelLink href="/team-chat?view=attendance&tab=today">Attendance</PanelLink>}
       </div>
     </Panel>

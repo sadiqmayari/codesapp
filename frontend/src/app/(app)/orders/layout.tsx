@@ -75,7 +75,6 @@ export default function OrdersLayout({ children }: { children: React.ReactNode }
     ...(!isFulfillment
       ? [
           { key: 'abandoned', label: 'Abandoned', href: '/orders/abandoned' },
-          { key: 'agent', label: 'Agent orders', href: '/orders/agent' },
         ]
       : []),
   ];
@@ -86,7 +85,6 @@ export default function OrdersLayout({ children }: { children: React.ReactNode }
     // Company money (sales analytics, ad attribution) is owner/admin only.
     ...(canManage ? [{ key: 'analytics', label: 'Analytics', href: '/orders/analytics' }] : []),
     { key: 'performance', label: 'Courier performance', href: `${BOARD}?view=performance` },
-    ...(canManage ? [{ key: 'agents', label: 'Agent performance', href: '/orders/agents' }] : []),
     ...(canManage ? [{ key: 'attribution', label: 'Ad attribution', href: '/orders/attribution' }] : []),
   ];
   const insightActive = insights.find((t) => isActive(t, pathname, view));

@@ -523,6 +523,10 @@ export class GamificationService {
         true,
       );
       const mine = standings.find((s) => s.userId === actor.userId) ?? null;
+      // Agents never see a colleague's sales amount (owner rule 2026-12-01).
+      const hideMoney = metric === 'revenue' && !isPrivilegedRole(actor.role);
+      const shown = (x: { userId: number; name: string; value: number }) =>
+        hideMoney && x.userId !== actor.userId ? { ...x, value: null as number | null } : x;
       out.push({
         id: Number(r.id),
         name: r.name,
@@ -533,8 +537,8 @@ export class GamificationService {
         startsAt: startsAt.toISOString(),
         endsAt: endsAt.toISOString(),
         status,
-        leader: standings[0] && standings[0].value > 0 ? standings[0] : null,
-        standings: standings.slice(0, 5),
+        leader: standings[0] && standings[0].value > 0 ? shown(standings[0]) : null,
+        standings: standings.slice(0, 5).map(shown),
         myValue: mine?.value ?? 0,
         myRank: mine ? ranks.get(actor.userId) ?? null : null,
       });

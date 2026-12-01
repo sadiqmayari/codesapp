@@ -52,7 +52,7 @@ export interface LeaderboardResult {
 export interface ContestStanding {
   userId: number;
   name: string;
-  value: number;
+  value: number | null;
 }
 
 export interface Contest {
@@ -182,9 +182,11 @@ export function deleteTarget(id: number) {
 /** Format a metric value for display (revenue → currency, conversion → %). */
 export function formatMetricValue(
   metric: GameMetric,
-  value: number,
+  value: number | null,
   currency: string | null,
 ): string {
+  // Colleagues' money is hidden from agents (the API sends null).
+  if (value == null) return '—';
   if (metric === 'conversion') return `${Math.round(value * 100)}%`;
   if (metric === 'revenue')
     return `${currency ? currency + ' ' : ''}${value.toLocaleString(undefined, {
