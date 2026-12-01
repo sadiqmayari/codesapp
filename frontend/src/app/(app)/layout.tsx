@@ -20,7 +20,7 @@ import AppLockWarning from '@/components/app-lock-warning';
 import { InstallAppBanner } from '@/components/install-app-banner';
 import { NotificationGate } from '@/components/notification-gate';
 import { ModuleNotEnabled } from '@/components/module-not-enabled';
-import { blockedModuleFor, hasInbox, isOwnerOnlyPath, lockedAccessFor } from '@/components/app-shell/nav-config';
+import { blockedModuleFor, hasInbox, isOwnerOnlyPath, lockedAccessFor, navAllowed } from '@/components/app-shell/nav-config';
 import { playNotification } from '@/lib/notification-sound';
 import {
   clearConversationNotification,
@@ -143,6 +143,14 @@ function Shell({ children }: { children: React.ReactNode }) {
 
   // Super-admin changed this workspace's module grants → refresh nav live.
   useEffect(() => on('company.modules.updated', () => void refreshCompany()), [on, refreshCompany]);
+  // An admin changed MY access (Team → Roles) → reload it live.
+  useEffect(
+    () =>
+      on('access.changed', (p: { userId?: number }) => {
+        if (p?.userId === user?.id) void refreshCompany();
+      }),
+    [on, refreshCompany, user?.id],
+  );
 
   useEffect(() => {
     refreshUnread(); // initial authoritative count
@@ -344,6 +352,11 @@ function Shell({ children }: { children: React.ReactNode }) {
         <NotificationGate />
         <InstallAppBanner />
         <UsageWarningBanner onTopSeverityChange={setUsageSeverity} />
+        {user?.access?.settings.viewOnly && (
+          <div className="bg-violet-50 px-4 py-1.5 text-center text-xs font-semibold text-violet-800 dark:bg-violet-950/40 dark:text-violet-200">
+            View only — you can see everything but your role can’t change, send or delete.
+          </div>
+        )}
         <AttendanceAdminToasts />
         {alertsRole && <AssignmentAlerts />}
         {(user?.role === 'owner' || user?.role === 'admin') && user?.company?.modules?.inventory && <StockAlertToasts />}
@@ -446,6 +459,23 @@ export default function AppLayout({
   useEffect(() => {
     if (loading || !user || user.role !== 'agent') return;
     if (isOwnerOnlyPath(pathnameRef.current)) router.replace('/dashboard');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading, user, pathname]);
+
+  // Roles & access v2: a full-nav person whose role lacks a section's right is
+  // sent to their home (e.g. Order desk → orders; Manager off Billing). A chat
+  // opened from an order (/inbox/<id>) stays reachable.
+  useEffect(() => {
+    if (loading || !user || locked || !user.access) return;
+    const p = pathnameRef.current;
+    const home = user.access.settings.home || '/dashboard';
+    if (p === '/dashboard' && user.access.templateKey === 'order_desk') {
+      router.replace(home);
+      return;
+    }
+    const top = '/' + (p.split('/')[1] ?? '');
+    if (top === '/inbox' && p !== '/inbox') return;
+    if (!navAllowed(user, top)) router.replace(home === p ? '/dashboard' : home);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading, user, pathname]);
 

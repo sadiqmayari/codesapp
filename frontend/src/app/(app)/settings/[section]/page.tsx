@@ -1,5 +1,6 @@
 'use client';
 
+import { RolesSection } from '@/components/settings/roles';
 import { useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useAuth } from '@/context/auth-context';
@@ -63,6 +64,8 @@ export default function SettingsSectionPage() {
       return <NotificationsSection />;
     case 'general':
       return <GeneralSection />;
+    case 'roles':
+      return <RolesSection />;
     case 'team':
       return <TeamSection actorRole={user.role as TeamRole} />;
     case 'tracking':

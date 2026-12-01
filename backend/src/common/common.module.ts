@@ -19,6 +19,7 @@ import { SharedStateService } from './services/shared-state.service';
 import { OrderAttributionService } from './services/order-attribution.service';
 import { AgentPerformanceService } from './services/agent-performance.service';
 import { WorkHoursLockService } from './services/work-hours-lock.service';
+import { AccessService } from './services/access.service';
 import { TicketHooksService } from './services/ticket-hooks.service';
 import { InventoryLedgerService } from '../modules/inventory/core/inventory-ledger.service';
 import { InventoryBatchService } from '../modules/inventory/core/inventory-batch.service';
@@ -50,6 +51,7 @@ import { InventoryHoldsService } from '../modules/inventory/core/inventory-holds
     InventoryBatchService,
     InventoryHoldsService,
     WorkHoursLockService,
+    AccessService,
     TicketHooksService,
   ],
   exports: [
@@ -76,6 +78,7 @@ import { InventoryHoldsService } from '../modules/inventory/core/inventory-holds
     InventoryBatchService,
     InventoryHoldsService,
     WorkHoursLockService,
+    AccessService,
     TicketHooksService,
   ],
 })

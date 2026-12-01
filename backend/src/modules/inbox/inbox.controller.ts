@@ -21,6 +21,7 @@ import { InboxService } from './inbox.service';
 import { TenantGuard } from '../../common/guards/tenant.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
+import { Can } from '../../common/decorators/can.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AssignDto } from './dto/assign.dto';
 import { AddLabelDto } from './dto/add-label.dto';
@@ -48,6 +49,9 @@ export class InboxController {
   }
 
   @Get('conversations')
+  // Roles & access v2: the chat list needs the pool or all-chats right (an
+  // "Order desk" person opens chats only from an order).
+  @Can('chats.pool', 'chats.all')
   list(@CurrentUser() user: ReqUser, @Query() dto: ListConversationsDto) {
     return this.inboxService.listConversations(
       user.companyId,

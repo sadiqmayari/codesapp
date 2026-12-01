@@ -4,11 +4,19 @@ import {
   ForbiddenException,
   Injectable,
 } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import { CompanyStatusService } from '../services/company-status.service';
+import { CAN_KEY } from '../decorators/can.decorator';
+import { Access, Perm, VIEW_ONLY_WRITE_ALLOW } from '../auth/access';
+
+const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 @Injectable()
 export class TenantGuard implements CanActivate {
-  constructor(private readonly companyStatus: CompanyStatusService) {}
+  constructor(
+    private readonly companyStatus: CompanyStatusService,
+    private readonly reflector: Reflector,
+  ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest();
@@ -25,6 +33,25 @@ export class TenantGuard implements CanActivate {
     // companies pass.
     if (!(await this.companyStatus.isActive(user.companyId))) {
       throw new ForbiddenException('Company account is not active');
+    }
+
+    const access: Access | undefined = user.access;
+    if (access) {
+      // Roles & access v2: a view-only person (Manager) changes nothing —
+      // except their own sign-in, attendance and team chat.
+      if (access.settings.viewOnly && !READ_METHODS.has(String(req.method).toUpperCase())) {
+        const path = String(req.originalUrl || req.url || '').split('?')[0];
+        if (!VIEW_ONLY_WRITE_ALLOW.some((p) => path.startsWith(p))) {
+          throw new ForbiddenException({ message: 'Your role can view but not change anything.', code: 'VIEW_ONLY' });
+        }
+      }
+      const need = this.reflector.getAllAndOverride<Perm[] | undefined>(CAN_KEY, [
+        context.getHandler(),
+        context.getClass(),
+      ]);
+      if (need?.length && !need.some((p) => access.permissions.includes(p))) {
+        throw new ForbiddenException({ message: 'Your role doesn’t include this. Ask an admin to add it.', code: 'NO_PERMISSION' });
+      }
     }
 
     req.companyId = user.companyId;

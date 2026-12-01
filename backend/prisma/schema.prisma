@@ -588,6 +588,12 @@ model User {
   // Bumped on password change / suspend / role change: access + refresh JWTs
   // carry it, a stale one is rejected (signs the user out everywhere).
   token_version                Int        @default(0)
+  // Roles & access v2 (common/auth/access.ts): role template key, or a tenant
+  // custom role; per-person {add,remove,settings}; attendance tracking override.
+  role_template                String?    @db.VarChar(40)
+  custom_role_id               Int?
+  permission_overrides         Json?
+  attendance_tracked           Boolean?
   created_at                   DateTime   @default(now())
   updated_at                   DateTime   @updatedAt
 
@@ -4053,4 +4059,19 @@ model AgentTargetHit {
 
   @@unique([company_id, target_id, user_id, period_key, kind], map: "agent_target_hits_uq")
   @@map("agent_target_hits")
+}
+
+/// Roles & access v2: a tenant's own role copied from a built-in template.
+model CustomRole {
+  id            Int      @id @default(autoincrement())
+  company_id    Int
+  name          String   @db.VarChar(60)
+  base_template String   @db.VarChar(40)
+  permissions   Json?
+  settings      Json?
+  created_at    DateTime @default(now()) @db.DateTime(3)
+  updated_at    DateTime @updatedAt @db.DateTime(3)
+
+  @@unique([company_id, name])
+  @@map("custom_roles")
 }

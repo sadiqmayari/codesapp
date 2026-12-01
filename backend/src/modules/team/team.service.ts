@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { InboxService } from '../inbox/inbox.service';
 import { CreateTeamMemberDto } from './dto/create-team-member.dto';
@@ -116,7 +117,7 @@ export class TeamService {
     const updated = await this.prisma.user.update({
       where: { id: targetId },
       data: {
-        ...(dto.role ? { role: dto.role } : {}),
+        ...(dto.role && dto.role !== target.role ? { role: dto.role, role_template: null, custom_role_id: null, permission_overrides: Prisma.DbNull } : dto.role ? { role: dto.role } : {}),
         ...(dto.status ? { status: dto.status } : {}),
       },
       select: SELECT,

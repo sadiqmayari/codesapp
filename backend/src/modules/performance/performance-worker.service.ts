@@ -1,4 +1,5 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { boardOfUser, rankedUser } from '../../common/auth/access';
 import { PrismaService } from '../../prisma/prisma.service';
 import { FeatureService } from '../../common/services/feature.service';
 import { AgentPerformanceService } from '../../common/services/agent-performance.service';
@@ -24,7 +25,6 @@ import {
 const TICK_MS = 30 * 60_000;
 /** First run per tenant snapshots this many finished days (XP + streak history). */
 const FIRST_RUN_DAYS = 35;
-const NOT_RANKED = new Set(['owner', 'admin', 'super_admin']);
 
 /**
  * Performance background work — WORKER process only (`runsBackground()`):
@@ -186,7 +186,7 @@ export class PerformanceWorkerService implements OnModuleInit, OnModuleDestroy {
     ]);
     const pc = { ...game.points, fastSec: game.speed.fastSec, slowSec: game.speed.slowSec };
     const byId = new Map(team.rows.map((r) => [r.userId, r]));
-    const eligible = users.filter((u) => !NOT_RANKED.has(u.role));
+    const eligible = users.filter((u) => rankedUser(u));
 
     // Month-to-date ranks only for the newest day (rank movement arrows).
     const monthRank = new Map<string, Map<number, { points: number; rank: number }>>();
@@ -196,7 +196,7 @@ export class PerformanceWorkerService implements OnModuleInit, OnModuleDestroy {
       const mById = new Map(mtd.rows.map((r) => [r.userId, r]));
       for (const board of ['sales', 'ops'] as const) {
         const pts = eligible
-          .filter((u) => boardOf(u.role) === board)
+          .filter((u) => boardOfUser(u) === board)
           .map((u) => {
             const r = mById.get(u.id);
             const p = !r ? 0 : board === 'ops' ? opsPoints(r.ops, DEFAULT_OPS_POINTS) : salesPoints({ kept: r.sales.kept, carts: r.sales.carts, net: r.sales.net, chats: r.chats, replies: r.replies, medianRespSec: r.medianRespSec }, pc);
@@ -208,7 +208,7 @@ export class PerformanceWorkerService implements OnModuleInit, OnModuleDestroy {
     }
 
     const rows = eligible.map((u) => {
-      const board = boardOf(u.role);
+      const board = boardOfUser(u);
       const r = byId.get(u.id);
       const pts = !r
         ? 0
@@ -236,9 +236,9 @@ export class PerformanceWorkerService implements OnModuleInit, OnModuleDestroy {
     const today = localParts(new Date(), tz).dateStr;
     const users = await this.prisma.user.findMany({
       where: { company_id: companyId, status: { not: 'suspended' } },
-      select: { id: true, name: true, role: true },
+      select: { id: true, name: true, role: true, role_template: true, permission_overrides: true },
     });
-    const eligible = users.filter((u) => !NOT_RANKED.has(u.role));
+    const eligible = users.filter((u) => rankedUser(u));
     if (!eligible.length) return;
     const have = await this.prisma.agentAchievement.findMany({
       where: { company_id: companyId },
@@ -262,7 +262,7 @@ export class PerformanceWorkerService implements OnModuleInit, OnModuleDestroy {
 
     const fresh: { user_id: number; key: string; name: string }[] = [];
     for (const u of eligible) {
-      const board = boardOf(u.role);
+      const board = boardOfUser(u);
       const l = L.get(u.id);
       const m = M.get(u.id);
       const w = W.get(u.id);

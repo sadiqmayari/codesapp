@@ -1,4 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { boardOfUser, rankedUser } from '../../common/auth/access';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AgentPerf, AgentPerformanceService, DayStats } from '../../common/services/agent-performance.service';
 import { isPrivileged } from '../../common/auth/roles';
@@ -24,7 +25,6 @@ export type Viewer = { userId: number; companyId: number; role: string };
 const MAX_RANGE_DAYS = 400;
 const OPS_ROLES = new Set(['fulfillment', 'member']);
 /** Run the team, don't compete in it. */
-const NOT_RANKED = new Set(['owner', 'admin', 'super_admin']);
 const HR = 'hr_manager';
 
 /** Which board a person competes on. */
@@ -132,7 +132,7 @@ export class PerformanceService {
       this.pointsConfig(companyId),
       this.prisma.user.findMany({
         where: { company_id: companyId, status: { not: 'suspended' }, role: { not: 'super_admin' as never } },
-        select: { id: true, name: true, role: true },
+        select: { id: true, name: true, role: true, role_template: true, permission_overrides: true },
       }),
       this.perf.series(companyId, from, to, tz),
       this.yesterdayRanks(companyId, board, tz),
@@ -145,10 +145,10 @@ export class PerformanceService {
     const calendar = await this.calendar(companyId, co?.attendance_weekly_off);
 
     const eligible = roster.filter((u) => {
-      if (NOT_RANKED.has(u.role)) return false;
+      if (!rankedUser(u)) return false;
       const r = byId.get(u.id);
-      if (board === 'ops') return OPS_ROLES.has(u.role) || this.activeOn(r, 'ops');
-      return u.role === 'agent' || this.activeOn(r, 'sales') || (r?.replies ?? 0) > 0;
+      if (board === 'ops') return boardOfUser(u) === 'ops' || this.activeOn(r, 'ops');
+      return boardOfUser(u) === 'sales' || this.activeOn(r, 'sales') || (r?.replies ?? 0) > 0;
     });
 
     const scored = eligible.map((u) => {
@@ -369,11 +369,11 @@ export class PerformanceService {
       this.perf.series(viewer.companyId, from, to, tz),
       this.prisma.user.findMany({
         where: { company_id: viewer.companyId, status: { not: 'suspended' } },
-        select: { id: true, name: true, role: true },
+        select: { id: true, name: true, role: true, role_template: true, permission_overrides: true },
       }),
     ]);
     const days = this.days(from, to, tz);
-    const ranked = roster.filter((u) => !NOT_RANKED.has(u.role) && (board === 'ops' ? OPS_ROLES.has(u.role) || series.has(u.id) : !OPS_ROLES.has(u.role)));
+    const ranked = roster.filter((u) => rankedUser(u) && (board === 'ops' ? boardOfUser(u) === 'ops' || series.has(u.id) : boardOfUser(u) === 'sales'));
     const lines = ranked.map((u) => {
       const values = days.map((d) => this.dayValue(series.get(u.id)?.get(d), board, metric));
       return { userId: u.id, name: u.name, values, total: values.reduce((a, b) => a + b, 0) };

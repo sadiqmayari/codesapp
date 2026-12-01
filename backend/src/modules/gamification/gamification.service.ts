@@ -1,4 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { boardOfUser, rankedUser } from '../../common/auth/access';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CacheService } from '../../common/services/cache.service';
 import {
@@ -214,9 +215,9 @@ export class GamificationService {
   private async rankableUserIds(companyId: number): Promise<Set<number>> {
     const users = await this.prisma.user.findMany({
       where: { company_id: companyId, status: { not: 'suspended' } },
-      select: { id: true, role: true },
+      select: { id: true, role: true, role_template: true, permission_overrides: true },
     });
-    return new Set(users.filter((u) => !NOT_RANKED_ROLES.has(u.role)).map((u) => u.id));
+    return new Set(users.filter((u) => rankedUser(u)).map((u) => u.id));
   }
 
   /**
@@ -389,11 +390,11 @@ export class GamificationService {
   private async members(companyId: number) {
     const users = await this.prisma.user.findMany({
       where: { company_id: companyId, status: { not: 'suspended' }, role: { not: 'super_admin' as never } },
-      select: { id: true, name: true, role: true },
+      select: { id: true, name: true, role: true, role_template: true, permission_overrides: true },
     });
     return users
-      .filter((u) => !NOT_RANKED_ROLES.has(u.role))
-      .map((u) => ({ id: u.id, name: u.name, role: u.role, board: boardOfRole(u.role) }));
+      .filter((u) => rankedUser(u))
+      .map((u) => ({ id: u.id, name: u.name, role: u.role, board: boardOfUser(u) }));
   }
 
   /** Metric rows (+ points) for everyone in [from, to). Cached 60 s by the engine. */

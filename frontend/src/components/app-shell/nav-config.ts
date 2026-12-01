@@ -26,6 +26,7 @@ import {
   PackageCheck,
 } from 'lucide-react';
 import type { AuthUser } from '@/context/auth-context';
+import { can } from '@/lib/access';
 
 export interface NavItem {
   href: string;
@@ -167,7 +168,30 @@ export function buildNav(user: AuthUser | null): NavSection[] {
       ],
     },
   ];
-  return sections;
+  // Roles & access v2: hide what this person's role can't use (server enforces too).
+  return sections
+    .map((sec) => ({ ...sec, items: sec.items.filter((it) => navAllowed(user, it.href)) }))
+    .filter((sec) => sec.items.length > 0);
+}
+
+/** Permission(s) a full-nav item needs (any of). Unlisted = open. */
+const NAV_PERMS: Record<string, string[]> = {
+  '/inbox': ['chats.pool', 'chats.all'],
+  '/contacts': ['chats.pool', 'chats.all', 'contacts.manage'],
+  '/comments': ['chats.pool', 'chats.all'],
+  '/orders': ['orders.create', 'orders.confirm', 'orders.book', 'orders.dispatch', 'money.view'],
+  '/tickets': ['tickets.work', 'chats.all'],
+  '/broadcasts': ['broadcasts.send', 'chats.all'],
+  '/growth': ['growth.view'],
+  '/analytics': ['money.view'],
+  '/pnl': ['pnl.view'],
+  '/inventory': ['stock.manage'],
+  '/webhooks': ['settings.manage'],
+  '/billing': ['billing.manage'],
+};
+export function navAllowed(user: AuthUser | null, href: string): boolean {
+  const need = NAV_PERMS[href];
+  return !need || can(user, ...need);
 }
 
 /** Flattened nav (+ Settings) — for the palette and the mobile tab bar. */

@@ -580,7 +580,8 @@ export class AttendanceService {
   // ── members (tracked, not suspended) ──────────────────────────────────────
   private activeMembers(companyId: number) {
     return this.prisma.user.findMany({
-      where: { company_id: companyId, status: { not: 'suspended' }, role: { notIn: NOT_TRACKED_ROLES as never } },
+      // Roles & access v2: a person can be switched off attendance (Team → access).
+      where: { company_id: companyId, status: { not: 'suspended' }, role: { notIn: NOT_TRACKED_ROLES as never }, OR: [{ attendance_tracked: null }, { attendance_tracked: true }] },
       select: MEMBER_SELECT,
       orderBy: { name: 'asc' },
     }) as Promise<MemberRow[]>;
@@ -1684,7 +1685,7 @@ export class AttendanceService {
         const days = [addDays(today, -3), addDays(today, -2), addDays(today, -1)].filter((d) => d >= AUTO_ABSENT_FROM);
         if (!days.length) continue;
         const members = (await this.prisma.user.findMany({
-          where: { company_id: companyId, status: 'active', role: { notIn: NOT_TRACKED_ROLES as never } },
+          where: { company_id: companyId, status: 'active', role: { notIn: NOT_TRACKED_ROLES as never }, OR: [{ attendance_tracked: null }, { attendance_tracked: true }] },
           select: MEMBER_SELECT,
         })) as MemberRow[];
         if (!members.length) continue;

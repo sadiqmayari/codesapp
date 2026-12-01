@@ -4,6 +4,7 @@ import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkHoursLockService } from '../../../common/services/work-hours-lock.service';
+import { AccessService } from '../../../common/services/access.service';
 
 export interface JwtPayload {
   sub: number;
@@ -20,6 +21,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
     config: ConfigService,
     private readonly prisma: PrismaService,
     private readonly workLock: WorkHoursLockService,
+    private readonly accessSvc: AccessService,
   ) {
     const secret = config.get<string>('JWT_SECRET');
     if (!secret) {
@@ -36,7 +38,10 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
   async validate(payload: JwtPayload) {
     const user = await this.prisma.user.findUnique({
       where: { id: payload.sub },
-      select: { id: true, status: true, role: true, company_id: true, email: true, token_version: true },
+      select: {
+        id: true, status: true, role: true, company_id: true, email: true, token_version: true,
+        role_template: true, custom_role_id: true, permission_overrides: true,
+      },
     });
 
     if (!user || user.status !== 'active') {
@@ -54,6 +59,8 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
       companyId: user.company_id,
       role: user.role,
       email: user.email,
+      // Roles & access v2 — effective permissions (role template + extras − removed).
+      access: payload.role === 'super_admin' ? undefined : await this.accessSvc.forUser(user),
     };
   }
 }

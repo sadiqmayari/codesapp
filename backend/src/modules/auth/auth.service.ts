@@ -14,6 +14,7 @@ import * as nodemailer from 'nodemailer';
 import * as https from 'https';
 import { PrismaService } from '../../prisma/prisma.service';
 import { FeatureService } from '../../common/services/feature.service';
+import { AccessService } from '../../common/services/access.service';
 import { WorkHoursLockService } from '../../common/services/work-hours-lock.service';
 import { RegisterDto } from './dto/register.dto';
 import { escapeHtml } from '../../common/utils/escape-html';
@@ -34,6 +35,7 @@ export class AuthService {
     private readonly config: ConfigService,
     private readonly feature: FeatureService,
     private readonly workLock: WorkHoursLockService,
+    private readonly accessSvc: AccessService,
   ) {
     const port = Number(this.config.get('SMTP_PORT') ?? 587);
     // Port 465 = implicit TLS (secure:true). 587/25 = STARTTLS (secure:false).
@@ -446,8 +448,11 @@ export class AuthService {
     const contentEnabled = !!modules?.content;
     const prEnabled = !!modules?.pr;
     const inventoryEnabled = !!modules?.inventory;
+    // Roles & access v2: effective permissions drive nav, buttons and home page.
+    const access = await this.accessSvc.forUserId(user.id);
     return {
       ...rest,
+      access,
       company: company
         ? {
             id: company.id,

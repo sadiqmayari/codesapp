@@ -26,6 +26,7 @@ import {
   Bot,
   BarChart3,
   LifeBuoy,
+  ShieldCheck,
 } from 'lucide-react';
 
 /**
@@ -47,6 +48,7 @@ export type SettingsSectionId =
   | 'notifications'
   | 'general'
   | 'team'
+  | 'roles'
   | 'tracking'
   | 'competition'
   | 'whatsapp'
@@ -99,6 +101,7 @@ export const SETTINGS_NAV: SettingsNavGroup[] = [
     items: [
       { id: 'general', label: 'General', icon: Building2, access: 'manage', keywords: 'branding logo company timezone clock' },
       { id: 'team', label: 'Team', icon: Users, access: 'hr', keywords: 'members roles invite suspend reassign delete agents' },
+      { id: 'roles', label: 'Roles & access', icon: ShieldCheck, access: 'manage', keywords: 'roles permissions access rights view only manager order desk dispatch suggestions' },
       { id: 'tracking', label: 'Tracking page', icon: MapPin, access: 'manage', keywords: 'public tracking link handle' },
       { id: 'competition', label: 'Competition', icon: Trophy, access: 'manage', keywords: 'leaderboard points badges speed bonus gamification' },
       { id: 'attendance', label: 'Attendance & payroll', icon: Clock, access: 'hr', keywords: 'attendance payroll shifts leave salary check-in commission auto-checkout holidays', href: '/team-chat?view=attendance&tab=settings' },

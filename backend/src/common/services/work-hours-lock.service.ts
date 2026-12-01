@@ -1,4 +1,5 @@
 import { ForbiddenException, Injectable, Logger } from '@nestjs/common';
+import { resolveAccess } from '../auth/access';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CacheService } from './cache.service';
 import { FeatureService } from './feature.service';
@@ -18,7 +19,9 @@ import {
 } from '../../modules/attendance/schedule';
 
 /** Roles the after-shift lock never applies to. */
-const LOCK_EXEMPT_ROLES = new Set(['owner', 'super_admin', 'admin', 'hr_manager']);
+// Owner is never locked. Everyone else follows their role template's
+// `lockAfterShift` (admin + HR default off) unless the member has an override.
+const LOCK_EXEMPT_ROLES = new Set(['owner', 'super_admin']);
 const INPUT_TTL_S = 60;
 const DEFAULT_WORK_START = '09:30';
 
@@ -85,6 +88,10 @@ export class WorkHoursLockService {
           attendance_exempt_late: true,
           attendance_weekly_off: true,
           attendance_lock_after_shift: true,
+          attendance_tracked: true,
+          role: true,
+          role_template: true,
+          permission_overrides: true,
         },
       }),
     ]);
@@ -92,8 +99,10 @@ export class WorkHoursLockService {
       this.cache.set(key, null, INPUT_TTL_S);
       return null;
     }
+    const tplLock = resolveAccess({ role: u.role, roleTemplate: u.role_template, overrides: u.permission_overrides }).settings.lockAfterShift;
     const enabled =
-      (u.attendance_lock_after_shift ?? co.attendance_lock_after_shift) &&
+      u.attendance_tracked !== false &&
+      (u.attendance_lock_after_shift ?? (tplLock ? co.attendance_lock_after_shift : false)) &&
       (await this.feature.enabled(companyId, 'attendance'));
     let offDates: string[] = [];
     if (enabled) {

@@ -29,6 +29,7 @@ import { CourierInvoiceService } from './invoices/courier-invoice.service';
 import { ReplacementShipmentService } from './replacement-shipment.service';
 import { ReturnsSheetService } from './returns-sheet.service';
 import { RolesGuard } from '../../common/guards/roles.guard';
+import { Can } from '../../common/decorators/can.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { INBOX_ROLES } from '../../common/auth/roles';
 
@@ -672,6 +673,7 @@ export class ShipmentsController {
   /** Manually flag an order's address as wrong (→ address_issue, no booking). */
   @Post('mark-wrong-address')
   @Roles(...ORDER_OPS) // booking / dispatch / returns: not finance
+  @Can('orders.confirm')
   markWrongAddress(
     @CurrentUser() user: { companyId: number },
     @Body() body: { orderGid?: string; reason?: string; courierType?: CourierType },
@@ -757,6 +759,7 @@ export class ShipmentsController {
 
   @Post()
   @Roles(...ORDER_OPS) // booking / dispatch / returns: not finance
+  @Can('orders.book')
   @RequireModule('couriers')
   book(
     @CurrentUser() user: { companyId: number; userId: number },
@@ -774,6 +777,7 @@ export class ShipmentsController {
   /** Fulfil an order WITHOUT booking a courier (Shopify-style manual fulfilment). */
   @Post('manual-fulfill')
   @Roles(...ORDER_OPS) // booking / dispatch / returns: not finance
+  @Can('orders.book')
   manualFulfill(
     @CurrentUser() user: { companyId: number; userId: number },
     @Body() dto: ManualFulfillDto,
@@ -800,6 +804,7 @@ export class ShipmentsController {
   /** Bulk-book many selected orders at once (background fan-out). */
   @Post('bulk-book')
   @Roles(...ORDER_OPS) // booking / dispatch / returns: not finance
+  @Can('orders.book')
   @RequireModule('couriers')
   bulkBook(
     @CurrentUser() user: { companyId: number; userId: number },
@@ -831,6 +836,7 @@ export class ShipmentsController {
    */
   @Post('bulk-cancel')
   @Roles(...ORDER_OPS) // booking / dispatch / returns: not finance
+  @Can('orders.book')
   @RequireModule('couriers')
   bulkCancel(
     @CurrentUser() user: { companyId: number; userId: number },
@@ -880,6 +886,7 @@ export class ShipmentsController {
   @RequireModule('pack')
   @UseGuards(RolesGuard)
   @Roles('owner', 'admin', 'fulfillment', 'member', 'agent')
+  @Can('orders.pack', 'orders.book')
   markPacked(
     @CurrentUser() user: { companyId: number; userId: number },
     @Body() body: { shipmentId?: number },
@@ -964,6 +971,7 @@ export class ShipmentsController {
 
   @Post(':id/resolve-address-issue')
   @Roles(...ORDER_OPS) // booking / dispatch / returns: not finance
+  @Can('orders.confirm')
   resolveAddressIssue(
     @CurrentUser() user: { companyId: number; userId: number },
     @Param('id', ParseIntPipe) id: number,
@@ -980,6 +988,7 @@ export class ShipmentsController {
   /** Clear an address_issue WITHOUT booking — returns the order to "To book". */
   @Post(':id/revert-address-issue')
   @Roles(...ORDER_OPS) // booking / dispatch / returns: not finance
+  @Can('orders.confirm')
   revertAddressIssue(
     @CurrentUser() user: { companyId: number },
     @Param('id', ParseIntPipe) id: number,
@@ -989,6 +998,7 @@ export class ShipmentsController {
 
   @Post(':id/redeliver')
   @Roles(...ORDER_OPS) // booking / dispatch / returns: not finance
+  @Can('orders.book')
   @RequireModule('couriers')
   redeliver(
     @CurrentUser() user: { companyId: number },
@@ -1000,6 +1010,7 @@ export class ShipmentsController {
   /** Send shipper advice on an attempted parcel (request re-attempt or return). */
   @Post(':id/shipper-advice')
   @Roles(...ORDER_OPS) // booking / dispatch / returns: not finance
+  @Can('orders.book')
   @RequireModule('couriers')
   shipperAdvice(
     @CurrentUser() user: { companyId: number },
@@ -1016,6 +1027,7 @@ export class ShipmentsController {
    *  Static path 'shipper-advice/bulk' — distinct from ':id/shipper-advice'. */
   @Post('shipper-advice/bulk')
   @Roles(...ORDER_OPS) // booking / dispatch / returns: not finance
+  @Can('orders.book')
   @RequireModule('couriers')
   bulkShipperAdvice(
     @CurrentUser() user: { companyId: number },
@@ -1032,6 +1044,7 @@ export class ShipmentsController {
   /** Cancel/undo a booking: cancel at courier + Shopify unfulfill + free order. */
   @Post(':id/cancel-booking')
   @Roles(...ORDER_OPS) // booking / dispatch / returns: not finance
+  @Can('orders.book')
   @RequireModule('couriers')
   cancelBooking(
     @CurrentUser() user: { companyId: number },
@@ -1068,6 +1081,7 @@ export class ShipmentsController {
    */
   @Post(':id/mark-received')
   @Roles(...ORDER_OPS) // booking / dispatch / returns: not finance
+  @Can('orders.returns')
   markReceived(
     @CurrentUser() user: { companyId: number; userId: number },
     @Param('id', ParseIntPipe) id: number,
@@ -1085,6 +1099,7 @@ export class ShipmentsController {
   /** Bulk RTO — mark many parcels received by shipment ids or order numbers. */
   @Post('bulk-receive')
   @Roles(...ORDER_OPS) // booking / dispatch / returns: not finance
+  @Can('orders.returns')
   bulkReceive(
     @CurrentUser() user: { companyId: number; userId: number },
     @Body() body: { shipmentIds?: number[]; orderNames?: string[]; receivedAt?: string; store?: number },
@@ -1104,6 +1119,7 @@ export class ShipmentsController {
    *  (YYYY-MM-DD) backdates the whole batch to the day the parcels came back. */
   @Post('rto-receive/scan')
   @Roles(...ORDER_OPS) // booking / dispatch / returns: not finance
+  @Can('orders.returns')
   rtoReceiveScan(
     @CurrentUser() user: { companyId: number; userId: number },
     @Body() body: { trackingNumbers?: string[]; shipmentIds?: number[]; receivedAt?: string },
@@ -1141,6 +1157,7 @@ export class ShipmentsController {
 
   @Post('loadsheets/generate')
   @Roles(...ORDER_OPS) // booking / dispatch / returns: not finance
+  @Can('orders.dispatch')
   @RequireModule('couriers')
   generateLoadsheet(
     @CurrentUser() user: { companyId: number; userId: number },
@@ -1153,6 +1170,7 @@ export class ShipmentsController {
    *  made but our side lost) — downloads it + attaches the matching parcels. */
   @Post('loadsheets/import')
   @Roles(...ORDER_OPS) // booking / dispatch / returns: not finance
+  @Can('orders.dispatch')
   @RequireModule('couriers')
   importLoadsheet(
     @CurrentUser() user: { companyId: number; userId: number },
@@ -1185,6 +1203,7 @@ export class ShipmentsController {
   /** One action → a loadsheet per courier for the SELECTED parcels, in parallel. */
   @Post('loadsheets/generate-selection')
   @Roles(...ORDER_OPS) // booking / dispatch / returns: not finance
+  @Can('orders.dispatch')
   @RequireModule('couriers')
   generateLoadsheetsForSelection(
     @CurrentUser() user: { companyId: number; userId: number },
@@ -1201,6 +1220,7 @@ export class ShipmentsController {
    *  awaiting_pdf row — the courier hadn't finished rendering it yet). */
   @Post('loadsheets/:id/fetch-pdf')
   @Roles(...ORDER_OPS) // booking / dispatch / returns: not finance
+  @Can('orders.dispatch')
   @RequireModule('couriers')
   loadsheetFetchPdf(
     @CurrentUser() user: { companyId: number },
@@ -1213,6 +1233,7 @@ export class ShipmentsController {
    *  number was allotted), otherwise regenerate. Prevents duplicate loadsheets. */
   @Post('loadsheets/:id/retry')
   @Roles(...ORDER_OPS) // booking / dispatch / returns: not finance
+  @Can('orders.dispatch')
   @RequireModule('couriers')
   retryLoadsheet(
     @CurrentUser() user: { companyId: number; userId: number },
@@ -1225,6 +1246,7 @@ export class ShipmentsController {
    *  already released) so it stops occupying a row + its count in the totals. */
   @Delete('loadsheets/:id')
   @Roles(...ORDER_OPS) // booking / dispatch / returns: not finance
+  @Can('orders.dispatch')
   deleteLoadsheet(
     @CurrentUser() user: { companyId: number },
     @Param('id', ParseIntPipe) id: number,
@@ -1237,6 +1259,7 @@ export class ShipmentsController {
    *  split a >259-parcel request across sheets and gave back only one). */
   @Post('loadsheets/:id/rebuild-manifest')
   @Roles(...ORDER_OPS) // booking / dispatch / returns: not finance
+  @Can('orders.dispatch')
   rebuildManifest(
     @CurrentUser() user: { companyId: number },
     @Param('id', ParseIntPipe) id: number,

@@ -15,6 +15,7 @@ import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { TeamService } from './team.service';
+import { TeamAccessService, SetAccessInput } from './team-access.service';
 import { CreateTeamMemberDto } from './dto/create-team-member.dto';
 import { UpdateTeamMemberDto } from './dto/update-team-member.dto';
 import { HR_ADMIN } from '../../common/auth/roles';
@@ -26,7 +27,55 @@ type Actor = { userId: number; companyId: number; role: string };
 // HR managers manage non-privileged staff (TeamService.assertCanManage).
 @Roles(...HR_ADMIN)
 export class TeamController {
-  constructor(private readonly teamService: TeamService) {}
+  constructor(
+    private readonly teamService: TeamService,
+    private readonly teamAccess: TeamAccessService,
+  ) {}
+
+  // ---- Roles & access v2 (static routes before ':id') ----
+  @Get('access/catalog')
+  accessCatalog(@CurrentUser() user: Actor) {
+    return this.teamAccess.catalog(user.companyId);
+  }
+
+  @Get('access/members')
+  accessMembers(@CurrentUser() user: Actor) {
+    return this.teamAccess.members(user.companyId);
+  }
+
+  @Get('access/suggestions')
+  @Roles('owner', 'admin')
+  accessSuggestions(@CurrentUser() user: Actor) {
+    return this.teamAccess.suggestions(user.companyId);
+  }
+
+  @Post('roles')
+  @Roles('owner', 'admin')
+  createRole(@CurrentUser() user: Actor, @Body() body: { name: string; baseTemplate: string; permissions?: string[]; settings?: Record<string, unknown> }) {
+    return this.teamAccess.createRole(user, body as never);
+  }
+
+  @Patch('roles/:roleId')
+  @Roles('owner', 'admin')
+  updateRole(@CurrentUser() user: Actor, @Param('roleId', ParseIntPipe) roleId: number, @Body() body: { name?: string; permissions?: string[]; settings?: Record<string, unknown> }) {
+    return this.teamAccess.updateRole(user, roleId, body as never);
+  }
+
+  @Delete('roles/:roleId')
+  @Roles('owner', 'admin')
+  deleteRole(@CurrentUser() user: Actor, @Param('roleId', ParseIntPipe) roleId: number) {
+    return this.teamAccess.deleteRole(user, roleId);
+  }
+
+  @Get(':id/access/history')
+  accessHistory(@CurrentUser() user: Actor, @Param('id', ParseIntPipe) id: number) {
+    return this.teamAccess.history(user.companyId, id);
+  }
+
+  @Patch(':id/access')
+  setAccess(@CurrentUser() user: Actor, @Param('id', ParseIntPipe) id: number, @Body() body: SetAccessInput) {
+    return this.teamAccess.setAccess(user, id, body ?? {});
+  }
 
   @Get()
   list(@CurrentUser() user: Actor) {

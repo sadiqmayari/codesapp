@@ -1,4 +1,5 @@
 import {
+  ForbiddenException,
   BadRequestException,
   Body,
   Controller,
@@ -9,6 +10,7 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
+import type { Access } from '../../../common/auth/access';
 import { AuthGuard } from '@nestjs/passport';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { ShopifyService } from './shopify.service';
@@ -256,11 +258,41 @@ export class ShopifyOrdersController {
 
   @Post('orders')
   async createOrder(
-    @CurrentUser() user: { companyId: number; userId: number },
+    @CurrentUser() user: { companyId: number; userId: number; access?: Access },
     @Body() dto: CreateShopifyOrderDto,
   ) {
+    // Roles & access v2: the role's discount limit (abandoned-cart price locks
+    // are the store's own price, not an agent discount).
+    const max = user.access?.settings.discountMax;
+    if (max != null) {
+      const pct = this.manualDiscountPct(dto);
+      if (pct > max + 0.01) {
+        throw new ForbiddenException({ message: `Your role allows discounts up to ${max}%. Ask an admin for a bigger one.`, code: 'DISCOUNT_LIMIT' });
+      }
+    }
     const provider = await this.commerce.forStore(user.companyId, dto.storeId);
     return provider.createOrder(user.companyId, dto, user.userId);
+  }
+
+  /** Highest manual discount % on the order (per line, or order-level). */
+  private manualDiscountPct(dto: CreateShopifyOrderDto): number {
+    let pct = 0;
+    let gross = 0;
+    let fixedOff = 0;
+    for (const li of dto.lineItems ?? []) {
+      const line = (li.price ?? 0) * li.quantity;
+      gross += line;
+      if (!li.discount || li.discount.value <= 0) continue;
+      if (li.discount.type === 'percentage') pct = Math.max(pct, li.discount.value);
+      else if (line > 0) pct = Math.max(pct, (li.discount.value / line) * 100);
+      else fixedOff += li.discount.value;
+    }
+    const od = dto.orderDiscount;
+    if (od && od.value > 0) {
+      if (od.type === 'percentage') pct = Math.max(pct, od.value);
+      else if (gross > 0) pct = Math.max(pct, ((od.value + fixedOff) / gross) * 100);
+    }
+    return pct;
   }
 
   /** Local cart calculator for providers without a server-side draft calc (Woo). */

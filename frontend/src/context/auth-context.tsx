@@ -1,5 +1,6 @@
 'use client';
 
+import type { Access } from '@/lib/access';
 import {
   createContext,
   useCallback,
@@ -52,6 +53,8 @@ export interface AuthUser {
   email: string;
   role: string;
   company?: Company | null;
+  /** Roles & access v2 — effective permissions from /auth/me (lib/access.ts). */
+  access?: Access | null;
 }
 
 type User = AuthUser;
@@ -77,9 +80,12 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 // /auth/me carries the company identity (name + logo_url); the
 // login/refresh responses only carry the bare user. Fetch it once after a
 // token is set and merge so the navbar/branding have company context.
+// Last /auth/me access (read by the callers below right after fetchMe()).
+let lastAccess: Access | null = null;
 async function fetchMe(): Promise<User['company'] | undefined> {
   try {
-    const me = await apiFetch<{ company?: User['company'] }>('/auth/me');
+    const me = await apiFetch<{ company?: User['company']; access?: Access | null }>('/auth/me');
+    lastAccess = me.access ?? null;
     // Drive the global date/time formatter from the company's timezone so
     // every `fmtDate`/`fmtDateTime` call renders in the TENANT'S clock.
     // null/undefined → viewer's browser tz (Intl default).
@@ -137,6 +143,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           email: string;
           role: string;
           company?: User['company'];
+          access?: Access | null;
         }>('/auth/me')
           .then((me) => {
             setState({
@@ -146,6 +153,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 email: me.email,
                 role: me.role,
                 company: me.company ?? null,
+                access: me.access ?? null,
               },
               loading: false,
             });
@@ -174,7 +182,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const user = res.data.data.user ?? null;
         const company = user ? await fetchMe() : undefined;
         setState({
-          user: user ? { ...user, company: company ?? null } : null,
+          user: user ? { ...user, company: company ?? null, access: lastAccess } : null,
           loading: false,
         });
       })
@@ -193,7 +201,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setSessionHint(true);
     const company = await fetchMe();
     setState({
-      user: { ...res.data.data.user, company: company ?? null },
+      user: { ...res.data.data.user, company: company ?? null, access: lastAccess },
       loading: false,
     });
   }, []);
@@ -232,7 +240,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const refreshCompany = useCallback(async () => {
     const company = await fetchMe();
     if (company === undefined) return;
-    setState((s) => (s.user ? { ...s, user: { ...s.user, company } } : s));
+    setState((s) => (s.user ? { ...s, user: { ...s.user, company, access: lastAccess ?? s.user.access } } : s));
   }, []);
 
   // The server ended this session (e.g. "lock app after shift end"): drop the
