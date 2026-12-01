@@ -6,7 +6,7 @@
 
 ## 2026-12-01 — Google AdSense on public tracking pages
 - Two responsive AdSense units on `/track/<slug>/<orderId>` (after the order summary, after Tracking). Config from server env `ADSENSE_CLIENT` / `ADSENSE_SLOT_TOP` / `ADSENSE_SLOT_BOTTOM`, returned as `ads` on `GET /api/public/track/...` (null = no ads). Per-tenant switch `companies.tracking_ads_enabled` (NULL = on) via super-admin `PATCH /api/super-admin/clients/:id/tracking-ads` (audited) + client-page card. `/ads.txt` (Next route, from env), robots allows `Mediapartners-Google` on `/track`.
-- PENDING (owner): add site in AdSense + approval, create 2 display units, put the 3 env vars in VPS `.env`, recreate app + worker. If the AdSense site is `codentra.pk`, its ads.txt must also live on codentra.pk.
+- LIVE 2026-12-01: publisher `ca-pub-2796841497159367`, units top `5893441490` / bottom `1715357482` set in VPS `.env`; codentra.pk added + verified (ads.txt + meta tag on the codentra.pk site) and review requested. PENDING: Google site approval (ads stay blank until then); EEA/UK consent message in AdSense Privacy & messaging.
 
 ## 2026-11-29 — Super-admin Customers (registry v2) audit + fixes
 - Data: one phone key per person using each workspace's own country (foreign numbers no longer get +92); LTV/orders sum every phone spelling with the shared net/kept rule (+ gross, returns, cancels, first order); returns/cancels re-snapshot via a 15-min worker sweep; empty values never overwrite known ones; bulk contact writes synced; `shopify_orders (company_id, phone)` index (snapshots were full-tenant scans). Snapshots now run on queue `customer-registry`.
