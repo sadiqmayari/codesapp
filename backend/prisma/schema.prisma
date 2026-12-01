@@ -202,6 +202,7 @@ enum CourierType {
   manual
   rapidxpk
   tcs
+  dex
 }
 
 enum ShipmentStatus {

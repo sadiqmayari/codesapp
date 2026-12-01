@@ -3,7 +3,7 @@ import { apiFetch, postMultipart } from '@/lib/api';
 // 'manual' = a Shopify-style manual fulfilment (no courier booking). It's a real
 // shipment courier_type but is NOT in COURIER_TYPES (never offered as a bookable
 // courier); the book modal exposes it as a separate "Manual" option.
-export type CourierType = 'trax' | 'leopards' | 'postex' | 'rocket' | 'mnp' | 'manual' | 'rapidxpk' | 'tcs';
+export type CourierType = 'trax' | 'leopards' | 'postex' | 'rocket' | 'mnp' | 'manual' | 'rapidxpk' | 'tcs' | 'dex';
 
 export type ShipmentStatus =
   | 'booked'
@@ -18,7 +18,7 @@ export type ShipmentStatus =
   | 'cancelled'
   | 'returned';
 
-export const COURIER_TYPES: CourierType[] = ['trax', 'leopards', 'postex', 'rocket', 'mnp', 'rapidxpk', 'tcs'];
+export const COURIER_TYPES: CourierType[] = ['trax', 'leopards', 'postex', 'rocket', 'mnp', 'rapidxpk', 'tcs', 'dex'];
 
 export const COURIER_LABELS: Record<CourierType, string> = {
   trax: 'Trax',
@@ -29,6 +29,7 @@ export const COURIER_LABELS: Record<CourierType, string> = {
   manual: 'Manual',
   rapidxpk: 'RapidXpk',
   tcs: 'TCS',
+  dex: 'DEX',
 };
 
 export const STATUS_LABELS: Record<ShipmentStatus, string> = {
@@ -327,6 +328,45 @@ export const COURIER_CREDENTIAL_FIELDS: Record<CourierType, CourierField[]> = {
       hint: 'Only if TCS gave you a Client ID/Secret instead of a bearer token — leave the bearer token blank and CodesApp generates it once.',
     },
     { key: 'clientSecret', label: 'Client secret', type: 'secret', optional: true, group: 'legacy' },
+  ],
+  dex: [
+    {
+      key: 'otp',
+      label: 'DEX link code (OTP)',
+      type: 'secret',
+      optional: true,
+      hint: 'Generate it in your DEX (Daraz Express) logistics account and paste it here once — it links your DEX account to CodesApp. Needed only the first time.',
+    },
+    { key: 'pickupName', label: 'Pickup contact name', type: 'text', hint: 'Who DEX calls at pickup.' },
+    { key: 'pickupPhone', label: 'Pickup phone', type: 'text', hint: '03XXXXXXXXX' },
+    { key: 'pickupAddress', label: 'Pickup address', type: 'text' },
+    { key: 'pickupCity', label: 'Pickup city', type: 'text', optional: true },
+    {
+      key: 'warehouseCode',
+      label: 'DEX warehouse code',
+      type: 'text',
+      optional: true,
+      hint: 'Only if DEX registered a pickup warehouse for you.',
+    },
+    {
+      key: 'deliveryOption',
+      label: 'Delivery service',
+      type: 'select',
+      default: 'standard',
+      options: [
+        { value: 'standard', label: 'Standard' },
+        { value: 'economy', label: 'Economy' },
+      ],
+    },
+    { key: 'defaultWeightGrams', label: 'Default weight (grams)', type: 'text', optional: true, default: '500' },
+    { key: 'openBox', label: 'Allow open box', type: 'toggle', optional: true },
+    {
+      key: 'darazSellerId',
+      label: 'DEX seller ID',
+      type: 'text',
+      optional: true,
+      hint: 'Optional. Your seller ID at DEX (eposSellerId) — lets CodesApp match DEX updates for parcels you booked in the DEX portal.',
+    },
   ],
 };
 

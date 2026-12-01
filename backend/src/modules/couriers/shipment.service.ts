@@ -4356,11 +4356,16 @@ export class ShipmentService implements OnModuleInit {
         );
       }
 
-      cityCode = await this.cityMapping.requireCode(
-        shipment.company_id,
-        shipment.courier_type,
-        dest.city,
-      );
+      // DEX takes a free-text city + address (no city codes) — a mapping row is
+      // optional there; every other courier must resolve a code.
+      cityCode =
+        shipment.courier_type === 'dex'
+          ? ((await this.cityMapping.resolve(shipment.company_id, 'dex', dest.city)) ?? dest.city)
+          : await this.cityMapping.requireCode(
+              shipment.company_id,
+              shipment.courier_type,
+              dest.city,
+            );
       const { credentialId, creds } = await this.registry.requireCredentials(
         shipment.company_id,
         shipment.courier_type,

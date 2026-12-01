@@ -32,6 +32,7 @@ import { CityMappingService } from './city-mapping.service';
 import { RapidxpkSetupService } from './rapidxpk-setup.service';
 import { RapidxpkCredentials } from './adapters/rapidxpk.adapter';
 import { TcsAdapter, TcsCredentials } from './adapters/tcs.adapter';
+import { DexAdapter } from './adapters/dex.adapter';
 
 /**
  * Which credential keys are SECRET per courier. Secret keys are never echoed
@@ -54,6 +55,7 @@ const SECRET_CRED_KEYS: Record<CourierType, string[]> = {
   manual: [], // no credentials — not a real courier
   rapidxpk: ['apiKey', 'webhookSecret'],
   tcs: ['bearerToken', 'password', 'clientSecret', 'ecomToken'],
+  dex: ['otp'],
 };
 import {
   SetCourierCredentialsDto,
@@ -132,7 +134,8 @@ export class SettingsCouriersController {
         // a configured courier can be toggled off for new orders while its
         // existing orders keep syncing. Defaults to true for a configured row.
         bookingEnabled: row ? row.booking_enabled : false,
-        webhookUrl: row ? `/webhooks/couriers/${courierType}/${row.webhook_key}` : null,
+        // DEX pushes to ONE global URL set by CodesApp — nothing for the tenant to copy.
+        webhookUrl: row && courierType !== 'dex' ? `/webhooks/couriers/${courierType}/${row.webhook_key}` : null,
         updatedAt: row?.updated_at ?? null,
         savedValues,
         secretSet,
@@ -304,6 +307,29 @@ export class SettingsCouriersController {
     return data.length;
   }
 
+  /** DEX platform city rows: every distinct city name already seeded for any
+   *  courier, with the readable name as the "code" (DEX takes free text). */
+  private async seedDexCities(): Promise<number> {
+    const rows = await this.prisma.courierCityMapping.findMany({
+      where: { company_id: null, NOT: { courier_type: 'dex' } },
+      select: { city_name: true },
+      distinct: ['city_name'],
+    });
+    const data = rows
+      .map((r) => r.city_name.trim())
+      .filter((n) => n && n.length <= 64 && /^[a-z][a-z .'-]*$/i.test(n))
+      .map((n) => ({
+        company_id: null as unknown as number,
+        courier_type: 'dex' as CourierType,
+        city_name: n,
+        city_code: n.replace(/\b\w/g, (c) => c.toUpperCase()),
+        is_default_courier: false,
+      }));
+    if (!data.length) return 0;
+    await this.prisma.courierCityMapping.createMany({ data, skipDuplicates: true });
+    return data.length;
+  }
+
   /** Turn a TCS failure into a clean 400 with TCS's own message. */
   private async tcsCall<T>(fn: () => Promise<T>): Promise<T> {
     try {
@@ -414,6 +440,35 @@ export class SettingsCouriersController {
         }
       }
     }
+    // DEX: one CodesApp platform app; the tenant links its DEX account with the
+    // one-time code from DEX's logistics website (consumed, never stored).
+    if (courierType === 'dex') {
+      const dex = this.registry.getAdapter('dex') as DexAdapter;
+      if (!dex.isConfigured()) {
+        throw new BadRequestException('DEX is not switched on for CodesApp yet — contact CodesApp support.');
+      }
+      if (!String(merged.externalSellerId ?? '').trim()) merged.externalSellerId = `CA${user.companyId}`;
+      const required: Array<[string, string]> = [
+        ['pickupName', 'Pickup contact name'],
+        ['pickupPhone', 'Pickup phone'],
+        ['pickupAddress', 'Pickup address'],
+      ];
+      const missing = required.filter(([k]) => !String(merged[k] ?? '').trim()).map(([, l]) => l);
+      if (missing.length) throw new BadRequestException(`DEX: fill in ${missing.join(', ')}.`);
+      const otp = String(merged.otp ?? '').trim();
+      delete merged.otp;
+      if (otp) {
+        try {
+          await dex.linkSeller(merged.externalSellerId, otp);
+        } catch (err) {
+          throw new BadRequestException((err as Error)?.message ?? 'DEX rejected the link code.');
+        }
+        merged.linkedAt = new Date().toISOString();
+      }
+      if (!merged.linkedAt) {
+        throw new BadRequestException('DEX: enter the link code (OTP) from your DEX account to connect it.');
+      }
+    }
     const credentialsEncrypted = this.encryption.encrypt(JSON.stringify(merged));
     const webhookSecretEncrypted = dto.webhookSecret
       ? this.encryption.encrypt(dto.webhookSecret)
@@ -463,10 +518,25 @@ export class SettingsCouriersController {
         }
       }
     }
+    // DEX: no city codes — seed every city CodesApp already knows (from the other
+    // couriers' lists) so DEX shows up in suggestions + coverage nationwide.
+    if (courierType === 'dex') {
+      const seeded = await this.prisma.courierCityMapping.count({
+        where: { company_id: null, courier_type: 'dex' },
+      });
+      if (!seeded) {
+        try {
+          await this.seedDexCities();
+        } catch (err) {
+          webhookError = `Saved, but DEX cities could not be listed: ${(err as Error)?.message}`;
+        }
+      }
+    }
     return {
       courierType,
       configured: true,
-      webhookUrl: `/webhooks/couriers/${courierType}/${row.webhook_key}`,
+      webhookUrl:
+        courierType === 'dex' ? null : `/webhooks/couriers/${courierType}/${row.webhook_key}`,
       ...(webhookError ? { webhookError } : {}),
     };
   }

@@ -22,6 +22,7 @@ export const COURIER_DISPLAY_NAME: Record<CourierType, string> = {
   manual: 'Manual',
   rapidxpk: 'RapidXpk',
   tcs: 'TCS',
+  dex: 'DEX',
 };
 
 /**
@@ -39,6 +40,7 @@ export const COURIER_TRACKING_URL: Record<CourierType, ((tn: string) => string) 
   manual: null, // no courier portal — tracking (if any) is whatever the agent typed
   rapidxpk: (tn) => `https://rapidxpk.com/track.html?tn=${encodeURIComponent(tn)}`,
   tcs: (tn) => `https://www.tcsexpress.com/track/${encodeURIComponent(tn)}`,
+  dex: null, // DEX public tracking URL not confirmed yet — in-app timeline via packages/history
 };
 
 export function courierTrackingUrl(courier: CourierType, tn: string): string | undefined {

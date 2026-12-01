@@ -654,6 +654,7 @@ export class ShopifyOrderSyncService implements OnModuleInit {
     if (t.includes('m&p') || t.includes('mnp') || t.includes('muller')) return 'mnp';
     if (/rapid\s*x/.test(t)) return 'rapidxpk';
     if (/\btcs\b/.test(t)) return 'tcs';
+    if (/\bdex\b|daraz\s*express/.test(t)) return 'dex';
     return null;
   }
 

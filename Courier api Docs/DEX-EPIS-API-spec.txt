@@ -1,0 +1,420 @@
+
+### GET/POST /logistics/epis/customers/external_relationships_bundle — Create customer account relationship for external by OTP
+IN:
+externalSellerId:String* External seller ID
+platformName:String* Platform name
+otp:String* Bundle code generated in Lazada Logistics Website
+OUT:
+success:Boolean Request success or not
+retryable:Boolean Is fail request retryable
+traceId:String Trace ID for debugging
+errorMessage:String Error code
+errorCode:String Error message
+errors:Object[] Error detail
+  field:String When validation failed on field, the error field path will be included, begin with "$." as root object
+  errorMessage:String Detail error message
+EXAMPLE:
+
+
+### GET/POST /logistics/epis/customers/warehouses — External partner calls DARAZ to create or update warehouses
+IN:
+configuration:Object Warehouse configuration
+  deliveryNote:String Warehouse default delivery note
+  services:Object[] VAS options
+    serviceName:String* service name
+    enable:Boolean* enable service or not
+    properties:String service properties
+dropshippingInfo:Object drop shipping info
+  originPartnerName:String* Parnert name
+  originPlatformName:String* Platform name
+externalSellerId:String* External seller ID
+platformName:String* Platform name (Value given by Daraz)
+warehouseCode:String* Warehouse code
+warehouseName:String* Warehouse name
+contactName:String* Warehouse contact name
+phone:String* Warehouse contact phone
+email:String Warehouse contact email
+type:String* Enum: NORMAL / RETURN
+address:Object* Warehouse address
+  details:String* Warehouse address details
+  id:String* Daraz last level address ID
+solutionCodes:String[]* List of Daraz solution codes. Please contact our support for usable values
+OUT:
+retryable:Boolean* Is failed request retryable?
+traceId:String* Trace ID for debugging
+success:Boolean* Is request success?
+errorMessage:String* Error message
+errorCode:String* Error code
+errors:Object[]* Error details
+  field:String* When validation failed on field, the error field path will be included, begin with "$." as root object
+  errorMessage:String* Detail error message
+data:Object Response data
+  convertedAddress:Object Converted data
+    id:String Lex address ID
+    details:String Address detail
+EXAMPLE:
+
+
+### post /logistics/epis/packages — External partner call EPIS to create package
+IN:
+packageType:String Package type. Enum: [Sales_order, Customer_return]
+externalOrderId:String* External order id (uniquely identify partner's order). If Lazada receives mulitiple requests to create multiple orders with same externalOrderId then only the first arrived order information is recorded. All subsequent requests are treated as duplicated regardless the order information is changed or not. Therefore you can repush order, but cannot modify order information once it is already processed by Lazada
+platformOrderCreationTime:Number Unix timestamp in milliseconds. Default: Current timestamp when EPIS receives the request
+dangerousGood:Boolean* Is dangerous good. Boolean true/false
+items:Object[]* Item list
+  unitPrice:String* Item price (exclude all vouchers, discount), affecting claiming if lost or damaged
+  quantity:Number* Item quantity
+  dimWeight:Object Item level dimweight
+    length:String* length Unit: centimeter
+    width:String* width Unit: centimeter
+    weight:String* weight Unit: gram
+    height:String* height Unit: centimeter
+  name:String* Item name
+  id:String External item ID
+  sku:String Item SKU
+  category:String Item category
+  paidPrice:String* Item paid price (include discount, voucher, etc...)
+shipper:Object* Shipper information
+  externalSellerId:String* External seller ID
+  platformName:String Platform where seller order comes from
+  externalWarehouseCode:String External warehouse code
+  warehouseName:String Warehouse name
+origin:Object* Origin contact
+  name:String* Contact name
+  phone:String* Contact phone
+  email:String Contact email
+  address:Object* Origin address
+    city:String city name
+    id:String Daraz level 4 address ID
+    details:String* Address details
+    type:String home/work
+  geoLocation:Object Geo location
+    latitude:String* Latitude
+    longitude:String* Longitude
+destination:Object* Destination contact
+  name:String* Contact name
+  phone:String* Contact phone
+  email:String Contact email
+  address:Object* Destination address
+    city:String city name
+    id:String Daraz level 4 address ID
+    details:String* Address details
+    type:String home/work
+  geoLocation:Object Geo location
+    latitude:String* Latitude
+    longitude:String* Longitude
+payment:Object* Payment info
+  totalAmount:String* Payment total amount
+  insuranceAmount:String Payment insurance amount
+  currency:String* Payment currency. Example: PKR, BDT
+  paymentType:String* Payment type. Enum [COD, NON-COD]
+dimWeight:Object* Package dimWeight
+  length:String* length Unit: centimeter
+  width:String* width Unit: centimeter
+  weight:String* weight Unit: gram
+  height:String* height Unit: centimeter
+options:Object Package options
+  openBox:Boolean openbox
+  deliveryNote:String deliveryNote
+  forwardPackageCode:String forwardPackageCode
+  vasPartialDeliveryOption:Boolean vasPartialDeliveryOption
+  vasFdStorageOption:String VAS DS Storage flag
+  orderSource:String orderSource
+  partnerOrderId:String External Partner Order Id
+  undeliverableOption:String Undeliverable options. Enum [SCRAP, RETURN]
+  directReturnToMerchant:Boolean Set DRTM flag if package type is Customer_return
+deliveryOption:String* Delivery service type. Enum [standard, economy]
+OUT:
+retryable:Boolean* Is failed request retryable?
+traceId:String* Trace id for debugging
+success:Boolean* Is request success
+errorMessage:String* Error message
+errorCode:String* Error code
+errors:Object[]* Errors
+  field:String* When validation failed on field, the error field path will be included, begin with "$." as root object
+  errorMessage:String* Detail error message
+data:Object Response data
+  packageCode:String Unique package identifier generated by EPIS. Used to communicate between EPIS and external systems
+  trackingNumber:String Tracking number generated by EPIS
+  portCode:String Port code
+  routeCode:String Routing code
+  firstMileShippingProvider:Object First-mile shipping provider
+    tplCode:String Shipping provider code
+    tplSlug:String Shipping provider slug
+    tplName:String Shipping provider name
+  lastMileShippingProvider:Object Last-mile shipping provider
+    tplCode:String Shipping provider code
+    tplSlug:String Shipping provider slug
+    tplName:String Shipping provider name
+  minEta:Number Min promise time
+  maxEta:Number Max promise time
+  options:Object Response options
+    promotionCode:String Promotion code
+  appliedVas:Object Check this data to see which VAS is successfully applied to this order
+    vasFdStorageOption:Boolean Is FD Storage VAS applied
+    vasFdCallOption:Boolean Is FD Call VAS applied
+    vasFdCollectShippingFeeOption:Boolean Is FD Collect Shipping Fee VAS applied
+    openBox:Boolean Is Open Box VAS applied
+    vasPartialDeliveryOption:Boolean Is Partial Delivery VAS applied
+    vasExchangeOrderOption:Boolean Is Exchange Order VAS applied
+EXAMPLE:
+
+
+### get /logistics/epis/packages/awb — External partner call DARAZ to print AWB
+IN:
+packageCode:String* Unique package identifier generated by EPIS. Used to communicate between EPIS and external systems
+type:String* Type of AWB output. Enum [pdf, zpl]
+OUT:
+retryable:Boolean* Is fail request retryable?
+traceId:String* Trace ID for debugging
+success:Boolean* Is request success?
+errorMessage:String* Error message
+errorCode:String* Error code
+errors:Object[]* Errors
+  field:String* When validation failed on field, the error field path will be included, begin with "$." as root object
+  errorMessage:String* Detail error message
+data:Object AWB response
+  url:String URL contains to shipping label file. TTL=5mins
+EXAMPLE:
+
+
+### post /logistics/epis/packages/cancel — External partner call EPIS to cancel package
+IN:
+packageCode:String* Unique package identifier generated by EPIS. Used to communicate between EPIS and external systems
+reason:String* Cancellation reason (Free text)
+OUT:
+retryable:Boolean* Is failed request retryable?
+traceId:String* Trace ID for debugging
+success:Boolean* Is request success?
+errorMessage:String* Error message
+errorCode:String* Error code
+errors:Object[]* Errors
+  field:String* When validation failed on field, the error field path will be included, begin with "$." as root object
+  errorMessage:String* Detail error message
+EXAMPLE:
+
+
+### post /logistics/epis/packages/consign — External partner call EPIS to consign package to get the tracking number and be able to print AWB after consign
+IN:
+packageType:String Package type. Enum: [Sales_order, Customer_return]
+externalOrderId:String* External order id (uniquely identify partner's order). If Lazada receives mulitiple requests to create multiple orders with same externalOrderId then only the first arrived order information is recorded. All subsequent requests are treated as duplicated regardless the order information is changed or not. Therefore you can repush order, but cannot modify order information once it is already processed by Lazada
+platformOrderCreationTime:Number Unix timestamp in milliseconds. Default: Current timestamp when EPIS receives the request
+dangerousGood:Boolean* Is dangerous good. Boolean true/false
+items:Object[]* Item list
+  unitPrice:String* Item price (exclude all vouchers, discount), affecting claiming if lost or damaged
+  quantity:Number* Item quantity
+  dimWeight:Object Item level dimweight
+    length:String* length Unit: centimeter
+    width:String* width Unit: centimeter
+    weight:String* weight Unit: gram
+    height:String* height Unit: centimeter
+  name:String* Item name
+  id:String External item ID
+  sku:String Item SKU
+  category:String Item category
+  paidPrice:String* Item paid price (include discount, voucher, etc...)
+shipper:Object* Shipper information
+  externalWarehouseCode:String External warehouse code
+  warehouseName:String Warehouse name
+  externalSellerId:String* External seller ID
+  platformName:String Platform where seller order comes from
+origin:Object* Origin contact
+  name:String* Contact name
+  phone:String* Contact phone
+  email:String Contact email
+  address:Object* Origin address
+    city:String city name
+    id:String Daraz level 4 address ID
+    details:String* Address details
+    type:String home/work
+  geoLocation:Object Geo location
+    latitude:String* Latitude
+    longitude:String* Longitude
+destination:Object* Destination contact
+  name:String* Contact name
+  phone:String* Contact phone
+  email:String Contact email
+  address:Object* Destination address
+    city:String city name
+    id:String Daraz level 4 address ID
+    details:String* Address details
+    type:String home/work
+  geoLocation:Object Geo location
+    latitude:String* Latitude
+    longitude:String* Longitude
+payment:Object* Payment info
+  totalAmount:String* Payment total amount
+  insuranceAmount:String Payment insurance amount
+  currency:String* Payment currency. Example: PKR, BDT
+  paymentType:String* Payment type. Enum [COD, NON-COD]
+dimWeight:Object* Package dimWeight
+  length:String* length Unit: centimeter
+  width:String* width Unit: centimeter
+  weight:String* weight Unit: gram
+  height:String* height Unit: centimeter
+options:Object Package options
+  openBox:Boolean openbox
+  deliveryNote:String deliveryNote
+  forwardPackageCode:String forwardPackageCode
+  vasPartialDeliveryOption:Boolean vasPartialDeliveryOption
+  vasFdStorageOption:String VAS DS Storage flag
+  orderSource:String orderSource
+  partnerOrderId:String External order id
+  directReturnToMerchant:Boolean Set DRTM flag if package type is Customer_return
+deliveryOption:String* Delivery service type. Enum [standard, economy]
+OUT:
+retryable:Boolean* Is failed request retryable?
+traceId:String* Trace id for debugging
+success:Boolean* Is request success
+errorMessage:String* Error message
+errorCode:String* Error code
+errors:Object[]* Errors
+  field:String* When validation failed on field, the error field path will be included, begin with "$." as root object
+  errorMessage:String* Detail error message
+data:Object Response data
+  packageCode:String Unique package identifier generated by EPIS. Used to communicate between EPIS and external systems
+  trackingNumber:String Tracking number generated by EPIS
+  portCode:String Port code
+  routeCode:String Routing code
+  firstMileShippingProvider:Object First-mile shipping provider
+    tplCode:String Shipping provider code
+    tplSlug:String Shipping provider slug
+    tplName:String Shipping provider name
+  lastMileShippingProvider:Object Last-mile shipping provider
+    tplCode:String Shipping provider code
+    tplSlug:String Shipping provider slug
+    tplName:String Shipping provider name
+  minEta:Number Min promise time
+  maxEta:Number Max promise time
+  options:Object Response options
+    promotionCode:String Promotion code
+  appliedVas:Object Check this data to see which VAS is successfully applied to this order
+    vasFdStorageOption:Boolean Is FD Storage VAS applied
+    vasFdCallOption:Boolean Is FD Call VAS applied
+    vasFdCollectShippingFeeOption:Boolean Is FD Collect Shipping Fee VAS applied
+    openBox:Boolean Is Open Box VAS applied
+    vasPartialDeliveryOption:Boolean Is Partial Delivery VAS applied
+    vasExchangeOrderOption:Boolean Is Exchange Order VAS applied
+EXAMPLE:
+
+
+### get /logistics/epis/packages/history — Search for logistics detail by tracking number
+IN:
+includeTimeline:Boolean* default false
+trackingNumber:String* tracking number
+includeShippingFee:Boolean include shipping fee
+secret:String Input last 4 digits of buyer or seller phone number to view sensitive data
+OUT:
+retryable:Boolean Is fail request retryable
+traceId:String Trace ID for debugging
+data:Object Package information
+  packageCode:String Package code
+  trackingNumber:String Tracking number
+  status:String Package's latest status
+  firstMileShippingProvider:String Firstmile shipping provider name
+  lastMileShippingProvider:String Lastmile shipping provider name
+  destinationCountry:String ISO country code of destination country
+  timeline:Object[] Package status update history
+    status:String Package status
+    processTime:Number Package status unix timestamp in milliseconds
+    shippingProvider:String Shipping provider who provides this status
+    reasonCode:String Optional reason code when fail delivery
+    recipientType:String Recipient type
+    location:String Hub location
+    epod:String EPOD (multiple URL separated by comma)
+    trackingUrl:String Tracking URL
+    driverName:String Driver name
+    driverContact:String Driver contact
+    photos:String Photos of delivery (multiple URL separated by comma)
+    vehicleNumber:String Vehicle number
+  chargeableDimWeight:String Chargeable dim-weight (after final status)
+  shippingFee:String Shipping fee
+  notifyVasFdStorage:Boolean Indicates whether seller intervention is required to retry delivery. true if the parcel is awaiting a seller decision; false if the seller has already provided instructions or the package requires no action.
+success:Boolean Request success or not
+errorMessage:String Error message
+errorCode:String Error code
+errors:Object[] Error field
+  field:String Error field name
+  errorMessage:String When validation failed on field, the error field path will be included, begin with "$." as root object
+EXAMPLE:
+
+
+### post /logistics/epis/packages/reattempt — Send re-attempt package request
+IN:
+packageCode:String* Package code
+reAttemptDateTime:Number Re attempt time
+sellerNote:String Seller note
+feedbackType:String REATTEMPT or RETURN
+OUT:
+retryable:Boolean Is failed request retryable?
+traceId:String trace id for debug
+success:String is success?
+errorMessage:String Error message
+errorCode:String Error code
+EXAMPLE:
+
+
+### post /logistics/epis/packages/rts — External partner calls EPIS to mark a package as ready to be shipped
+IN:
+trackingNumber:String* Unique tracking number generated by EPIS after consignment
+paidEstimatedShippingFee:String paidEstimatedShippingFee
+OUT:
+retryable:Boolean* Is failed request retryable?
+traceId:String* Trace id for debugging
+success:Boolean* Is request success
+errorMessage:String* Error message
+errorCode:String* Error code
+errors:Object[]* Errors
+  field:String* When validation failed on field, the error field path will be included, begin with "$." as root object
+  errorMessage:String* Detail error message
+data:Object Response data
+  packageCode:String Unique package identifier generated by EPIS. Used to communicate between EPIS and external systems
+  trackingNumber:String Tracking number generated by EPIS
+  portCode:String Port code
+  routeCode:String Routing code
+  firstMileShippingProvider:Object First-mile shipping provider
+    tplCode:String Shipping provider code
+    tplSlug:String Shipping provider slug
+    tplName:String Shipping provider name
+  lastMileShippingProvider:Object Last-mile shipping provider
+    tplCode:String Shipping provider code
+    tplSlug:String Shipping provider slug
+    tplName:String Shipping provider name
+  minEta:Number Min promise time
+  maxEta:Number Max promise time
+  options:Object Response options
+    promotionCode:String Promotion code
+  appliedVas:Object Check this data to see which VAS is successfully applied to this order
+    vasFdStorageOption:Boolean Is FD Storage VAS applied
+    vasFdCallOption:Boolean Is FD Call VAS applied
+    vasFdCollectShippingFeeOption:Boolean Is FD Collect Shipping Fee VAS applied
+    openBox:Boolean Is Open Box VAS applied
+    vasPartialDeliveryOption:Boolean Is Partial Delivery VAS applied
+    vasExchangeOrderOption:Boolean Is Exchange Order VAS applied
+EXAMPLE:
+
+
+### post /logistics/epis/packages/update — External partner call EPIS to update package info after RTS
+IN:
+packageCode:String* Package code
+receiverName:String* Receiver name
+receiverPhone:String* Receiver phone number
+totalAmount:String Payment total amount
+insuranceAmount:String Payment insurance amount
+deliveryNote:String deliveryNote
+receiverAddress:Object Receiver address
+  id:String Receiver address id Lazada Last level (level 4 / 5) RCode
+  details:String Receiver address detail
+  type:String Address type
+OUT:
+retryable:Boolean Is failed request retryable?
+traceId:String trace id for debug
+success:Boolean Is success?
+errorMessage:String Bad request
+errorCode:String Error code
+errors:Object[] Error detail
+  field:String Error field name
+  errorMessage:String Error message
+  errorCode:String Error code
+EXAMPLE:
+

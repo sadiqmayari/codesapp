@@ -32,6 +32,7 @@ const cmarkBg: Record<string, string> = {
   mnp: '#c2782a',
   rapidxpk: '#111311',
   tcs: '#E31E24',
+  dex: '#F57224',
 };
 
 /**

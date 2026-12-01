@@ -1472,6 +1472,7 @@ function ManifestsPanel({
     manual: '#475569',
     rapidxpk: '#111311',
     tcs: '#E31E24',
+    dex: '#F57224',
   };
 
   const ManifestRow = ({ b }: { b: LoadsheetBatch }) => {

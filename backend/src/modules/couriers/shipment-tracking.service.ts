@@ -130,6 +130,30 @@ export function normalizeEvent(courierType: CourierType, body: any): NormalizedE
       reason: b?.remarks ? String(b.remarks) : b?.station ? String(b.station) : undefined,
     };
   }
+  if (courierType === 'dex') {
+    // DEX (Daraz Express) GLOBAL push: { packageCode, eposSellerId, location,
+    // externalOrderId, trackingNumber, processTime (ms), properties (JSON
+    // string), status: "domestic_out_for_delivery" }.
+    const tn = body?.trackingNumber ?? body?.tracking_number;
+    if (!tn || !body?.status) return null;
+    let props: any = body?.properties;
+    if (typeof props === 'string') {
+      try {
+        props = JSON.parse(props);
+      } catch {
+        props = null;
+      }
+    }
+    const reason = [body?.reasonCode, props?.reason, props?.failReason, body?.location]
+      .map((v) => (v == null ? '' : String(v).trim()))
+      .filter(Boolean)
+      .join(' · ');
+    return {
+      trackingNumber: String(tn),
+      rawStatus: String(body.status),
+      reason: reason || undefined,
+    };
+  }
   if (courierType === 'rocket') {
     // Rocket's status-webhook payload isn't in the published API doc, so accept
     // the common key spellings for the tracking ref and status. `shipped_ref`

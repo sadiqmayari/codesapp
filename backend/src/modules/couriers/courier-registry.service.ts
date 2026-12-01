@@ -10,6 +10,7 @@ import { RocketAdapter } from './adapters/rocket.adapter';
 import { MnpAdapter } from './adapters/mnp.adapter';
 import { RapidxpkAdapter } from './adapters/rapidxpk.adapter';
 import { TcsAdapter } from './adapters/tcs.adapter';
+import { DexAdapter } from './adapters/dex.adapter';
 
 export const COURIER_TYPES: CourierType[] = [
   'trax',
@@ -19,6 +20,7 @@ export const COURIER_TYPES: CourierType[] = [
   'mnp',
   'rapidxpk',
   'tcs',
+  'dex',
 ];
 
 /**
@@ -42,8 +44,9 @@ export class CourierRegistryService {
     mnp: MnpAdapter,
     rapidxpk: RapidxpkAdapter,
     tcs: TcsAdapter,
+    dex: DexAdapter,
   ) {
-    this.adapters = { trax, leopards, postex, rocket, mnp, rapidxpk, tcs };
+    this.adapters = { trax, leopards, postex, rocket, mnp, rapidxpk, tcs, dex };
   }
 
   getAdapter(courierType: CourierType): CourierAdapter {

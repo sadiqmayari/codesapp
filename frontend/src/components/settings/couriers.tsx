@@ -567,6 +567,14 @@ function CourierSheet({
 
       {courierType === 'rapidxpk' && configured && <RapidxpkWebhookPanel />}
       {courierType === 'tcs' && configured && <TcsStatusCodesPanel />}
+      {courierType === 'dex' && configured && (
+        <p className="rounded-lg bg-sunken p-3 text-sm text-muted">
+          {row?.savedValues?.linkedAt
+            ? `DEX account linked on ${new Date(row.savedValues.linkedAt).toLocaleDateString()}. `
+            : 'Not linked yet — paste the link code from DEX and save. '}
+          Delivery updates from DEX arrive automatically; there is no webhook to set up.
+        </p>
+      )}
 
       {configured && (
         <SettingRow

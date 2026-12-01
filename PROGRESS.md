@@ -4,6 +4,11 @@
 
 ---
 
+## 2026-12-01 — DEX (Daraz Express) as the 8th courier
+- Daraz Open Platform ERP app "CodesApp" (AppKey 506678) created; EPIS Logistics API wired: book (consign), ready-to-ship at loadsheet, AWB label, cancel, shipper advice (reattempt), tracking pull (history) + GLOBAL push webhook `/webhooks/couriers/dex` (api-token, routes by tracking number / eposSellerId).
+- Tenant connects with an OTP from DEX + pickup details (Settings → Couriers → DEX). Migration `20261212000000_courier_type_dex` (enum only, auto-applies).
+- PENDING from DEX IT: full status list (map is by meaning until then), `platformName` + warehouse solution codes, meaning of `eposSellerId`, sandbox. Owner must set `DARAZ_APP_SECRET` in the VPS `.env`.
+
 ## 2026-12-01 — Inventory v3 (CodesApp owns stock + FIFO cost) + inventory audit + repeating expenses
 - Audit found: 108/170 Sois items untracked in Shopify (stock −18,194), sales never reduced CodesApp stock while returns added to it, store webhooks rejected for every tenant (wrong signing secret, silent 401), COGS used today's cost for past months, cross-workspace item ids accepted, double-receive, count double-counting, ledger history deleted with a listing. All fixed.
 - Built: FIFO batches + frozen cost per parcel at booking, holds for unbooked orders (ready to sell), push-only store sync, opening count (starts stock, switches Shopify tracking on, keep selling at 0), dated costs, reorder planner (one formula, auto-drafted POs), stock alerts v2 (days of cover, cooldown, snooze, expiry, back-in-stock WhatsApp), nightly stock snapshots, product analytics v2 (item-grouped, batch-cost margins, lost sales, stock age, ads), dashboard stock tile + brief, Growth "ads on products running out", AI "only N left".

@@ -130,11 +130,62 @@ export class CourierWebhookController {
       this.logger.warn(`dex push rejected: bad api-token ua=${String(req.headers['user-agent'] ?? '').slice(0, 120)}`);
       throw new UnauthorizedException('Invalid api-token.');
     }
-    this.logger.log(
-      `dex push (not processed yet) ua=${String(req.headers['user-agent'] ?? '').slice(0, 120)} ` +
-        `body=${JSON.stringify(body ?? null).slice(0, 1000)}`,
+    // ACK at once (DEX wants `success:true`), process in the background.
+    const items = Array.isArray(body) ? body : Array.isArray((body as any)?.data) ? (body as any).data : [body];
+    void this.processDex(items).catch((err) =>
+      this.logger.error(`dex push processing failed: ${(err as Error)?.message ?? err}`),
     );
     return { received: true };
+  }
+
+  /**
+   * Route each global DEX push to its tenant: by tracking number (a shipment we
+   * booked with DEX) first, else by `eposSellerId` saved on a tenant's DEX
+   * credentials. Unmatched pushes are logged (parcels booked outside CodesApp).
+   */
+  private async processDex(items: unknown[]): Promise<void> {
+    let sellerMap: Map<string, number> | null = null;
+    for (const item of items) {
+      const b = item as any;
+      const tn = String(b?.trackingNumber ?? '').trim();
+      const seller = String(b?.eposSellerId ?? '').trim();
+      let companyId: number | null = null;
+      if (tn) {
+        const sh = await this.prisma.shipment.findFirst({
+          where: { courier_type: 'dex', courier_tracking_number: tn },
+          select: { company_id: true },
+          orderBy: { id: 'desc' },
+        });
+        companyId = sh?.company_id ?? null;
+      }
+      if (companyId == null && seller) {
+        if (!sellerMap) {
+          sellerMap = new Map();
+          const creds = await this.prisma.courierCredential.findMany({
+            where: { courier_type: 'dex', is_active: true },
+            select: { company_id: true, credentials_encrypted: true },
+          });
+          for (const c of creds) {
+            try {
+              const v = JSON.parse(this.encryption.decrypt(c.credentials_encrypted));
+              const id = String(v?.darazSellerId ?? '').trim();
+              if (id) sellerMap.set(id, c.company_id);
+            } catch {
+              /* undecryptable — skip */
+            }
+          }
+        }
+        companyId = sellerMap.get(seller) ?? null;
+      }
+      if (companyId == null) {
+        this.logger.warn(
+          `dex push unmatched tn=${tn || '-'} seller=${seller || '-'} order=${String(b?.externalOrderId ?? '-')} ` +
+            `status=${String(b?.status ?? '-')}`,
+        );
+        continue;
+      }
+      await this.tracking.handleWebhookItem(companyId, 'dex', item);
+    }
   }
 
   /**
