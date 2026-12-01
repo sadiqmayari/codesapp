@@ -1,500 +1,565 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  Trophy,
-  Crown,
-  Zap,
-  Target as TargetIcon,
-  Plus,
-  Pencil,
-  Trash2,
-  Medal,
-} from 'lucide-react';
-import { apiFetch, ApiError } from '@/lib/api';
+import { Crown, Flag, Pencil, Plus, Target as TargetIcon, Trash2, Trophy, Users } from 'lucide-react';
+import { Panel, Avatar, Chip } from '@/components/dashboard/kit';
+import { ConfirmDialog } from '@/components/ui/modal';
 import { useToast } from '@/components/toast';
 import { useAuth } from '@/context/auth-context';
-import { cn, zonedDayRange, zonedTodayRange, zonedWeekRange, zonedMonthRange } from '@/lib/utils';
-import { ConfirmDialog } from '@/components/ui/modal';
-import { ContestModal } from '@/components/gamification/contest-modal';
-import { TargetModal } from '@/components/gamification/target-modal';
+import { useSocket } from '@/context/socket-context';
+import { ApiError } from '@/lib/api';
+import { ROLE_LABELS } from '@/lib/crm-types';
+import { cn, fmtDateTime } from '@/lib/utils';
 import {
-  Contest,
-  LeaderboardResult,
-  LeaderboardRow,
-  TargetProgress,
-  METRIC_LABELS,
-  PERIOD_LABELS,
-  formatMetricValue,
-  formatResponse,
-  getContests,
-  getLeaderboard,
-  getTargets,
+  AUDIENCE_LABEL,
+  PACE,
+  PERIOD_LABEL,
   deleteContest,
   deleteTarget,
-} from '@/lib/gamification';
+  fmtMetric,
+  getContests,
+  getTargets,
+  type Contest,
+  type RoleTarget,
+  type TargetItem,
+  type TargetPeriod,
+} from '@/lib/contests';
+import { ContestBuilder } from './contest-builder';
+import { TargetSheet } from './target-sheet';
 
-type Period = 'today' | 'week' | 'month' | 'custom';
-const PERIOD_TABS: Array<[Period, string]> = [
-  ['today', 'Today'],
-  ['week', 'This week'],
-  ['month', 'This month'],
-  ['custom', 'Custom'],
-];
+function countdown(iso: string): string {
+  const ms = new Date(iso).getTime() - Date.now();
+  if (ms <= 0) return 'now';
+  const m = Math.floor(ms / 60_000);
+  const d = Math.floor(m / 1440);
+  const h = Math.floor((m % 1440) / 60);
+  if (d > 0) return `${d}d ${h}h`;
+  if (h > 0) return `${h}h ${m % 60}m`;
+  return `${m}m`;
+}
 
-const RANK_STYLES = ['text-amber-500', 'text-gray-400', 'text-orange-600'];
+const PODIUM = ['bg-amber-400', 'bg-gray-300', 'bg-orange-400'];
 
 /**
- * Contests + targets (moved from the old /leaderboard page). The ranking table
- * itself now lives in the Performance hub's Team / My performance views.
+ * Contests & targets (Performance hub). Contests: who-does-best or team goal,
+ * for the sales team, the warehouse team or picked people; results lock at
+ * the end. Targets: per role or per person, with pace and history.
  */
 export function ContestsPanel() {
   const toast = useToast();
   const { user } = useAuth();
-  const isAdmin = user?.role === 'owner' || user?.role === 'admin';
+  const { on } = useSocket();
+  const role = user?.role ?? 'agent';
+  const privileged = role === 'owner' || role === 'admin';
+  const hr = role === 'hr_manager';
+  const canManage = privileged || hr;
   const myId = user?.id ?? -1;
 
-  const [period, setPeriod] = useState<Period>('today');
-  const [customFrom, setCustomFrom] = useState('');
-  const [customTo, setCustomTo] = useState('');
-
-  const [board, setBoard] = useState<LeaderboardResult | null>(null);
-  const [contests, setContests] = useState<Contest[]>([]);
-  const [targets, setTargets] = useState<TargetProgress[]>([]);
-  const [agents, setAgents] = useState<Array<{ id: number; name: string }>>([]);
-  const [loading, setLoading] = useState(true);
-
-  const [contestModal, setContestModal] = useState<{ open: boolean; existing?: Contest | null }>(
-    { open: false },
-  );
-  const [targetModalOpen, setTargetModalOpen] = useState(false);
-  const [confirmContest, setConfirmContest] = useState<Contest | null>(null);
-  const [confirmTarget, setConfirmTarget] = useState<TargetProgress | null>(null);
+  const [contests, setContests] = useState<Contest[] | null>(null);
+  const [targets, setTargets] = useState<{ items: TargetItem[]; roleTargets: RoleTarget[] } | null>(null);
+  const [builder, setBuilder] = useState<{ open: boolean; existing?: Contest | null }>({ open: false });
+  const [targetOpen, setTargetOpen] = useState(false);
+  const [confirm, setConfirm] = useState<{ kind: 'contest' | 'target'; id: number; label: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [period, setPeriod] = useState<TargetPeriod | 'all'>('all');
+  const [expanded, setExpanded] = useState<number | null>(null);
 
-  const range = useMemo(() => {
-    // Calendar-aligned (tenant tz) so "This week" = Monday→now and "This month"
-    // = 1st→now — matching their labels AND the server's weekly/monthly target
-    // + contest windows. (Rolling zonedPresetRange(7/30) previously pulled in the
-    // tail of the prior week/month, inflating the board near a boundary.)
-    if (period === 'today') return zonedTodayRange();
-    if (period === 'week') return zonedWeekRange();
-    if (period === 'month') return zonedMonthRange(0);
-    // Custom = inclusive tenant-clock days (it used the BROWSER clock and
-    // dropped the last second of the end day); from > to is swapped.
-    const r = zonedDayRange(customFrom, customTo);
-    return {
-      from: r.from ?? zonedWeekRange().from,
-      to: r.to ?? new Date().toISOString(),
-    };
-  }, [period, customFrom, customTo]);
-
-  const loadBoard = useCallback(async () => {
-    try {
-      const b = await getLeaderboard(range);
-      setBoard(b);
-    } catch (e) {
-      toast.error(e instanceof ApiError ? e.userMessage : 'Failed to load leaderboard');
-    }
-  }, [range, toast]);
-
-  const loadRest = useCallback(async () => {
-    try {
-      const [c, t] = await Promise.all([getContests(), getTargets()]);
-      setContests(c);
-      setTargets(t);
-    } catch {
-      /* non-fatal — leaderboard still renders */
-    }
+  const load = useCallback(async () => {
+    const [c, t] = await Promise.allSettled([getContests(), getTargets()]);
+    setContests(c.status === 'fulfilled' ? c.value : []);
+    setTargets(t.status === 'fulfilled' ? t.value : { items: [], roleTargets: [] });
   }, []);
 
   useEffect(() => {
-    let alive = true;
-    (async () => {
-      setLoading(true);
-      await loadBoard();
-      if (alive) setLoading(false);
-    })();
+    void load();
+  }, [load]);
+
+  // Live: contest moments + target hits refresh the tab.
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout> | null = null;
+    const off = on('performance.event', (p: unknown) => {
+      const k = (p as { kind?: string })?.kind ?? '';
+      if (!/^contest_|^target_|^created$|^confirmed$|^packed$/.test(k)) return;
+      if (t) clearTimeout(t);
+      t = setTimeout(() => void load(), 2000);
+    });
     return () => {
-      alive = false;
+      if (t) clearTimeout(t);
+      off();
     };
-  }, [loadBoard]);
+  }, [on, load]);
 
+  // Countdown refresh.
+  const [, tick] = useState(0);
   useEffect(() => {
-    loadRest();
-  }, [loadRest]);
+    const t = setInterval(() => tick((n) => n + 1), 60_000);
+    return () => clearInterval(t);
+  }, []);
 
-  // Admin needs the agent roster for the target modal.
-  useEffect(() => {
-    if (!isAdmin) return;
-    apiFetch<Array<{ id: number; name: string; status: string; role: string }>>('/team')
-      .then((list) =>
-        setAgents(
-          list
-            .filter((m) => m.status !== 'suspended')
-            .map((m) => ({ id: m.id, name: m.name })),
-        ),
-      )
-      .catch(() => {});
-  }, [isAdmin]);
+  const active = (contests ?? []).filter((c) => c.status === 'active');
+  const upcoming = (contests ?? []).filter((c) => c.status === 'scheduled');
+  const past = (contests ?? []).filter((c) => c.status === 'ended');
 
-  const rows = board?.rows ?? [];
-  const myRow = rows.find((r) => r.userId === myId);
-  const top3 = rows.slice(0, 3);
+  const items = useMemo(
+    () => (targets?.items ?? []).filter((t) => period === 'all' || t.periodType === period),
+    [targets, period],
+  );
+  const byPerson = useMemo(() => {
+    const m = new Map<number, { name: string; role: string | null; items: TargetItem[] }>();
+    for (const t of items) {
+      const cur = m.get(t.userId) ?? { name: t.userName, role: t.role, items: [] };
+      cur.items.push(t);
+      m.set(t.userId, cur);
+    }
+    return Array.from(m.entries()).sort((a, b) => (a[0] === myId ? -1 : b[0] === myId ? 1 : a[1].name.localeCompare(b[1].name)));
+  }, [items, myId]);
 
-  const removeContest = async () => {
-    if (!confirmContest) return;
+  const remove = async () => {
+    if (!confirm) return;
     setBusy(true);
     try {
-      await deleteContest(confirmContest.id);
-      toast.success('Contest deleted');
-      setConfirmContest(null);
-      loadRest();
+      if (confirm.kind === 'contest') await deleteContest(confirm.id);
+      else await deleteTarget(confirm.id);
+      toast.success(confirm.kind === 'contest' ? 'Contest deleted' : 'Target removed');
+      setConfirm(null);
+      void load();
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.userMessage : 'Failed to delete');
+      toast.error(e instanceof ApiError ? e.userMessage : 'Could not delete');
     } finally {
       setBusy(false);
     }
   };
 
-  const removeTarget = async () => {
-    if (!confirmTarget) return;
-    setBusy(true);
-    try {
-      await deleteTarget(confirmTarget.id);
-      toast.success('Target removed');
-      setConfirmTarget(null);
-      loadRest();
-    } catch (e) {
-      toast.error(e instanceof ApiError ? e.userMessage : 'Failed to remove');
-    } finally {
-      setBusy(false);
-    }
-  };
+  const summary = targets
+    ? {
+        done: items.filter((t) => t.status === 'done').length,
+        onTrack: items.filter((t) => t.status === 'ahead' || t.status === 'on_track').length,
+        behind: items.filter((t) => t.status === 'behind').length,
+      }
+    : null;
 
   return (
-    <div>
-      {/* Contests */}
-      <section className="mb-8">
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="text-lg font-semibold text-gray-900 flex items-center gap-2">
-            <Zap size={18} className="text-violet-500" /> Contests
-          </h2>
-          {isAdmin && (
+    <div className="flex flex-col gap-6">
+      {/* ── Contests ─────────────────────────────────────────────── */}
+      <section className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-extrabold tracking-tight text-ink">Contests</h2>
+            <p className="text-sm text-muted">Results lock the moment a contest ends.</p>
+          </div>
+          {canManage && (
             <button
-              onClick={() => setContestModal({ open: true, existing: null })}
-              className="flex items-center gap-1 text-sm bg-green-600 text-white px-3 py-1.5 rounded-lg hover:bg-green-700"
+              type="button"
+              onClick={() => setBuilder({ open: true, existing: null })}
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-navy px-4 text-sm font-semibold text-white"
             >
-              <Plus size={16} /> New contest
+              <Plus size={16} aria-hidden="true" /> New contest
             </button>
           )}
         </div>
-        {contests.length === 0 ? (
-          <p className="text-sm text-gray-400 bg-white border border-gray-200 rounded-xl p-6 text-center">
-            No contests yet.
-            {isAdmin && ' Create one to kick off a challenge.'}
-          </p>
+
+        {contests == null ? (
+          <div className="grid gap-4 lg:grid-cols-2">
+            {[0, 1].map((i) => (
+              <div key={i} className="h-64 animate-pulse rounded-2xl bg-sunken" />
+            ))}
+          </div>
+        ) : active.length === 0 && upcoming.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-line bg-surface p-8 text-center">
+            <Trophy className="mx-auto text-amber-500" size={28} aria-hidden="true" />
+            <p className="mt-2 text-sm font-semibold text-ink">No contest running</p>
+            <p className="text-sm text-muted">{canManage ? 'Start one from a template in a few clicks.' : 'Your manager hasn’t started one yet.'}</p>
+          </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {contests.map((c) => (
+          <div className="grid gap-4 lg:grid-cols-2">
+            {active.map((c) => (
               <ContestCard
                 key={c.id}
                 c={c}
-                currency={board?.currency ?? null}
-                isAdmin={isAdmin}
-                onEdit={() => setContestModal({ open: true, existing: c })}
-                onDelete={() => setConfirmContest(c)}
+                myId={myId}
+                canManage={canManage && (privileged || c.audience !== 'sales')}
+                expanded={expanded === c.id}
+                onToggle={() => setExpanded((x) => (x === c.id ? null : c.id))}
+                onEdit={() => setBuilder({ open: true, existing: c })}
+                onDelete={() => setConfirm({ kind: 'contest', id: c.id, label: c.name })}
               />
+            ))}
+            {upcoming.map((c) => (
+              <div key={c.id} className="flex flex-col gap-2 rounded-2xl border border-line bg-surface p-5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[15px] font-extrabold text-ink">{c.name}</span>
+                  <Chip tone="flat">Starts in {countdown(c.startsAt)}</Chip>
+                </div>
+                <div className="text-[13px] text-muted">
+                  {c.mode === 'team_goal' ? 'Team goal' : 'Who does best'} · {c.metricLabel} · {AUDIENCE_LABEL[c.audience]}
+                </div>
+                {c.prizes[0] && <div className="text-[13px] text-ink">🏆 {c.prizes[0].text}</div>}
+                {canManage && (privileged || c.audience !== 'sales') && (
+                  <div className="flex gap-2">
+                    <IconBtn label="Edit contest" onClick={() => setBuilder({ open: true, existing: c })}>
+                      <Pencil size={14} />
+                    </IconBtn>
+                    <IconBtn label="Delete contest" onClick={() => setConfirm({ kind: 'contest', id: c.id, label: c.name })}>
+                      <Trash2 size={14} />
+                    </IconBtn>
+                  </div>
+                )}
+              </div>
             ))}
           </div>
         )}
+
+        {past.length > 0 && (
+          <Panel title="Past contests" description="Final results">
+            <ul className="-mx-5 divide-y divide-line">
+              {past.slice(0, 12).map((c) => {
+                const winners = c.standings.filter((s) => s.place === 1);
+                const mineWon = winners.some((w) => w.userId === myId);
+                return (
+                  <li key={c.id} className="flex flex-wrap items-center gap-3 px-5 py-3">
+                    <Flag size={16} className="text-muted" aria-hidden="true" />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-sm font-bold text-ink">{c.name}</div>
+                      <div className="text-xs text-muted">
+                        {c.metricLabel} · ended {fmtDateTime(c.endsAt)}
+                      </div>
+                    </div>
+                    {c.mode === 'team_goal' ? (
+                      <Chip tone={c.team?.goalMet ? 'good' : 'bad'}>
+                        {c.team?.goalMet ? 'Team goal reached' : 'Goal missed'} · {fmtMetric(c.unit, c.team?.value)}
+                      </Chip>
+                    ) : winners.length ? (
+                      <Chip tone={mineWon ? 'good' : 'violet'}>
+                        <Crown size={12} aria-hidden="true" /> {winners.map((w) => (w.userId === myId ? 'You' : w.name)).join(', ')}
+                        {winners[0].value != null && <> · {fmtMetric(c.unit, winners[0].value)}</>}
+                      </Chip>
+                    ) : (
+                      <Chip tone="flat">No winner</Chip>
+                    )}
+                    {privileged && (
+                      <IconBtn label="Delete contest" onClick={() => setConfirm({ kind: 'contest', id: c.id, label: c.name })}>
+                        <Trash2 size={14} />
+                      </IconBtn>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </Panel>
+        )}
       </section>
 
-      {/* Targets */}
-      <section className="mb-8">
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="text-lg font-semibold text-gray-900 flex items-center gap-2">
-            <TargetIcon size={18} className="text-blue-500" />{' '}
-            {isAdmin ? 'Targets' : 'My targets'}
-          </h2>
-          {isAdmin && (
-            <button
-              onClick={() => setTargetModalOpen(true)}
-              className="flex items-center gap-1 text-sm bg-green-600 text-white px-3 py-1.5 rounded-lg hover:bg-green-700"
-            >
-              <Plus size={16} /> Assign target
-            </button>
-          )}
+      {/* ── Targets ──────────────────────────────────────────────── */}
+      <section className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-extrabold tracking-tight text-ink">{canManage ? 'Targets' : 'My targets'}</h2>
+            {summary && items.length > 0 && (
+              <p className="text-sm text-muted">
+                {summary.done} done · {summary.onTrack} on track · <span className={summary.behind ? 'font-semibold text-red-600' : ''}>{summary.behind} behind</span>
+              </p>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-xl bg-sunken p-1" role="group" aria-label="Target period">
+              {(['all', 'daily', 'weekly', 'monthly'] as const).map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  aria-pressed={period === p}
+                  onClick={() => setPeriod(p)}
+                  className={cn('min-h-[34px] rounded-lg px-3 text-[13px] font-semibold', period === p ? 'bg-surface text-ink shadow-sm' : 'text-muted hover:text-ink')}
+                >
+                  {p === 'all' ? 'All' : PERIOD_LABEL[p]}
+                </button>
+              ))}
+            </div>
+            {canManage && (
+              <button type="button" onClick={() => setTargetOpen(true)} className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-line px-4 text-sm font-semibold text-ink hover:bg-sunken">
+                <TargetIcon size={16} aria-hidden="true" /> Set target
+              </button>
+            )}
+          </div>
         </div>
-        {targets.length === 0 ? (
-          <p className="text-sm text-gray-400 bg-white border border-gray-200 rounded-xl p-6 text-center">
-            No targets set.
-          </p>
+
+        {canManage && (targets?.roleTargets.length ?? 0) > 0 && (
+          <div className="flex flex-wrap gap-2">
+            {targets!.roleTargets.map((r) => (
+              <span key={r.id} className="inline-flex items-center gap-2 rounded-full border border-line bg-surface py-1 pl-3 pr-1 text-[13px] text-ink">
+                <Users size={13} className="text-muted" aria-hidden="true" />
+                Every {(ROLE_LABELS[r.role] ?? r.role).replace(/ \(.*\)$/, '').toLowerCase()}: {r.lowerIsBetter ? 'under ' : ''}
+                <b>{fmtMetric(r.unit, r.targetValue)}</b> {r.metricLabel.toLowerCase()} · {PERIOD_LABEL[r.periodType].toLowerCase()}
+                <span className="text-muted">({r.covers})</span>
+                <button
+                  type="button"
+                  aria-label="Remove role target"
+                  onClick={() => setConfirm({ kind: 'target', id: r.id, label: `${r.metricLabel} for every ${r.role}` })}
+                  className="rounded-full p-1 text-muted hover:bg-sunken hover:text-red-600"
+                >
+                  <Trash2 size={13} />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+
+        {targets == null ? (
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="h-40 animate-pulse rounded-2xl bg-sunken" />
+            ))}
+          </div>
+        ) : byPerson.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-line bg-surface p-8 text-center text-sm text-muted">
+            {canManage ? 'No targets yet. Set one for a whole role in one go.' : 'No targets set for you yet.'}
+          </div>
         ) : (
-          <div className="bg-white border border-gray-200 rounded-xl divide-y divide-gray-100">
-            {targets.map((t) => (
-              <TargetRow
-                key={t.id}
-                t={t}
-                currency={board?.currency ?? null}
-                isAdmin={isAdmin}
-                onDelete={() => setConfirmTarget(t)}
-              />
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {byPerson.map(([uid, p], i) => (
+              <div key={uid} className={cn('flex flex-col gap-3 rounded-2xl border bg-surface p-4', uid === myId ? 'border-brand-300' : 'border-line')}>
+                <div className="flex items-center gap-2.5">
+                  <Avatar name={p.name} i={i} size={32} />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-sm font-bold text-ink">{uid === myId ? 'You' : p.name}</div>
+                    {p.role && <div className="text-xs text-muted">{(ROLE_LABELS[p.role] ?? p.role).replace(/ \(.*\)$/, '')}</div>}
+                  </div>
+                </div>
+                {p.items.map((t) => (
+                  <TargetRow
+                    key={`${t.id}-${t.userId}`}
+                    t={t}
+                    canDelete={canManage && !t.fromRole}
+                    onDelete={() => setConfirm({ kind: 'target', id: t.id, label: `${t.metricLabel} for ${p.name}` })}
+                  />
+                ))}
+              </div>
             ))}
           </div>
         )}
       </section>
 
-      {/* Modals */}
-      {contestModal.open && (
-        <ContestModal
-          open={contestModal.open}
-          existing={contestModal.existing}
-          onClose={() => setContestModal({ open: false })}
-          onSaved={loadRest}
-        />
+      {builder.open && (
+        <ContestBuilder open={builder.open} existing={builder.existing} canSales={privileged} onClose={() => setBuilder({ open: false })} onSaved={() => void load()} />
       )}
-      {targetModalOpen && (
-        <TargetModal
-          open={targetModalOpen}
-          agents={agents}
-          onClose={() => setTargetModalOpen(false)}
-          onSaved={loadRest}
-        />
-      )}
+      {targetOpen && <TargetSheet open={targetOpen} canSales={privileged} onClose={() => setTargetOpen(false)} onSaved={() => void load()} />}
       <ConfirmDialog
-        open={!!confirmContest}
-        title="Delete contest"
-        message={`Delete "${confirmContest?.name}"? This cannot be undone.`}
-        confirmLabel="Delete"
+        open={!!confirm}
+        title={confirm?.kind === 'contest' ? 'Delete contest' : 'Remove target'}
+        message={`${confirm?.kind === 'contest' ? 'Delete' : 'Remove'} "${confirm?.label}"? This can’t be undone.`}
+        confirmLabel={confirm?.kind === 'contest' ? 'Delete' : 'Remove'}
         danger
         busy={busy}
-        onConfirm={removeContest}
-        onCancel={() => setConfirmContest(null)}
-      />
-      <ConfirmDialog
-        open={!!confirmTarget}
-        title="Remove target"
-        message={`Remove the ${confirmTarget ? METRIC_LABELS[confirmTarget.metric] : ''} target for ${confirmTarget?.userName ?? 'this agent'}?`}
-        confirmLabel="Remove"
-        danger
-        busy={busy}
-        onConfirm={removeTarget}
-        onCancel={() => setConfirmTarget(null)}
+        onConfirm={remove}
+        onCancel={() => setConfirm(null)}
       />
     </div>
   );
 }
 
-function BoardRow({
-  r,
-  currency,
-  me,
-}: {
-  r: LeaderboardRow;
-  currency: string | null;
-  me: boolean;
-}) {
+function IconBtn({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
   return (
-    <tr
-      className={cn(
-        'border-b border-gray-100 last:border-0',
-        me && 'bg-green-50',
-      )}
-    >
-      <td className="py-2.5 px-3">
-        <span
-          className={cn(
-            'font-bold',
-            r.rank <= 3 ? RANK_STYLES[r.rank - 1] : 'text-gray-400',
-          )}
-        >
-          {r.rank}
-        </span>
-      </td>
-      <td className="py-2.5 px-3 font-medium text-gray-800">
-        {r.name}
-        {me && <span className="ml-1.5 text-xs text-green-600">(you)</span>}
-      </td>
-      <td className="py-2.5 px-3 text-right font-semibold text-gray-900">
-        {r.points}
-      </td>
-      <td className="py-2.5 px-3 text-right">{r.orders.toLocaleString()}</td>
-      <td className="py-2.5 px-3 text-right text-gray-700">
-        {r.orderValue > 0
-          ? formatMetricValue('revenue', r.orderValue, r.currency ?? currency)
-          : '—'}
-      </td>
-      <td className="py-2.5 px-3 text-right">{r.chats.toLocaleString()}</td>
-      <td className="py-2.5 px-3 text-right">
-        {Math.round(r.conversionRate * 100)}%
-      </td>
-      <td className="py-2.5 px-3 text-right">
-        {r.cartsRecovered.toLocaleString()}
-      </td>
-      <td className="py-2.5 px-3 text-right">{formatResponse(r.medianRespSec)}</td>
-      <td className="py-2.5 px-3">
-        <div className="flex flex-wrap gap-1">
-          {r.badges.map((b) => (
-            <span
-              key={b.id}
-              className="inline-flex items-center gap-0.5 text-xs bg-amber-100 text-amber-700 rounded-full px-2 py-0.5"
-              title={b.label}
-            >
-              <Medal size={11} /> {b.label}
-            </span>
-          ))}
-        </div>
-      </td>
-    </tr>
+    <button type="button" aria-label={label} title={label} onClick={onClick} className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line text-muted hover:bg-sunken hover:text-ink">
+      {children}
+    </button>
   );
 }
 
 function ContestCard({
   c,
-  currency,
-  isAdmin,
+  myId,
+  canManage,
+  expanded,
+  onToggle,
   onEdit,
   onDelete,
 }: {
   c: Contest;
-  currency: string | null;
-  isAdmin: boolean;
+  myId: number;
+  canManage: boolean;
+  expanded: boolean;
+  onToggle: () => void;
   onEdit: () => void;
   onDelete: () => void;
 }) {
-  const statusColor =
-    c.status === 'active'
-      ? 'bg-green-100 text-green-700'
-      : c.status === 'scheduled'
-        ? 'bg-blue-100 text-blue-700'
-        : 'bg-gray-100 text-gray-500';
-  const leaderVal =
-    c.leader != null
-      ? formatMetricValue(c.metric, c.leader.value, currency)
-      : null;
-  const denom = c.targetValue ?? c.leader?.value ?? 0;
-  const pct =
-    denom > 0 ? Math.min(100, Math.round((c.myValue / denom) * 100)) : 0;
+  const fmt = (v: number | null | undefined) => fmtMetric(c.unit, v);
+  const me = c.standings.find((s) => s.userId === myId);
+  const ahead = me && me.place && me.place > 1 ? c.standings.find((s) => s.place === me.place! - 1) : null;
+  const gap = me?.value != null && ahead?.value != null ? Math.abs(ahead.value - me.value) : null;
+  const top3 = c.standings.filter((s) => s.place != null).slice(0, 3);
+  const prizeFor = (place: number | null) => (place ? c.prizes.find((p) => p.place === place)?.text : undefined);
+  const goalPct = c.targetValue && c.team?.value != null ? Math.min(100, Math.round((c.lowerIsBetter ? c.targetValue / Math.max(c.team.value, 1e-9) : c.team.value / c.targetValue) * 100)) : 0;
 
   return (
-    <div className="bg-white border border-gray-200 rounded-xl p-4">
-      <div className="flex items-start justify-between gap-2">
+    <article className="flex flex-col gap-4 rounded-2xl border border-line bg-surface p-5 shadow-[0_1px_2px_rgba(16,24,40,.04)]">
+      <header className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <div className="flex items-center gap-2 flex-wrap">
-            <h3 className="font-semibold text-gray-900 truncate">{c.name}</h3>
-            <span className={cn('text-xs rounded-full px-2 py-0.5', statusColor)}>
-              {c.status}
-            </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-[15px] font-extrabold text-ink">{c.name}</h3>
+            <Chip tone="good">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+              Ends in {countdown(c.endsAt)}
+            </Chip>
           </div>
-          <p className="text-xs text-gray-500 mt-0.5">
-            {METRIC_LABELS[c.metric]}
-            {c.targetValue != null &&
-              ` · goal ${formatMetricValue(c.metric, c.targetValue, currency)}`}
+          <p className="mt-0.5 text-[13px] text-muted">
+            {c.mode === 'team_goal' ? 'Team goal' : 'Who does best'} · {c.metricLabel}
+            {c.lowerIsBetter ? ' (lower wins)' : ''} · {AUDIENCE_LABEL[c.audience]} · {c.participants} taking part
           </p>
+          {c.description && <p className="mt-1 text-[13px] text-ink">{c.description}</p>}
         </div>
-        {isAdmin && (
-          <div className="flex gap-1 shrink-0">
-            <button
-              onClick={onEdit}
-              className="text-gray-400 hover:text-gray-700 p-1"
-              aria-label="Edit"
-            >
-              <Pencil size={15} />
-            </button>
-            <button
-              onClick={onDelete}
-              className="text-gray-400 hover:text-red-600 p-1"
-              aria-label="Delete"
-            >
-              <Trash2 size={15} />
-            </button>
+        {canManage && (
+          <div className="flex shrink-0 gap-1.5">
+            <IconBtn label="Edit contest" onClick={onEdit}>
+              <Pencil size={14} />
+            </IconBtn>
+            <IconBtn label="Delete contest" onClick={onDelete}>
+              <Trash2 size={14} />
+            </IconBtn>
           </div>
         )}
-      </div>
+      </header>
 
-      {c.description && (
-        <p className="text-sm text-gray-600 mt-2">{c.description}</p>
-      )}
-      {c.prize && (
-        <p className="text-sm mt-2">
-          <span className="text-gray-400">Prize:</span>{' '}
-          <span className="font-medium text-gray-800">{c.prize}</span>
-        </p>
-      )}
-
-      {c.status !== 'scheduled' && (
+      {c.mode === 'team_goal' && c.team ? (
+        <div className="flex flex-col gap-3">
+          <div className="flex items-end justify-between gap-2">
+            <div>
+              <div className="text-xs font-bold text-muted">Team so far</div>
+              <div className="text-3xl font-extrabold tabular-nums text-ink">{fmt(c.team.value)}</div>
+            </div>
+            <div className="text-right text-[13px] text-muted">
+              Goal <b className="text-ink">{fmt(c.targetValue)}</b>
+              {c.team.projected != null && <div>On pace for {fmt(c.team.projected)}</div>}
+            </div>
+          </div>
+          <div className="h-3 overflow-hidden rounded-full bg-sunken">
+            <div className={cn('h-full rounded-full transition-all', c.team.goalMet ? 'bg-emerald-500' : 'bg-gradient-to-r from-[#12B76A] to-[#22B8CF]')} style={{ width: `${goalPct}%` }} />
+          </div>
+          {c.team.goalMet && <Chip tone="good" className="self-start">Goal reached — everyone wins!</Chip>}
+          {c.team.top.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 text-[13px] text-muted">
+              Top contributors:
+              {c.team.top.map((t, i) => (
+                <span key={t.userId} className="inline-flex items-center gap-1.5 text-ink">
+                  <Avatar name={t.name} i={i} size={22} />
+                  {t.userId === myId ? 'You' : t.name.split(' ')[0]}
+                  {t.value != null && <b className="tabular-nums">{fmt(t.value)}</b>}
+                </span>
+              ))}
+            </div>
+          )}
+          {c.prizes[0] && <div className="text-[13px] text-ink">🏆 {c.prizes[0].text}</div>}
+        </div>
+      ) : (
         <>
-          <div className="mt-3 flex items-center justify-between text-sm">
-            <span className="text-gray-500">
-              Leader:{' '}
-              <span className="font-medium text-gray-800">
-                {c.leader ? `${c.leader.name} (${leaderVal})` : '—'}
-              </span>
-            </span>
-            <span className="text-gray-500">
-              You: <span className="font-medium text-gray-800">
-                {formatMetricValue(c.metric, c.myValue, currency)}
-              </span>
-              {c.myRank && ` · #${c.myRank}`}
-            </span>
-          </div>
-          <div className="h-2 bg-gray-100 rounded-full overflow-hidden mt-2">
-            <div
-              className="h-full bg-violet-500 transition-all"
-              style={{ width: `${pct}%` }}
-            />
-          </div>
+          {top3.length === 0 ? (
+            <p className="rounded-xl bg-sunken/60 p-4 text-center text-sm text-muted">No results yet — first one on the board takes the lead.</p>
+          ) : (
+            <div className="grid grid-cols-3 items-end gap-2">
+              {[1, 0, 2].map((slot) => {
+                const s = top3[slot];
+                if (!s) return <div key={slot} />;
+                return (
+                  <div key={s.userId} className={cn('flex flex-col items-center gap-1 rounded-xl border p-3 text-center', slot === 0 ? 'border-amber-300 bg-amber-50/60 pb-5 dark:bg-amber-500/10' : 'border-line')}>
+                    <span className={cn('flex h-6 w-6 items-center justify-center rounded-full text-xs font-extrabold text-[#1F1300]', PODIUM[slot])}>{s.place}</span>
+                    <Avatar name={s.name} i={slot} size={slot === 0 ? 40 : 34} />
+                    <span className="w-full truncate text-[13px] font-bold text-ink">{s.userId === myId ? 'You' : s.name}</span>
+                    <span className="text-sm font-extrabold tabular-nums text-ink">{fmt(s.value)}</span>
+                    {prizeFor(s.place) && <span className="line-clamp-2 text-[11px] text-muted">{prizeFor(s.place)}</span>}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {me && (
+            <div className="rounded-xl bg-emerald-50/70 px-3 py-2 text-[13px] text-ink dark:bg-emerald-500/10">
+              {me.place ? (
+                <>
+                  You&apos;re <b>#{me.place}</b> with <b>{fmt(me.value)}</b>
+                  {gap != null && ahead && <> · {fmt(gap)} behind {ahead.name.split(' ')[0]}</>}
+                  {c.myProjected != null && <> · on pace for {fmt(c.myProjected)}</>}
+                </>
+              ) : (
+                <>You&apos;re taking part — {c.lowerIsBetter ? 'not enough data yet to place you' : 'get on the board to place'}.</>
+              )}
+            </div>
+          )}
+          {c.targetValue != null && c.leader?.value != null && (
+            <div className="text-xs text-muted">
+              Goal to reach: <b className="text-ink">{fmt(c.targetValue)}</b>
+            </div>
+          )}
         </>
       )}
-    </div>
+
+      {c.mode === 'ranked' && c.standings.length > 3 && (
+        <div>
+          <button type="button" onClick={onToggle} className="text-[13px] font-bold text-brand-700 hover:underline dark:text-brand-300">
+            {expanded ? 'Hide full standings' : `Full standings (${c.standings.length})`}
+          </button>
+          {expanded && (
+            <ol className="mt-2 divide-y divide-line rounded-xl border border-line">
+              {c.standings.map((s, i) => (
+                <li key={s.userId} className={cn('flex items-center gap-2.5 px-3 py-2 text-[13px]', s.userId === myId && 'bg-emerald-50/70 dark:bg-emerald-500/10')}>
+                  <span className="w-6 font-extrabold text-muted">{s.place ?? '–'}</span>
+                  <Avatar name={s.name} i={i} size={24} />
+                  <span className="flex-1 truncate font-semibold text-ink">{s.userId === myId ? 'You' : s.name}</span>
+                  <span className="font-extrabold tabular-nums text-ink">{fmt(s.value)}</span>
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
+      )}
+    </article>
   );
 }
 
-function TargetRow({
-  t,
-  currency,
-  isAdmin,
-  onDelete,
-}: {
-  t: TargetProgress;
-  currency: string | null;
-  isAdmin: boolean;
-  onDelete: () => void;
-}) {
-  const color =
-    t.pct >= 100 ? 'bg-green-500' : t.pct >= 60 ? 'bg-blue-500' : 'bg-amber-500';
+function TargetRow({ t, canDelete, onDelete }: { t: TargetItem; canDelete: boolean; onDelete: () => void }) {
+  const pace = PACE[t.status];
+  const barColor =
+    t.status === 'done' ? 'bg-emerald-500' : t.status === 'behind' ? 'bg-red-500' : t.status === 'ahead' ? 'bg-emerald-500' : 'bg-brand-500';
   return (
-    <div className="p-4 flex items-center gap-4">
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center justify-between text-sm mb-1">
-          <span className="font-medium text-gray-800 truncate">
-            {isAdmin && t.userName ? `${t.userName} · ` : ''}
-            {METRIC_LABELS[t.metric]}{' '}
-            <span className="text-gray-400 font-normal">
-              ({PERIOD_LABELS[t.periodType]})
-            </span>
-          </span>
-          <span className="text-gray-500 shrink-0 ml-2">
-            {formatMetricValue(t.metric, t.current, currency)} /{' '}
-            {formatMetricValue(t.metric, t.targetValue, currency)}
-          </span>
-        </div>
-        <div className="h-2 bg-gray-100 rounded-full overflow-hidden">
-          <div
-            className={cn('h-full transition-all', color)}
-            style={{ width: `${t.pct}%` }}
-          />
+    <div className="flex flex-col gap-1.5 rounded-xl bg-sunken/50 p-3">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[13px] font-semibold text-ink">
+          {t.metricLabel} · {PERIOD_LABEL[t.periodType].toLowerCase()}
+          {t.fromRole && <span className="ml-1 text-xs font-normal text-muted">(role)</span>}
+        </span>
+        <div className="flex items-center gap-1.5">
+          <Chip tone={pace.tone}>{pace.label}</Chip>
+          {canDelete && (
+            <button type="button" aria-label="Remove target" onClick={onDelete} className="rounded p-1 text-muted hover:text-red-600">
+              <Trash2 size={13} />
+            </button>
+          )}
         </div>
       </div>
-      {isAdmin && (
-        <button
-          onClick={onDelete}
-          className="text-gray-400 hover:text-red-600 p-1 shrink-0"
-          aria-label="Remove target"
-        >
-          <Trash2 size={15} />
-        </button>
+      <div className="flex items-baseline justify-between text-[13px]">
+        <span className="font-extrabold tabular-nums text-ink">
+          {fmtMetric(t.unit, t.current)} <span className="font-semibold text-muted">/ {t.lowerIsBetter ? 'under ' : ''}{fmtMetric(t.unit, t.targetValue)}</span>
+        </span>
+        {!t.lowerIsBetter && t.status !== 'done' && t.needPerDay != null && t.needPerDay > 0 && (
+          <span className="text-xs text-muted">{fmtMetric(t.unit, Math.ceil(t.needPerDay))} a day to go</span>
+        )}
+      </div>
+      <div className="relative h-2 overflow-hidden rounded-full bg-sunken">
+        <div className={cn('h-full rounded-full', barColor)} style={{ width: `${t.pct}%` }} />
+        {!t.lowerIsBetter && t.status !== 'done' && (
+          <span className="absolute top-0 h-full w-0.5 bg-ink/40" style={{ left: `${Math.round(t.elapsed * 100)}%` }} title="Where you should be by now" />
+        )}
+      </div>
+      {t.history.length > 0 && (
+        <div className="flex items-center gap-1.5 text-[11px] text-muted">
+          Last {t.history.length}:
+          {[...t.history].reverse().map((h) => (
+            <span
+              key={h.key}
+              title={`${h.key}: ${h.hit == null ? 'no data' : h.hit ? 'hit' : 'missed'}`}
+              className={cn('h-2.5 w-2.5 rounded-full', h.hit == null ? 'bg-gray-300 dark:bg-gray-600' : h.hit ? 'bg-emerald-500' : 'bg-red-400')}
+            />
+          ))}
+          {t.hitStreak > 1 && <span className="ml-1 font-semibold text-emerald-700 dark:text-emerald-300">{t.hitStreak} in a row</span>}
+        </div>
       )}
     </div>
   );

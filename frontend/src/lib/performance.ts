@@ -109,7 +109,7 @@ export interface MyView {
     total?: number;
     plans: { planId: number; planName: string; units: number; amount: number; detail: string; next: { at: number; label: string } | null }[];
   } | null;
-  targets: { id: number; metric: string; periodType: string; targetValue: number; current: number; pct: number }[];
+  targets: import('@/lib/contests').TargetItem[];
 }
 
 export interface CoachTip {

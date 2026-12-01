@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils';
 import { KpiTile, StreakChip } from './kit';
 import { TrendChart } from './trend-chart';
 import { CoachCard } from './coach-card';
+import { PACE, PERIOD_LABEL, fmtMetric } from '@/lib/contests';
 import { OrderFunnel } from './funnel';
 
 const ACH_ICON: Record<string, LucideIcon> = {
@@ -198,17 +199,24 @@ export function MyViewPanel({ range, firstName, userId }: { range: { from: strin
             {data.targets.length > 0 && (
               <div className="mt-4 space-y-3 border-t border-line pt-4">
                 {data.targets.map((t) => (
-                  <div key={t.id}>
-                    <div className="flex justify-between text-[13px]">
-                      <span className="font-semibold capitalize text-ink">
-                        {t.metric} · {t.periodType}
+                  <div key={`${t.id}-${t.periodType}`}>
+                    <div className="flex items-center justify-between gap-2 text-[13px]">
+                      <span className="font-semibold text-ink">
+                        {t.metricLabel} · {PERIOD_LABEL[t.periodType].toLowerCase()}
                       </span>
-                      <span className="font-extrabold tabular-nums text-ink">
-                        {t.current.toLocaleString()} / {t.targetValue.toLocaleString()}
-                      </span>
+                      <Chip tone={PACE[t.status].tone}>{PACE[t.status].label}</Chip>
                     </div>
-                    <div className="mt-1 h-2 overflow-hidden rounded-full bg-sunken">
-                      <div className={cn('h-full rounded-full', t.pct >= 100 ? 'bg-emerald-500' : 'bg-brand-500')} style={{ width: `${Math.min(100, t.pct)}%` }} />
+                    <div className="mt-1 flex justify-between text-[13px]">
+                      <span className="font-extrabold tabular-nums text-ink">
+                        {fmtMetric(t.unit, t.current, cur)} <span className="font-semibold text-muted">/ {t.lowerIsBetter ? 'under ' : ''}{fmtMetric(t.unit, t.targetValue, cur)}</span>
+                      </span>
+                      {!t.lowerIsBetter && t.status !== 'done' && t.needPerDay != null && t.needPerDay > 0 && (
+                        <span className="text-xs text-muted">{fmtMetric(t.unit, Math.ceil(t.needPerDay), cur)} a day</span>
+                      )}
+                    </div>
+                    <div className="relative mt-1 h-2 overflow-hidden rounded-full bg-sunken">
+                      <div className={cn('h-full rounded-full', t.status === 'done' || t.status === 'ahead' ? 'bg-emerald-500' : t.status === 'behind' ? 'bg-red-500' : 'bg-brand-500')} style={{ width: `${t.pct}%` }} />
+                      {!t.lowerIsBetter && t.status !== 'done' && <span className="absolute top-0 h-full w-0.5 bg-ink/40" style={{ left: `${Math.round(t.elapsed * 100)}%` }} />}
                     </div>
                   </div>
                 ))}

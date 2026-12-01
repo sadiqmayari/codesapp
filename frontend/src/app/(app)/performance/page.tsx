@@ -48,7 +48,8 @@ function PerformanceHub() {
     if (privileged) t.push({ key: 'team', label: 'Team' });
     if (hr) t.push({ key: 'team', label: 'Warehouse' });
     if (!privileged && !hr) t.push({ key: 'mine', label: ROLE_BOARD(role) === 'ops' ? 'My work' : 'My performance' });
-    if (privileged || role === 'agent') t.push({ key: 'contests', label: 'Contests & targets' });
+    // Contests & targets: sales agents, the warehouse team and HR too.
+    t.push({ key: 'contests', label: 'Contests & targets' });
     if ((privileged || hr) && commissionsOn) t.push({ key: 'commissions', label: 'Commissions' });
     return t;
   }, [privileged, hr, role, commissionsOn]);

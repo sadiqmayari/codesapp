@@ -14,6 +14,12 @@ function timeAgo(iso: string) {
 }
 
 function text(f: FeedItem) {
+  const x = f as FeedItem & { contest?: string; text?: string };
+  if (f.kind === ('contest_started' as FeedItem['kind'])) return <>contest <b>{x.contest}</b> started</>;
+  if (f.kind === ('contest_lead' as FeedItem['kind'])) return <>took the lead in <b>{x.contest}</b></>;
+  if (f.kind === ('contest_goal' as FeedItem['kind'])) return <><b>{x.contest}</b>: team goal reached!</>;
+  if (f.kind === ('contest_ended' as FeedItem['kind'])) return <><b>{x.contest}</b> ended · {x.text}</>;
+  if (f.kind === ('target_hit' as FeedItem['kind'])) return <>hit their target · {x.text}</>;
   if (f.kind === 'achievement') return <>unlocked <b>{f.achievement}</b></>;
   if (f.kind === 'cart') return <>recovered a cart{f.orderName ? <> · {f.orderName}</> : null}</>;
   if (f.kind === 'confirmed') return <>confirmed {f.orderName ?? 'an order'}</>;
@@ -33,6 +39,7 @@ export function LiveFeed({ names }: { names: Map<number, string> }) {
   useEffect(() => {
     return on('performance.event', (p: unknown) => {
       const e = p as FeedItem;
+      if ((e.kind as string) === 'target_behind') return;
       setItems((cur) => [{ ...e, orderName: e.orderName ?? null, achievement: e.achievement ?? null }, ...(cur ?? [])].slice(0, 20));
     });
   }, [on]);
@@ -66,12 +73,14 @@ export function LiveFeed({ names }: { names: Map<number, string> }) {
       ) : (
         <ul className="divide-y divide-line" aria-live="polite">
           {items.slice(0, 7).map((f, i) => {
-            const name = f.name ?? names.get(f.userId) ?? 'Teammate';
+            const teamWide = /^contest_(started|goal|ended)$/.test(f.kind);
+            const name = teamWide ? 'Team' : f.name ?? names.get(f.userId) ?? 'Teammate';
             return (
               <li key={`${f.at}-${i}`} className="flex items-start gap-2.5 py-2.5 text-[13px]">
                 <Avatar name={name} i={f.userId} size={28} />
                 <div className="min-w-0 flex-1 text-ink">
-                  <b>{name.split(' ')[0]}</b> {text(f)}
+                  {!teamWide && <b>{name.split(' ')[0]} </b>}
+                  {text(f)}
                   <div className="text-xs text-muted">{timeAgo(f.at)}</div>
                 </div>
               </li>
