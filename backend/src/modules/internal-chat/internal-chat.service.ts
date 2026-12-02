@@ -607,6 +607,30 @@ export class InternalChatService {
     return members.map((m) => m.user_id);
   }
 
+  /**
+   * System post to the team broadcast (e.g. the daily top-seller shout-out).
+   * `message_type='shoutout'`, `content` = JSON card; `senderUserId` = the
+   * person being celebrated (the bubble is rendered as a centred card, not as
+   * a message from them). Never throws.
+   */
+  async postShoutout(companyId: number, senderUserId: number, preview: string, card: Record<string, unknown>) {
+    try {
+      const thread = await this.ensureBroadcast(companyId);
+      const msg = (await this.prisma.internalMessage.create({
+        data: {
+          thread_id: thread.id,
+          company_id: companyId,
+          sender_user_id: senderUserId,
+          message_type: 'shoutout',
+          content: JSON.stringify(card).slice(0, 8000),
+        },
+      })) as MsgRow;
+      await this.afterSend(companyId, thread, msg, { companyId, userId: senderUserId, role: 'agent' } as Actor, preview);
+    } catch {
+      /* best-effort */
+    }
+  }
+
   private async afterSend(
     companyId: number,
     thread: ThreadRow,

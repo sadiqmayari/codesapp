@@ -50,6 +50,7 @@ import {
   markThreadDelivered,
   parseOrderCard,
   parseChatCard,
+  parseShoutoutCard,
 } from '@/lib/team-chat';
 import ChatPicker from '@/components/team-chat/chat-picker';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -996,6 +997,35 @@ function Bubble({
   broadcast?: boolean;
   broadcastReadAts?: string[];
 }) {
+  // Daily shout-out from the performance worker: a centred card, not a
+  // message "from" the person it celebrates.
+  const shout = m.type === 'shoutout' ? parseShoutoutCard(m.content) : null;
+  if (shout) {
+    const [y, mo, d] = shout.day.split('-').map(Number);
+    const when = new Date(Date.UTC(y, mo - 1, d, 12)).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short', timeZone: 'UTC' });
+    return (
+      <div className="my-2 flex justify-center">
+        <Link
+          href="/performance"
+          className="max-w-[90%] rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-center text-sm text-gray-900 hover:bg-amber-100"
+        >
+          <div className="text-xs font-bold uppercase tracking-wide text-amber-800">🏆 Stars of {when}</div>
+          {shout.sales && (
+            <div className="mt-1">
+              <b>{shout.sales.name}</b> — top seller · {shout.sales.orders} orders
+              {shout.sales.net != null ? ` · ${shout.currency ?? 'Rs'} ${shout.sales.net.toLocaleString()}` : ''}
+            </div>
+          )}
+          {shout.ops && (
+            <div className="mt-0.5">
+              <b>{shout.ops.name}</b> — top packer · {shout.ops.packed} parcels
+            </div>
+          )}
+          <div className="mt-1 text-xs text-gray-500">{fmtTime(m.createdAt)} · well done! 👏</div>
+        </Link>
+      </div>
+    );
+  }
   const bubble = cn(
     'max-w-[80%] sm:max-w-[75%] rounded-2xl px-3 py-2 text-sm break-words whitespace-pre-wrap',
     mine

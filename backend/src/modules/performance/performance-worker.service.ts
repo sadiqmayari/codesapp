@@ -7,6 +7,7 @@ import { runsBackground } from '../../common/utils/process-role';
 import { InboxGateway } from '../inbox/inbox.gateway';
 import { CommissionsService } from '../commissions/commissions.service';
 import { GamificationService } from '../gamification/gamification.service';
+import { InternalChatService } from '../internal-chat/internal-chat.service';
 import { addDays, dayKind, localParts, resolveWeeklyOff } from '../attendance/schedule';
 import { PerformanceCoachService, weekKey } from './performance-coach.service';
 import { PerformanceService, boardOf } from './performance.service';
@@ -17,6 +18,7 @@ import {
   earnedAchievements,
   opsPoints,
   packAccuracy,
+  pickShoutout,
   rankOf,
   returnRate,
   salesPoints,
@@ -52,6 +54,7 @@ export class PerformanceWorkerService implements OnModuleInit, OnModuleDestroy {
     private readonly commissions: CommissionsService,
     private readonly game: GamificationService,
     private readonly gateway: InboxGateway,
+    private readonly teamChat: InternalChatService,
   ) {}
 
   onModuleInit() {
@@ -163,7 +166,10 @@ export class PerformanceWorkerService implements OnModuleInit, OnModuleDestroy {
       select: { day: true },
     });
     const lastDay = last ? last.day.toISOString().slice(0, 10) : addDays(yesterday, -FIRST_RUN_DAYS);
-    if (lastDay >= yesterday) return;
+    if (lastDay >= yesterday) {
+      await this.ensureShoutout(companyId, tz, yesterday);
+      return;
+    }
     let d = addDays(lastDay, 1);
     let n = 0;
     while (d <= yesterday && n < FIRST_RUN_DAYS) {
@@ -172,6 +178,48 @@ export class PerformanceWorkerService implements OnModuleInit, OnModuleDestroy {
       n++;
     }
     await this.achievements(companyId, tz);
+    await this.ensureShoutout(companyId, tz, yesterday);
+  }
+
+  /** Days already checked for a shout-out in this process (no re-query every tick). */
+  private shoutChecked = new Set<string>();
+
+  /** Yesterday's top seller / top packer — computed and posted once per tenant day. */
+  private async ensureShoutout(companyId: number, tz: string | null, day: string) {
+    const key = `${companyId}:${day}`;
+    if (this.shoutChecked.has(key)) return;
+    this.shoutChecked.add(key);
+    const done = await this.prisma.performanceInsight.findUnique({
+      where: { company_id_user_id_week: { company_id: companyId, user_id: -1, week: day } },
+      select: { id: true },
+    });
+    if (done) return;
+    const { from, to } = this.hub.dayBounds(day, tz);
+    const [team, game, users] = await Promise.all([
+      this.perf.team(companyId, from, to),
+      this.game.getConfig(companyId),
+      this.prisma.user.findMany({
+        where: { company_id: companyId, status: { not: 'suspended' } },
+        select: { id: true, name: true, role: true, role_template: true, permission_overrides: true },
+      }),
+    ]);
+    const byId = new Map(team.rows.map((r) => [r.userId, r]));
+    const pick = pickShoutout(
+      users.filter((u) => rankedUser(u)).map((u) => {
+        const r = byId.get(u.id);
+        return {
+          userId: u.id,
+          name: u.name,
+          board: boardOfUser(u),
+          kept: r?.sales.kept ?? 0,
+          net: r?.sales.net ?? 0,
+          packed: r?.ops.packed ?? 0,
+        };
+      }),
+    );
+    await this.shoutout(companyId, day, pick, game.visibility.shareSales, team.currency).catch((e) =>
+      this.log.warn(`shoutout co=${companyId}: ${e instanceof Error ? e.message : e}`),
+    );
   }
 
   private async snapshotDay(companyId: number, tz: string | null, day: string, withRank: boolean) {
@@ -229,6 +277,49 @@ export class PerformanceWorkerService implements OnModuleInit, OnModuleDestroy {
       };
     });
     if (rows.length) await this.prisma.performanceDailySnapshot.createMany({ data: rows, skipDuplicates: true });
+  }
+
+  /**
+   * Post the shout-out ONCE per tenant day: the insights row (user_id -1,
+   * week = the day) is the once-only guard and what the hub banner reads.
+   * Money is in the card only when the tenant shares sales with agents.
+   */
+  private async shoutout(
+    companyId: number,
+    day: string,
+    pick: ReturnType<typeof pickShoutout>,
+    shareSales: boolean,
+    currency: string | null,
+  ) {
+    if (!pick.sales && !pick.ops) return;
+    const data = {
+      day,
+      currency,
+      sales: pick.sales ? { ...pick.sales, net: shareSales ? pick.sales.net : null } : null,
+      ops: pick.ops,
+    };
+    try {
+      await this.prisma.performanceInsight.create({
+        data: { company_id: companyId, user_id: -1, week: day, data: { ...data, sales: pick.sales } as never },
+      });
+    } catch {
+      return; // already posted for this day
+    }
+    this.emit(companyId, {
+      kind: 'top_seller',
+      userId: pick.sales?.userId ?? pick.ops!.userId,
+      name: pick.sales?.name ?? pick.ops!.name,
+      text: pick.sales ? `${pick.sales.orders} orders` : `${pick.ops!.packed} parcels packed`,
+    });
+    const parts: string[] = [];
+    if (data.sales) parts.push(`Top seller: ${data.sales.name} (${data.sales.orders} orders${data.sales.net != null ? `, ${currency ?? 'Rs'} ${data.sales.net.toLocaleString('en-US')}` : ''})`);
+    if (data.ops) parts.push(`Top packer: ${data.ops.name} (${data.ops.packed} parcels)`);
+    await this.teamChat.postShoutout(
+      companyId,
+      pick.sales?.userId ?? pick.ops!.userId,
+      `🏆 Yesterday's stars — ${parts.join(' · ')}`,
+      { kind: 'top_seller', ...data },
+    );
   }
 
   // ── achievements ──────────────────────────────────────────────────────

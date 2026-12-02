@@ -20,7 +20,7 @@ export interface ThreadItem {
   unreadCount: number;
 }
 
-export type ChatMessageType = 'text' | 'image' | 'audio' | 'file' | 'order' | 'chat';
+export type ChatMessageType = 'text' | 'image' | 'audio' | 'file' | 'order' | 'chat' | 'shoutout';
 
 export interface ChatMessage {
   id: number;
@@ -207,6 +207,24 @@ export async function lookupOrder(number: string): Promise<OrderShare | null> {
       currency: o.currency ?? null,
       itemCount: Array.isArray(r.lineItems) ? r.lineItems.length : null,
     };
+  } catch {
+    return null;
+  }
+}
+
+/** Daily "yesterday's stars" card posted by the performance worker. */
+export interface ShoutoutCard {
+  kind: 'top_seller';
+  day: string;
+  currency: string | null;
+  sales: { userId: number; name: string; orders: number; net: number | null } | null;
+  ops: { userId: number; name: string; packed: number } | null;
+}
+export function parseShoutoutCard(content: string | null): ShoutoutCard | null {
+  if (!content) return null;
+  try {
+    const c = JSON.parse(content) as ShoutoutCard;
+    return c && c.kind === 'top_seller' ? c : null;
   } catch {
     return null;
   }

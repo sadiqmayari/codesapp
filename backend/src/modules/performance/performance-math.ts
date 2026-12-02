@@ -606,3 +606,27 @@ export function salesGap(
     .sort((a, b) => a.net! - b.net!)[0];
   return ahead ? { name: ahead.name, amount: Math.round(ahead.net! - mine.net) } : null;
 }
+
+export type ShoutoutPick = {
+  sales: { userId: number; name: string; orders: number; net: number } | null;
+  ops: { userId: number; name: string; packed: number } | null;
+};
+
+/**
+ * Yesterday's shout-out: the seller with the highest net sales (ties → more
+ * orders kept) and the packer with the most parcels. Nobody with zero wins.
+ */
+export function pickShoutout(
+  rows: { userId: number; name: string; board: 'sales' | 'ops'; kept: number; net: number; packed: number }[],
+): ShoutoutPick {
+  const sales = rows
+    .filter((r) => r.board === 'sales' && r.kept > 0 && r.net > 0)
+    .sort((a, b) => b.net - a.net || b.kept - a.kept || a.name.localeCompare(b.name))[0];
+  const ops = rows
+    .filter((r) => r.board === 'ops' && r.packed > 0)
+    .sort((a, b) => b.packed - a.packed || a.name.localeCompare(b.name))[0];
+  return {
+    sales: sales ? { userId: sales.userId, name: sales.name, orders: sales.kept, net: Math.round(sales.net) } : null,
+    ops: ops ? { userId: ops.userId, name: ops.name, packed: ops.packed } : null,
+  };
+}

@@ -10,5 +10,6 @@ import { InternalChatService } from './internal-chat.service';
   imports: [AuthModule, InboxModule],
   controllers: [InternalChatController],
   providers: [InternalChatService],
+  exports: [InternalChatService],
 })
 export class InternalChatModule {}

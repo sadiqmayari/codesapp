@@ -727,6 +727,36 @@ export class PerformanceService {
     return items.slice(0, 20);
   }
 
+  /**
+   * The latest "yesterday's stars" shout-out (posted by the worker each
+   * morning), shown on the hub for 2 days. Amounts only for viewers allowed
+   * to see colleagues' sales.
+   */
+  async shoutout(viewer: Viewer) {
+    const row = await this.prisma.performanceInsight.findFirst({
+      where: { company_id: viewer.companyId, user_id: -1 },
+      orderBy: { week: 'desc' },
+    });
+    if (!row) return null;
+    const tz = (await this.company(viewer.companyId))?.timezone ?? null;
+    const today = localParts(new Date(), tz).dateStr;
+    if (row.week < addDays(today, -2)) return null;
+    const d = row.data as {
+      day: string;
+      currency: string | null;
+      sales: { userId: number; name: string; orders: number; net: number } | null;
+      ops: { userId: number; name: string; packed: number } | null;
+    };
+    const vis = (await this.game.getConfig(viewer.companyId)).visibility;
+    const money = isPrivileged(viewer.role) || (viewer.role === 'agent' && vis.shareSales) || d.sales?.userId === viewer.userId;
+    return {
+      day: d.day,
+      currency: d.currency,
+      sales: d.sales ? { ...d.sales, net: money ? d.sales.net : null } : null,
+      ops: d.ops,
+    };
+  }
+
   /** Tenant-local [from,to) instants for one finished day. */
   dayBounds(day: string, tz: string | null) {
     return { from: localTimeToInstant(day, '00:00', tz), to: localTimeToInstant(addDays(day, 1), '00:00', tz) };

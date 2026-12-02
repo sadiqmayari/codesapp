@@ -87,6 +87,12 @@ export class PerformanceController {
     return this.hub.agent(user, id, { from, to });
   }
 
+  /** Yesterday's top seller / top packer (hub banner). */
+  @Get('shoutout')
+  shoutout(@CurrentUser() user: Viewer) {
+    return this.hub.shoutout(user);
+  }
+
   @Post('agent/:id/notes')
   @Roles(...PRIVILEGED)
   addNote(@CurrentUser() user: Viewer, @Param('id', ParseIntPipe) id: number, @Body() body: { body?: string }) {

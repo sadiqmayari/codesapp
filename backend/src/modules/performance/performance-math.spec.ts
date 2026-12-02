@@ -261,3 +261,20 @@ describe('projectMonth + salesGap', () => {
     expect(salesGap({ userId: 3, net: null }, rows)).toBeNull();
   });
 });
+
+describe('pickShoutout', () => {
+  const { pickShoutout } = require('./performance-math');
+  it('picks the top net seller and the top packer', () => {
+    const r = pickShoutout([
+      { userId: 1, name: 'A', board: 'sales', kept: 10, net: 50000, packed: 0 },
+      { userId: 2, name: 'B', board: 'sales', kept: 12, net: 60000, packed: 0 },
+      { userId: 3, name: 'P', board: 'ops', kept: 0, net: 0, packed: 80 },
+      { userId: 4, name: 'Q', board: 'ops', kept: 0, net: 0, packed: 0 },
+    ]);
+    expect(r.sales).toEqual({ userId: 2, name: 'B', orders: 12, net: 60000 });
+    expect(r.ops).toEqual({ userId: 3, name: 'P', packed: 80 });
+  });
+  it('nobody wins with zero', () => {
+    expect(pickShoutout([{ userId: 1, name: 'A', board: 'sales', kept: 0, net: 0, packed: 0 }])).toEqual({ sales: null, ops: null });
+  });
+});

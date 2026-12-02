@@ -20,6 +20,7 @@ function text(f: FeedItem) {
   if (f.kind === ('contest_goal' as FeedItem['kind'])) return <><b>{x.contest}</b>: team goal reached!</>;
   if (f.kind === ('contest_ended' as FeedItem['kind'])) return <><b>{x.contest}</b> ended · {x.text}</>;
   if (f.kind === ('target_hit' as FeedItem['kind'])) return <>hit their target · {x.text}</>;
+  if (f.kind === ('top_seller' as FeedItem['kind'])) return <>was yesterday&apos;s star 🏆 · {x.text}</>;
   if (f.kind === 'achievement') return <>unlocked <b>{f.achievement}</b></>;
   if (f.kind === 'cart') return <>recovered a cart{f.orderName ? <> · {f.orderName}</> : null}</>;
   if (f.kind === 'confirmed') return <>confirmed {f.orderName ?? 'an order'}</>;

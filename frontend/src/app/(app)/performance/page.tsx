@@ -10,6 +10,7 @@ import { PeriodPicker, usePeriod } from '@/components/performance/kit';
 import { TeamViewPanel } from '@/components/performance/team-view';
 import { MyViewPanel } from '@/components/performance/my-view';
 import { ContestsPanel } from '@/components/performance/contests-panel';
+import { ShoutoutBanner } from '@/components/performance/shoutout-banner';
 import CommissionsTab from '@/components/team/attendance/commissions';
 
 type Tab = 'team' | 'mine' | 'contests' | 'commissions';
@@ -101,6 +102,8 @@ function PerformanceHub() {
           ))}
         </nav>
       )}
+
+      {tab !== 'commissions' && <ShoutoutBanner />}
 
       {tab === 'team' && (
         <TeamViewPanel range={period.range} board={hr ? 'ops' : board} setBoard={setBoard} privileged={privileged} allowSales={privileged} />

@@ -215,6 +215,15 @@ export const getTrend = (r: Range, metric: string, board: Board) =>
 export const getHeatmap = (r: Range) =>
   apiFetch<{ cells: { dow: number; hour: number; medianSec: number | null; n: number }[] }>('/performance/heatmap', { params: r });
 export const getFeed = () => apiFetch<FeedItem[]>('/performance/feed');
+
+/** Yesterday's stars (posted by the worker each morning; shown for 2 days). */
+export interface Shoutout {
+  day: string;
+  currency: string | null;
+  sales: { userId: number; name: string; orders: number; net: number | null } | null;
+  ops: { userId: number; name: string; packed: number } | null;
+}
+export const getShoutout = () => apiFetch<Shoutout | null>('/performance/shoutout');
 export const getCoach = (userId?: number) =>
   apiFetch<CoachView>('/performance/coach', { params: userId ? { userId } : {} });
 export const refreshCoach = (userId?: number) =>
