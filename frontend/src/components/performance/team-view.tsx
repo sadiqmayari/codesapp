@@ -117,7 +117,7 @@ export function TeamViewPanel({
             <KpiTile label="Net sales" value={fmtMoney(view.funnel.net.value, cur)} sub={`${view.funnel.net.n.toLocaleString()} orders kept`} />
           )}
           {view.totals.commission != null ? (
-            <KpiTile label="Commission due" value={fmtMoney(view.totals.commission, cur)} sub={`${monthLabel(view.month) || 'this month'} · draft until payroll`} />
+            <KpiTile label="Commission due" value={fmtMoney(view.totals.commission, cur)} sub={`${monthLabel(view.month) || 'this month'}${view.totals.commissionProjected != null ? ` · on pace for ${fmtMoney(view.totals.commissionProjected, cur)}` : ''} · draft until payroll`} />
           ) : (
             <KpiTile label="First reply" value={fmtDuration(view.totals.medianRespSec)} sub="team median" />
           )}
@@ -129,7 +129,7 @@ export function TeamViewPanel({
           <KpiTile label="Returns received" value={view.totals.returnsReceived.toLocaleString()} />
           <KpiTile label="Team members" value={view.rows.length} />
           {view.totals.commission != null && (
-            <KpiTile label="Commission due" value={fmtMoney(view.totals.commission, cur)} sub={`${monthLabel(view.month) || 'this month'} · draft until payroll`} />
+            <KpiTile label="Commission due" value={fmtMoney(view.totals.commission, cur)} sub={`${monthLabel(view.month) || 'this month'}${view.totals.commissionProjected != null ? ` · on pace for ${fmtMoney(view.totals.commissionProjected, cur)}` : ''} · draft until payroll`} />
           )}
         </div>
       )}
@@ -306,7 +306,10 @@ export function TeamViewPanel({
                       </>
                     )}
                     {view.totals.commission != null && (
-                      <td className="px-3 py-2.5 text-right font-bold tabular-nums">{r.commission == null ? '—' : fmtMoney(r.commission, cur)}</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums">
+                        <div className="font-bold">{r.commission == null ? '—' : fmtMoney(r.commission, cur)}</div>
+                        {r.commissionProjected != null && <div className="text-xs text-muted">on pace {fmtMoney(r.commissionProjected, cur)}</div>}
+                      </td>
                     )}
                     {board === 'sales' && (
                       <td className="px-5 py-2.5">

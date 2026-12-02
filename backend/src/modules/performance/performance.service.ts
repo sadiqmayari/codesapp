@@ -5,7 +5,7 @@ import { AgentPerf, AgentPerformanceService, DayStats } from '../../common/servi
 import { isPrivileged } from '../../common/auth/roles';
 import { GamificationService } from '../gamification/gamification.service';
 import { CommissionsService } from '../commissions/commissions.service';
-import { addDays, localParts, localTimeToInstant, resolveWeeklyOff, dayKind } from '../attendance/schedule';
+import { addDays, localParts, localTimeToInstant, monthBounds, resolveWeeklyOff, dayKind } from '../attendance/schedule';
 import {
   ACHIEVEMENTS,
   DEFAULT_OPS_POINTS,
@@ -13,7 +13,9 @@ import {
   levelOf,
   opsPoints,
   packAccuracy,
+  projectMonth,
   rankOf,
+  salesGap,
   returnRate,
   salesPoints,
   streakOf,
@@ -99,6 +101,15 @@ export class PerformanceService {
     return localParts(from, tz).dateStr.slice(0, 7);
   }
 
+  /** Month-end projection of an amount earned so far in `month` (null = month over / too early). */
+  private projector(month: string, tz: string | null) {
+    const b = monthBounds(month);
+    const start = localTimeToInstant(b.from, '00:00', tz).getTime();
+    const end = localTimeToInstant(addDays(b.to, 1), '00:00', tz).getTime();
+    const elapsed = Date.now() - start;
+    return (amount: number | null | undefined) => (amount == null ? null : projectMonth(amount, elapsed, end - start));
+  }
+
   private pointsOf(r: AgentPerf, board: Board, pc: Awaited<ReturnType<PerformanceService['pointsConfig']>>): number {
     if (board === 'ops') return opsPoints(r.ops, DEFAULT_OPS_POINTS);
     return salesPoints(
@@ -161,6 +172,7 @@ export class PerformanceService {
     const seeTeamMoney = isPrivileged(viewer.role) || share.sales;
     const byId = new Map(team.rows.map((r) => [r.userId, r]));
     const days = this.days(from, to, tz);
+    const project = this.projector(this.monthOf(from, tz), tz);
     const calendar = await this.calendar(companyId, co?.attendance_weekly_off);
 
     const eligible = roster.filter((u) => {
@@ -217,6 +229,8 @@ export class PerformanceService {
           returnRate: rr,
           conversionRate: conversionOf(r.sales.kept, r.chats),
           commission: seeCommission && commission ? commission.get(u.id) ?? 0 : null,
+          /** Month-end commission at the current pace (current month only). */
+          commissionProjected: seeCommission && commission ? project(commission.get(u.id) ?? 0) : null,
           badges: badgesBy.get(u.id) ?? [],
         };
       })
@@ -238,6 +252,8 @@ export class PerformanceService {
       net: seeTeamMoney ? Math.round(sum((r) => r.sales.net)) : null,
       deliveredValue: seeTeamMoney ? Math.round(sum((r) => r.sales.deliveredValue)) : null,
       commission: commission && (!agentViewer || share.commission) ? Math.round([...commission.values()].reduce((a, b) => a + b, 0)) : null,
+      commissionProjected:
+        commission && (!agentViewer || share.commission) ? project([...commission.values()].reduce((a, b) => a + b, 0)) : null,
       medianRespSec: this.median(all.map((r) => r.medianRespSec).filter((v): v is number => v != null)),
     };
     // Order funnel for the whole board: counts for everyone, after-discount
@@ -477,6 +493,15 @@ export class PerformanceService {
       me: mine,
       rankOf: view.rows.length,
       gapToNext: mine && above ? { name: above.name, points: above.points - mine.points } : null,
+      // Closest colleague ahead on net sales (only when sales are shared).
+      salesGap:
+        mine && view.shared?.sales
+          ? salesGap(
+              { userId: mine.userId, net: 'net' in mine.sales ? mine.sales.net : null },
+              view.rows.map((r) => ({ userId: r.userId, name: r.name, net: 'net' in r.sales ? r.sales.net : null })),
+            )
+          : null,
+      commissionProjected: commission ? this.projector(commission.month, tz)(commission.total) : null,
       level: levelOf(xp + (mine?.points ?? 0)),
       achievements: ACHIEVEMENTS.filter((a) => a.board === 'any' || a.board === board).map((a) => ({
         key: a.key,
@@ -491,6 +516,7 @@ export class PerformanceService {
         delivered: r.sales.delivered,
         returnRate: r.returnRate,
         commission: r.commission,
+        commissionProjected: r.commissionProjected,
       })),
       shared: view.shared,
       month,

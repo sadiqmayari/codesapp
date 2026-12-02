@@ -238,3 +238,26 @@ describe('funnel split (Ahmed, November)', () => {
     expect(returnRate(s)).toBeCloseTo(52 / 211);
   });
 });
+
+describe('projectMonth + salesGap', () => {
+  const { projectMonth, salesGap } = require('./performance-math');
+  const day = 86_400_000;
+  it('projects at the current pace', () => {
+    expect(projectMonth(1000, 10 * day, 30 * day)).toBe(3000);
+  });
+  it('says nothing in the first 2 days or after the month', () => {
+    expect(projectMonth(1000, 1 * day, 30 * day)).toBeNull();
+    expect(projectMonth(1000, 30 * day, 30 * day)).toBeNull();
+  });
+  it('finds the closest colleague ahead on net sales', () => {
+    const rows = [
+      { userId: 1, name: 'A', net: 69000 },
+      { userId: 2, name: 'B', net: 67000 },
+      { userId: 3, name: 'Me', net: 60000 },
+      { userId: 4, name: 'C', net: 50000 },
+    ];
+    expect(salesGap({ userId: 3, net: 60000 }, rows)).toEqual({ name: 'B', amount: 7000 });
+    expect(salesGap({ userId: 1, net: 69000 }, rows)).toBeNull();
+    expect(salesGap({ userId: 3, net: null }, rows)).toBeNull();
+  });
+});

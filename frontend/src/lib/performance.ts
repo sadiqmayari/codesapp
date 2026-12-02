@@ -76,6 +76,8 @@ export interface TeamRow {
   returnRate: number | null;
   conversionRate: number;
   commission: number | null;
+  /** Month-end commission at the current pace (current month only). */
+  commissionProjected?: number | null;
   badges: { id: string; label: string }[];
 }
 
@@ -103,6 +105,7 @@ export interface TeamView {
     net: number | null;
     deliveredValue: number | null;
     commission: number | null;
+    commissionProjected?: number | null;
     medianRespSec: number | null;
   };
 }
@@ -132,8 +135,12 @@ export interface MyView {
   achievements: Achievement[];
   leaderboard: {
     userId: number; name: string; rank: number; points: number; level: number; streak: number; kept: number; packed: number; me: boolean;
-    net: number | null; delivered: number; returnRate: number | null; commission: number | null;
+    net: number | null; delivered: number; returnRate: number | null; commission: number | null; commissionProjected?: number | null;
   }[];
+  /** Closest colleague ahead on net sales (only when sales are shared). */
+  salesGap?: { name: string; amount: number } | null;
+  /** My month-end commission at the current pace. */
+  commissionProjected?: number | null;
   shared: { sales: boolean; commission: boolean };
   month: string;
   teamAvg: { kept: number; returnRate: number | null; medianRespSec: number | null };

@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { Flame } from 'lucide-react';
 import {
   cn,
+  getActiveTimeZone,
   zonedDayRange,
   zonedLastWeekRange,
   zonedMonthRange,
@@ -211,6 +212,9 @@ export function PeriodPicker({ p }: { p: ReturnType<typeof usePeriod> }) {
           ))}
         </select>
       </div>
+      <span className="text-xs font-semibold text-muted" title="Days included in this period (workspace time)">
+        {rangeLabel(p.range)}
+      </span>
       {p.period === 'custom' && (
         <div className="flex items-center gap-1.5 text-sm">
           <label className="sr-only" htmlFor="perf-from">From</label>
@@ -222,6 +226,14 @@ export function PeriodPicker({ p }: { p: ReturnType<typeof usePeriod> }) {
       )}
     </div>
   );
+}
+
+/** "30 Nov – 3 Dec" on the workspace clock — so "This week" vs "This month" is never a mystery. */
+function rangeLabel(r: { from: string; to: string }): string {
+  const f = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: getActiveTimeZone() ?? undefined });
+  const a = f.format(new Date(r.from));
+  const b = f.format(new Date(new Date(r.to).getTime() - 1));
+  return a === b ? a : `${a} – ${b}`;
 }
 
 export const LINE_COLORS = ['#0E7C5A', '#2563EB', '#C2410C', '#7C3AED', '#0E7490'];

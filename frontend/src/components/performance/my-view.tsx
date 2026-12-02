@@ -70,6 +70,7 @@ export function MyViewPanel({ range, firstName, userId }: { range: { from: strin
   const commissionTotal = data.commission?.plans?.reduce((t, p) => t + p.amount, 0) ?? null;
   const commMonth = monthLabel(data.commission?.month ?? data.month);
   const shared = data.shared ?? { sales: false, commission: false };
+  const commSub = data.commissionProjected != null ? `${commMonth} · on pace for ${fmtMoney(data.commissionProjected, cur)}` : commMonth;
   const showTeamTable = !ops && (shared.sales || shared.commission);
   const rankPct = me && data.rankOf ? Math.max(8, Math.round(((data.rankOf - me.rank + 1) / data.rankOf) * 100)) : 0;
 
@@ -114,13 +115,21 @@ export function MyViewPanel({ range, firstName, userId }: { range: { from: strin
                 ? 'You are at the top. Keep it up!'
                 : 'Every order, confirmation and reply earns points.'}
           </div>
+          {!ops && data.salesGap && (
+            <div className="text-sm font-semibold text-[#FBC66B]">
+              {fmtMoney(data.salesGap.amount, cur)} in sales behind {data.salesGap.name.split(' ')[0]} — one or two more orders closes it.
+            </div>
+          )}
+          {!ops && data.shared?.sales && !data.salesGap && me && (me.sales.net ?? 0) > 0 && (
+            <div className="text-sm font-semibold text-[#5FE3A1]">Top seller on the team in this period.</div>
+          )}
         </div>
         <div className="grid flex-[1_1_420px] grid-cols-3 gap-2.5">
           {ops ? (
             <>
               <HeroStat label="Packed" value={(me?.ops.packed ?? 0).toLocaleString()} />
               <HeroStat label="Accuracy" value={pct(me?.packAccuracy ?? null, 1)} />
-              <HeroStat label="Commission" value={commissionTotal == null ? '—' : fmtMoney(commissionTotal, cur)} sub={commMonth} accent />
+              <HeroStat label="Commission" value={commissionTotal == null ? '—' : fmtMoney(commissionTotal, cur)} sub={commSub} accent />
             </>
           ) : (
             <>
@@ -129,7 +138,7 @@ export function MyViewPanel({ range, firstName, userId }: { range: { from: strin
                 value={fmtMoney(me?.sales.net ?? null, cur)}
                 sub={me ? `${fmtMoney(me.sales.deliveredValue ?? 0, cur)} delivered · ${fmtMoney(me.sales.pendingValue ?? 0, cur)} pending` : undefined}
               />
-              <HeroStat label="Commission" value={commissionTotal == null ? '—' : fmtMoney(commissionTotal, cur)} sub={commMonth} accent />
+              <HeroStat label="Commission" value={commissionTotal == null ? '—' : fmtMoney(commissionTotal, cur)} sub={commSub} accent />
               <HeroStat label="First reply" value={fmtDuration(me?.medianRespSec ?? null)} sub={`team ${fmtDuration(data.teamAvg.medianRespSec)}`} />
             </>
           )}
@@ -183,6 +192,12 @@ export function MyViewPanel({ range, firstName, userId }: { range: { from: strin
         </div>
         <div className="min-w-0 flex-[1_1_360px] [&>*]:h-full">
           <Panel title={ops ? 'My commission' : 'Commission & targets'} description={commMonth || undefined}>
+            {data.commissionProjected != null && commissionTotal != null && (
+              <div className="mb-3 rounded-xl bg-emerald-50 px-3 py-2.5 text-[13px] text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-200">
+                Earned so far <b>{fmtMoney(commissionTotal, cur)}</b> · at this pace you finish {commMonth} on{' '}
+                <b>{fmtMoney(data.commissionProjected, cur)}</b>.
+              </div>
+            )}
             {data.commission?.plans?.length ? (
               <ul className="space-y-2.5">
                 {data.commission.plans.map((p) => (
@@ -319,6 +334,7 @@ function TeamBoard({
   month: string;
 }) {
   const leaderNet = Math.max(0, ...rows.map((r) => r.net ?? 0));
+  const myNet = rows.find((r) => r.me)?.net ?? null;
   return (
     <Panel
       title="Team leaderboard"
@@ -357,6 +373,9 @@ function TeamBoard({
                 {shared.sales && (
                   <td className="px-3 py-2.5 text-right">
                     <div className="font-bold tabular-nums text-ink">{fmtMoney(r.net, currency)}</div>
+                    {!r.me && myNet != null && r.net != null && r.net > myNet && (
+                      <div className="text-xs font-semibold text-amber-700 dark:text-amber-300">+{fmtMoney(r.net - myNet, currency)} ahead of you</div>
+                    )}
                     {leaderNet > 0 && (
                       <div className="ml-auto mt-1 h-1.5 w-24 overflow-hidden rounded-full bg-sunken">
                         <div className="h-full rounded-full bg-brand-500" style={{ width: `${Math.round(((r.net ?? 0) / leaderNet) * 100)}%` }} />
@@ -365,8 +384,9 @@ function TeamBoard({
                   </td>
                 )}
                 {shared.commission && (
-                  <td className="px-3 py-2.5 text-right font-bold tabular-nums text-emerald-700 dark:text-emerald-300">
-                    {r.commission == null ? '—' : fmtMoney(r.commission, currency)}
+                  <td className="px-3 py-2.5 text-right tabular-nums">
+                    <div className="font-bold text-emerald-700 dark:text-emerald-300">{r.commission == null ? '—' : fmtMoney(r.commission, currency)}</div>
+                    {r.commissionProjected != null && <div className="text-xs text-muted">on pace {fmtMoney(r.commissionProjected, currency)}</div>}
                   </td>
                 )}
                 <td className="px-5 py-2.5 text-right font-extrabold tabular-nums text-ink">{r.points.toLocaleString()}</td>

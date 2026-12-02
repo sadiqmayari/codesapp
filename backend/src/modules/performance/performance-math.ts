@@ -580,3 +580,29 @@ export function paceOf(
   const ratio = expected > 0 ? current / expected : 1;
   return { status: ratio >= 1.05 ? 'ahead' : ratio >= 0.9 ? 'on_track' : 'behind', expected, needPerDay };
 }
+
+/**
+ * Month-end projection at the current pace: amount ÷ share of the month gone.
+ * Null when too little of the month has passed to say (< 2 days) or the month
+ * is over (the amount is then final).
+ */
+export function projectMonth(amount: number, elapsedMs: number, monthMs: number): number | null {
+  if (!(monthMs > 0) || elapsedMs >= monthMs) return null;
+  if (elapsedMs < 2 * 86_400_000) return null;
+  return Math.round((amount * monthMs) / elapsedMs);
+}
+
+/**
+ * The closest colleague ahead on net sales and how much more they have sold.
+ * Null when nobody is ahead (or the amounts aren't shared).
+ */
+export function salesGap(
+  mine: { userId: number; net: number | null },
+  rows: { userId: number; name: string; net: number | null }[],
+): { name: string; amount: number } | null {
+  if (mine.net == null) return null;
+  const ahead = rows
+    .filter((r) => r.userId !== mine.userId && r.net != null && r.net > mine.net!)
+    .sort((a, b) => a.net! - b.net!)[0];
+  return ahead ? { name: ahead.name, amount: Math.round(ahead.net! - mine.net) } : null;
+}
