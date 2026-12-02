@@ -57,6 +57,7 @@ export function TrendChart({
 
   return (
     <Panel
+      className="flex flex-col"
       title={title}
       description={description}
       action={
@@ -88,7 +89,8 @@ export function TrendChart({
         <p className="py-10 text-center text-sm text-muted">No activity in this period yet.</p>
       ) : (
         <>
-          <div className="h-[240px]">
+          {/* Grows to the row height when a taller card sits beside it. */}
+          <div className="min-h-[240px] flex-1">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={rows} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
                 <CartesianGrid stroke="rgb(var(--line))" vertical={false} />

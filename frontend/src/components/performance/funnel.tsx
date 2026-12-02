@@ -76,7 +76,7 @@ export function OrderFunnel({
           share sits under the label instead of squeezing the columns. */}
       <div className="grid grid-cols-[minmax(0,1fr)_3.5rem_auto] items-baseline gap-x-3 text-[13px]">
         <span className="min-w-0">
-          <span className={cn('block truncate text-ink', strong ? 'font-bold' : 'font-semibold')} title={label}>{label}</span>
+          <span className={cn('block break-words text-ink', strong ? 'font-bold' : 'font-semibold')}>{label}</span>
           {share && <span className="block text-xs text-muted">{share}</span>}
         </span>
         <span className="text-right font-extrabold tabular-nums text-ink">{n.toLocaleString()}</span>
