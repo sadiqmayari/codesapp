@@ -7,6 +7,7 @@ import { PostexInvoiceParser } from './postex-invoice.parser';
 import { TraxInvoiceParser } from './trax-invoice.parser';
 import { LeopardsInvoiceParser } from './leopards-invoice.parser';
 import { MnpInvoiceParser } from './mnp-invoice.parser';
+import { TcsInvoiceParser } from './tcs-invoice.parser';
 
 /**
  * Courier → statement parser. Only couriers with a parser can have their invoice
@@ -26,12 +27,14 @@ export class CourierInvoiceRegistry {
     trax: TraxInvoiceParser,
     leopards: LeopardsInvoiceParser,
     mnp: MnpInvoiceParser,
+    tcs: TcsInvoiceParser,
   ) {
     this.parsers.set(rocket.courier, rocket);
     this.parsers.set(postex.courier, postex);
     this.parsers.set(trax.courier, trax);
     this.parsers.set(leopards.courier, leopards);
     this.parsers.set(mnp.courier, mnp);
+    this.parsers.set(tcs.courier, tcs);
   }
 
   /** Couriers that currently accept an invoice upload (drives the UI's picker). */

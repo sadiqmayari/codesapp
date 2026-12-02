@@ -90,8 +90,8 @@ export class CourierInvoiceService implements OnModuleInit {
   }
 
   supportedCouriers(): CourierType[] {
-    // TCS statements come from its API (fetch by invoice number), not a file.
-    return [...this.registry.supportedCouriers(), 'tcs'];
+    // TCS: API fetch by invoice number OR its weekly .xlsx (registered parser).
+    return [...new Set<CourierType>([...this.registry.supportedCouriers(), 'tcs'])];
   }
 
   // ── Phase 1: upload + preview (no shipment writes) ──────────────────────
@@ -1032,6 +1032,22 @@ export class CourierInvoiceService implements OnModuleInit {
         { label: 'GST', sublabel: '15% on delivery + fuel', amount: v.gst, group: 'taxes' as const },
         { label: 'Advance Income Tax', sublabel: '2% of taxable COD', amount: v.wht, group: 'taxes' as const },
         { label: 'Withholding Sales Tax', sublabel: '2% of taxable COD', amount: v.sst, group: 'taxes' as const },
+      ].filter((r) => r.amount > 0);
+    }
+    if (courier === 'tcs') {
+      // TCS: delivery charged at booking; fuel + Govt tax are week totals the
+      // file parser spreads over the charged parcels (API path: GST per parcel).
+      return [
+        { label: 'Delivery charges', sublabel: 'parcels booked this period', amount: v.shipping, group: 'charges' as const },
+        { label: 'Fuel surcharge', sublabel: 'on delivery charges', amount: v.fuel, group: 'charges' as const },
+        {
+          label: 'Other TCS charges',
+          sublabel: 'settlement level',
+          amount: v.settlementFee ?? 0,
+          card: false,
+          group: 'charges' as const,
+        },
+        { label: 'Govt tax', sublabel: 'on delivery charges', amount: v.gst, group: 'taxes' as const },
       ].filter((r) => r.amount > 0);
     }
     if (courier === 'trax') {

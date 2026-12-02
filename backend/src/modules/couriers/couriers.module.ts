@@ -28,6 +28,7 @@ import { PostexInvoiceParser } from './invoices/postex-invoice.parser';
 import { TraxInvoiceParser } from './invoices/trax-invoice.parser';
 import { LeopardsInvoiceParser } from './invoices/leopards-invoice.parser';
 import { MnpInvoiceParser } from './invoices/mnp-invoice.parser';
+import { TcsInvoiceParser } from './invoices/tcs-invoice.parser';
 import { CourierInvoiceRegistry } from './invoices/courier-invoice.registry';
 import { CourierInvoiceService } from './invoices/courier-invoice.service';
 import { ReplacementShipmentService } from './replacement-shipment.service';
@@ -66,6 +67,7 @@ import { CourierCronController } from './courier-cron.controller';
     TraxInvoiceParser,
     LeopardsInvoiceParser,
     MnpInvoiceParser,
+    TcsInvoiceParser,
     CourierInvoiceRegistry,
     CourierInvoiceService,
     ReplacementShipmentService,

@@ -50,6 +50,8 @@ export function CourierInvoiceModal({
   const [courier, setCourier] = useState<CourierType | ''>('');
   const [file, setFile] = useState<File | null>(null);
   const [invoiceNo, setInvoiceNo] = useState('');
+  // TCS: pull by invoice number (API) or upload its weekly .xlsx statement.
+  const [tcsSource, setTcsSource] = useState<'api' | 'file'>('api');
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<CourierInvoicePreview | null>(null);
   const [summary, setSummary] = useState<CourierInvoiceSummary | null>(null);
@@ -70,7 +72,7 @@ export function CourierInvoiceModal({
     v == null ? '—' : `${preview?.currency ?? 'PKR'} ${Math.round(v).toLocaleString()}`;
 
   // TCS statements come from TCS's API by invoice number — no file.
-  const fromApi = courier === 'tcs';
+  const fromApi = courier === 'tcs' && tcsSource === 'api';
 
   const doUpload = async () => {
     if (!courier || (fromApi ? !invoiceNo.trim() : !file)) return;
@@ -203,6 +205,38 @@ export function CourierInvoiceModal({
               </p>
             )}
           </div>
+
+          {courier === 'tcs' && (
+            <div>
+              <span className="mb-1 block text-xs font-medium text-gray-700">
+                How do you have this statement?
+              </span>
+              <div role="group" aria-label="TCS statement source" className="grid grid-cols-2 gap-1 rounded-lg bg-gray-100 p-1">
+                {([
+                  ['api', 'Invoice number (TCS API)'],
+                  ['file', 'Upload file (.xlsx)'],
+                ] as const).map(([k, label]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    aria-pressed={tcsSource === k}
+                    onClick={() => setTcsSource(k)}
+                    className={cn(
+                      'rounded-md px-2 py-1.5 text-xs font-semibold transition-colors',
+                      tcsSource === k ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700',
+                    )}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {tcsSource === 'file' && (
+                <p className="mt-1 text-xs text-gray-400">
+                  The weekly Excel statement TCS sends you. Its week is used as the statement number.
+                </p>
+              )}
+            </div>
+          )}
 
           {!fromApi && (
           <>
