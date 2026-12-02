@@ -6,7 +6,7 @@ import { Download } from 'lucide-react';
 import { Panel, Avatar, Chip } from '@/components/dashboard/kit';
 import { useLatestRequest } from '@/lib/use-list-query';
 import { isAbortError } from '@/lib/api';
-import { fmtMoney, getTeam, fmtDuration, pct, type Board, type TeamView } from '@/lib/performance';
+import { fmtMoney, getTeam, fmtDuration, monthLabel, pct, type Board, type TeamView } from '@/lib/performance';
 import { cn } from '@/lib/utils';
 import { KpiTile, LevelChip, MoveArrow, Spark, StreakChip } from './kit';
 import { TrendChart } from './trend-chart';
@@ -117,7 +117,7 @@ export function TeamViewPanel({
             <KpiTile label="Net sales" value={fmtMoney(view.funnel.net.value, cur)} sub={`${view.funnel.net.n.toLocaleString()} orders kept`} />
           )}
           {view.totals.commission != null ? (
-            <KpiTile label="Commission due" value={fmtMoney(view.totals.commission, cur)} sub="this month so far · each plan's rule · draft until payroll" />
+            <KpiTile label="Commission due" value={fmtMoney(view.totals.commission, cur)} sub={`${monthLabel(view.month) || 'this month'} · draft until payroll`} />
           ) : (
             <KpiTile label="First reply" value={fmtDuration(view.totals.medianRespSec)} sub="team median" />
           )}
@@ -129,14 +129,14 @@ export function TeamViewPanel({
           <KpiTile label="Returns received" value={view.totals.returnsReceived.toLocaleString()} />
           <KpiTile label="Team members" value={view.rows.length} />
           {view.totals.commission != null && (
-            <KpiTile label="Commission due" value={fmtMoney(view.totals.commission, cur)} sub="this month · draft until payroll" />
+            <KpiTile label="Commission due" value={fmtMoney(view.totals.commission, cur)} sub={`${monthLabel(view.month) || 'this month'} · draft until payroll`} />
           )}
         </div>
       )}
 
       {/* Trend + live */}
       <div className="flex flex-wrap gap-5">
-        <div className="min-w-0 flex-[999_1_620px]">
+        <div className="min-w-0 flex-[999_1_620px] [&>*]:h-full">
           <TrendChart
             range={range}
             board={board}
@@ -158,7 +158,7 @@ export function TeamViewPanel({
             }
           />
         </div>
-        <div className="flex min-w-0 flex-[1_1_360px] flex-col">
+        <div className="flex min-w-0 flex-[1_1_360px] flex-col [&>*]:h-full">
           {board === 'sales' && view ? <OrderFunnel f={view.funnel} currency={cur} /> : <LiveFeed names={names} />}
         </div>
       </div>
@@ -329,11 +329,11 @@ export function TeamViewPanel({
 
       {/* Coach + heatmap */}
       <div className="flex flex-wrap gap-5">
-        <div className="min-w-0 flex-[999_1_560px]">
+        <div className="min-w-0 flex-[999_1_560px] [&>*]:h-full">
           <CoachCard canRefresh={privileged} />
         </div>
         {board === 'sales' && (
-          <div className="flex min-w-0 flex-[1_1_320px] flex-col">
+          <div className="flex min-w-0 flex-[1_1_320px] flex-col [&>*]:h-full">
             <LiveFeed names={names} />
           </div>
         )}

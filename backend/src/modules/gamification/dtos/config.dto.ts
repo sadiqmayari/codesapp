@@ -15,6 +15,10 @@ export class UpdateGameConfigDto {
   speed?: Record<string, unknown>;
 
   @IsOptional()
+  @IsObject()
+  visibility?: Record<string, unknown>;
+
+  @IsOptional()
   @IsArray()
   badges?: Array<Record<string, unknown>>;
 }

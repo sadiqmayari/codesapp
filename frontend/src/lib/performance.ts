@@ -83,6 +83,10 @@ export interface TeamView {
   board: Board;
   funnel: FunnelSteps;
   range: { from: string; to: string };
+  /** Tenant month (YYYY-MM) the commission figures belong to. */
+  month: string;
+  /** What an agent viewer is shown about colleagues (tenant setting). */
+  shared: { sales: boolean; commission: boolean };
   currency: string | null;
   days: string[];
   rows: TeamRow[];
@@ -126,7 +130,12 @@ export interface MyView {
   gapToNext: { name: string; points: number } | null;
   level: { level: number; title: string; xp: number; levelXp: number; nextXp: number | null; progress: number };
   achievements: Achievement[];
-  leaderboard: { userId: number; name: string; rank: number; points: number; level: number; streak: number; kept: number; packed: number; me: boolean }[];
+  leaderboard: {
+    userId: number; name: string; rank: number; points: number; level: number; streak: number; kept: number; packed: number; me: boolean;
+    net: number | null; delivered: number; returnRate: number | null; commission: number | null;
+  }[];
+  shared: { sales: boolean; commission: boolean };
+  month: string;
   teamAvg: { kept: number; returnRate: number | null; medianRespSec: number | null };
   commission: {
     month: string;
@@ -176,6 +185,7 @@ export interface AgentProfile {
   currency: string | null;
   moneyHidden: boolean;
   row: TeamRow | null;
+  month?: string;
   rankOf: number;
   teamTotals: TeamView['totals'];
   days: string[];
@@ -239,3 +249,10 @@ export const pct = (v: number | null | undefined, digits = 0) =>
 
 export const ROLE_BOARD = (role?: string | null): Board =>
   role === 'fulfillment' || role === 'member' ? 'ops' : 'sales';
+
+/** "2026-11" → "November 2026". */
+export function monthLabel(m: string | null | undefined): string {
+  if (!m || !/^\d{4}-\d{2}$/.test(m)) return '';
+  const [y, mo] = m.split('-').map(Number);
+  return new Date(Date.UTC(y, mo - 1, 15)).toLocaleString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+}

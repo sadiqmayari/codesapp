@@ -85,7 +85,18 @@ export class PerformanceService {
 
   private async pointsConfig(companyId: number) {
     const g = await this.game.getConfig(companyId);
-    return { ...g.points, fastSec: g.speed.fastSec, slowSec: g.speed.slowSec };
+    return { ...g.points, fastSec: g.speed.fastSec, slowSec: g.speed.slowSec, visibility: g.visibility };
+  }
+
+  /** Agents see colleagues' sales / commission when the tenant shares them. */
+  private shares(viewer: Viewer, board: Board, vis: { shareSales: boolean; shareCommission: boolean }) {
+    const agent = viewer.role === 'agent' && board === 'sales';
+    return { sales: agent && vis.shareSales, commission: agent && vis.shareCommission };
+  }
+
+  /** Tenant month (YYYY-MM) that contains `from` — commission follows the picked period. */
+  private monthOf(from: Date, tz: string | null) {
+    return localParts(from, tz).dateStr.slice(0, 7);
   }
 
   private pointsOf(r: AgentPerf, board: Board, pc: Awaited<ReturnType<PerformanceService['pointsConfig']>>): number {
@@ -110,12 +121,15 @@ export class PerformanceService {
     if (board === 'ops' && !OPS_ROLES.has(viewer.role)) throw new ForbiddenException('Not available for your role');
   }
 
-  /** Strip money a viewer may not see (agents never see a colleague's sales). */
-  private canSeeMoney(viewer: Viewer, userId: number, board: Board): boolean {
+  /**
+   * Strip money a viewer may not see. Agents see colleagues' sales only when the
+   * tenant shares them (Settings → Competition → "Show team sales to agents").
+   */
+  private canSeeMoney(viewer: Viewer, userId: number, board: Board, sharedSales = false): boolean {
     if (isPrivileged(viewer.role)) return true;
     if (viewer.userId === userId) return true;
     if (viewer.role === HR) return board === 'ops'; // HR: no sales money
-    return false;
+    return sharedSales;
   }
 
   // ── team board ─────────────────────────────────────────────────────────
@@ -138,8 +152,13 @@ export class PerformanceService {
       this.yesterdayRanks(companyId, board, tz),
       this.xpByUser(companyId, board),
       this.recentActivity(companyId, board, tz),
-      isPrivileged(viewer.role) || viewer.role === HR ? this.commissionTotals(companyId, viewer, tz, from) : Promise.resolve(null),
+      isPrivileged(viewer.role) || viewer.role === HR || (viewer.role === 'agent' && board === 'sales')
+        ? this.commissionTotals(companyId, viewer, tz, from)
+        : Promise.resolve(null),
     ]);
+    const share = this.shares(viewer, board, pc.visibility);
+    const agentViewer = viewer.role === 'agent';
+    const seeTeamMoney = isPrivileged(viewer.role) || share.sales;
     const byId = new Map(team.rows.map((r) => [r.userId, r]));
     const days = this.days(from, to, tz);
     const calendar = await this.calendar(companyId, co?.attendance_weekly_off);
@@ -163,7 +182,8 @@ export class PerformanceService {
       .map(({ u, r, points }) => {
         const rank = ranks.get(u.id) ?? 0;
         const prev = snaps.get(u.id);
-        const money = this.canSeeMoney(viewer, u.id, board);
+        const money = this.canSeeMoney(viewer, u.id, board, share.sales);
+        const seeCommission = agentViewer ? u.id === viewer.userId || share.commission : money;
         const lvl = levelOf((xp.get(u.id) ?? 0) + points);
         const userSeries = series.get(u.id);
         const spark = days.slice(-30).map((d) => this.dayValue(userSeries?.get(d), board, board === 'ops' ? 'packed' : money ? 'net' : 'orders'));
@@ -196,7 +216,7 @@ export class PerformanceService {
           medianRespSec: r.medianRespSec,
           returnRate: rr,
           conversionRate: conversionOf(r.sales.kept, r.chats),
-          commission: money && commission ? commission.get(u.id) ?? 0 : null,
+          commission: seeCommission && commission ? commission.get(u.id) ?? 0 : null,
           badges: badgesBy.get(u.id) ?? [],
         };
       })
@@ -215,14 +235,14 @@ export class PerformanceService {
       packed: sum((r) => r.ops.packed),
       booked: sum((r) => r.ops.booked),
       returnsReceived: sum((r) => r.ops.returnsReceived),
-      net: isPrivileged(viewer.role) ? Math.round(sum((r) => r.sales.net)) : null,
-      deliveredValue: isPrivileged(viewer.role) ? Math.round(sum((r) => r.sales.deliveredValue)) : null,
-      commission: commission ? Math.round([...commission.values()].reduce((a, b) => a + b, 0)) : null,
+      net: seeTeamMoney ? Math.round(sum((r) => r.sales.net)) : null,
+      deliveredValue: seeTeamMoney ? Math.round(sum((r) => r.sales.deliveredValue)) : null,
+      commission: commission && (!agentViewer || share.commission) ? Math.round([...commission.values()].reduce((a, b) => a + b, 0)) : null,
       medianRespSec: this.median(all.map((r) => r.medianRespSec).filter((v): v is number => v != null)),
     };
     // Order funnel for the whole board: counts for everyone, after-discount
-    // amounts for owners/admins only.
-    const money = isPrivileged(viewer.role);
+    // amounts for owners/admins (and agents when the tenant shares sales).
+    const money = seeTeamMoney;
     const step = (n: (r: AgentPerf) => number, v: (r: AgentPerf) => number) => ({
       n: sum(n),
       value: money ? Math.round(sum(v)) : null,
@@ -242,6 +262,8 @@ export class PerformanceService {
       board,
       funnel,
       range: { from: from.toISOString(), to: to.toISOString() },
+      month: this.monthOf(from, tz),
+      shared: share,
       currency: team.currency,
       days: days.slice(-30),
       rows,
@@ -348,7 +370,7 @@ export class PerformanceService {
 
   /** Commission so far for the tenant month that contains `from`. */
   private async commissionTotals(companyId: number, viewer: Viewer, tz: string | null, from: Date) {
-    const month = localParts(from, tz).dateStr.slice(0, 7);
+    const month = this.monthOf(from, tz);
     const st = await this.commissions
       .statement(companyId, month, { userId: viewer.userId, role: viewer.role })
       .catch(() => null);
@@ -361,6 +383,7 @@ export class PerformanceService {
     const board: Board = q.board === 'ops' ? 'ops' : 'sales';
     this.assertBoard(viewer, board);
     const metric = ['net', 'orders', 'confirmed', 'packed', 'booked', 'returns'].includes(q.metric ?? '') ? q.metric! : board === 'ops' ? 'packed' : 'net';
+    const vis = (await this.game.getConfig(viewer.companyId)).visibility;
     if (metric === 'net' && !isPrivileged(viewer.role) && viewer.role !== 'agent') throw new ForbiddenException('Not available for your role');
     const { from, to } = this.range(q.from, q.to);
     const co = await this.company(viewer.companyId);
@@ -382,8 +405,8 @@ export class PerformanceService {
     const avg = days.map((_, i) =>
       active.length ? Math.round((active.reduce((t, l) => t + l.values[i], 0) / active.length) * 100) / 100 : 0,
     );
-    // Agents see only themselves against the team average (no colleague money).
-    const seeAll = isPrivileged(viewer.role) || viewer.role === HR || metric !== 'net';
+    // Agents see only themselves against the team average unless the tenant shares sales.
+    const seeAll = isPrivileged(viewer.role) || viewer.role === HR || metric !== 'net' || this.shares(viewer, board, vis).sales;
     const shown = seeAll
       ? [...active].sort((a, b) => b.total - a.total).slice(0, 5)
       : lines.filter((l) => l.userId === viewer.userId);
@@ -435,13 +458,16 @@ export class PerformanceService {
     const view = await this.teamFor(viewer, q, board);
     const mine = view.rows.find((r) => r.userId === viewer.userId) ?? null;
     const above = mine ? view.rows.filter((r) => r.points > mine.points).sort((a, b) => a.points - b.points)[0] ?? null : null;
+    const tz = (await this.company(viewer.companyId))?.timezone ?? null;
+    const month = view.month ?? this.monthOf(this.range(q.from, q.to).from, tz);
     const [achieved, xp, commission, targets] = await Promise.all([
       this.prisma.agentAchievement.findMany({
         where: { company_id: viewer.companyId, user_id: viewer.userId },
         select: { key: true, unlocked_at: true },
       }),
       this.xpByUser(viewer.companyId, board).then((m) => m.get(viewer.userId) ?? 0),
-      this.commissions.mine(viewer.companyId, viewer).catch(() => null),
+      // The month of the picked period (it used to be always the current month).
+      this.commissions.mine(viewer.companyId, viewer, month).catch(() => null),
       this.game.targets(viewer).then((t) => t.items).catch(() => []),
     ]);
     const unlocked = new Map(achieved.map((a) => [a.key, a.unlocked_at]));
@@ -461,7 +487,13 @@ export class PerformanceService {
       leaderboard: view.rows.map((r) => ({
         userId: r.userId, name: r.name, rank: r.rank, points: r.points, level: r.level, streak: r.streak,
         kept: r.sales.kept, packed: r.ops.packed, me: r.userId === viewer.userId,
+        net: 'net' in r.sales ? Math.round(r.sales.net) : null,
+        delivered: r.sales.delivered,
+        returnRate: r.returnRate,
+        commission: r.commission,
       })),
+      shared: view.shared,
+      month,
       teamAvg: {
         kept: view.rows.length ? Math.round(view.rows.reduce((t, r) => t + (r.sales.kept ?? 0), 0) / view.rows.length) : 0,
         // Team rate on the same base: all returned ÷ all shipped.
@@ -570,6 +602,7 @@ export class PerformanceService {
       currency: view.currency,
       moneyHidden: !money,
       row,
+      month: view.month,
       rankOf: view.rows.length,
       teamTotals: view.totals,
       days,

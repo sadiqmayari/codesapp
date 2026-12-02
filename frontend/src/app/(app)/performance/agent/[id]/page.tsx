@@ -13,7 +13,7 @@ import { Panel, Avatar, Chip } from '@/components/dashboard/kit';
 import { KpiTile, LevelChip, PeriodPicker, StreakChip, usePeriod } from '@/components/performance/kit';
 import { CoachCard } from '@/components/performance/coach-card';
 import { OrderFunnel, funnelFromSales } from '@/components/performance/funnel';
-import { fmtMoney, fmtMoneyShort, addNote, deleteNote, fmtDuration, getAgentProfile, pct, type AgentProfile } from '@/lib/performance';
+import { fmtMoney, fmtMoneyShort, addNote, deleteNote, fmtDuration, getAgentProfile, monthLabel, pct, type AgentProfile } from '@/lib/performance';
 import { ROLE_LABELS } from '@/lib/crm-types';
 
 const STATUS: Record<string, { label: string; tone: 'good' | 'bad' | 'warn' | 'flat' | 'violet' }> = {
@@ -155,7 +155,7 @@ export default function AgentProfilePage() {
               <KpiTile label="Dispatched" value={r.ops.dispatched} />
               <KpiTile label="Returns received" value={r.ops.returnsReceived} />
               <KpiTile label="Accuracy" value={pct(r.packAccuracy, 1)} sub={`${r.ops.packErrors} wrong-item tickets`} subTone={r.ops.packErrors ? 'bad' : 'good'} />
-              <KpiTile label="Commission" value={r.commission == null ? '—' : fmtMoney(r.commission, cur)} sub="this month" />
+              <KpiTile label="Commission" value={r.commission == null ? '—' : fmtMoney(r.commission, cur)} sub={monthLabel(data.month) || 'this month'} />
             </>
           ) : (
             <>
@@ -175,13 +175,13 @@ export default function AgentProfilePage() {
                 subTone={r.returnRate != null && teamRR != null ? (r.returnRate <= teamRR ? 'good' : 'bad') : 'flat'}
               />
               <KpiTile label="First reply" value={fmtDuration(r.medianRespSec)} sub={`team ${fmtDuration(t?.medianRespSec ?? null)}`} />
-              {r.commission != null && <KpiTile label="Commission" value={fmtMoney(r.commission, cur)} sub="this month" />}
+              {r.commission != null && <KpiTile label="Commission" value={fmtMoney(r.commission, cur)} sub={monthLabel(data.month) || 'this month'} />}
             </>
           )}
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-3 [&>*]:h-full [&>*>section]:h-full">
         <div className="xl:col-span-2">
           <Panel
             title={ops ? 'Parcels packed · daily' : data?.moneyHidden ? 'Orders · daily' : 'Net sales and returns · daily'}
@@ -210,7 +210,7 @@ export default function AgentProfilePage() {
       </div>
 
       {!ops && data && (
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-3 [&>*]:h-full">
           <Panel title="Returns by city" description="Rate = returned ÷ shipped">
             {data.cities.length === 0 ? (
               <p className="text-sm text-muted">No orders yet.</p>
@@ -281,7 +281,7 @@ export default function AgentProfilePage() {
       )}
 
       {data && (
-        <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-5 xl:grid-cols-3 [&>*]:h-full [&>*>section]:h-full">
           {!ops && (
             <div className="xl:col-span-2">
               <Panel title="Orders" description="Orders created in this period (newest first)">

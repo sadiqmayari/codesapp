@@ -39,10 +39,19 @@ export interface BadgeDef {
   threshold: number;
 }
 
+/** What agents may see about each other on the Performance hub. */
+export interface VisibilityConfig {
+  /** Colleagues' sales amounts (net, delivered value, team totals). */
+  shareSales: boolean;
+  /** Colleagues' commission earned. */
+  shareCommission: boolean;
+}
+
 export interface GameConfig {
   points: PointsConfig;
   speed: SpeedConfig;
   badges: BadgeDef[];
+  visibility: VisibilityConfig;
 }
 
 export const GAME_METRICS: GameMetric[] = [
@@ -67,6 +76,8 @@ export const DEFAULT_GAME_CONFIG: GameConfig = {
     fastSec: 60, // full speed bonus at ≤ 60s
     slowSec: 900, // no speed bonus at ≥ 15 min
   },
+  // On by default (owner decision 2026-12-03: open numbers drive competition).
+  visibility: { shareSales: true, shareCommission: true },
   badges: [
     { id: 'top_seller', label: 'Top Seller', type: 'rank', metric: 'orders', op: '==', threshold: 1 },
     { id: 'revenue_king', label: 'Revenue King', type: 'rank', metric: 'revenue', op: '==', threshold: 1 },

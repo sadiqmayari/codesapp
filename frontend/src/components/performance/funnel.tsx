@@ -72,13 +72,15 @@ export function OrderFunnel({
     strong?: boolean;
   }) => (
     <div className={cn('py-2', indent && 'pl-4')}>
-      <div className="flex items-baseline justify-between gap-3 text-[13px]">
-        <span className={cn('text-ink', strong ? 'font-bold' : 'font-semibold')}>{label}</span>
-        <span className="flex items-baseline gap-3 tabular-nums">
-          {share && <span className="hidden text-xs text-muted sm:inline">{share}</span>}
-          <span className="w-12 text-right font-extrabold text-ink">{n.toLocaleString()}</span>
-          {money && <span className="w-28 text-right text-muted">{fmtMoney(value, currency)}</span>}
+      {/* Fixed columns (label · count · amount) so every row lines up; the
+          share sits under the label instead of squeezing the columns. */}
+      <div className="grid grid-cols-[minmax(0,1fr)_3.5rem_auto] items-baseline gap-x-3 text-[13px]">
+        <span className="min-w-0">
+          <span className={cn('block truncate text-ink', strong ? 'font-bold' : 'font-semibold')} title={label}>{label}</span>
+          {share && <span className="block text-xs text-muted">{share}</span>}
         </span>
+        <span className="text-right font-extrabold tabular-nums text-ink">{n.toLocaleString()}</span>
+        {money ? <span className="min-w-[6.5rem] text-right tabular-nums text-muted">{fmtMoney(value, currency)}</span> : <span />}
       </div>
       {color && (
         <div className="mt-1 h-2 overflow-hidden rounded-full bg-sunken">

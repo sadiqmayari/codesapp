@@ -102,6 +102,8 @@ export interface GameConfig {
   };
   speed: { fastSec: number; slowSec: number };
   badges: BadgeDef[];
+  /** What agents see about each other on the Performance hub. */
+  visibility: { shareSales: boolean; shareCommission: boolean };
 }
 
 export function getLeaderboard(range: { from: string; to: string }) {

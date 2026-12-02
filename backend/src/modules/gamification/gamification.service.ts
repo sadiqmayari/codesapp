@@ -137,7 +137,17 @@ export class GamificationService {
         ...((obj.speed as object) ?? {}),
       }),
       badges: badges.length ? badges : DEFAULT_GAME_CONFIG.badges,
+      visibility: this.sanitizeVisibility({
+        ...DEFAULT_GAME_CONFIG.visibility,
+        ...((obj.visibility as object) ?? {}),
+      }),
     };
+  }
+
+  private sanitizeVisibility(v: Record<string, unknown>): GameConfig['visibility'] {
+    const d = DEFAULT_GAME_CONFIG.visibility;
+    const b = (x: unknown, fb: boolean) => (typeof x === 'boolean' ? x : fb);
+    return { shareSales: b(v.shareSales, d.shareSales), shareCommission: b(v.shareCommission, d.shareCommission) };
   }
 
   private sanitizePoints(p: Record<string, unknown>): PointsConfig {
@@ -196,6 +206,7 @@ export class GamificationService {
           ? this.sanitizeBadges(dto.badges)
           : current.badges
         : current.badges,
+      visibility: this.sanitizeVisibility({ ...current.visibility, ...(dto.visibility ?? {}) }),
     };
     await this.prisma.$executeRawUnsafe(
       `INSERT INTO gamification_settings (company_id, config, updated_at)

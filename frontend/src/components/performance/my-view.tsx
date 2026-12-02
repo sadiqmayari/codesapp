@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { Award, Zap, Crown, Flame, PackageCheck, ShieldCheck, ShoppingCart, Star, Target, type LucideIcon } from 'lucide-react';
 import { Panel, Avatar, Chip } from '@/components/dashboard/kit';
 import { ApiError } from '@/lib/api';
-import { fmtMoney, getMe, fmtDuration, pct, type MyView } from '@/lib/performance';
+import { fmtMoney, getMe, fmtDuration, monthLabel, pct, type MyView } from '@/lib/performance';
 import { cn } from '@/lib/utils';
 import { KpiTile, StreakChip } from './kit';
 import { TrendChart } from './trend-chart';
@@ -68,6 +68,9 @@ export function MyViewPanel({ range, firstName, userId }: { range: { from: strin
   const cur = data.currency;
   const lvl = data.level;
   const commissionTotal = data.commission?.plans?.reduce((t, p) => t + p.amount, 0) ?? null;
+  const commMonth = monthLabel(data.commission?.month ?? data.month);
+  const shared = data.shared ?? { sales: false, commission: false };
+  const showTeamTable = !ops && (shared.sales || shared.commission);
   const rankPct = me && data.rankOf ? Math.max(8, Math.round(((data.rankOf - me.rank + 1) / data.rankOf) * 100)) : 0;
 
   return (
@@ -117,7 +120,7 @@ export function MyViewPanel({ range, firstName, userId }: { range: { from: strin
             <>
               <HeroStat label="Packed" value={(me?.ops.packed ?? 0).toLocaleString()} />
               <HeroStat label="Accuracy" value={pct(me?.packAccuracy ?? null, 1)} />
-              <HeroStat label="Commission" value={commissionTotal == null ? '—' : fmtMoney(commissionTotal, cur)} accent />
+              <HeroStat label="Commission" value={commissionTotal == null ? '—' : fmtMoney(commissionTotal, cur)} sub={commMonth} accent />
             </>
           ) : (
             <>
@@ -126,7 +129,7 @@ export function MyViewPanel({ range, firstName, userId }: { range: { from: strin
                 value={fmtMoney(me?.sales.net ?? null, cur)}
                 sub={me ? `${fmtMoney(me.sales.deliveredValue ?? 0, cur)} delivered · ${fmtMoney(me.sales.pendingValue ?? 0, cur)} pending` : undefined}
               />
-              <HeroStat label="Commission" value={commissionTotal == null ? '—' : fmtMoney(commissionTotal, cur)} sub="this month so far" accent />
+              <HeroStat label="Commission" value={commissionTotal == null ? '—' : fmtMoney(commissionTotal, cur)} sub={commMonth} accent />
               <HeroStat label="First reply" value={fmtDuration(me?.medianRespSec ?? null)} sub={`team ${fmtDuration(data.teamAvg.medianRespSec)}`} />
             </>
           )}
@@ -156,7 +159,7 @@ export function MyViewPanel({ range, firstName, userId }: { range: { from: strin
       )}
 
       <div className="flex flex-wrap gap-5">
-        <div className="min-w-0 flex-[999_1_560px]">
+        <div className="min-w-0 flex-[999_1_560px] [&>*]:h-full">
           <TrendChart
             range={range}
             board={data.board}
@@ -168,18 +171,18 @@ export function MyViewPanel({ range, firstName, userId }: { range: { from: strin
           />
         </div>
         {!ops && me && (
-          <div className="min-w-0 flex-[1_1_340px]">
+          <div className="min-w-0 flex-[1_1_340px] [&>*]:h-full">
             <OrderFunnel f={funnelFromSales(me.sales)} currency={cur} title="My orders — where they are now" description={`${me.sales.placed} orders I created in this period · amounts after discount`} />
           </div>
         )}
       </div>
 
       <div className="flex flex-wrap gap-5">
-        <div className="min-w-0 flex-[1_1_360px]">
+        <div className="min-w-0 flex-[1_1_360px] [&>*]:h-full">
           <CoachCard title="Tips for you" compact />
         </div>
-        <div className="min-w-0 flex-[1_1_360px]">
-          <Panel title={ops ? 'My commission' : 'Commission & targets'} description={data.commission?.month ? `Month ${data.commission.month}` : undefined}>
+        <div className="min-w-0 flex-[1_1_360px] [&>*]:h-full">
+          <Panel title={ops ? 'My commission' : 'Commission & targets'} description={commMonth || undefined}>
             {data.commission?.plans?.length ? (
               <ul className="space-y-2.5">
                 {data.commission.plans.map((p) => (
@@ -190,13 +193,13 @@ export function MyViewPanel({ range, firstName, userId }: { range: { from: strin
                     </div>
                     {p.earnOn === 'delivered' ? (
                       <div className="mt-0.5 text-xs text-muted">
-                        Paid on parcels delivered this month: <b className="text-ink">{p.orders.toLocaleString()}</b>
+                        Paid on parcels delivered in {commMonth || 'this month'}: <b className="text-ink">{p.orders.toLocaleString()}</b>
                         {p.basis === 'value' && <> · {fmtMoney(p.value, cur)} after discount</>}
                         {p.detail && <> · {p.detail}</>}
                       </div>
                     ) : p.earnOn ? (
                       <div className="mt-0.5 text-xs text-muted">
-                        Paid on orders {p.earnOn === 'placed' ? 'placed' : 'confirmed'} this month: <b className="text-ink">{p.orders.toLocaleString()}</b>
+                        Paid on orders {p.earnOn === 'placed' ? 'placed' : 'confirmed'} in {commMonth || 'this month'}: <b className="text-ink">{p.orders.toLocaleString()}</b>
                         {p.basis === 'value' && <> · {fmtMoney(p.value, cur)} after discount</>}
                         {p.detail && <> · {p.detail}</>}
                       </div>
@@ -208,7 +211,7 @@ export function MyViewPanel({ range, firstName, userId }: { range: { from: strin
                 ))}
               </ul>
             ) : (
-              <p className="text-sm text-muted">You&apos;re not on a commission plan this month.</p>
+              <p className="text-sm text-muted">You&apos;re not on a commission plan{commMonth ? ` in ${commMonth}` : ''}.</p>
             )}
             {data.targets.length > 0 && (
               <div className="mt-4 space-y-3 border-t border-line pt-4">
@@ -238,7 +241,7 @@ export function MyViewPanel({ range, firstName, userId }: { range: { from: strin
             )}
           </Panel>
         </div>
-        <div className="min-w-0 flex-[1_1_320px]">
+        {!showTeamTable && <div className="min-w-0 flex-[1_1_320px] [&>*]:h-full">
           <Panel title="Leaderboard" description={ops ? 'Warehouse team' : 'Points and orders · sales amounts stay private'}>
             <ul className="-mx-5 divide-y divide-line">
               {data.leaderboard.map((r, i) => (
@@ -256,8 +259,10 @@ export function MyViewPanel({ range, firstName, userId }: { range: { from: strin
               ))}
             </ul>
           </Panel>
-        </div>
+        </div>}
       </div>
+
+      {showTeamTable && <TeamBoard rows={data.leaderboard} currency={cur} shared={shared} month={commMonth} />}
 
       <Panel
         title="Achievements"
@@ -293,7 +298,83 @@ function HeroStat({ label, value, sub, accent }: { label: string; value: string;
     <div className="min-w-0 rounded-xl bg-navy-2 p-3.5">
       <div className="text-xs font-bold text-[#9FB0C4]">{label}</div>
       <div className={cn('truncate text-xl font-extrabold', accent && 'text-[#5FE3A1]')}>{value}</div>
-      {sub && <div className="truncate text-xs text-[#9FB0C4]">{sub}</div>}
+      {sub && <div className="text-xs leading-snug text-[#9FB0C4]">{sub}</div>}
     </div>
+  );
+}
+
+/**
+ * The whole sales team side by side — shown to agents when the tenant shares
+ * sales and/or commission (Settings → Competition). Open numbers = competition.
+ */
+function TeamBoard({
+  rows,
+  currency,
+  shared,
+  month,
+}: {
+  rows: MyView['leaderboard'];
+  currency: string | null;
+  shared: { sales: boolean; commission: boolean };
+  month: string;
+}) {
+  const leaderNet = Math.max(0, ...rows.map((r) => r.net ?? 0));
+  return (
+    <Panel
+      title="Team leaderboard"
+      description={`Who is selling the most${shared.commission && month ? ` · commission for ${month}` : ''} · net sales after discount and returns`}
+    >
+      <div className="-mx-5 overflow-x-auto">
+        <table className="w-full min-w-[640px] text-sm">
+          <thead>
+            <tr className="border-b border-line text-left text-xs font-bold text-muted">
+              <th className="px-5 py-2.5">#</th>
+              <th className="px-3 py-2.5">Agent</th>
+              <th className="px-3 py-2.5 text-right">Orders</th>
+              <th className="px-3 py-2.5 text-right">Delivered</th>
+              <th className="px-3 py-2.5 text-right" title="Came back ÷ shipped">Return %</th>
+              {shared.sales && <th className="px-3 py-2.5 text-right">Net sales</th>}
+              {shared.commission && <th className="px-3 py-2.5 text-right">Commission</th>}
+              <th className="px-5 py-2.5 text-right">Points</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-line">
+            {rows.map((r, i) => (
+              <tr key={r.userId} className={cn(r.me && 'bg-emerald-50/70 dark:bg-emerald-500/10')}>
+                <td className="px-5 py-2.5 font-extrabold text-muted">{r.rank}</td>
+                <td className="px-3 py-2.5">
+                  <div className="flex items-center gap-2.5">
+                    <Avatar name={r.name} i={i} size={28} />
+                    <div className="min-w-0">
+                      <div className="truncate font-bold text-ink">{r.me ? 'You' : r.name}</div>
+                      <div className="text-xs text-muted">Lv {r.level}</div>
+                    </div>
+                  </div>
+                </td>
+                <td className="px-3 py-2.5 text-right tabular-nums text-ink">{r.kept.toLocaleString()}</td>
+                <td className="px-3 py-2.5 text-right tabular-nums text-ink">{r.delivered.toLocaleString()}</td>
+                <td className="px-3 py-2.5 text-right tabular-nums text-ink">{pct(r.returnRate, 1)}</td>
+                {shared.sales && (
+                  <td className="px-3 py-2.5 text-right">
+                    <div className="font-bold tabular-nums text-ink">{fmtMoney(r.net, currency)}</div>
+                    {leaderNet > 0 && (
+                      <div className="ml-auto mt-1 h-1.5 w-24 overflow-hidden rounded-full bg-sunken">
+                        <div className="h-full rounded-full bg-brand-500" style={{ width: `${Math.round(((r.net ?? 0) / leaderNet) * 100)}%` }} />
+                      </div>
+                    )}
+                  </td>
+                )}
+                {shared.commission && (
+                  <td className="px-3 py-2.5 text-right font-bold tabular-nums text-emerald-700 dark:text-emerald-300">
+                    {r.commission == null ? '—' : fmtMoney(r.commission, currency)}
+                  </td>
+                )}
+                <td className="px-5 py-2.5 text-right font-extrabold tabular-nums text-ink">{r.points.toLocaleString()}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Panel>
   );
 }

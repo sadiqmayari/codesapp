@@ -6,6 +6,7 @@ import { getGameConfig, updateGameConfig, type GameConfig } from '@/lib/gamifica
 import { useToast } from '@/components/toast';
 import { cn } from '@/lib/utils';
 import { SaveBar } from '@/components/ui/save-bar';
+import { Switch } from '@/components/ui/switch';
 import { FormField, Rows, SettingRow, SettingsCard, SettingsPage, SettingsSkeleton, inputCls } from './shared';
 
 // ── Competition (gamification) config tab ────────────────────────────────
@@ -77,6 +78,34 @@ export function CompetitionSection() {
       title="Competition"
       description="How the leaderboard turns agent activity into points. Changes apply the next time the board loads."
     >
+      <SettingsCard
+        title="What agents see about each other"
+        description="Open numbers drive competition. Owners and admins always see everything."
+      >
+        <Rows>
+          <SettingRow
+            title="Show team sales to agents"
+            description="Agents see each colleague's net sales and delivered orders on the Performance leaderboard."
+          >
+            <Switch
+              label="Show team sales to agents"
+              checked={config.visibility?.shareSales ?? true}
+              onChange={(v) => setConfig((c) => (c ? { ...c, visibility: { ...c.visibility, shareSales: v } } : c))}
+            />
+          </SettingRow>
+          <SettingRow
+            title="Show team commission to agents"
+            description="Agents see what each colleague has earned in commission for the month."
+          >
+            <Switch
+              label="Show team commission to agents"
+              checked={config.visibility?.shareCommission ?? true}
+              onChange={(v) => setConfig((c) => (c ? { ...c, visibility: { ...c.visibility, shareCommission: v } } : c))}
+            />
+          </SettingRow>
+        </Rows>
+      </SettingsCard>
+
       <SettingsCard title="Point weights">
         <Rows>
           {pointFields.map(([key, label, hint]) => (
