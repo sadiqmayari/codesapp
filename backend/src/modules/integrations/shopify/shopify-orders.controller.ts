@@ -129,7 +129,11 @@ export class ShopifyOrdersController {
     return this.shopifyService.getFixedOrderStore(user.companyId);
   }
 
+  // PR roles pick the products of a PR package (send-package modal) — read-only
+  // catalogue search, so they get it on top of the class roles.
   @Get('products')
+  @UseGuards(RolesGuard)
+  @Roles(...INBOX_ROLES, 'fulfillment', 'finance', 'creative_executive', 'social_media_executive', 'pr_manager')
   async searchProducts(
     @CurrentUser() user: { companyId: number },
     @Query('query') query?: string,
