@@ -158,7 +158,7 @@ export class PnlService {
       `SELECT courier_type c, COUNT(*) k, SUM(COALESCE(cod_collected,0)) cod, SUM(COALESCE(deductions,0)) ded,
               SUM(COALESCE(net_payable,0)) net
          FROM courier_invoices
-        WHERE company_id = ? AND is_rollup = 0 AND created_at >= ? AND created_at < ?${store ? ' AND shopify_store_id = ?' : ''}
+        WHERE company_id = ? AND is_rollup = 0 AND status = 'applied' AND created_at >= ? AND created_at < ?${store ? ' AND shopify_store_id = ?' : ''}
         GROUP BY courier_type ORDER BY ded DESC`,
       companyId, p.from, p.to, ...(store ? [store] : []),
     );
@@ -450,7 +450,7 @@ export class PnlService {
       }
       case 'delivery': {
         const rows = await this.prisma.courierInvoice.findMany({
-          where: { company_id: companyId, is_rollup: false, created_at: { gte: p.from, lt: p.to }, ...(store ? { shopify_store_id: store } : {}) },
+          where: { company_id: companyId, is_rollup: false, status: 'applied', created_at: { gte: p.from, lt: p.to }, ...(store ? { shopify_store_id: store } : {}) },
           select: { id: true, courier_type: true, invoice_number: true, report_date: true, created_at: true, cod_collected: true, deductions: true, net_payable: true },
           orderBy: { created_at: 'desc' },
         });

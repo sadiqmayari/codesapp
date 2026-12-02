@@ -310,7 +310,7 @@ export class GrowthFactsService implements OnModuleInit, OnModuleDestroy {
                  orderName VARCHAR(64) PATH '$.orderName',
                  sc DECIMAL(12,2) PATH '$.shippingCharge', fs DECIMAL(12,2) PATH '$.fuelSurcharge',
                  gst DECIMAL(12,2) PATH '$.gst', sst DECIMAL(12,2) PATH '$.sst')) jt
-          WHERE ci.company_id = ? AND ci.is_rollup = 0 AND ci.created_at >= NOW() - INTERVAL 180 DAY
+          WHERE ci.company_id = ? AND ci.is_rollup = 0 AND ci.status = 'applied' AND ci.created_at >= NOW() - INTERVAL 180 DAY
             AND (COALESCE(jt.sc,0) + COALESCE(jt.fs,0) + COALESCE(jt.gst,0) + COALESCE(jt.sst,0)) > 0
           GROUP BY ci.courier_type`,
         companyId,
@@ -462,7 +462,7 @@ export class GrowthFactsService implements OnModuleInit, OnModuleDestroy {
                  orderName VARCHAR(64) PATH '$.orderName',
                  sc DECIMAL(12,2) PATH '$.shippingCharge', fs DECIMAL(12,2) PATH '$.fuelSurcharge',
                  gst DECIMAL(12,2) PATH '$.gst', sst DECIMAL(12,2) PATH '$.sst')) jt
-          WHERE ci.company_id = ? AND ci.is_rollup = 0
+          WHERE ci.company_id = ? AND ci.is_rollup = 0 AND ci.status = 'applied'
             AND jt.orderName COLLATE utf8mb4_general_ci IN (${part.map(() => '?').join(',')})
           GROUP BY jt.orderName`,
         companyId,
