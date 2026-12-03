@@ -38,7 +38,8 @@ interface Pick {
   options: AccountOption[];
 }
 
-const LINKEDIN_SCOPES = 'openid profile w_member_social r_organization_social w_organization_social rw_organization_admin';
+/** Community Management API scopes (the app n8n used). Override with LINKEDIN_SCOPES (e.g. an OpenID app: "openid profile w_member_social"). */
+const LINKEDIN_SCOPES = 'r_basicprofile w_member_social w_organization_social r_organization_social rw_organization_admin';
 const X_SCOPES = 'tweet.read tweet.write users.read media.write offline.access';
 const TIKTOK_SCOPES = 'user.info.basic,video.publish,video.upload';
 
@@ -114,7 +115,7 @@ export class StudioOAuthService {
       q.set('client_id', id);
       q.set('redirect_uri', redirect);
       q.set('state', state);
-      q.set('scope', LINKEDIN_SCOPES);
+      q.set('scope', this.config.get<string>('LINKEDIN_SCOPES')?.trim() || LINKEDIN_SCOPES);
     } else if (provider === 'x') {
       const verifier = randomBytes(48).toString('base64url');
       await this.shared.set(`studio-pkce:${nonce}`, verifier, STATE_TTL_MS / 1000);
@@ -201,19 +202,30 @@ export class StudioOAuthService {
         scopes: t.scope ?? null,
       };
       const auth = { authorization: `Bearer ${t.access_token}` };
-      const me = await this.getJson<{ sub?: string; name?: string; picture?: string }>('https://api.linkedin.com/v2/userinfo', auth);
-      if (me?.sub) options.push({ channel: 'linkedin_profile', externalId: `urn:li:person:${me.sub}`, name: me.name ?? 'My profile', avatarUrl: me.picture ?? null });
+      // Profile: /v2/me (r_basicprofile — Community Management apps) else /v2/userinfo (OpenID apps).
+      const basic = await this.getJson<{ id?: string; localizedFirstName?: string; localizedLastName?: string }>('https://api.linkedin.com/v2/me', auth);
+      if (basic?.id) {
+        const name = [basic.localizedFirstName, basic.localizedLastName].filter(Boolean).join(' ') || 'My profile';
+        options.push({ channel: 'linkedin_profile', externalId: `urn:li:person:${basic.id}`, name, avatarUrl: null });
+      } else {
+        const me = await this.getJson<{ sub?: string; name?: string; picture?: string }>('https://api.linkedin.com/v2/userinfo', auth);
+        if (me?.sub) options.push({ channel: 'linkedin_profile', externalId: `urn:li:person:${me.sub}`, name: me.name ?? 'My profile', avatarUrl: me.picture ?? null });
+      }
       const rest = { ...auth, 'LinkedIn-Version': this.linkedinVersion(), 'X-Restli-Protocol-Version': '2.0.0' };
       const acls = await this.getJson<{ elements?: Array<{ organization?: string }> }>(
         'https://api.linkedin.com/rest/organizationAcls?q=roleAssignee&role=ADMINISTRATOR&state=APPROVED',
         rest,
       );
+      const orgIds = new Set<string>();
       for (const el of acls?.elements ?? []) {
-        const urn = el.organization;
-        const id = urn?.split(':').pop();
-        if (!urn || !id) continue;
+        const id = el.organization?.split(':').pop();
+        if (id) orgIds.add(id);
+      }
+      // Pages listed on the server (LINKEDIN_ORG_IDS) are offered even when the admin lookup is not allowed.
+      for (const id of String(this.config.get<string>('LINKEDIN_ORG_IDS') ?? '').split(/[\s,]+/)) if (/^\d+$/.test(id)) orgIds.add(id);
+      for (const id of orgIds) {
         const org = await this.getJson<{ localizedName?: string }>(`https://api.linkedin.com/rest/organizations/${id}`, rest);
-        options.push({ channel: 'linkedin_page', externalId: urn, name: org?.localizedName ?? `Page ${id}`, avatarUrl: null });
+        options.push({ channel: 'linkedin_page', externalId: `urn:li:organization:${id}`, name: org?.localizedName ?? `Page ${id}`, avatarUrl: null });
       }
     } else if (provider === 'x') {
       const verifier = await this.shared.get<string>(`studio-pkce:${nonce}`);
