@@ -135,6 +135,14 @@ export class CallsService {
     );
   }
 
+  /**
+   * Outbound: which trunk an agent's call leaves on + the caller number —
+   * "<endpoint>|+<number>" ('' = none, the dialplan refuses the call).
+   */
+  outboundRoute(agentEndpoint: string): Promise<string> {
+    return this.sipTrunkAuth.outboundRoute(agentEndpoint);
+  }
+
   // ── Routing (dialplan asks who to ring) ──────────────────────────────────
   /**
    * Resolve the dial string the Asterisk dialplan should ring for an inbound
@@ -189,6 +197,10 @@ export class CallsService {
   }
 
   private async companyForBusiness(businessDigits: string): Promise<number | null> {
+    // Numbers wired to the calling server carry their company (covers legacy
+    // company-level numbers that have no whatsapp_numbers row).
+    const wired = await this.sipTrunkAuth.companyForCallingNumber(businessDigits);
+    if (wired) return wired;
     const numbers = await this.prisma.whatsAppNumber.findMany({
       select: { company_id: true, display_phone_number: true },
     });

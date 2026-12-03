@@ -142,7 +142,9 @@ export class CallingReadinessService {
     });
 
     // Connected to the CodesApp calling server.
-    const serverOn = this.sip.isCallingNumber(display);
+    const serverOn = await this.sip
+      .isCallingCompany(companyId, display)
+      .catch(() => false);
     checks.push({
       key: 'server',
       state: serverOn ? 'ok' : 'todo',

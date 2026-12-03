@@ -31,11 +31,16 @@ export class CallsWebhookController {
     @Query('to') to: string,
     @Query('secret') secret: string,
     @Res() res: Response,
+    @Query('agent') agent?: string,
   ) {
     let body = '';
     if (this.calls.verifyRouteSecret(secret)) {
-      body = await this.calls.route(from ?? '', to ?? '');
+      // ?agent= → OUTBOUND: "<trunk endpoint>|+<caller number>" ('' = none).
+      body = agent
+        ? await this.calls.outboundRoute(agent)
+        : await this.calls.route(from ?? '', to ?? '');
     }
     res.type('text/plain').send(body);
   }
+
 }
