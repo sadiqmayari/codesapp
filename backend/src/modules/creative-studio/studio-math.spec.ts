@@ -1,0 +1,122 @@
+import {
+  cleanForChannel,
+  chooseImageSource,
+  factShareable,
+  linkedinLittleText,
+  nextSlots,
+  pickKind,
+  pickSaying,
+  rollupStatus,
+  roundCount,
+  stripMarkdown,
+  variantProblems,
+  xLength,
+} from './studio-math';
+
+describe('text', () => {
+  it('strips markdown the model writes', () => {
+    expect(stripMarkdown('**Bold** line\n\n\n\n# Head\nuse `code`')).toBe('Bold line\n\nHead\nuse code');
+  });
+  it('keeps only the allowed hashtags', () => {
+    const t = cleanForChannel('linkedin_page', 'Hi there\n\n#a #b #c #d #e');
+    expect(t).toBe('Hi there\n\n#a #b #c d e');
+  });
+  it('fits X to 280 counted the X way', () => {
+    const long = 'word '.repeat(80);
+    const t = cleanForChannel('x', long);
+    expect(xLength(t)).toBeLessThanOrEqual(280);
+    expect(t.endsWith('…')).toBe(true);
+  });
+  it('counts URLs as 23 and emoji as 2', () => {
+    expect(xLength('see https://apps.codentra.pk/a/very/long/path')).toBe(4 + 23);
+    expect(xLength('🚀')).toBe(2);
+  });
+  it('flags missing image on Instagram', () => {
+    expect(variantProblems('instagram', 'hello', false)).toContain('Instagram needs an image');
+    expect(variantProblems('facebook', 'hello', false)).toEqual([]);
+  });
+});
+
+describe('linkedinLittleText', () => {
+  it('escapes reserved characters and keeps hashtags', () => {
+    expect(linkedinLittleText('Pay (COD) at 50% @ store #ecommerce')).toBe(
+      'Pay \\(COD\\) at 50% \\@ store {hashtag|\\#|ecommerce}',
+    );
+  });
+  it('escapes underscores and brackets', () => {
+    expect(linkedinLittleText('a_b [x] <y> ~z~ *q*')).toBe('a\\_b \\[x\\] \\<y\\> \\~z\\~ \\*q\\*');
+  });
+});
+
+describe('nextSlots', () => {
+  const slots = [
+    { id: 'a', days: [2, 4], time: '09:00', channels: ['linkedin_page' as const] },
+    { id: 'b', days: [1, 3], time: '18:00', channels: ['linkedin_profile' as const] },
+  ];
+  it('returns Pakistan-time instants after now, soonest first', () => {
+    // Tue 1 Dec 2026 10:00 PKT = 05:00Z (Tue 09:00 already passed)
+    const now = new Date('2026-12-01T05:00:00Z');
+    const out = nextSlots(slots, now, 3);
+    expect(out[0]).toEqual({ slotId: 'b', at: new Date('2026-12-02T13:00:00Z'), channels: ['linkedin_profile'] });
+    expect(out[1].slotId).toBe('a');
+    expect(out[1].at.toISOString()).toBe('2026-12-03T04:00:00.000Z');
+    expect(out.every((s) => s.at > now)).toBe(true);
+  });
+  it('skips a slot already past today', () => {
+    const now = new Date('2026-12-01T14:00:00Z'); // Tue 19:00 PKT
+    expect(nextSlots(slots, now, 0).length).toBe(0);
+  });
+});
+
+describe('pickKind', () => {
+  const mix = { market: 45, data: 30, product: 15, story: 10 };
+  it('never three in a row', () => {
+    for (let r = 0; r < 1; r += 0.05) expect(pickKind(mix, ['market', 'market'], r)).not.toBe('market');
+  });
+  it('is deterministic for a given rand', () => {
+    expect(pickKind(mix, [], 0)).toBe('market');
+    expect(pickKind(mix, [], 0.999)).toBe('story');
+  });
+});
+
+describe('pickSaying', () => {
+  const s = [
+    { id: 1, used_count: 2, last_used_at: new Date('2026-11-01') },
+    { id: 2, used_count: 0, last_used_at: null },
+    { id: 3, used_count: 0, last_used_at: new Date('2026-11-20') },
+  ];
+  it('takes the least used, never used first', () => {
+    expect(pickSaying(s, [])?.id).toBe(2);
+  });
+  it('skips recently used ones', () => {
+    expect(pickSaying(s, [2])?.id).toBe(3);
+  });
+  it('falls back to all when every one is recent', () => {
+    expect(pickSaying(s, [1, 2, 3])?.id).toBe(2);
+  });
+});
+
+describe('images, privacy, status', () => {
+  it('picks cards for data, AI for market', () => {
+    expect(chooseImageSource('data', 'auto', true)).toBe('card');
+    expect(chooseImageSource('market', 'auto', true)).toBe('ai');
+    expect(chooseImageSource('market', 'auto', false)).toBe('card');
+    expect(chooseImageSource('story', 'none', true)).toBeNull();
+  });
+  it('shares a number only with enough stores and parcels', () => {
+    expect(factShareable(3, 200)).toBe(true);
+    expect(factShareable(2, 5000)).toBe(false);
+    expect(factShareable(10, 150)).toBe(false);
+  });
+  it('rounds counts', () => {
+    expect(roundCount(9813)).toBe(9800);
+    expect(roundCount(54321)).toBe(54000);
+    expect(roundCount(87)).toBe(87);
+  });
+  it('rolls up variant statuses', () => {
+    expect(rollupStatus([{ enabled: true, status: 'published' }, { enabled: false, status: 'pending' }])).toBe('published');
+    expect(rollupStatus([{ enabled: true, status: 'published' }, { enabled: true, status: 'failed' }])).toBe('partial');
+    expect(rollupStatus([{ enabled: true, status: 'failed' }])).toBe('failed');
+    expect(rollupStatus([{ enabled: true, status: 'publishing' }])).toBe('publishing');
+  });
+});

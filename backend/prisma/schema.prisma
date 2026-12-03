@@ -4075,3 +4075,119 @@ model CustomRole {
   @@unique([company_id, name])
   @@map("custom_roles")
 }
+
+// ── Creative studio (super-admin, Dec-2026): Codentra's OWN social posting.
+// Platform tables, no company_id (like sales_*). One idea (studio_posts) →
+// one variant per channel (studio_variants).
+model StudioAccount {
+  id                       Int       @id @default(autoincrement())
+  /// linkedin_page | linkedin_profile | facebook | instagram | x | tiktok
+  channel                  String    @unique @db.VarChar(24)
+  external_id              String    @db.VarChar(191)
+  name                     String?   @db.VarChar(191)
+  avatar_url               String?   @db.VarChar(500)
+  access_token_encrypted   String    @db.Text
+  refresh_token_encrypted  String?   @db.Text
+  expires_at               DateTime?
+  refresh_expires_at       DateTime?
+  scopes                   String?   @db.VarChar(500)
+  /// TikTok: inbox (drafts) | direct
+  mode                     String?   @db.VarChar(16)
+  enabled                  Boolean   @default(true)
+  last_error               String?   @db.VarChar(500)
+  warned_at                DateTime?
+  created_at               DateTime  @default(now())
+  updated_at               DateTime  @updatedAt
+
+  @@map("studio_accounts")
+}
+
+model StudioConfig {
+  id         Int      @id
+  data       Json
+  updated_at DateTime @updatedAt
+
+  @@map("studio_config")
+}
+
+model StudioSaying {
+  id           Int       @id @default(autoincrement())
+  text         String    @db.Text
+  tags         Json?
+  used_count   Int       @default(0)
+  last_used_at DateTime?
+  archived     Boolean   @default(false)
+  created_at   DateTime  @default(now())
+  updated_at   DateTime  @updatedAt
+
+  @@index([archived, last_used_at])
+  @@map("studio_sayings")
+}
+
+model StudioTopic {
+  id         Int       @id @default(autoincrement())
+  topic      String    @db.VarChar(500)
+  notes      String?   @db.Text
+  kind       String?   @db.VarChar(16)
+  used_at    DateTime?
+  archived   Boolean   @default(false)
+  created_at DateTime  @default(now())
+  updated_at DateTime  @updatedAt
+
+  @@index([archived, used_at])
+  @@map("studio_topics")
+}
+
+model StudioPost {
+  id            Int              @id @default(autoincrement())
+  /// market | data | product | story
+  kind          String           @db.VarChar(16)
+  topic         String?          @db.VarChar(500)
+  hook          String?          @db.VarChar(300)
+  saying_id     Int?
+  topic_id      Int?
+  facts         Json?
+  links         Json?
+  image_mode    String           @default("auto") @db.VarChar(16)
+  /// draft | approved | publishing | published | partial | failed | rejected | expired | cancelled
+  status        String           @default("draft") @db.VarChar(16)
+  scheduled_for DateTime?
+  approved_at   DateTime?
+  published_at  DateTime?
+  version       Int              @default(1)
+  cost_micros   Int              @default(0)
+  created_by    String           @default("auto") @db.VarChar(8)
+  error         String?          @db.VarChar(500)
+  created_at    DateTime         @default(now())
+  updated_at    DateTime         @updatedAt
+  variants      StudioVariant[]
+
+  @@index([status, scheduled_for])
+  @@index([created_at])
+  @@map("studio_posts")
+}
+
+model StudioVariant {
+  id           Int        @id @default(autoincrement())
+  post_id      Int
+  post         StudioPost @relation(fields: [post_id], references: [id], onDelete: Cascade)
+  channel      String     @db.VarChar(24)
+  text         String     @db.Text
+  title        String?    @db.VarChar(191)
+  image        Json?
+  enabled      Boolean    @default(true)
+  /// pending | publishing | published | failed | skipped
+  status       String     @default("pending") @db.VarChar(16)
+  external_id  String?    @db.VarChar(191)
+  permalink    String?    @db.VarChar(500)
+  error        String?    @db.VarChar(500)
+  published_at DateTime?
+  stats        Json?
+  stats_at     DateTime?
+  created_at   DateTime   @default(now())
+  updated_at   DateTime   @updatedAt
+
+  @@unique([post_id, channel])
+  @@index([status, published_at])
+  @@map("studio_variants")
+}

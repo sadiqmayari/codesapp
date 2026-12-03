@@ -150,7 +150,8 @@ export type AiFeature =
   | 'playground'
   | 'eval'
   | 'knowledge'
-  | 'inventory';
+  | 'inventory'
+  | 'creative';
 
 /**
  * RAG embeddings (OpenAI). Used independently of the active TEXT provider

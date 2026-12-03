@@ -21,6 +21,7 @@ import {
   ShoppingBag,
   Sparkles,
   Target,
+  Megaphone,
 } from 'lucide-react';
 import { api, getAccessToken, setAccessToken } from '@/lib/api';
 import { SaThemeProvider, SaThemeToggle, useSaTheme } from './_components/sa-theme';
@@ -47,6 +48,7 @@ const NAV_GROUPS: {
       { href: '/super-admin/billing', label: 'Billing', icon: Receipt },
       { href: '/super-admin/plan-requests', label: 'Upgrades', icon: ArrowUpCircle },
       { href: '/super-admin/sales', label: 'Sales autopilot', icon: Target },
+      { href: '/super-admin/creative', label: 'Creative studio', icon: Megaphone },
     ],
   },
   {
