@@ -234,8 +234,8 @@ export class StudioWriterService {
       if (co) {
         void this.metering.recordUsage(co, null, 'creative', r.provider, 'smart', r.usage, { modelId: r.modelId }).catch(() => undefined);
       }
-      const u = r.usage as unknown as { inputTokens?: number; outputTokens?: number };
-      costMicros += Math.round((u.inputTokens ?? 0) * 3 + (u.outputTokens ?? 0) * 15);
+      // Same price list as the AI ledger (MODEL_CATALOG), incl. cache reads/writes.
+      costMicros += Math.round(this.metering.computeCostMicros(r.provider, 'smart', r.usage, r.modelId));
       const m = r.text.match(/\{[\s\S]*\}/);
       if (!m) throw new Error('The AI returned no JSON');
       return JSON.parse(m[0]) as Record<string, unknown>;
@@ -286,7 +286,7 @@ export class StudioWriterService {
   }
 
   /** Rewrite ONE channel version with an instruction ("shorter", "more personal"). */
-  async rewriteOne(channel: Channel, text: string, instruction: string, facts: StudioFact[], voice?: string): Promise<string> {
+  async rewriteOne(channel: Channel, text: string, instruction: string, facts: StudioFact[], voice?: string): Promise<{ text: string; costMicros: number }> {
     await this.assertAvailable();
     const system = [
       'You edit one social media post for Codentra / CodesApp. Keep every number exactly as it is; never add a number that is not in <facts>.',
@@ -303,6 +303,9 @@ export class StudioWriterService {
     });
     const co = this.meterCompany();
     if (co) void this.metering.recordUsage(co, null, 'creative', r.provider, 'smart', r.usage, { modelId: r.modelId }).catch(() => undefined);
-    return cleanForChannel(channel, r.text.replace(/^```[a-z]*\n?|```$/g, '').trim());
+    return {
+      text: cleanForChannel(channel, r.text.replace(/^```[a-z]*\n?|```$/g, '').trim()),
+      costMicros: Math.round(this.metering.computeCostMicros(r.provider, 'smart', r.usage, r.modelId)),
+    };
   }
 }

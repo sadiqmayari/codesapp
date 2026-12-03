@@ -676,9 +676,12 @@ export class CreativeStudioService implements OnModuleInit, OnModuleDestroy {
     this.editable(v.post.status);
     const cfg = await this.getConfig();
     const facts = ((v.post.facts ?? {}) as { used?: StudioFact[] }).used ?? [];
-    const text = await this.writer.rewriteOne(v.channel, v.text, String(instruction ?? '').slice(0, 500), facts, cfg.voices[v.channel]);
-    if (!text) throw new BadRequestException('The AI returned nothing');
-    await this.prisma.studioVariant.update({ where: { id }, data: { text } });
+    const r = await this.writer.rewriteOne(v.channel, v.text, String(instruction ?? '').slice(0, 500), facts, cfg.voices[v.channel]);
+    if (!r.text) throw new BadRequestException('The AI returned nothing');
+    await this.prisma.$transaction([
+      this.prisma.studioVariant.update({ where: { id }, data: { text: r.text } }),
+      this.prisma.studioPost.update({ where: { id: v.post_id }, data: { cost_micros: { increment: r.costMicros } } }),
+    ]);
     return this.getPost(v.post_id);
   }
 
