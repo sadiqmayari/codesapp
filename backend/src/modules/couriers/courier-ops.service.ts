@@ -451,9 +451,12 @@ export class CourierOpsService {
     // Rocket → 2/page), so re-composing 2-up would just shrink each page to half
     // an A4. Merge them unchanged. (Rocket only reaches here when its CodesApp-slip
     // toggle is OFF — otherwise it returned above with our own slip.)
+    // TCS print/label is also a full print-ready page per parcel (printtype 2 =
+    // one copy per A4, 3/7 = a 6x4 label page, 1/4 = 3 per page) — 2-up would
+    // shrink each full page into half an A4 and the slip came out tiny.
     // `compose2Up` stays only for a future courier with one compact per-parcel label.
     const nativeLayout =
-      courier === 'rocket' || courier === 'postex' || courier === 'trax';
+      courier === 'rocket' || courier === 'postex' || courier === 'trax' || courier === 'tcs';
     const merged = nativeLayout
       ? await mergePdfsAsIs(buffers)
       : await compose2Up(buffers, {});

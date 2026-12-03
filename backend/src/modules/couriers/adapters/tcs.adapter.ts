@@ -45,7 +45,9 @@ export interface TcsCredentials {
   pickupCity?: string;
   pickupCityCode?: string;
   pickupPhone?: string;
-  /** print/label `printtype` (1=3 per page, 2=single, 3=6x4 …). Default 2. */
+  /** print/label `printtype` (TCS Swagger: 1=3 copies per page, 2=single copy per
+   *  page, 3=6x4 label, 4=3 labels per page, 5=shipper's copy, 6=shipment label,
+   *  7=shipment label 6x4). Default 2. Slip sheets merge TCS's pages unchanged. */
   labelPrintType?: string;
   /** Stored e-com access token (exactly as TCS returned it) + its expiry. */
   ecomToken?: string;
