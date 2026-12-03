@@ -25,6 +25,8 @@ import { httpFetch } from './adapters/http.util';
 import { RapidxpkCredentials } from './adapters/rapidxpk.adapter';
 import { loadRapidxpkParcels, ymdInTz } from './rapidxpk-docs';
 import { buildRapidxpkLoadsheetPdf, toRapidxpkLoadsheets } from './rapidxpk-loadsheet.util';
+import { TcsCredentials } from './adapters/tcs.adapter';
+import { buildTcsLoadsheetPdf, tcsDestination } from './tcs-loadsheet.util';
 
 type BatchWithShipments = {
   id: number;
@@ -36,6 +38,7 @@ type BatchWithShipments = {
     shopify_order_name: string | null;
     courier_tracking_number: string | null;
     destination_city: string | null;
+    courier_city_code?: string | null;
   }>;
 };
 
@@ -848,6 +851,8 @@ export class LoadsheetService implements OnModuleInit {
     if (batch.courier_type === 'rapidxpk') {
       return this.buildRapidxpkLoadsheetFor(batch, ships.map((s) => s.courier_tracking_number as string));
     }
+    // TCS has no loadsheet API → draw TCS's own "GOODS LOAD SHEET" format.
+    if (batch.courier_type === 'tcs') return this.buildTcsLoadsheetFor(batch, ships);
     const [company, orders] = await Promise.all([
       this.prisma.company.findUnique({
         where: { id: batch.company_id },
@@ -888,6 +893,58 @@ export class LoadsheetService implements OnModuleInit {
       }),
       rows,
       currency,
+    });
+  }
+
+  private async buildTcsLoadsheetFor(
+    batch: BatchWithShipments,
+    ships: BatchWithShipments['shipments'],
+  ): Promise<Buffer | undefined> {
+    const [creds, company, orders] = await Promise.all([
+      this.registry.getCredentials(batch.company_id, 'tcs').catch(() => null) as Promise<TcsCredentials | null>,
+      this.prisma.company.findUnique({
+        where: { id: batch.company_id },
+        select: { company_name: true, timezone: true },
+      }),
+      this.prisma.shopifyOrder.findMany({
+        where: {
+          company_id: batch.company_id,
+          shopify_order_gid: { in: ships.map((s) => s.shopify_order_gid) },
+        },
+        select: { shopify_order_gid: true, city: true, total_outstanding: true },
+      }),
+    ]);
+    const tz = company?.timezone || 'Asia/Karachi';
+    const byGid = new Map(orders.map((o) => [o.shopify_order_gid, o]));
+    const weight = Math.max(0.5, Number(creds?.defaultWeightKg) || 0.5);
+    const origin = String(creds?.pickupCityCode || '').trim().toUpperCase();
+    const fmt = (d: Date, withTime: boolean) =>
+      new Intl.DateTimeFormat('en-US', {
+        timeZone: tz,
+        year: 'numeric',
+        month: 'short',
+        day: '2-digit',
+        ...(withTime ? { hour: '2-digit', minute: '2-digit', hour12: true } : {}),
+      })
+        .format(d)
+        .replace(/, (\d{1,2}:\d{2})/, ' $1');
+    return buildTcsLoadsheetPdf({
+      sheetNo: `${origin ? `${origin}/` : ''}LDS/${batch.id}`,
+      customerName: (creds?.shipperName || company?.company_name || '').toUpperCase(),
+      accountNo: creds?.accountNo || '',
+      bookingDate: fmt(batch.created_at, false),
+      runTime: fmt(new Date(), true),
+      rows: ships.map((s) => {
+        const o = byGid.get(s.shopify_order_gid);
+        return {
+          consignment: s.courier_tracking_number as string,
+          ref: String(s.shopify_order_name || ''),
+          destination: tcsDestination(s.courier_city_code, s.destination_city || o?.city),
+          weight,
+          pieces: 1,
+          cod: o?.total_outstanding == null ? 0 : Number(o.total_outstanding),
+        };
+      }),
     });
   }
 
