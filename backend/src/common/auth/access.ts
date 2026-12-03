@@ -45,6 +45,7 @@ export type Perm =
   | 'pr.manage'
   | 'tickets.work'
   | 'settings.manage'
+  | 'couriers.routing' // city → courier defaults + courier on/off (no credentials)
   | 'billing.manage';
 
 export interface PermDef {
@@ -66,6 +67,7 @@ export const PERMISSIONS: PermDef[] = [
   { key: 'orders.dispatch', group: 'Orders', label: 'Dispatch', hint: 'Loadsheets and dispatch lists' },
   { key: 'orders.returns', group: 'Orders', label: 'Receive returns', hint: 'Scan returns back in' },
   { key: 'orders.pack', group: 'Orders', label: 'Pack parcels', hint: 'Pack station' },
+  { key: 'couriers.routing', group: 'Orders', label: 'Courier routing', hint: 'Pick the courier per city and turn couriers on/off. No courier logins or keys.' },
   { key: 'orders.mark_paid', group: 'Orders', label: 'Mark orders paid', hint: 'Record a payment on an order' },
   { key: 'money.view', group: 'Money', label: 'See company money', hint: 'Sales totals, COD, revenue. Own sales are always visible.' },
   { key: 'finance.statements', group: 'Money', label: 'Statements & payments', hint: 'Courier + PayFast statements, settle COD' },
@@ -149,8 +151,8 @@ export const TEMPLATES: RoleTemplate[] = [
     settings: S({ board: 'sales', ranked: true, home: '/orders/fulfillment' }),
   },
   {
-    key: 'dispatch_lead', name: 'Dispatch lead', baseRole: 'fulfillment', description: 'Books, makes loadsheets, receives returns, runs packing. No money, settings or team.',
-    permissions: ['orders.confirm', 'orders.book', 'orders.dispatch', 'orders.returns', 'orders.pack', 'stock.count', 'performance.view'],
+    key: 'dispatch_lead', name: 'Dispatch lead', baseRole: 'fulfillment', description: 'Books, makes loadsheets, receives returns, runs packing, picks the courier per city. No money, team or courier logins.',
+    permissions: ['orders.confirm', 'orders.book', 'orders.dispatch', 'orders.returns', 'orders.pack', 'couriers.routing', 'stock.count', 'performance.view'],
     settings: S({ board: 'ops', ranked: true, home: '/orders/fulfillment' }),
   },
   {

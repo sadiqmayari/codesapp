@@ -2007,6 +2007,13 @@ export function getCourierPerformanceParcels(params: {
   return apiFetch<CourierPerfParcel[]>(`/shipments/performance/parcels?${q.toString()}`);
 }
 
+/** On/off list for the courier-routing screen (Dispatch lead): no saved
+ *  values, secrets or webhook URLs. */
+export interface CourierRoutingRow { courierType: CourierType; configured: boolean; bookingEnabled: boolean }
+export function getCourierRouting() {
+  return apiFetch<CourierRoutingRow[]>('/settings/couriers/routing');
+}
+
 export function getCourierSettings() {
   return apiFetch<CourierStatusRow[]>('/settings/couriers');
 }

@@ -1,4 +1,5 @@
 import {
+  applyDecorators,
   BadRequestException,
   Body,
   Controller,
@@ -68,6 +69,12 @@ import {
 import { ModuleGuard } from '../../common/guards/module.guard';
 import { RequireModule } from '../../common/decorators/require-module.decorator';
 import { PRIVILEGED } from '../../common/auth/roles';
+import { Can } from '../../common/decorators/can.decorator';
+
+/** Courier routing (city defaults + courier on/off) — owner/admin plus anyone
+ *  with the `couriers.routing` right (Dispatch lead). Never credentials. */
+const ROUTING_ROLES = [...PRIVILEGED, 'fulfillment', 'agent', 'member'] as const;
+const Routing = () => applyDecorators(Roles(...ROUTING_ROLES), Can('couriers.routing', 'settings.manage'));
 
 /**
  * Owner/admin-only credential + city-mapping management, mirroring
@@ -86,6 +93,22 @@ export class SettingsCouriersController {
     private readonly registry: CourierRegistryService,
     private readonly rapidxpk: RapidxpkSetupService,
   ) {}
+
+  /** Couriers for the routing screen: on/off only — no saved values, no
+   *  secret flags, no webhook URLs (Dispatch lead reads this, not `GET /`). */
+  @Get('routing')
+  @Routing()
+  async routing(@CurrentUser() user: { companyId: number }) {
+    const rows = await this.prisma.courierCredential.findMany({
+      where: { company_id: user.companyId },
+      select: { courier_type: true, booking_enabled: true },
+    });
+    const byType = new Map(rows.map((r) => [r.courier_type, r]));
+    return COURIER_TYPES.map((courierType) => {
+      const row = byType.get(courierType);
+      return { courierType, configured: !!row, bookingEnabled: row ? row.booking_enabled : false };
+    });
+  }
 
   @Get()
   async status(@CurrentUser() user: { companyId: number }) {
@@ -548,6 +571,7 @@ export class SettingsCouriersController {
    * untouched, so a deactivated courier's in-flight parcels keep working.
    */
   @Patch(':courierType/booking')
+  @Routing()
   async setBooking(
     @CurrentUser() user: { companyId: number },
     @Param('courierType') courierType: CourierType,
@@ -624,6 +648,7 @@ export class SettingsCouriersController {
   /** Per-city courier coverage for the tenant's own order cities (drives the
    *  City mapping screen: chips per courier + current default + order volume). */
   @Get('city-coverage')
+  @Routing()
   async cityCoverage(@CurrentUser() user: { companyId: number }) {
     // Only couriers offered for new bookings appear in city coverage — a
     // deactivated courier shouldn't be presented as a routing option.
@@ -635,6 +660,7 @@ export class SettingsCouriersController {
    *  + 90-day order value per city — the City → courier grid's rates and
    *  "best pick". Read-only; joins to `city-coverage` on `cityName`. */
   @Get('city-performance')
+  @Routing()
   async cityPerformance(@CurrentUser() user: { companyId: number }) {
     return this.cityMapping.performance(user.companyId);
   }
@@ -642,6 +668,7 @@ export class SettingsCouriersController {
   /** Bulk: make a courier the default for many cities at once (both entry
    *  points — "cities → courier" and "courier → cities" — hit this). */
   @Put('city-mappings/bulk-default')
+  @Routing()
   async bulkSetDefault(
     @CurrentUser() user: { companyId: number },
     @Body() dto: BulkSetDefaultCourierDto,
@@ -651,6 +678,7 @@ export class SettingsCouriersController {
 
   /** Bulk: clear the default-courier choice for many cities. */
   @Put('city-mappings/clear-default')
+  @Routing()
   async clearDefault(
     @CurrentUser() user: { companyId: number },
     @Body() dto: ClearDefaultCourierDto,

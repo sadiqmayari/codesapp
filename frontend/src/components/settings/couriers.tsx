@@ -8,6 +8,8 @@ import {
   COURIER_LABELS,
   COURIER_CREDENTIAL_FIELDS,
   getCourierSettings,
+  getCourierRouting,
+  type CourierRoutingRow,
   getCourierSyncSchedule,
   setCourierSyncSchedule,
   setCourierCredentials,
@@ -222,6 +224,85 @@ export function CouriersSection() {
           toggling={toggling === open}
         />
       )}
+    </SettingsPage>
+  );
+}
+
+/**
+ * Settings → Couriers for people with the `couriers.routing` right but not
+ * full settings (Dispatch lead): turn connected couriers on/off for new
+ * orders and pick the courier per city. No connect, credentials, webhooks
+ * or status-check cadence — the server refuses those routes anyway.
+ */
+export function CourierRoutingSection() {
+  const toast = useToast();
+  const [rows, setRows] = useState<CourierRoutingRow[] | null>(null);
+  const [toggling, setToggling] = useState<CourierType | null>(null);
+  const [gridKey, setGridKey] = useState(0);
+
+  const load = useCallback(async () => {
+    try {
+      setRows(await getCourierRouting());
+    } catch {
+      setRows([]);
+    }
+  }, []);
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const toggle = async (c: CourierType, next: boolean) => {
+    setToggling(c);
+    setRows((rs) => rs?.map((r) => (r.courierType === c ? { ...r, bookingEnabled: next } : r)) ?? rs);
+    try {
+      await setCourierBookingEnabled(c, next);
+      toast.success(
+        next
+          ? `${COURIER_LABELS[c]} is offered for new orders`
+          : `${COURIER_LABELS[c]} is off for new orders — existing parcels keep syncing`,
+      );
+      await load();
+      setGridKey((k) => k + 1);
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.userMessage : 'Failed to update');
+      await load();
+    } finally {
+      setToggling(null);
+    }
+  };
+
+  const connected = (rows ?? []).filter((r) => r.configured);
+
+  return (
+    <SettingsPage
+      title="Couriers"
+      description="Choose which couriers take new orders and which courier each city goes to. Connecting a courier account is done by an owner or admin."
+    >
+      <SettingsCard title="Couriers for new orders" description="Off = not offered for new bookings. Parcels already booked keep syncing.">
+        {rows === null ? (
+          <Skeleton className="h-24 rounded-xl" />
+        ) : connected.length === 0 ? (
+          <Callout tone="info">No courier is connected yet. Ask an owner or admin to connect one.</Callout>
+        ) : (
+          <div className="divide-y divide-line">
+            {connected.map((r) => (
+              <div key={r.courierType} className="flex items-center gap-3 py-3">
+                <Logo courier={r.courierType} size="xs" />
+                <span className="min-w-0 flex-1 truncate text-sm font-semibold text-ink">{COURIER_LABELS[r.courierType]}</span>
+                <span className="hidden text-xs text-muted sm:inline">{r.bookingEnabled ? 'Taking new orders' : 'Off for new orders'}</span>
+                <Switch
+                  checked={r.bookingEnabled}
+                  disabled={toggling === r.courierType}
+                  onChange={(v) => toggle(r.courierType, v)}
+                  label={`Offer ${COURIER_LABELS[r.courierType]} for new bookings`}
+                />
+              </div>
+            ))}
+          </div>
+        )}
+      </SettingsCard>
+
+      <CityCourierGrid key={gridKey} />
     </SettingsPage>
   );
 }

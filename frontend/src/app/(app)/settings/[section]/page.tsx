@@ -5,7 +5,7 @@ import { useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useAuth } from '@/context/auth-context';
 import { SettingsSkeleton } from '@/components/settings/shared';
-import { canAccess, defaultSectionFor, findSection, type SettingsSectionId } from '@/components/settings/nav';
+import { canAccess, canManageSettings, defaultSectionFor, findSection, type SettingsSectionId } from '@/components/settings/nav';
 import { ProfileSection, SecuritySection, NotificationsSection } from '@/components/settings/account';
 import { GeneralSection } from '@/components/settings/general';
 import { TeamSection } from '@/components/settings/team';
@@ -19,7 +19,7 @@ import {
   AbandonedSection,
   DeliverySection,
 } from '@/components/settings/order-automation';
-import { CouriersSection } from '@/components/settings/couriers';
+import { CouriersSection, CourierRoutingSection } from '@/components/settings/couriers';
 import { AiSection } from '@/components/settings/ai';
 import {
   AiProfileSection,
@@ -44,7 +44,7 @@ export default function SettingsSectionPage() {
   const params = useParams<{ section: string }>();
   const id = params?.section ?? '';
   const item = findSection(id);
-  const allowed = !!item && !!user && canAccess(item, user.role);
+  const allowed = !!item && !!user && canAccess(item, user);
 
   useEffect(() => {
     if (loading || !user) return;
@@ -84,7 +84,7 @@ export default function SettingsSectionPage() {
     case 'delivery':
       return <DeliverySection />;
     case 'couriers':
-      return <CouriersSection />;
+      return canManageSettings(user.role) ? <CouriersSection /> : <CourierRoutingSection />;
     case 'ai':
       return <AiSection />;
     case 'ai-profile':

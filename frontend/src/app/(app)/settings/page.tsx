@@ -34,7 +34,7 @@ function SettingsRedirect() {
     const legacy = tab ? LEGACY_TAB_MAP[tab] : undefined;
     const item = legacy ? findSection(legacy) : undefined;
     const target =
-      item && canAccess(item, user.role) ? item.id : defaultSectionFor(user.role);
+      item && canAccess(item, user) ? item.id : defaultSectionFor(user.role);
     router.replace(`/settings/${target}`);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- router wrapper identity is unstable (CLAUDE.md)
   }, [loading, user, tab]);

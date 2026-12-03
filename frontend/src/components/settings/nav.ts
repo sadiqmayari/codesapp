@@ -1,3 +1,4 @@
+import type { Access as Access2 } from '@/lib/access';
 import type { LucideIcon } from 'lucide-react';
 import {
   Boxes,
@@ -39,6 +40,8 @@ import {
  *   'manage'   → owner/admin
  *   'kb'       → owner/admin + agent (knowledge base)
  *   'hr'       → owner/admin + hr_manager (team members, attendance)
+ *   'routing'  → owner/admin + anyone with the `couriers.routing` right
+ *                (Dispatch lead: courier on/off + city → courier, no logins)
  * `href` (instead of a section) = a shortcut to a setting that lives on
  * another page; rendered with a ↗ marker.
  */
@@ -69,7 +72,7 @@ export type SettingsSectionId =
   | 'tickets'
   | 'integrations';
 
-type Access = 'all' | 'manage' | 'kb' | 'hr';
+type Access = 'all' | 'manage' | 'kb' | 'hr' | 'routing';
 
 export interface SettingsNavItem {
   id: SettingsSectionId | string;
@@ -123,7 +126,7 @@ export const SETTINGS_NAV: SettingsNavGroup[] = [
       { id: 'confirmation', label: 'Order confirmation', icon: BadgeCheck, access: 'manage', keywords: 'confirm cancel template tags pending decision window' },
       { id: 'abandoned', label: 'Abandoned carts', icon: ShoppingCart, access: 'manage', keywords: 'abandoned cart recovery checkout webhooks sequence' },
       { id: 'delivery', label: 'Delivery updates', icon: Send, access: 'manage', keywords: 'delivery notifications shipped out for delivery delivered attempted failed cancelled' },
-      { id: 'couriers', label: 'Couriers', icon: Truck, access: 'manage', keywords: 'courier trax leopards postex rocket mnp rapidxpk tcs dex daraz city mapping sync shipper advice' },
+      { id: 'couriers', label: 'Couriers', icon: Truck, access: 'routing', keywords: 'courier trax leopards postex rocket mnp rapidxpk tcs dex daraz city mapping sync shipper advice' },
       { id: 'inventory', label: 'Inventory', icon: Boxes, access: 'manage', keywords: 'inventory stock locations warehouse backorder low stock reorder returns restock shared pool' },
     ],
   },
@@ -152,19 +155,32 @@ export function canManageSettings(role: string | undefined): boolean {
   return role === 'owner' || role === 'admin';
 }
 
-export function canAccess(item: Pick<SettingsNavItem, 'access'>, role: string | undefined): boolean {
+/** Who is looking (role + resolved access + module grants from /auth/me). */
+export interface SettingsViewer {
+  role?: string;
+  access?: Access2 | null;
+  company?: { modules?: Record<string, boolean> | null } | null;
+}
+
+export function canAccess(item: Pick<SettingsNavItem, 'access'>, viewer: SettingsViewer | null | undefined): boolean {
+  const role = viewer?.role;
   if (item.access === 'all') return true;
   if (canManageSettings(role)) return true;
   if (item.access === 'kb') return role === 'agent';
   if (item.access === 'hr') return role === 'hr_manager';
+  if (item.access === 'routing') {
+    const mods = viewer?.company?.modules;
+    if (mods && mods.couriers !== true) return false;
+    return !!viewer?.access?.permissions.includes('couriers.routing');
+  }
   return false;
 }
 
-/** Nav groups filtered to what `role` may open (empty groups dropped). */
-export function settingsNavFor(role: string | undefined): SettingsNavGroup[] {
+/** Nav groups filtered to what the viewer may open (empty groups dropped). */
+export function settingsNavFor(viewer: SettingsViewer | null | undefined): SettingsNavGroup[] {
   return SETTINGS_NAV.map((g) => ({
     ...g,
-    items: g.items.filter((i) => canAccess(i, role)),
+    items: g.items.filter((i) => canAccess(i, viewer)),
   })).filter((g) => g.items.length > 0);
 }
 

@@ -17,7 +17,7 @@ export default function SettingsLayout({ children }: { children: React.ReactNode
   const { user } = useAuth();
   const pathname = usePathname() ?? '';
   const active = pathname.split('/')[2] ?? '';
-  const groups = useMemo(() => settingsNavFor(user?.role), [user?.role]);
+  const groups = useMemo(() => settingsNavFor(user), [user]);
   const [q, setQ] = useState('');
   const searchRef = useRef<HTMLInputElement>(null);
   const mobileRef = useRef<HTMLDivElement>(null);
