@@ -4,6 +4,7 @@ import { InboxModule } from '../inbox/inbox.module';
 import { CallsService } from './calls.service';
 import { CallsController } from './calls.controller';
 import { CallsWebhookController } from './calls-webhook.controller';
+import { CallsTrunkSyncService } from './calls-trunk-sync.service';
 
 /**
  * WhatsApp Business Calling (self-hosted Asterisk SIP).
@@ -14,7 +15,7 @@ import { CallsWebhookController } from './calls-webhook.controller';
 @Module({
   imports: [AuthModule, InboxModule],
   controllers: [CallsController, CallsWebhookController],
-  providers: [CallsService],
+  providers: [CallsService, CallsTrunkSyncService],
   exports: [CallsService],
 })
 export class CallsModule {}
