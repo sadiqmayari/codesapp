@@ -2,14 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Plus, Trash2, Users } from 'lucide-react';
-import { useAuth } from '@/context/auth-context';
 import { useToast } from '@/components/toast';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
 import { SaveBar } from '@/components/ui/save-bar';
-import { SideSheet } from '@/components/ui/side-sheet';
+import { PersonForm } from '@/components/team/person-form';
 import { DataTable } from '@/components/ui/data-table';
 import { EmptyState } from '@/components/ui/empty-state';
 import { SkeletonRows } from '@/components/ui/skeleton';
@@ -27,46 +26,20 @@ import {
   getHolidays,
   getMembers,
   setAttendanceSettings,
-  timingModeOf,
-  TIMING_LABEL,
   updateMember,
-  type TimingMode,
-  type Allowance,
   type AttendanceMember,
   type AttendanceSettings,
   type AutoCheckoutPenalty,
   type DayRateBasis,
   type Holiday,
   type LateMethod,
-  type MemberPatch,
   type OvertimeMethod,
   type OfficeNetwork,
   type StatutoryDeduction,
 } from '@/lib/attendance';
 import { ipMatchesEntry } from '@/lib/ip-match';
 import { cn } from '@/lib/utils';
-import { Field, errMsg, inputCls } from './shared';
-
-function WeekdayPicker({ value, onChange, id }: { value: number[]; onChange: (v: number[]) => void; id: string }) {
-  return (
-    <div className="flex flex-wrap gap-1.5" role="group" aria-labelledby={id}>
-      {WEEKDAYS.map((d, i) => {
-        const on = value.includes(i);
-        return (
-          <button
-            key={d}
-            type="button"
-            aria-pressed={on}
-            onClick={() => onChange(on ? value.filter((x) => x !== i) : [...value, i].sort())}
-            className={cn('h-8 w-11 rounded-lg border text-xs font-semibold', on ? 'border-brand-500 bg-brand-50 text-brand-700' : 'border-line text-muted')}
-          >
-            {d}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
+import { Field, WeekdayPicker, errMsg, inputCls } from './shared';
 
 function Row({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
   return (
@@ -238,275 +211,6 @@ function HolidaysCard() {
         )}
       </CardBody>
     </Card>
-  );
-}
-
-function MemberSheet({
-  member,
-  settings,
-  onClose,
-  onSaved,
-}: {
-  member: AttendanceMember | null;
-  settings: AttendanceSettings;
-  onClose: () => void;
-  onSaved: () => void;
-}) {
-  const toast = useToast();
-  const { user } = useAuth();
-  const [f, setF] = useState<AttendanceMember | null>(member);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => setF(member), [member]);
-  if (!f) return <SideSheet open={false} onClose={onClose} title="">{null}</SideSheet>;
-  const set = (p: Partial<AttendanceMember>) => setF({ ...f, ...p });
-  // Own pay (non-owner) or an HR manager looking at an admin: read-only.
-  const selfPay = (f.userId === user?.id && user?.role !== 'owner') || !!f.payHidden;
-  const cur = settings.payrollPolicy.currency;
-  const save = async () => {
-    setBusy(true);
-    const body: MemberPatch = {
-      workStartTime: f.workStart ?? '',
-      workEndTime: f.workEnd ?? '',
-      graceMinutes: f.graceMinutes,
-      requireOfficeIp: f.requireOfficeIp,
-      exemptLate: f.exemptLate,
-      neverLate: !f.exemptLate && !!f.neverLate,
-      lockAfterShift: f.lockAfterShift ?? null,
-      autoCheckout: f.autoCheckout ?? null,
-      requiredMinutes: f.requiredMinutes,
-      weeklyOff: f.weeklyOff,
-      joinedOn: f.joinedOn ?? '',
-      leftOn: f.leftOn ?? '',
-      annualPaidLeave: f.annualPaidLeave,
-      ...(selfPay ? {} : { salaryAmount: f.salaryAmount, overtimeRate: f.overtimeRate, allowances: f.allowances.filter((a) => a.label.trim()) }),
-    };
-    try {
-      await updateMember(f.userId, body);
-      toast.success('Saved');
-      onSaved();
-    } catch (e) {
-      toast.error(errMsg(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-  const setAllow = (i: number, p: Partial<Allowance>) => set({ allowances: f.allowances.map((a, j) => (j === i ? { ...a, ...p } : a)) });
-  return (
-    <SideSheet
-      open
-      onClose={onClose}
-      title={f.name}
-      subtitle={f.role}
-      width="lg"
-      footer={
-        <div className="flex w-full justify-end gap-2">
-          <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button loading={busy} onClick={save}>Save</Button>
-        </div>
-      }
-    >
-      <div className="space-y-5">
-        <section className="space-y-3">
-          <h3 className="text-sm font-semibold text-ink">Schedule</h3>
-          <div className="space-y-1.5">
-            <p id="ms-timing" className="text-xs font-semibold text-muted">Timing</p>
-            <div role="radiogroup" aria-labelledby="ms-timing" className="grid grid-cols-3 gap-1 rounded-xl bg-sunken p-1">
-              {(['fixed', 'relaxed', 'flexible'] as TimingMode[]).map((m) => {
-                const on = timingModeOf(f) === m;
-                return (
-                  <button
-                    key={m}
-                    type="button"
-                    role="radio"
-                    aria-checked={on}
-                    onClick={() => set({ exemptLate: m === 'flexible', neverLate: m === 'relaxed' })}
-                    className={cn(
-                      'h-10 rounded-lg px-2 text-sm font-semibold transition-colors',
-                      on ? 'bg-surface text-brand-700 shadow-sm' : 'text-muted hover:text-ink',
-                    )}
-                  >
-                    {TIMING_LABEL[m]}
-                  </button>
-                );
-              })}
-            </div>
-            <p className="text-xs text-muted">
-              {timingModeOf(f) === 'fixed'
-                ? 'Fixed shift with a grace period. Late arrivals are marked and follow the late policy.'
-                : timingModeOf(f) === 'relaxed'
-                  ? 'Fixed shift, check-in window, shift end and overtime, but never marked late (no late deduction).'
-                  : 'No fixed shift and never late. Works to a daily hours target.'}
-            </p>
-          </div>
-          {f.exemptLate ? (
-            <Field label="Required hours a day" htmlFor="ms-req" hint="Check-out reminder and auto-checkout credit use this.">
-              <input
-                id="ms-req"
-                type="number"
-                min="0.5"
-                max="24"
-                step="0.5"
-                className={`${inputCls} w-32`}
-                value={(f.requiredMinutes ?? 480) / 60}
-                onChange={(e) => set({ requiredMinutes: Math.round(Number(e.target.value) * 60) || null })}
-              />
-            </Field>
-          ) : (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <Field label="Shift start" htmlFor="ms-start" hint={`Default ${settings.workStartTime}`}>
-                <input id="ms-start" type="time" className={inputCls} value={f.workStart ?? ''} onChange={(e) => set({ workStart: e.target.value || null })} />
-              </Field>
-              <Field label="Shift end" htmlFor="ms-end" hint={`Default ${settings.workEndTime ?? 'start + 8h'}`}>
-                <input id="ms-end" type="time" className={inputCls} value={f.workEnd ?? ''} onChange={(e) => set({ workEnd: e.target.value || null })} />
-              </Field>
-              <Field label="Grace (min)" htmlFor="ms-grace" hint={`Default ${settings.graceMinutes}`}>
-                <input
-                  id="ms-grace"
-                  type="number"
-                  min="0"
-                  max="240"
-                  className={inputCls}
-                  value={f.graceMinutes ?? ''}
-                  onChange={(e) => set({ graceMinutes: e.target.value === '' ? null : Number(e.target.value) })}
-                />
-              </Field>
-            </div>
-          )}
-          <div className="space-y-1">
-            <p id="ms-off" className="text-xs font-semibold text-muted">
-              Weekly off {f.weeklyOff == null && <span className="font-normal">(company default)</span>}
-            </p>
-            <WeekdayPicker id="ms-off" value={f.weeklyOff ?? settings.weeklyOff} onChange={(v) => set({ weeklyOff: v })} />
-            {f.weeklyOff != null && (
-              <button type="button" className="text-xs text-brand-700 hover:underline" onClick={() => set({ weeklyOff: null })}>
-                Use company default
-              </button>
-            )}
-          </div>
-          <label className="flex items-center gap-3">
-            <Switch checked={f.requireOfficeIp} onChange={(v) => set({ requireOfficeIp: v })} label="Office network only" />
-            <span className="text-sm text-ink">
-              Can only check in/out from office WiFi
-              {settings.officeNetworks.length ? ` (${settings.officeNetworks.map((n) => n.label).join(', ')})` : ' (add networks in General settings first)'}
-            </span>
-          </label>
-          {!f.exemptLate && (
-            <Field
-              label="Lock app after shift end"
-              htmlFor="ms-lock"
-              hint={`Company default: ${settings.lockAfterShift ? `on, ${settings.lockBufferMinutes} min after shift end` : 'off'}. Days off are never locked.`}
-            >
-              <select
-                id="ms-lock"
-                className={`${inputCls} sm:w-72`}
-                value={f.lockAfterShift == null ? 'default' : f.lockAfterShift ? 'on' : 'off'}
-                onChange={(e) => set({ lockAfterShift: e.target.value === 'default' ? null : e.target.value === 'on' })}
-              >
-                <option value="default">Company default ({settings.lockAfterShift ? 'lock' : "don't lock"})</option>
-                <option value="on">Lock after shift end</option>
-                <option value="off">Don&apos;t lock</option>
-              </select>
-            </Field>
-          )}
-          <Field
-            label="Auto-checkout"
-            htmlFor="ms-auto"
-            hint={`Company default: ${settings.autoCheckout.mode === 'off' ? 'off' : 'on'}. Closes a day this person forgot to check out of.`}
-          >
-            <select
-              id="ms-auto"
-              className={`${inputCls} sm:w-72`}
-              value={f.autoCheckout == null ? 'default' : f.autoCheckout ? 'on' : 'off'}
-              onChange={(e) => set({ autoCheckout: e.target.value === 'default' ? null : e.target.value === 'on' })}
-            >
-              <option value="default">Company default ({settings.autoCheckout.mode === 'off' ? 'off' : 'on'})</option>
-              <option value="on">On for this person</option>
-              <option value="off">Off for this person</option>
-            </select>
-          </Field>
-        </section>
-
-        <section className="space-y-3">
-          <h3 className="text-sm font-semibold text-ink">Employment</h3>
-          <div className="grid grid-cols-3 gap-3">
-            <Field label="Joined on" htmlFor="ms-join" hint="First month is prorated">
-              <input id="ms-join" type="date" className={inputCls} value={f.joinedOn ?? ''} onChange={(e) => set({ joinedOn: e.target.value || null })} />
-            </Field>
-            <Field label="Left on" htmlFor="ms-left" hint="Last month is prorated">
-              <input id="ms-left" type="date" className={inputCls} value={f.leftOn ?? ''} onChange={(e) => set({ leftOn: e.target.value || null })} />
-            </Field>
-            <Field label="Paid leave / year" htmlFor="ms-leave" hint={`Default ${settings.annualPaidLeave || 'not tracked'}`}>
-              <input
-                id="ms-leave"
-                type="number"
-                min="0"
-                className={inputCls}
-                value={f.annualPaidLeave ?? ''}
-                onChange={(e) => set({ annualPaidLeave: e.target.value === '' ? null : Number(e.target.value) })}
-              />
-            </Field>
-          </div>
-        </section>
-
-        <section className="space-y-3">
-          <h3 className="text-sm font-semibold text-ink">Pay</h3>
-          {selfPay && (
-            <p className="text-xs text-amber-700">
-              {f.payHidden && f.userId !== user?.id ? "Only the owner manages an admin's pay." : 'Only the owner can change your own pay.'}
-            </p>
-          )}
-          <div className="grid grid-cols-2 gap-3">
-            <Field label={`Monthly salary (${cur})`} htmlFor="ms-salary">
-              <input
-                id="ms-salary"
-                type="number"
-                min="0"
-                disabled={selfPay}
-                className={inputCls}
-                value={f.salaryAmount ?? ''}
-                onChange={(e) => set({ salaryAmount: e.target.value === '' ? null : Number(e.target.value) })}
-              />
-            </Field>
-            <Field label={`Overtime rate (${cur}/hour)`} htmlFor="ms-ot" hint="Only for the flat-per-hour overtime method">
-              <input
-                id="ms-ot"
-                type="number"
-                min="0"
-                disabled={selfPay}
-                className={inputCls}
-                value={f.overtimeRate ?? ''}
-                onChange={(e) => set({ overtimeRate: e.target.value === '' ? null : Number(e.target.value) })}
-              />
-            </Field>
-          </div>
-          <div className="space-y-2">
-            <p className="text-xs font-semibold text-muted">Monthly allowances</p>
-            {f.allowances.map((a, i) => (
-              <div key={i} className="flex gap-2">
-                <input aria-label="Allowance name" className={inputCls} value={a.label} disabled={selfPay} placeholder="Fuel" onChange={(e) => setAllow(i, { label: e.target.value })} />
-                <input
-                  aria-label="Allowance amount"
-                  type="number"
-                  min="0"
-                  className={`${inputCls} w-32`}
-                  value={a.amount}
-                  disabled={selfPay}
-                  onChange={(e) => setAllow(i, { amount: Math.max(0, Number(e.target.value)) })}
-                />
-                <Button variant="ghost" size="sm" aria-label={`Remove ${a.label || 'allowance'}`} disabled={selfPay} onClick={() => set({ allowances: f.allowances.filter((_, j) => j !== i) })}>
-                  <Trash2 size={14} />
-                </Button>
-              </div>
-            ))}
-            {!selfPay && f.allowances.length < 20 && (
-              <Button variant="secondary" size="sm" onClick={() => set({ allowances: [...f.allowances, { label: '', amount: 0 }] })}>
-                <Plus size={14} /> Add allowance
-              </Button>
-            )}
-          </div>
-        </section>
-      </div>
-    </SideSheet>
   );
 }
 
@@ -783,7 +487,7 @@ export default function SettingsTab() {
 
       <div className="xl:col-span-2">
         <Card>
-          <CardHeader title="Members" description="Click a member to set their shift, timing (Fixed, Relaxed or Flexible), app lock, salary and allowances." />
+          <CardHeader title="Members" description="Click a member to open their profile: shift, timing, app lock, pay and role in one form." />
           <CardBody>
             {!members ? (
               <SkeletonRows rows={4} />
@@ -822,15 +526,19 @@ export default function SettingsTab() {
         </Card>
       </div>
 
-      <MemberSheet
-        member={edit}
-        settings={saved}
-        onClose={() => setEdit(null)}
-        onSaved={() => {
-          setEdit(null);
-          getMembers().then(setMembers).catch(() => undefined);
-        }}
-      />
+      {edit && (
+        <PersonForm
+          mode="edit"
+          userId={edit.userId}
+          focus="hours"
+          teammates={members?.map((m) => ({ id: m.userId, name: m.name, role: m.role, status: 'active' })) ?? []}
+          onClose={() => setEdit(null)}
+          onSaved={() => {
+            setEdit(null);
+            getMembers().then(setMembers).catch(() => undefined);
+          }}
+        />
+      )}
       <SaveBar dirty={dirty} saving={saving} onSave={save} onDiscard={() => setDraft(saved)} />
     </div>
   );

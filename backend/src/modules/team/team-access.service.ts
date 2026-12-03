@@ -172,6 +172,53 @@ export class TeamAccessService {
     return { ok: true, access: after, roleChanged };
   }
 
+  /**
+   * Access columns for a NEW member (Team → Add member, one form). Same rules
+   * as setAccess: template / custom role → base role, teamManageError on that
+   * role, only owner/admin hand out money/team/settings rights, billing never.
+   * Returns the `users` columns to write in the create; never writes itself.
+   */
+  async planForNew(actor: Actor, input: SetAccessInput & { template: string }) {
+    let custom: CustomRoleRow | null = null;
+    let templateKey: string;
+    let customId: number | null = null;
+    if (input.template.startsWith('custom:')) {
+      const id = Number(input.template.slice(7));
+      const row = await this.prisma.customRole.findFirst({ where: { id, company_id: actor.companyId } });
+      if (!row) throw new BadRequestException('Unknown role');
+      custom = { id: row.id, name: row.name, base_template: row.base_template, permissions: row.permissions, settings: row.settings };
+      customId = row.id;
+      templateKey = row.base_template;
+    } else {
+      if (!templateByKey(input.template) || input.template === 'owner') throw new BadRequestException('Unknown role');
+      templateKey = input.template;
+    }
+    const role = custom ? baseRoleFor('', custom) : baseRoleFor(templateKey);
+    if (!role) throw new BadRequestException('Unknown role');
+    const err = teamManageError(actor.role, null, role);
+    if (err) throw new ForbiddenException(err);
+    const sensitive: Perm[] = ['team.manage', 'settings.manage', 'payroll.manage', 'pnl.view', 'money.view', 'finance.statements'];
+    if ((input.add ?? []).some((p) => sensitive.includes(p as Perm)) && actor.role !== 'owner' && actor.role !== 'admin') {
+      throw new ForbiddenException('Only the owner or an admin can add money, team or settings rights');
+    }
+    const overrides = {
+      add: (input.add ?? []).filter(isPerm).filter((p) => p !== 'billing.manage'),
+      remove: (input.remove ?? []).filter(isPerm),
+      settings: cleanSettings(input.settings),
+    };
+    return {
+      role,
+      data: {
+        role: role as never,
+        role_template: custom ? null : templateKey,
+        custom_role_id: customId,
+        permission_overrides: overrides as unknown as Prisma.InputJsonValue,
+        ...(typeof input.settings?.tracked === 'boolean' ? { attendance_tracked: input.settings.tracked } : {}),
+        ...(typeof input.settings?.lockAfterShift === 'boolean' ? { attendance_lock_after_shift: input.settings.lockAfterShift } : {}),
+      },
+    };
+  }
+
   private emitAccessChanged(companyId: number, userId: number) {
     try {
       this.gateway.emitToCompany(companyId, 'access.changed', { userId });

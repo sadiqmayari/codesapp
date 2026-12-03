@@ -84,7 +84,7 @@ export class TeamController {
 
   @Post()
   create(@CurrentUser() user: Actor, @Body() dto: CreateTeamMemberDto) {
-    return this.teamService.create(user.companyId, user.role, dto);
+    return this.teamService.create(user, dto);
   }
 
   @Patch(':id')

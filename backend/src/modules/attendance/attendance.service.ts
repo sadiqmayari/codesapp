@@ -18,6 +18,7 @@ import {
 } from './dto/override-attendance.dto';
 import { AttendanceSettingsDto } from './dto/attendance-settings.dto';
 import { UpdateMemberDto } from './dto/update-member.dto';
+import { memberSettingsData, touchesPay } from './member-settings';
 import { CorrectionRequestDto, LeaveRequestDto, ReviewLeaveDto } from './dto/leave.dto';
 import { AdjustmentDto, HolidayDto } from './dto/payroll.dto';
 import { Allowance, PayrollPolicy, resolveAllowances, resolvePolicy } from './payroll';
@@ -661,42 +662,12 @@ export class AttendanceService {
       select: { id: true },
     });
     if (!member) throw new NotFoundException('Team member not found');
-    const touchesPay =
-      dto.salaryAmount !== undefined || dto.overtimeRate !== undefined || dto.allowances !== undefined;
-    if (touchesPay && actor.userId === userId && actor.role !== 'owner') {
+    const pay = touchesPay(dto);
+    if (pay && actor.userId === userId && actor.role !== 'owner') {
       throw new ForbiddenException('You cannot change your own salary. Ask the owner.');
     }
-    if (touchesPay) await this.assertCanTouchPay(companyId, actor, userId);
-    const data: Record<string, unknown> = {};
-    if (dto.workStartTime !== undefined) data.attendance_work_start = dto.workStartTime || null;
-    if (dto.workEndTime !== undefined) data.attendance_work_end = dto.workEndTime || null;
-    if (dto.graceMinutes !== undefined) data.attendance_grace_minutes = dto.graceMinutes ?? null;
-    if (dto.requireOfficeIp !== undefined) data.attendance_require_office_ip = dto.requireOfficeIp;
-    if (dto.exemptLate === true && dto.neverLate === true) {
-      throw new BadRequestException('Pick one timing mode: Relaxed or Flexible hours.');
-    }
-    if (dto.exemptLate !== undefined) data.attendance_exempt_late = dto.exemptLate;
-    if (dto.neverLate !== undefined) data.attendance_never_late = dto.neverLate;
-    // One timing mode at a time: Flexible and Relaxed are exclusive.
-    if (dto.exemptLate === true && dto.neverLate === undefined) data.attendance_never_late = false;
-    if (dto.neverLate === true && dto.exemptLate === undefined) data.attendance_exempt_late = false;
-    if (dto.lockAfterShift !== undefined) data.attendance_lock_after_shift = dto.lockAfterShift;
-    if (dto.autoCheckout !== undefined) data.attendance_auto_checkout = dto.autoCheckout;
-    if (dto.requiredMinutes !== undefined) data.attendance_required_minutes = dto.requiredMinutes ?? null;
-    if (dto.weeklyOff !== undefined)
-      data.attendance_weekly_off = dto.weeklyOff == null ? Prisma.DbNull : resolveWeeklyOff(dto.weeklyOff, []);
-    if (dto.joinedOn !== undefined) {
-      if (dto.joinedOn && !isValidDay(dto.joinedOn)) throw new BadRequestException('joinedOn must be YYYY-MM-DD');
-      data.joined_on = dto.joinedOn ? dateCol(dto.joinedOn) : null;
-    }
-    if (dto.leftOn !== undefined) {
-      if (dto.leftOn && !isValidDay(dto.leftOn)) throw new BadRequestException('leftOn must be YYYY-MM-DD');
-      data.left_on = dto.leftOn ? dateCol(dto.leftOn) : null;
-    }
-    if (dto.annualPaidLeave !== undefined) data.annual_paid_leave = dto.annualPaidLeave ?? null;
-    if (dto.salaryAmount !== undefined) data.salary_amount = dto.salaryAmount ?? null;
-    if (dto.overtimeRate !== undefined) data.salary_overtime_rate = dto.overtimeRate ?? null;
-    if (dto.allowances !== undefined) data.salary_allowances = resolveAllowances(dto.allowances);
+    if (pay) await this.assertCanTouchPay(companyId, actor, userId);
+    const data = memberSettingsData(dto);
     await this.prisma.user.update({ where: { id: userId }, data });
     this.workLock.invalidate(companyId);
     return { ok: true };

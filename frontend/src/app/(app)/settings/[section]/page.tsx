@@ -4,7 +4,6 @@ import { RolesSection } from '@/components/settings/roles';
 import { useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useAuth } from '@/context/auth-context';
-import type { TeamRole } from '@/lib/crm-types';
 import { SettingsSkeleton } from '@/components/settings/shared';
 import { canAccess, defaultSectionFor, findSection, type SettingsSectionId } from '@/components/settings/nav';
 import { ProfileSection, SecuritySection, NotificationsSection } from '@/components/settings/account';
@@ -67,7 +66,7 @@ export default function SettingsSectionPage() {
     case 'roles':
       return <RolesSection />;
     case 'team':
-      return <TeamSection actorRole={user.role as TeamRole} />;
+      return <TeamSection />;
     case 'tracking':
       return <TrackingSection />;
     case 'competition':

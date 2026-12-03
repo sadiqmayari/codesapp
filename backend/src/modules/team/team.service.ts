@@ -14,6 +14,9 @@ import { UpdateTeamMemberDto } from './dto/update-team-member.dto';
 import { resolveEffectiveLimits } from '../../common/utils/effective-limits';
 import { INBOX_ROLES, teamManageError } from '../../common/auth/roles';
 import { InboxGateway } from '../inbox/inbox.gateway';
+import { TeamAccessService } from './team-access.service';
+import { WorkHoursLockService } from '../../common/services/work-hours-lock.service';
+import { memberSettingsData, touchesPay } from '../attendance/member-settings';
 
 const BCRYPT_ROUNDS = 12;
 
@@ -32,6 +35,8 @@ export class TeamService {
     private readonly prisma: PrismaService,
     private readonly inbox: InboxService,
     private readonly gateway: InboxGateway,
+    private readonly teamAccess: TeamAccessService,
+    private readonly workLock: WorkHoursLockService,
   ) {}
 
   /** Throws when the actor may not manage this target / give it this role. */
@@ -57,13 +62,34 @@ export class TeamService {
     });
   }
 
+  /**
+   * Add a member — ONE form, ONE write. Optional `access` (role template +
+   * extra/removed rights) and `attendance` (shift, timing, pay) are validated
+   * first, then the login, rights and schedule are created in a single
+   * `user.create`, so nobody is ever left half set up.
+   */
   async create(
-    companyId: number,
-    actorRole: string,
+    actor: { userId: number; companyId: number; role: string },
     dto: CreateTeamMemberDto,
   ) {
+    const companyId = actor.companyId;
+    let role: string | undefined = dto.role;
+    let accessData: Record<string, unknown> = {};
+    if (dto.access?.template) {
+      const plan = await this.teamAccess.planForNew(actor, { ...dto.access, template: dto.access.template });
+      role = plan.role;
+      accessData = plan.data;
+    }
+    if (!role) throw new BadRequestException('Pick a role');
+    if (role === 'owner' || role === 'super_admin') throw new ForbiddenException('That role cannot be given here');
     // Owner creates anyone; admin anyone but admins; HR only non-privileged roles.
-    this.assertCanManage(actorRole, null, dto.role);
+    this.assertCanManage(actor.role, null, role);
+
+    // Schedule + pay (same mapping as PATCH /attendance/members/:id).
+    const attendanceData = dto.attendance ? memberSettingsData(dto.attendance) : {};
+    if (dto.attendance && touchesPay(dto.attendance) && actor.role === 'hr_manager' && (role === 'admin' || role === 'hr_manager')) {
+      throw new ForbiddenException("HR managers can't set an admin's or another HR manager's pay. Ask the owner.");
+    }
 
     const email = dto.email.trim().toLowerCase();
     const existing = await this.prisma.user.findUnique({ where: { email } });
@@ -74,17 +100,39 @@ export class TeamService {
     await this.assertUnderUserLimit(companyId);
 
     const password_hash = await bcrypt.hash(dto.password, BCRYPT_ROUNDS);
-    return this.prisma.user.create({
-      data: {
-        company_id: companyId,
-        name: dto.name.trim(),
-        email,
-        password_hash,
-        role: dto.role,
-        status: 'active',
-      },
-      select: SELECT,
-    });
+    let created;
+    try {
+      created = await this.prisma.user.create({
+        data: {
+          company_id: companyId,
+          name: dto.name.trim(),
+          email,
+          password_hash,
+          role: role as never,
+          status: 'active',
+          ...accessData,
+          ...attendanceData,
+        } as Prisma.UserUncheckedCreateInput,
+        select: SELECT,
+      });
+    } catch (e) {
+      if ((e as { code?: string }).code === 'P2002') throw new ConflictException('A user with this email already exists');
+      throw e;
+    }
+    this.workLock.invalidate(companyId);
+    await this.prisma.auditLog
+      .create({
+        data: {
+          company_id: companyId,
+          user_id: actor.userId,
+          action: 'team.member_added',
+          entity: 'team_access',
+          entity_id: created.id,
+          metadata: { name: created.name, role, template: (accessData.role_template as string | null) ?? null } as Prisma.InputJsonValue,
+        },
+      })
+      .catch(() => undefined);
+    return created;
   }
 
   async update(

@@ -1,28 +1,22 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowRight, Check, Eye, History, Plus, ShieldCheck, Sparkles, Trash2, UserCog, X } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { ArrowRight, Check, Eye, Plus, ShieldCheck, Sparkles, Trash2, X } from 'lucide-react';
 import { useToast } from '@/components/toast';
-import { useAuth } from '@/context/auth-context';
 import { Badge, type BadgeTone } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
-import { SideSheet } from '@/components/ui/side-sheet';
 import { ConfirmDialog } from '@/components/ui/modal';
 import { SettingsCard, SettingsPage, SettingsSkeleton, inputCls } from './shared';
-import { fmtDateTime } from '@/lib/utils';
 import {
   type Access,
   type AccessCatalog,
-  type AccessHistoryRow,
   type AccessMember,
   type AccessSuggestion,
   type PermDef,
-  type RoleTemplate,
   createCustomRole,
   deleteCustomRole,
   getAccessCatalog,
-  getAccessHistory,
   getAccessMembers,
   getAccessSuggestions,
   setMemberAccess,
@@ -30,7 +24,7 @@ import {
 } from '@/lib/access';
 import { ApiError } from '@/lib/api';
 
-type Tab = 'people' | 'suggestions' | 'roles' | 'seeas';
+type Tab = 'roles' | 'suggestions' | 'seeas';
 
 const errMsg = (e: unknown) => (e instanceof ApiError ? e.userMessage : 'Something went wrong');
 
@@ -43,11 +37,9 @@ function groupPerms(perms: PermDef[]) {
 /** Settings → Roles & access (owner/admin). */
 export function RolesSection() {
   const toast = useToast();
-  const { user } = useAuth();
-  const [tab, setTab] = useState<Tab>('people');
+  const [tab, setTab] = useState<Tab>('roles');
   const [catalog, setCatalog] = useState<AccessCatalog | null>(null);
   const [members, setMembers] = useState<AccessMember[] | null>(null);
-  const [open, setOpen] = useState<AccessMember | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -68,14 +60,13 @@ export function RolesSection() {
   return (
     <SettingsPage
       title="Roles & access"
-      description="Give each person exactly what their work needs: a role, plus extra or removed rights for one person. The server enforces every right."
+      description="The role library: what each role can do, suggestions from real activity, and a preview of the app as any person. To change one person, open them on Team."
     >
       <div className="flex flex-wrap gap-1.5" role="tablist">
         {(
           [
-            ['people', `People (${active.length})`],
-            ['suggestions', 'Suggestions'],
             ['roles', `Roles (${catalog.templates.length + catalog.customRoles.length})`],
+            ['suggestions', 'Suggestions'],
             ['seeas', 'See the app as…'],
           ] as [Tab, string][]
         ).map(([k, l]) => (
@@ -93,270 +84,11 @@ export function RolesSection() {
         ))}
       </div>
 
-      {tab === 'people' && <PeopleTab members={active} meId={user?.id ?? 0} onOpen={setOpen} />}
       {tab === 'suggestions' && <SuggestionsTab onApplied={load} />}
       {tab === 'roles' && <RolesTab catalog={catalog} onChanged={load} />}
       {tab === 'seeas' && <SeeAsTab members={active} catalog={catalog} />}
 
-      {open && (
-        <MemberAccessSheet
-          member={open}
-          catalog={catalog}
-          actorRole={user?.role ?? ''}
-          onClose={() => setOpen(null)}
-          onSaved={async () => {
-            await load();
-            setOpen(null);
-          }}
-        />
-      )}
     </SettingsPage>
-  );
-}
-
-// ─────────────────────────────────────────────────────────────── People
-function PeopleTab({ members, meId, onOpen }: { members: AccessMember[]; meId: number; onOpen: (m: AccessMember) => void }) {
-  const [q, setQ] = useState('');
-  const rows = members.filter((m) => !q || `${m.name} ${m.email} ${m.access.templateName}`.toLowerCase().includes(q.toLowerCase()));
-  return (
-    <SettingsCard flush>
-      <div className="border-b border-line p-3">
-        <input className={inputCls} placeholder="Search people or roles" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search people" />
-      </div>
-      <ul className="divide-y divide-line">
-        {rows.map((m) => {
-          const owner = m.role === 'owner';
-          const self = m.id === meId;
-          return (
-            <li key={m.id}>
-              <button
-                type="button"
-                disabled={owner || self}
-                onClick={() => onOpen(m)}
-                className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-sunken disabled:cursor-default disabled:hover:bg-transparent"
-              >
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-50 text-sm font-bold text-brand-700">
-                  {m.name.slice(0, 2).toUpperCase()}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-bold text-ink">
-                    {m.name} {self && <span className="font-normal text-muted">(you)</span>}
-                  </span>
-                  <span className="block truncate text-xs text-muted">{m.email}</span>
-                </span>
-                <span className="flex flex-wrap justify-end gap-1">
-                  <Badge tone={owner ? 'brand' : m.access.settings.viewOnly ? 'violet' : 'neutral'}>{m.access.templateName}</Badge>
-                  {m.access.added.length > 0 && <Badge tone="violet">+{m.access.added.length} extra</Badge>}
-                  {m.access.removed.length > 0 && <Badge tone="danger">−{m.access.removed.length}</Badge>}
-                  {m.attendance_tracked === false && <Badge tone="neutral">Not tracked</Badge>}
-                  {m.access.settings.require2fa && !m.twoFactor && <Badge tone="warn">Two-step code off</Badge>}
-                </span>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-    </SettingsCard>
-  );
-}
-
-// ─────────────────────────────────────────────────────────────── Person sheet
-function MemberAccessSheet({
-  member,
-  catalog,
-  actorRole,
-  onClose,
-  onSaved,
-}: {
-  member: AccessMember;
-  catalog: AccessCatalog;
-  actorRole: string;
-  onClose: () => void;
-  onSaved: () => void | Promise<void>;
-}) {
-  const toast = useToast();
-  const roles = useMemo(
-    () => [...catalog.templates.filter((t) => t.key !== 'owner'), ...catalog.customRoles],
-    [catalog],
-  );
-  const assignable = roles.filter((r) => {
-    if (actorRole === 'owner') return true;
-    if (actorRole === 'admin') return r.baseRole !== 'admin';
-    return !['admin', 'hr_manager'].includes(r.baseRole);
-  });
-  const currentKey = member.custom_role_id ? `custom:${member.custom_role_id}` : member.access.templateKey;
-  const [roleKey, setRoleKey] = useState(currentKey);
-  const [add, setAdd] = useState<string[]>(member.overrides.add ?? []);
-  const [remove, setRemove] = useState<string[]>(member.overrides.remove ?? []);
-  const [tracked, setTracked] = useState(member.attendance_tracked !== false);
-  const [discount, setDiscount] = useState<string>(
-    member.overrides.settings?.discountMax === undefined ? '' : member.overrides.settings.discountMax === null ? 'none' : String(member.overrides.settings.discountMax),
-  );
-  const [saving, setSaving] = useState(false);
-  const [history, setHistory] = useState<AccessHistoryRow[] | null>(null);
-
-  useEffect(() => {
-    getAccessHistory(member.id).then(setHistory).catch(() => setHistory([]));
-  }, [member.id]);
-
-  const role = roles.find((r) => r.key === roleKey) ?? roles[0];
-  const roleChanged = roleKey !== currentKey;
-  const baseChanged = role.baseRole !== member.role;
-  const effective = new Set(role.permissions);
-  add.forEach((p) => effective.add(p));
-  remove.forEach((p) => effective.delete(p));
-  const label = (k: string) => catalog.permissions.find((p) => p.key === k)?.label ?? k;
-
-  const toggle = (perm: string, inRole: boolean) => {
-    if (inRole) setRemove((r) => (r.includes(perm) ? r.filter((x) => x !== perm) : [...r, perm]));
-    else setAdd((a) => (a.includes(perm) ? a.filter((x) => x !== perm) : [...a, perm]));
-  };
-
-  const save = async () => {
-    setSaving(true);
-    try {
-      const r = await setMemberAccess(member.id, {
-        template: roleChanged ? roleKey : undefined,
-        add: add.filter((p) => !role.permissions.includes(p) && p !== 'billing.manage'),
-        remove: remove.filter((p) => role.permissions.includes(p)),
-        settings: {
-          tracked,
-          discountMax: discount === '' ? undefined : discount === 'none' ? null : Math.max(0, Math.min(100, Number(discount) || 0)),
-        },
-      });
-      toast.success(r.roleChanged ? `${member.name} moved to ${role.name} — they’ll sign in again` : 'Access saved');
-      await onSaved();
-    } catch (e) {
-      toast.error(errMsg(e));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <SideSheet
-      open
-      onClose={onClose}
-      width="lg"
-      icon={<UserCog className="h-5 w-5" />}
-      title={member.name}
-      subtitle={`${member.email}${member.last_seen_at ? ` · last seen ${fmtDateTime(member.last_seen_at)}` : ''}`}
-      footer={
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-xs text-muted">{baseChanged ? 'Changing to this role signs them out once.' : 'Takes effect on their next click.'}</span>
-          <div className="flex gap-2">
-            <Button variant="secondary" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button onClick={save} loading={saving}>
-              Save access
-            </Button>
-          </div>
-        </div>
-      }
-    >
-      <div className="flex flex-col gap-5">
-        <section>
-          <label htmlFor="role-pick" className="text-xs font-bold text-muted">
-            Role
-          </label>
-          <select id="role-pick" className={`${inputCls} mt-1`} value={roleKey} onChange={(e) => setRoleKey(e.target.value)}>
-            {assignable.map((r) => (
-              <option key={r.key} value={r.key}>
-                {r.name}
-                {r.custom ? ' (custom)' : ''}
-              </option>
-            ))}
-          </select>
-          <p className="mt-1.5 text-xs text-muted">{role.description}</p>
-          {role.settings.viewOnly && (
-            <p className="mt-2 rounded-lg bg-violet-50 px-3 py-2 text-xs font-semibold text-violet-800">View only: sees what the rights below allow, changes nothing.</p>
-          )}
-        </section>
-
-        <section>
-          <h3 className="text-sm font-extrabold text-ink">Rights</h3>
-          <p className="text-xs text-muted">Ticked = they can. Changing a tick here applies to {member.name} only.</p>
-          <div className="mt-2 flex flex-col gap-4">
-            {groupPerms(catalog.permissions).map(([group, perms]) => (
-              <div key={group}>
-                <div className="mb-1 text-xs font-bold uppercase tracking-wide text-muted">{group}</div>
-                <ul className="divide-y divide-line rounded-xl border border-line">
-                  {perms.map((p) => {
-                    const inRole = role.permissions.includes(p.key);
-                    const on = effective.has(p.key);
-                    const locked = p.key === 'billing.manage' && !inRole;
-                    const changed = inRole ? remove.includes(p.key) : add.includes(p.key);
-                    return (
-                      <li key={p.key} className="flex items-center gap-3 px-3 py-2">
-                        <span className="min-w-0 flex-1">
-                          <span className="flex items-center gap-1.5 text-sm font-semibold text-ink">
-                            {p.label}
-                            {changed && <Badge tone={inRole ? 'danger' : 'violet'}>{inRole ? 'Removed' : 'Extra'}</Badge>}
-                          </span>
-                          <span className="block text-xs text-muted">{p.hint}</span>
-                        </span>
-                        <Switch checked={on} disabled={locked} onChange={() => toggle(p.key, inRole)} label={p.label} size="sm" />
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        <section className="grid gap-3 sm:grid-cols-2">
-          <div className="rounded-xl border border-line p-3">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <div className="text-sm font-semibold text-ink">Attendance</div>
-                <div className="text-xs text-muted">Checks in/out, counted in payroll</div>
-              </div>
-              <Switch checked={tracked} onChange={setTracked} label="Track attendance" size="sm" />
-            </div>
-          </div>
-          <div className="rounded-xl border border-line p-3">
-            <label htmlFor="disc" className="text-sm font-semibold text-ink">
-              Discount limit
-            </label>
-            <select id="disc" className={`${inputCls} mt-1`} value={discount} onChange={(e) => setDiscount(e.target.value)}>
-              <option value="">Role default ({role.settings.discountMax == null ? 'no limit' : `${role.settings.discountMax}%`})</option>
-              {[0, 5, 10, 15, 20, 30, 50].map((n) => (
-                <option key={n} value={String(n)}>
-                  Up to {n}%
-                </option>
-              ))}
-              <option value="none">No limit</option>
-            </select>
-          </div>
-        </section>
-
-        <section>
-          <h3 className="flex items-center gap-1.5 text-sm font-extrabold text-ink">
-            <History className="h-4 w-4" /> Access history
-          </h3>
-          {!history ? (
-            <p className="text-xs text-muted">Loading…</p>
-          ) : history.length === 0 ? (
-            <p className="text-xs text-muted">No changes yet.</p>
-          ) : (
-            <ul className="mt-1 divide-y divide-line text-sm">
-              {history.map((h) => (
-                <li key={h.id} className="flex justify-between gap-3 py-2">
-                  <span>
-                    {h.by ?? 'Someone'}: {h.from !== h.to ? <>role {h.from} → <b>{h.to}</b></> : 'rights changed'}
-                    {h.added?.length ? <span className="text-brand-700"> · +{h.added.map(label).join(', ')}</span> : null}
-                    {h.removed?.length ? <span className="text-red-700"> · −{h.removed.map(label).join(', ')}</span> : null}
-                  </span>
-                  <span className="shrink-0 text-xs text-muted">{fmtDateTime(h.at)}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      </div>
-    </SideSheet>
   );
 }
 
@@ -419,6 +151,9 @@ function SuggestionsTab({ onApplied }: { onApplied: () => void | Promise<void> }
                 </span>
                 <Badge tone={tone}>{riskLabel}</Badge>
               </div>
+              <a href={`/settings/team?person=${s.userId}`} className="-mt-2 text-xs font-semibold text-brand-700 hover:underline">
+                Open {s.name} on Team
+              </a>
               <div className="flex flex-wrap items-center gap-2 text-sm">
                 <Badge tone="neutral">{s.from}</Badge>
                 <ArrowRight className="h-4 w-4 text-muted" aria-hidden />

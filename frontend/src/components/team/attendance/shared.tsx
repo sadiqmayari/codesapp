@@ -1,7 +1,7 @@
 'use client';
 
 import { ApiError } from '@/lib/api';
-import { STATUS_META, type AttendanceCell, type AttendanceStatus } from '@/lib/attendance';
+import { STATUS_META, WEEKDAYS, type AttendanceCell, type AttendanceStatus } from '@/lib/attendance';
 import { cn } from '@/lib/utils';
 
 export const errMsg = (e: unknown, fallback = 'Something went wrong') =>
@@ -75,6 +75,27 @@ export function Field({ label, htmlFor, hint, children }: { label: string; htmlF
       </label>
       {children}
       {hint && <p className="text-xs text-muted">{hint}</p>}
+    </div>
+  );
+}
+
+export function WeekdayPicker({ value, onChange, id }: { value: number[]; onChange: (v: number[]) => void; id: string }) {
+  return (
+    <div className="flex flex-wrap gap-1.5" role="group" aria-labelledby={id}>
+      {WEEKDAYS.map((d, i) => {
+        const on = value.includes(i);
+        return (
+          <button
+            key={d}
+            type="button"
+            aria-pressed={on}
+            onClick={() => onChange(on ? value.filter((x) => x !== i) : [...value, i].sort())}
+            className={cn('h-8 w-11 rounded-lg border text-xs font-semibold', on ? 'border-brand-500 bg-brand-50 text-brand-700' : 'border-line text-muted')}
+          >
+            {d}
+          </button>
+        );
+      })}
     </div>
   );
 }
