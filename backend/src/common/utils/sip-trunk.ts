@@ -65,3 +65,27 @@ export function sameNumber(a?: string | null, b?: string | null): boolean {
   if (!x || !y) return false;
   return x.length >= 7 && y.length >= 7 && x.slice(-10) === y.slice(-10);
 }
+
+/** Tenant-local hours the re-sync runs at: 00:00 and 15:00. */
+export const TRUNK_SYNC_HOURS = [0, 15];
+const DEFAULT_TZ = 'Asia/Karachi';
+
+/** "YYYY-MM-DD" + hour on a timezone's clock (bad/empty zone → default). */
+export function clockParts(d: Date, tz?: string | null): { day: string; hour: number } {
+  let fmt: Intl.DateTimeFormat;
+  try {
+    fmt = new Intl.DateTimeFormat('en-CA', {
+      timeZone: tz || DEFAULT_TZ,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      hourCycle: 'h23',
+    });
+  } catch {
+    return clockParts(d, DEFAULT_TZ);
+  }
+  const parts = fmt.formatToParts(d);
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '';
+  return { day: `${get('year')}-${get('month')}-${get('day')}`, hour: Number(get('hour')) };
+}

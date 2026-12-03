@@ -1,4 +1,6 @@
 import {
+  clockParts,
+  TRUNK_SYNC_HOURS,
   companyOfAgentEndpoint,
   inboundAuthList,
   outboundAnswer,
@@ -45,5 +47,22 @@ describe('sip-trunk', () => {
     expect(sameNumber('03127381628', '+923127381628')).toBe(true);
     expect(sameNumber('+923127381628', '+923127381629')).toBe(false);
     expect(sameNumber('', '123')).toBe(false);
+  });
+
+  it('reads the tenant-local day and hour', () => {
+    // 2026-12-03 19:30 UTC = 2026-12-04 00:30 in Karachi (UTC+5).
+    const d = new Date('2026-12-03T19:30:00Z');
+    expect(clockParts(d, 'Asia/Karachi')).toEqual({ day: '2026-12-04', hour: 0 });
+    expect(clockParts(d, 'Asia/Dubai')).toEqual({ day: '2026-12-03', hour: 23 });
+  });
+
+  it('falls back to Karachi for an empty or bad timezone', () => {
+    const d = new Date('2026-12-03T10:00:00Z');
+    expect(clockParts(d, null).hour).toBe(15);
+    expect(clockParts(d, 'Not/AZone').hour).toBe(15);
+  });
+
+  it('re-syncs at midnight and 3 pm', () => {
+    expect(TRUNK_SYNC_HOURS).toEqual([0, 15]);
   });
 });
