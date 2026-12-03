@@ -124,8 +124,9 @@ export class SipTrunkAuthService {
       if (!numberDigits) return { ...base, synced: false, reason: 'no_display_number' };
 
       // Asterisk passes Opus through with SDES-SRTP only — make sure Meta uses
-      // SDES for this number (WhatsApp Manager's SIP dialog can't set it).
-      if (settings.srtp && settings.srtp !== 'SDES') {
+      // SDES for this number (WhatsApp Manager's SIP dialog can't set it; a
+      // number set up there has NO protocol field = Meta's DTLS default).
+      if (settings.srtp !== 'SDES') {
         await this.setSdes(n.phoneNumberId, n.token);
       }
 
