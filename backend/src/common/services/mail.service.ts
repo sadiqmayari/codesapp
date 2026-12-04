@@ -28,10 +28,15 @@ export class MailService {
   private readonly mailer: nodemailer.Transporter;
 
   constructor(private readonly config: ConfigService) {
+    const port = Number(config.get<string>('SMTP_PORT') ?? 587);
     this.mailer = nodemailer.createTransport({
       host: config.get<string>('SMTP_HOST'),
-      port: Number(config.get<string>('SMTP_PORT') ?? 587),
-      secure: false,
+      port,
+      // Port 465 = implicit TLS (secure:true); 587/25 = STARTTLS (secure:false).
+      // secure:false on 465 waits for a plain greeting that never comes ("Greeting never received").
+      secure: port === 465,
+      connectionTimeout: 15_000,
+      greetingTimeout: 15_000,
       auth: {
         user: config.get<string>('SMTP_USER'),
         pass: config.get<string>('SMTP_PASS'),
