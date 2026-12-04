@@ -5,6 +5,7 @@ import { SharedStateService } from '../../common/services/shared-state.service';
 import { metaGraph } from './channels/meta.publisher';
 import { readJson } from './channels/channel.types';
 import type { Channel } from './studio-math';
+import { linkedinVersionFor } from './studio-math';
 
 export type OAuthProvider = 'linkedin' | 'x' | 'tiktok';
 export const isOAuthProvider = (v: unknown): v is OAuthProvider => v === 'linkedin' || v === 'x' || v === 'tiktok';
@@ -65,7 +66,7 @@ export class StudioOAuthService {
   }
 
   linkedinVersion(): string {
-    return this.config.get<string>('LINKEDIN_API_VERSION') || '202511';
+    return linkedinVersionFor(new Date(), this.config.get<string>('LINKEDIN_API_VERSION'));
   }
 
   private redirectUri(): string {

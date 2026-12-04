@@ -315,3 +315,26 @@ export function rollupStatus(variants: Array<{ enabled: boolean; status: string 
   if (ok === on.length) return 'published';
   return ok > 0 ? 'partial' : 'failed';
 }
+
+/**
+ * LinkedIn REST version (YYYYMM). LinkedIn keeps each monthly version ~12 months,
+ * so a hard-coded one expires ("Requested version … is not active"). Default =
+ * two months back (always released, never near expiry); an env override wins.
+ */
+export function linkedinVersionFor(now: Date, override?: string | null): string {
+  if (override && /^\d{6}$/.test(override.trim())) return override.trim();
+  return olderLinkedinVersion(`${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, '0')}`, 2);
+}
+
+/** The YYYYMM version `months` before `version`. */
+export function olderLinkedinVersion(version: string, months = 1): string {
+  const y = Number(version.slice(0, 4));
+  const m = Number(version.slice(4, 6)) - 1 - months;
+  const d = new Date(Date.UTC(y, m, 1));
+  return `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+/** LinkedIn's "this version is retired / not released" answer. */
+export function isLinkedinVersionError(status: number, message: string): boolean {
+  return (status === 426 || status === 400) && /version/i.test(message) && /not active|nonexistent|deprecated|sunset|not found/i.test(message);
+}

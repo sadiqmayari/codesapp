@@ -138,3 +138,20 @@ describe('X posts never carry a link (X bills link posts ~13×)', () => {
     expect(cleanForChannel('linkedin_page', 'See https://codentra.pk')).toContain('https://codentra.pk');
   });
 });
+
+describe('LinkedIn API version', () => {
+  const { linkedinVersionFor, olderLinkedinVersion, isLinkedinVersionError } = require('./studio-math');
+  it('defaults to two months back, across a year boundary', () => {
+    expect(linkedinVersionFor(new Date('2026-12-05T00:00:00Z'))).toBe('202610');
+    expect(linkedinVersionFor(new Date('2027-01-15T00:00:00Z'))).toBe('202611');
+  });
+  it('honours a valid override only', () => {
+    expect(linkedinVersionFor(new Date('2026-12-05T00:00:00Z'), '202609')).toBe('202609');
+    expect(linkedinVersionFor(new Date('2026-12-05T00:00:00Z'), 'bad')).toBe('202610');
+  });
+  it('steps back a month', () => expect(olderLinkedinVersion('202601')).toBe('202512'));
+  it('spots the retired-version answer', () => {
+    expect(isLinkedinVersionError(426, '{"message":"Requested version 20251101 is not active"}')).toBe(true);
+    expect(isLinkedinVersionError(400, '{"message":"Invalid author"}')).toBe(false);
+  });
+});
