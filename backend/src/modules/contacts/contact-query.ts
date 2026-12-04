@@ -119,13 +119,18 @@ const list = (v: unknown, cap = 20): string[] =>
     : [];
 const daysAgo = (n: number) => Prisma.sql`(NOW() - INTERVAL ${n} DAY)`;
 
-/** Registry row of THIS contact (legacy '+' phones still match). */
+/**
+ * Registry row of THIS contact. Registry keys never carry '+', so stripping it
+ * also matches legacy '+' contacts. Keep it ONE equality: a two-value
+ * `IN (phone, REPLACE(phone))` made MariaDB scan the whole registry per
+ * contact (10+ min on 64k contacts vs 0.8 s with eq_ref).
+ */
 const CU_MATCH = Prisma.sql`cu.origin_company_id = contacts.company_id
-  AND cu.phone IN (contacts.phone, REPLACE(contacts.phone, '+', ''))
+  AND cu.phone = REPLACE(contacts.phone, '+', '')
   AND cu.erased_at IS NULL`;
 /** A KEPT purchase of THIS contact (rows with only returned/cancelled units don't count). */
 const CP_MATCH = Prisma.sql`cp.company_id = contacts.company_id
-  AND cp.person_key IN (contacts.phone, REPLACE(contacts.phone, '+', ''))
+  AND cp.person_key = REPLACE(contacts.phone, '+', '')
   AND cp.orders > 0`;
 
 /** Order + product conditions (the smart-segment half of the filter). */
