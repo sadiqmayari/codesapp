@@ -75,7 +75,7 @@ const DEFAULT_CONFIG: StudioConfigData = {
   mix: DEFAULT_MIX,
   voices: {},
   imageMode: 'auto',
-  imageModel: 'gpt-image-1',
+  imageModel: 'gpt-image-2',
   nameCouriers: false,
   digestEmail: '',
   ownerName: 'Sadiq',

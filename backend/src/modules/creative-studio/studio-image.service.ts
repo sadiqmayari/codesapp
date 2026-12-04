@@ -4,7 +4,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import satori from 'satori';
 import { Resvg } from '@resvg/resvg-js';
-import sharp from 'sharp';
+import sharp = require('sharp');
 import { MediaService } from '../../common/services/media.service';
 import { buildCard, type CardSpec } from './studio-cards';
 import { ASPECT_SIZE, type Aspect } from './studio-math';
@@ -94,7 +94,24 @@ export class StudioImageService {
     return this.logo;
   }
 
+  /** Default when the configured model is retired / not on this key. */
+  static readonly FALLBACK_IMAGE_MODEL = 'gpt-image-2';
+
   private async openAiImage(prompt: string, size: '1024x1024' | '1024x1536', model: string): Promise<Buffer> {
+    try {
+      return await this.openAiImageOnce(prompt, size, model);
+    } catch (e) {
+      // OpenAI retires image models (gpt-image-1 → gone by Dec-2026); an old
+      // saved setting must not break every AI image.
+      const fb = StudioImageService.FALLBACK_IMAGE_MODEL;
+      if (model !== fb && /does not exist|not found|not have access|deprecated/i.test((e as Error).message)) {
+        return this.openAiImageOnce(prompt, size, fb);
+      }
+      throw e;
+    }
+  }
+
+  private async openAiImageOnce(prompt: string, size: '1024x1024' | '1024x1536', model: string): Promise<Buffer> {
     const key = this.config.get<string>('OPENAI_API_KEY');
     if (!key) throw new Error('AI images need OPENAI_API_KEY');
     const res = await fetch('https://api.openai.com/v1/images/generations', {
