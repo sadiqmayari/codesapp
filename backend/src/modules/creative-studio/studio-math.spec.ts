@@ -120,3 +120,21 @@ describe('images, privacy, status', () => {
     expect(rollupStatus([{ enabled: true, status: 'publishing' }])).toBe('publishing');
   });
 });
+
+describe('X posts never carry a link (X bills link posts ~13×)', () => {
+  const { stripXLinks, hasXLink, cleanForChannel, variantProblems } = jest.requireActual('./studio-math');
+  it('detects URLs and bare domains', () => {
+    expect(hasXLink('See https://apps.codentra.pk/x')).toBe(true);
+    expect(hasXLink('Try codentra.pk today')).toBe(true);
+    expect(hasXLink('Delivery rate rose to 82.5% in Lahore.')).toBe(false);
+  });
+  it('strips links and their lead-ins but keeps a normal colon', () => {
+    expect(stripXLinks('COD returns hurt.\nRead more: https://codentra.pk/blog')).toBe('COD returns hurt.');
+    expect(stripXLinks('Three things we saw:\n1. Fewer returns 👉 apps.codentra.pk')).toBe('Three things we saw:\n1. Fewer returns');
+    expect(cleanForChannel('x', 'Big news → https://x.co/abc #ecommerce')).toBe('Big news #ecommerce');
+  });
+  it('blocks a hand-edited X post that has a link; other channels keep links', () => {
+    expect(variantProblems('x', 'hi codentra.pk', true).join()).toMatch(/remove the link/);
+    expect(cleanForChannel('linkedin_page', 'See https://codentra.pk')).toContain('https://codentra.pk');
+  });
+});

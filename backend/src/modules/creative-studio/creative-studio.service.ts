@@ -1043,7 +1043,12 @@ export class CreativeStudioService implements OnModuleInit, OnModuleDestroy {
         status: 'published',
         external_id: { not: null },
         published_at: { gte: new Date(Date.now() - 14 * 86_400_000) },
-        OR: [{ stats_at: null }, { stats_at: { lt: new Date(Date.now() - 6 * 3_600_000) } }],
+        OR: [
+          { stats_at: null },
+          // X bills every read, so it is checked once a day; the rest every 6 h.
+          { channel: 'x', stats_at: { lt: new Date(Date.now() - 24 * 3_600_000) } },
+          { channel: { not: 'x' }, stats_at: { lt: new Date(Date.now() - 6 * 3_600_000) } },
+        ],
       },
       orderBy: { published_at: 'desc' },
       take: 20,

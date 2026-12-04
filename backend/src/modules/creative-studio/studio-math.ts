@@ -116,10 +116,31 @@ function truncate(text: string, channel: Channel, max: number): string {
   return cut.replace(/[\s,;:–—-]+$/, '') + '…';
 }
 
+/** Links X turns into a link card: http(s) URLs and bare domains (codentra.pk, apps.codentra.pk/x). */
+const X_LINK_RE = /(?:https?:\/\/\S+|\b(?:[a-z0-9-]+\.)+(?:com|pk|io|ai|app|co|net|org|dev|me|ly)\b(?:\/\S*)?)/gi;
+
+/** True when an X post contains a link — X bills a post with a link ~13× a plain one. */
+export function hasXLink(text: string): boolean {
+  return new RegExp(X_LINK_RE.source, 'i').test(text);
+}
+
+/** Remove links from an X post, plus a lead-in ("Link:", "→", "👉") left dangling at the end of a line. */
+export function stripXLinks(text: string): string {
+  return text
+    .replace(X_LINK_RE, '\u0000')
+    // Drop a lead-in that pointed at the removed link ("Link: ", "👉 ", "Read more →").
+    .replace(/(?:(?:link|learn more|read more|more|visit|see)(?:\s+(?:here|at))?)?[ \t]*(?:[:→👉-][ \t]*)*\u0000/gi, '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/[ \t]+$/gm, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 /** Clean + fit a variant to its channel's limits. */
 export function cleanForChannel(channel: Channel, text: string): string {
   const rule = CHANNEL_RULES[channel];
   let t = stripMarkdown(text);
+  if (channel === 'x') t = stripXLinks(t);
   t = limitHashtags(t, rule.maxHashtags);
   return truncate(t, channel, rule.maxChars);
 }
@@ -132,6 +153,7 @@ export function variantProblems(channel: Channel, text: string, hasImage: boolea
   const len = channelLength(channel, text);
   if (len > rule.maxChars) out.push(`${CHANNEL_LABEL[channel]}: ${len} / ${rule.maxChars} characters`);
   if (hashtagsOf(text).length > rule.maxHashtags) out.push(`${CHANNEL_LABEL[channel]}: at most ${rule.maxHashtags} hashtags`);
+  if (channel === 'x' && hasXLink(text)) out.push('X: remove the link (X charges about 13× more for a post with a link)');
   if ((channel === 'instagram' || channel === 'tiktok') && !hasImage) out.push(`${CHANNEL_LABEL[channel]} needs an image`);
   return out;
 }

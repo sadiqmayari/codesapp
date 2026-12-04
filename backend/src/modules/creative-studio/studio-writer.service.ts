@@ -57,7 +57,7 @@ const DEFAULT_VOICE: Record<Channel, string> = {
   linkedin_profile: 'First person ("I"), the founder speaking, a strong first line, short paragraphs, 120–220 words, up to 3 hashtags at the end.',
   facebook: 'Friendly and plain, 60–120 words, 1–3 hashtags.',
   instagram: 'Caption for an image post: a punchy first line, 40–100 words, line breaks, up to 8 hashtags at the end.',
-  x: 'One tweet, under 260 characters including hashtags, no thread, at most 2 hashtags.',
+  x: 'One tweet, under 260 characters including hashtags, no thread, at most 2 hashtags. NO links or web addresses at all (not even codentra.pk) — X charges far more for posts with links.',
   tiktok: 'Caption for a photo post: casual, 20–60 words, up to 5 hashtags. Also give a title under 80 characters.',
 };
 
