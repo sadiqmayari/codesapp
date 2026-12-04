@@ -21,9 +21,11 @@ import {
   ContactFilter,
   contactOrderSql,
   contactWhereSql,
+  pickPurchase,
   normalizeTags,
   tagsOf,
 } from './contact-query';
+import { isSegTag, stripManualSegTags } from './smart-segments';
 import {
   canonContactPhone,
   isValidContactPhone,
@@ -84,15 +86,15 @@ export class ContactsService {
    * the Billing↔Inbox↔UsageMetering import cycle. Best-effort. Public so other
    * writers (bots, couriers, Shopify) can reuse it.
    */
-  emitContactUpdated(companyId: number, contactId: number | number[], change?: string) {
+  emitContactUpdated(companyId: number, contactId: number | number[] | 'bulk', change?: string) {
     try {
       // eslint-disable-next-line @typescript-eslint/no-var-requires
       const { InboxGateway } = require('../inbox/inbox.gateway');
       const gw = this.moduleRef.get(InboxGateway, { strict: false }) as {
         emitToCompany?: (c: number, e: string, p: unknown) => void;
       } | null;
-      const ids = Array.isArray(contactId) ? contactId : [contactId];
-      if (ids.length > 50) {
+      const ids = contactId === 'bulk' ? [] : Array.isArray(contactId) ? contactId : [contactId];
+      if (contactId === 'bulk' || ids.length > 50) {
         gw?.emitToCompany?.(companyId, 'contact.updated', { bulk: true, change });
       } else {
         for (const id of ids) gw?.emitToCompany?.(companyId, 'contact.updated', { contactId: id, change });
@@ -147,6 +149,7 @@ export class ContactsService {
       createdAfter: dto.createdAfter,
       createdBefore: dto.createdBefore,
       deleted: dto.deleted,
+      ...pickPurchase(dto),
     };
     if (dto.segmentId) {
       const seg = await this.segmentsService.get(companyId, dto.segmentId);
@@ -384,7 +387,8 @@ export class ContactsService {
       email: dto.email ?? null,
       address: dto.address?.trim() || null,
       city: dto.city?.trim() || null,
-      tags: normalizeTags(dto.tags ?? []),
+      // `seg: …` tags are owned by the smart-segment sync — never typed by hand.
+      tags: stripManualSegTags(normalizeTags(dto.tags ?? []), []),
       custom_fields: normalizeCustomFields(dto.customFields) as Prisma.InputJsonValue,
     };
 
@@ -418,7 +422,9 @@ export class ContactsService {
     if (dto.email !== undefined) data.email = dto.email || null;
     if (dto.address !== undefined) data.address = dto.address?.trim() || null;
     if (dto.city !== undefined) data.city = dto.city?.trim() || null;
-    if (dto.tags !== undefined) data.tags = normalizeTags(dto.tags);
+    if (dto.tags !== undefined) {
+      data.tags = stripManualSegTags(normalizeTags(dto.tags), tagsOf(before.tags));
+    }
     if (dto.customFields !== undefined) {
       data.custom_fields = normalizeCustomFields(dto.customFields) as Prisma.InputJsonValue;
     }
@@ -531,7 +537,7 @@ export class ContactsService {
     switch (dto.action) {
       case 'tag_add':
       case 'tag_remove': {
-        const tags = normalizeTags(dto.tags ?? []);
+        const tags = normalizeTags(dto.tags ?? []).filter((t) => dto.action === 'tag_remove' || !isSegTag(t));
         if (!tags.length) throw new BadRequestException('Provide at least one tag');
         const lower = new Set(tags.map((t) => t.toLowerCase()));
         for (const chunk of chunks) {

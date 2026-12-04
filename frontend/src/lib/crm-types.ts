@@ -35,6 +35,28 @@ export interface SegmentFilter {
   createdBefore?: string;
   hasEmail?: boolean;
   optedOut?: boolean;
+  // Smart segments (Dec-2026) — purchase filters (backend contact-query.ts).
+  ordersMin?: number;
+  ordersMax?: number;
+  ltvMin?: number;
+  ltvMax?: number;
+  aovMin?: number;
+  returnedMin?: number;
+  returnRateMin?: number;
+  hasOrders?: boolean;
+  lastOrderWithinDays?: number;
+  noOrderForDays?: number;
+  firstOrderWithinDays?: number;
+  messagedWithinDays?: number;
+  noMessageForDays?: number;
+  fromAd?: boolean;
+  boughtProducts?: string[];
+  productMode?: 'all' | 'any';
+  notBoughtProducts?: string[];
+  boughtCategories?: string[];
+  boughtWithinDays?: number;
+  productOrdersMin?: number;
+  categoryUnitsMin?: number;
 }
 
 export interface Segment {
@@ -42,6 +64,16 @@ export interface Segment {
   company_id: number;
   name: string;
   filter: SegmentFilter;
+  /** 'system' = smart segment kept up to date by CodesApp. */
+  kind?: 'custom' | 'system';
+  system_key?: string | null;
+  description?: string | null;
+  enabled?: boolean;
+  stale?: boolean;
+  auto_tag?: boolean;
+  tag?: string | null;
+  last_count?: number | null;
+  refreshed_at?: string | null;
   created_at: string;
   updated_at: string;
 }

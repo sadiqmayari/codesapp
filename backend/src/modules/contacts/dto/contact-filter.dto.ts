@@ -12,6 +12,7 @@ import {
   MaxLength,
 } from 'class-validator';
 import { ContactStatus } from './update-contact.dto';
+import { PurchaseFilterDto } from './purchase-filter.dto';
 
 /** `?tags=a,b` or `?tags=a&tags=b` (or a JSON body array) → string[]. */
 const toList = ({ value }: { value: unknown }) => {
@@ -29,7 +30,7 @@ const toBool = ({ value }: { value: unknown }) => {
  * Contacts 360 shared filter — mirrors `ContactFilter` (contact-query.ts).
  * Used by list, export and bulk-by-filter so all three select the same rows.
  */
-export class ContactFilterDto {
+export class ContactFilterDto extends PurchaseFilterDto {
   @IsOptional()
   @IsString()
   @MaxLength(200)

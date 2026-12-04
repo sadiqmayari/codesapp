@@ -34,6 +34,41 @@ export interface ContactFilter {
   sendableOnly?: boolean;
   /** Show soft-deleted contacts instead of live ones (restore view). */
   deleted?: boolean;
+
+  // ── Smart segments (Dec-2026): what the person BOUGHT ──────────────────
+  // Order numbers come from the customer registry (`customers`, shared sales
+  // definition: orders = KEPT orders, ltv = NET after discount, returns via
+  // rtoSql). Products come from `customer_products`. Both keyed by the
+  // contact's canonical phone. Every "days" filter is relative to NOW so a
+  // saved segment stays live.
+  ordersMin?: number;
+  /** Includes people who never ordered (0 ≤ max). */
+  ordersMax?: number;
+  ltvMin?: number;
+  ltvMax?: number;
+  aovMin?: number;
+  returnedMin?: number;
+  /** % of (kept + returned) orders that came back; needs ≥ 2 orders. */
+  returnRateMin?: number;
+  hasOrders?: boolean;
+  lastOrderWithinDays?: number;
+  /** Bought before, but nothing in the last N days. */
+  noOrderForDays?: number;
+  firstOrderWithinDays?: number;
+  messagedWithinDays?: number;
+  noMessageForDays?: number;
+  /** Chat started from a Click-to-WhatsApp ad / post. */
+  fromAd?: boolean;
+  boughtProducts?: string[];
+  productMode?: 'all' | 'any';
+  notBoughtProducts?: string[];
+  boughtCategories?: string[];
+  /** Product / category purchase must be within N days. */
+  boughtWithinDays?: number;
+  /** Bought the picked product(s) in at least N separate orders (repeat buyers). */
+  productOrdersMin?: number;
+  /** At least N units from the picked categories. */
+  categoryUnitsMin?: number;
 }
 
 const like = likeContains;
@@ -70,6 +105,109 @@ function range(col: string, after?: string, before?: string): Prisma.Sql[] {
 }
 
 /** WHERE fragment (no leading `WHERE`) — always tenant-scoped. */
+const int = (v: unknown, max = 100000): number | null => {
+  const n = Math.floor(Number(v));
+  return Number.isFinite(n) && n >= 0 ? Math.min(n, max) : null;
+};
+const money = (v: unknown): number | null => {
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+};
+const list = (v: unknown, cap = 20): string[] =>
+  Array.isArray(v)
+    ? [...new Set(v.map((x) => String(x ?? '').trim()).filter(Boolean))].slice(0, cap)
+    : [];
+const daysAgo = (n: number) => Prisma.sql`(NOW() - INTERVAL ${n} DAY)`;
+
+/** Registry row of THIS contact (legacy '+' phones still match). */
+const CU_MATCH = Prisma.sql`cu.origin_company_id = contacts.company_id
+  AND cu.phone IN (contacts.phone, REPLACE(contacts.phone, '+', ''))
+  AND cu.erased_at IS NULL`;
+/** A KEPT purchase of THIS contact (rows with only returned/cancelled units don't count). */
+const CP_MATCH = Prisma.sql`cp.company_id = contacts.company_id
+  AND cp.person_key IN (contacts.phone, REPLACE(contacts.phone, '+', ''))
+  AND cp.orders > 0`;
+
+/** Order + product conditions (the smart-segment half of the filter). */
+export function purchaseConds(f: ContactFilter): Prisma.Sql[] {
+  const out: Prisma.Sql[] = [];
+  const pos: Prisma.Sql[] = [];
+  const omin = int(f.ordersMin);
+  if (omin != null && omin > 0) pos.push(Prisma.sql`cu.orders_count >= ${omin}`);
+  if (f.hasOrders === true) pos.push(Prisma.sql`cu.orders_count > 0`);
+  const lmin = money(f.ltvMin);
+  if (lmin != null && lmin > 0) pos.push(Prisma.sql`cu.total_order_value >= ${lmin}`);
+  const lmax = money(f.ltvMax);
+  if (lmax != null) pos.push(Prisma.sql`cu.total_order_value <= ${lmax}`);
+  const amin = money(f.aovMin);
+  if (amin != null && amin > 0) pos.push(Prisma.sql`cu.avg_order_value >= ${amin}`);
+  const rmin = int(f.returnedMin);
+  if (rmin != null && rmin > 0) pos.push(Prisma.sql`cu.returned_count >= ${rmin}`);
+  const rate = int(f.returnRateMin, 100);
+  if (rate != null && rate > 0) {
+    pos.push(Prisma.sql`(cu.orders_count + cu.returned_count) >= 2`);
+    pos.push(Prisma.sql`cu.returned_count * 100 >= ${rate} * (cu.orders_count + cu.returned_count)`);
+  }
+  const lw = int(f.lastOrderWithinDays);
+  if (lw != null && lw > 0) pos.push(Prisma.sql`cu.last_order_at >= ${daysAgo(lw)}`);
+  const nf = int(f.noOrderForDays);
+  if (nf != null && nf > 0) pos.push(Prisma.sql`cu.last_order_at < ${daysAgo(nf)}`);
+  const fw = int(f.firstOrderWithinDays);
+  if (fw != null && fw > 0) pos.push(Prisma.sql`cu.first_order_at >= ${daysAgo(fw)}`);
+  if (pos.length) {
+    out.push(Prisma.sql`EXISTS (SELECT 1 FROM customers cu WHERE ${CU_MATCH} AND ${Prisma.join(pos, ' AND ')})`);
+  }
+  const omax = int(f.ordersMax);
+  if (omax != null) {
+    out.push(Prisma.sql`NOT EXISTS (SELECT 1 FROM customers cu WHERE ${CU_MATCH} AND cu.orders_count > ${omax})`);
+  }
+  if (f.hasOrders === false) {
+    out.push(Prisma.sql`NOT EXISTS (SELECT 1 FROM customers cu WHERE ${CU_MATCH} AND cu.orders_count > 0)`);
+  }
+
+  const mw = int(f.messagedWithinDays);
+  if (mw != null && mw > 0) out.push(Prisma.sql`contacts.last_message_at >= ${daysAgo(mw)}`);
+  const nm = int(f.noMessageForDays);
+  if (nm != null && nm > 0) {
+    out.push(Prisma.sql`(contacts.last_message_at IS NULL OR contacts.last_message_at < ${daysAgo(nm)})`);
+  }
+  if (f.fromAd === true || f.fromAd === false) {
+    const ad = Prisma.sql`EXISTS (SELECT 1 FROM conversations cv WHERE cv.company_id = contacts.company_id
+      AND cv.contact_id = contacts.id AND cv.referral_source_id IS NOT NULL)`;
+    out.push(f.fromAd ? ad : Prisma.sql`NOT ${ad}`);
+  }
+
+  const bw = int(f.boughtWithinDays);
+  const win = bw != null && bw > 0 ? Prisma.sql` AND cp.last_bought_at >= ${daysAgo(bw)}` : Prisma.empty;
+  const pom = int(f.productOrdersMin);
+  const reps = pom != null && pom > 1 ? Prisma.sql` AND cp.orders >= ${pom}` : Prisma.empty;
+  const bought = list(f.boughtProducts);
+  if (bought.length) {
+    if (f.productMode === 'all') {
+      for (const k of bought) {
+        out.push(Prisma.sql`EXISTS (SELECT 1 FROM customer_products cp WHERE ${CP_MATCH} AND cp.product_key = ${k}${win}${reps})`);
+      }
+    } else {
+      out.push(Prisma.sql`EXISTS (SELECT 1 FROM customer_products cp WHERE ${CP_MATCH} AND cp.product_key IN (${Prisma.join(bought)})${win}${reps})`);
+    }
+  }
+  const notBought = list(f.notBoughtProducts);
+  if (notBought.length) {
+    out.push(Prisma.sql`NOT EXISTS (SELECT 1 FROM customer_products cp WHERE ${CP_MATCH} AND cp.product_key IN (${Prisma.join(notBought)}))`);
+  }
+  const cats = list(f.boughtCategories);
+  if (cats.length) {
+    const cmin = int(f.categoryUnitsMin);
+    if (cmin != null && cmin > 1) {
+      out.push(Prisma.sql`(SELECT COALESCE(SUM(cp.units), 0) FROM customer_products cp WHERE ${CP_MATCH}
+        AND cp.category IN (${Prisma.join(cats)})${win}) >= ${cmin}`);
+    } else {
+      out.push(Prisma.sql`EXISTS (SELECT 1 FROM customer_products cp WHERE ${CP_MATCH} AND cp.category IN (${Prisma.join(cats)})${win})`);
+    }
+  }
+  return out;
+}
+
 export function contactWhereSql(companyId: number, f: ContactFilter = {}): Prisma.Sql {
   const conds: Prisma.Sql[] = [Prisma.sql`company_id = ${companyId}`];
   conds.push(f.deleted ? Prisma.sql`deleted_at IS NOT NULL` : Prisma.sql`deleted_at IS NULL`);
@@ -112,6 +250,8 @@ export function contactWhereSql(companyId: number, f: ContactFilter = {}): Prism
 
   conds.push(...range('last_message_at', f.lastMessageAfter, f.lastMessageBefore));
   conds.push(...range('created_at', f.createdAfter, f.createdBefore));
+
+  conds.push(...purchaseConds(f));
 
   if (f.ids) {
     const ids = f.ids.filter((n) => Number.isInteger(n));
@@ -159,4 +299,25 @@ export function normalizeTags(tags: unknown): string[] {
 /** Contacts' `tags` JSON → string[] (tolerates null/garbage). */
 export function tagsOf(v: unknown): string[] {
   return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+}
+
+/** Every smart-segment (purchase) field of {@link ContactFilter}. */
+export const PURCHASE_KEYS = [
+  'ordersMin', 'ordersMax', 'ltvMin', 'ltvMax', 'aovMin', 'returnedMin', 'returnRateMin',
+  'hasOrders', 'lastOrderWithinDays', 'noOrderForDays', 'firstOrderWithinDays',
+  'messagedWithinDays', 'noMessageForDays', 'fromAd', 'boughtProducts', 'productMode',
+  'notBoughtProducts', 'boughtCategories', 'boughtWithinDays', 'productOrdersMin', 'categoryUnitsMin',
+] as const satisfies readonly (keyof ContactFilter)[];
+
+/** Copy the purchase fields that are set (DTO / stored segment blob → filter). */
+export function pickPurchase(src: unknown): Partial<ContactFilter> {
+  const o = (src && typeof src === 'object' ? src : {}) as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const k of PURCHASE_KEYS) {
+    const v = o[k];
+    if (v === undefined || v === null || v === '') continue;
+    if (Array.isArray(v) && !v.length) continue;
+    out[k] = v;
+  }
+  return out as Partial<ContactFilter>;
 }

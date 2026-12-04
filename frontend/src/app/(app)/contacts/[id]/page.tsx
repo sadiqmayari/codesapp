@@ -37,6 +37,7 @@ import { ContactFormModal } from '@/components/contacts/contact-form-modal';
 import { TicketDetailModal } from '@/components/tickets/ticket-detail-modal';
 import { ticketStatusLabel, ticketTypeLabel } from '@/lib/tickets';
 import { TagEditor } from '@/components/contacts/tag-editor';
+import { BoughtProducts } from '@/components/contacts/bought-products';
 import {
   CustomFieldsEditor,
   FieldRow,
@@ -618,6 +619,7 @@ export default function ContactDetailPage() {
                   />
                 ))}
 
+              {tab === 'orders' && <BoughtProducts contactId={id} />}
               {tab === 'orders' &&
                 (ordersLoading ? (
                   <SkeletonRows rows={3} />

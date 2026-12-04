@@ -426,6 +426,8 @@ model Company {
   dashboard_default                 Json?
   // Profit & loss settings {adTax:{enabled, rates:{meta,google,tiktok,snap}}}. Read ONLY via resolvePnlSettings().
   pnl_settings                      Json?
+  // Smart segments settings: {enabled, autoTags, overrides, computed}.
+  segment_settings                  Json?
   // Tenant toggle for proactive Shopify->WhatsApp notifications. Effective also
   // requires the plan's proactive_notifications (and no super-admin force-off).
   // Default false (opt-in).
@@ -1080,15 +1082,53 @@ model ConversationNote {
 }
 
 model Segment {
-  id         Int      @id @default(autoincrement())
-  company_id Int
-  name       String   @db.VarChar(128)
-  filter     Json
-  created_at DateTime @default(now())
-  updated_at DateTime @updatedAt
+  id           Int       @id @default(autoincrement())
+  company_id   Int
+  name         String    @db.VarChar(128)
+  filter       Json
+  // Smart segments (Dec-2026): 'custom' = tenant-built, 'system' = auto-created
+  // by SmartSegmentsService from the catalogue in smart-segments.ts.
+  kind         String    @default("custom") @db.VarChar(16)
+  system_key   String?   @db.VarChar(64)
+  description  String?   @db.VarChar(255)
+  enabled      Boolean   @default(true)
+  // System preset that dropped out of the catalogue (e.g. no longer a top
+  // product). Kept for broadcast history, hidden from pickers, never tagged.
+  stale        Boolean   @default(false)
+  // Stamp `seg: <name>` on member contacts (nightly sync, system-owned tag).
+  auto_tag     Boolean   @default(false)
+  tag          String?   @db.VarChar(50)
+  last_count   Int?
+  refreshed_at DateTime? @db.DateTime(3)
+  created_at   DateTime  @default(now())
+  updated_at   DateTime  @updatedAt
 
+  @@unique([company_id, system_key])
   @@index([company_id])
   @@map("segments")
+}
+
+// Smart segments: what each person bought, per tenant. Derived (rebuilt by
+// SmartSegmentsService from shopify_orders.line_items) — never edited by hand.
+// person_key = registryKey (contact canonical phone, tenant country).
+model CustomerProduct {
+  id              Int       @id @default(autoincrement())
+  company_id      Int
+  person_key      String    @db.VarChar(32)
+  product_key     String    @db.VarChar(191)
+  product_title   String    @db.VarChar(255)
+  category        String?   @db.VarChar(120)
+  units           Int       @default(0)
+  orders          Int       @default(0)
+  returned_units  Int       @default(0)
+  first_bought_at DateTime?
+  last_bought_at  DateTime?
+  updated_at      DateTime  @default(now()) @db.DateTime(3)
+
+  @@unique([company_id, person_key, product_key])
+  @@index([company_id, product_key])
+  @@index([company_id, category])
+  @@map("customer_products")
 }
 
 // Saved canned / quick replies — company-wide reusable composer snippets

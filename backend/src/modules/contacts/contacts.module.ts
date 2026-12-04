@@ -7,11 +7,12 @@ import { ContactsService } from './contacts.service';
 import { CsvImportService } from './csv-import.service';
 import { SegmentsController } from './segments.controller';
 import { SegmentsService } from './segments.service';
+import { SmartSegmentsService } from './smart-segments.service';
 
 @Module({
   imports: [AuthModule, UsageMeteringModule, WebhooksModule],
   controllers: [SegmentsController, ContactsController],
-  providers: [ContactsService, CsvImportService, SegmentsService],
-  exports: [ContactsService, SegmentsService],
+  providers: [ContactsService, CsvImportService, SegmentsService, SmartSegmentsService],
+  exports: [ContactsService, SegmentsService, SmartSegmentsService],
 })
 export class ContactsModule {}

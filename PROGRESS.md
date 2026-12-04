@@ -1444,3 +1444,10 @@ Full audit of the contacts module (backend 11 files + frontend pages/components)
 - **Ad spend fix:** TikTok spend was ~6% short (Sois Nov: 1,167,246 stored vs 1,246,308 in TikTok) — duplicate (ad, day) rows were dropped on write and campaign-only spend was never pulled. Fixed for every platform; TikTok now stores campaign residuals like Google.
 - Migration `20261209000000_pnl_expenses` (auto-applied). Tests: `npx jest -c jest.unit.config.js pnl-math sales-by-ship insight-merge tiktok.adapter`.
 - **Open:** stock purchases in the cash view (purchase orders); per-account "spend differs from the platform's total" check in Connections; tenant-set FX rate / bank charge for USD ad spend.
+
+## Smart segments — auto customer + product segments (2026-12-04)
+- Every tenant now gets **smart segments** built from its own orders: VIP, Repeat, One-time, New, At risk, Lost, Chatted never ordered, High returns, Ad leads — plus product ones (top 5 "Bought X", "Re-buyers · X", one "Bought A, not B" cross-sell, top categories). Thresholds adapt to the tenant's data; owner/admin can override, switch segments off, or copy one into their own.
+- Members get a violet `seg: …` tag (read-only, refreshed every 6 h) so agents see it in chats.
+- Custom segments can filter on orders, net spent, last/first order (relative days), returns, return rate, came-from-ad, products bought / never bought, categories. Same filters work on the contacts list, export, bulk actions and broadcasts.
+- Contact 360 Orders tab shows what the person bought.
+- Migration `20261217000000_smart_segments` (auto-applied). Tests: `npx jest -c jest.unit.config.js smart-segments contacts-360`.

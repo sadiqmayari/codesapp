@@ -1,5 +1,6 @@
 'use client';
 
+import { pickableSegments, segmentLabel } from '@/lib/segments';
 import { useEffect, useState } from 'react';
 import { Users, X } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
@@ -97,11 +98,31 @@ export function AudienceBuilder({
             className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
           >
             <option value="">Select a segment…</option>
-            {segments.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
+            {(() => {
+              const g = pickableSegments(segments, value.segmentId);
+              return (
+                <>
+                  {g.smart.length > 0 && (
+                    <optgroup label="Smart segments">
+                      {g.smart.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {segmentLabel(s)}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {g.mine.length > 0 && (
+                    <optgroup label="My segments">
+                      {g.mine.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                </>
+              );
+            })()}
           </select>
           {segments.length === 0 && (
             <p className="text-xs text-gray-400 mt-1">

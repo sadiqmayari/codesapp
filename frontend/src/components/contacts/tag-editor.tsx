@@ -5,6 +5,7 @@ import { X } from 'lucide-react';
 import { ApiError } from '@/lib/api';
 import { useToast } from '@/components/toast';
 import { cn } from '@/lib/utils';
+import { isSegTag } from '@/lib/segments';
 
 /** Case-insensitive de-dupe — the ONE tag rule (matches the backend `normalizeTags`). */
 export function addTag(tags: string[], raw: string): string[] {
@@ -68,7 +69,16 @@ export function TagEditor({
 
   return (
     <div className={cn('flex flex-wrap items-center gap-1.5', className)}>
-      {tags.map((t) => (
+      {tags.map((t) =>
+        isSegTag(t) ? (
+          <span
+            key={t}
+            title="Added by a smart segment — updates itself"
+            className="inline-flex items-center rounded-full border border-violet-200 bg-violet-50 px-2 py-0.5 text-xs font-medium text-violet-700 dark:border-violet-800 dark:bg-violet-950 dark:text-violet-300"
+          >
+            {t.slice(4).trim()}
+          </span>
+        ) : (
         <span
           key={t}
           className="inline-flex items-center gap-1 rounded-full bg-sunken border border-line px-2 py-0.5 text-xs font-medium text-ink"
@@ -84,7 +94,8 @@ export function TagEditor({
             <X size={11} />
           </button>
         </span>
-      ))}
+        ),
+      )}
       <input
         value={value}
         disabled={off}
@@ -94,8 +105,9 @@ export function TagEditor({
           if (e.key === 'Enter' || e.key === ',') {
             e.preventDefault();
             commit();
-          } else if (e.key === 'Backspace' && !value && tags.length) {
-            void save(tags.slice(0, -1));
+          } else if (e.key === 'Backspace' && !value) {
+            const last = [...tags].reverse().find((x) => !isSegTag(x));
+            if (last) void save(tags.filter((x) => x !== last));
           }
         }}
         onBlur={commit}

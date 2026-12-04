@@ -17,8 +17,9 @@ import {
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { ContactStatus } from './update-contact.dto';
+import { PurchaseFilterDto } from './purchase-filter.dto';
 
-export class SegmentFilterDto {
+export class SegmentFilterDto extends PurchaseFilterDto {
   @IsOptional()
   @IsArray()
   @IsString({ each: true })
@@ -88,6 +89,10 @@ export class CreateSegmentDto {
   @ValidateNested()
   @Type(() => SegmentFilterDto)
   filter!: SegmentFilterDto;
+
+  @IsOptional()
+  @IsBoolean()
+  autoTag?: boolean;
 }
 
 export class UpdateSegmentDto {
@@ -102,4 +107,20 @@ export class UpdateSegmentDto {
   @ValidateNested()
   @Type(() => SegmentFilterDto)
   filter?: SegmentFilterDto;
+
+  @IsOptional()
+  @IsBoolean()
+  enabled?: boolean;
+
+  /** Stamp `seg: <name>` on members (nightly). */
+  @IsOptional()
+  @IsBoolean()
+  autoTag?: boolean;
+}
+
+export class SegmentSettingsDto {
+  @IsOptional() @IsBoolean() enabled?: boolean;
+  @IsOptional() @IsBoolean() autoTags?: boolean;
+  /** Threshold overrides — null clears one (back to automatic). */
+  @IsOptional() @IsObject() overrides?: Record<string, number | null>;
 }

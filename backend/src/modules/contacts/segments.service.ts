@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
@@ -6,7 +6,8 @@ import {
   SegmentFilterDto,
   UpdateSegmentDto,
 } from './dto/create-segment.dto';
-import { ContactFilter, contactWhereSql } from './contact-query';
+import { ContactFilter, contactWhereSql, pickPurchase } from './contact-query';
+import { segmentTag } from './smart-segments';
 
 /** Rows fetched per round-trip when resolving a whole audience. */
 const RESOLVE_BATCH = 2000;
@@ -15,10 +16,11 @@ const RESOLVE_BATCH = 2000;
 export class SegmentsService {
   constructor(private readonly prisma: PrismaService) {}
 
+  /** Smart (system) segments first, then the tenant's own, newest first. */
   list(companyId: number) {
     return this.prisma.segment.findMany({
       where: { company_id: companyId },
-      orderBy: { created_at: 'desc' },
+      orderBy: [{ kind: 'desc' }, { stale: 'asc' }, { created_at: 'desc' }],
     });
   }
 
@@ -36,21 +38,35 @@ export class SegmentsService {
         company_id: companyId,
         name: dto.name,
         filter: dto.filter as unknown as object,
+        kind: 'custom',
+        auto_tag: !!dto.autoTag,
+        tag: segmentTag(dto.name),
       },
     });
   }
 
   async update(companyId: number, id: number, dto: UpdateSegmentDto) {
-    await this.get(companyId, id);
+    const seg = await this.get(companyId, id);
+    if (seg.kind === 'system' && dto.filter !== undefined) {
+      throw new BadRequestException('Smart segments update themselves — copy it into your own segment to change the rules');
+    }
     const data: Record<string, unknown> = {};
-    if (dto.name !== undefined) data.name = dto.name;
+    if (dto.name !== undefined) {
+      data.name = dto.name;
+      data.tag = segmentTag(dto.name);
+    }
     if (dto.filter !== undefined) data.filter = dto.filter;
+    if (dto.enabled !== undefined) data.enabled = dto.enabled;
+    if (dto.autoTag !== undefined) data.auto_tag = dto.autoTag;
     await this.prisma.segment.updateMany({ where: { id, company_id: companyId }, data });
     return this.get(companyId, id);
   }
 
   async delete(companyId: number, id: number) {
-    await this.get(companyId, id);
+    const seg = await this.get(companyId, id);
+    if (seg.kind === 'system') {
+      throw new BadRequestException('Smart segments can be turned off, not deleted');
+    }
     await this.prisma.segment.deleteMany({ where: { id, company_id: companyId } });
     return { ok: true };
   }
@@ -70,6 +86,7 @@ export class SegmentsService {
       lastMessageBefore: f.lastMessageBefore,
       createdAfter: f.createdAfter,
       createdBefore: f.createdBefore,
+      ...pickPurchase(f),
     };
   }
 

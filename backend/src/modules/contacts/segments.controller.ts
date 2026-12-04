@@ -16,12 +16,14 @@ import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { SegmentsService } from './segments.service';
+import { SmartSegmentsService } from './smart-segments.service';
 import {
   CreateSegmentDto,
   SegmentPreviewQueryDto,
+  SegmentSettingsDto,
   UpdateSegmentDto,
 } from './dto/create-segment.dto';
-import { INBOX_ROLES } from '../../common/auth/roles';
+import { INBOX_ROLES, PRIVILEGED } from '../../common/auth/roles';
 
 /**
  * Segments drive broadcast audiences, so create/edit/delete are owner/admin.
@@ -32,16 +34,60 @@ import { INBOX_ROLES } from '../../common/auth/roles';
 @UseGuards(AuthGuard('jwt'), TenantGuard, RolesGuard)
 @Roles(...INBOX_ROLES)
 export class SegmentsController {
-  constructor(private readonly segmentsService: SegmentsService) {}
+  constructor(
+    private readonly segmentsService: SegmentsService,
+    private readonly smart: SmartSegmentsService,
+  ) {}
 
   @Get()
-  list(@CurrentUser() user: { companyId: number }) {
+  async list(@CurrentUser() user: { companyId: number }) {
+    await this.smart.kick(user.companyId).catch(() => undefined);
     return this.segmentsService.list(user.companyId);
+  }
+
+  // ── Smart segments (static routes BEFORE `:id`) ─────────────────────────
+
+  @Get('settings')
+  settings(@CurrentUser() user: { companyId: number }) {
+    return this.smart.getSettings(user.companyId);
+  }
+
+  @Patch('settings')
+  @UseGuards(RolesGuard)
+  @Roles(...PRIVILEGED)
+  setSettings(@CurrentUser() user: { companyId: number }, @Body() dto: SegmentSettingsDto) {
+    return this.smart.setSettings(user.companyId, dto);
+  }
+
+  @Post('refresh')
+  @UseGuards(RolesGuard)
+  @Roles(...PRIVILEGED)
+  async refresh(@CurrentUser() user: { companyId: number }) {
+    await this.smart.enqueue(user.companyId, true);
+    return { queued: true };
+  }
+
+  @Get('products')
+  products(@CurrentUser() user: { companyId: number }, @Query('q') q?: string) {
+    return this.smart.products(user.companyId, typeof q === 'string' ? q.slice(0, 100) : undefined);
+  }
+
+  @Get('categories')
+  categories(@CurrentUser() user: { companyId: number }) {
+    return this.smart.categories(user.companyId);
+  }
+
+  @Get('bought/:contactId')
+  bought(
+    @CurrentUser() user: { companyId: number },
+    @Param('contactId', ParseIntPipe) contactId: number,
+  ) {
+    return this.smart.boughtBy(user.companyId, contactId);
   }
 
   @Post()
   @UseGuards(RolesGuard)
-  @Roles('owner', 'admin')
+  @Roles(...PRIVILEGED)
   create(
     @CurrentUser() user: { companyId: number },
     @Body() dto: CreateSegmentDto,
@@ -51,7 +97,7 @@ export class SegmentsController {
 
   @Patch(':id')
   @UseGuards(RolesGuard)
-  @Roles('owner', 'admin')
+  @Roles(...PRIVILEGED)
   update(
     @CurrentUser() user: { companyId: number },
     @Param('id', ParseIntPipe) id: number,
@@ -62,7 +108,7 @@ export class SegmentsController {
 
   @Delete(':id')
   @UseGuards(RolesGuard)
-  @Roles('owner', 'admin')
+  @Roles(...PRIVILEGED)
   remove(
     @CurrentUser() user: { companyId: number },
     @Param('id', ParseIntPipe) id: number,

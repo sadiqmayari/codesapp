@@ -1,5 +1,6 @@
 'use client';
 
+import { pickableSegments, segmentLabel } from '@/lib/segments';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
@@ -623,11 +624,31 @@ export default function ContactsPage() {
             className={selectCls}
           >
             <option value="">Any segment</option>
-            {segments.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
+            {(() => {
+              const g = pickableSegments(segments, q?.segmentId);
+              return (
+                <>
+                  {g.smart.length > 0 && (
+                    <optgroup label="Smart segments">
+                      {g.smart.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {segmentLabel(s)}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {g.mine.length > 0 && (
+                    <optgroup label="My segments">
+                      {g.mine.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                </>
+              );
+            })()}
           </select>
           <label htmlFor="contact-activity" className="sr-only">
             Activity
