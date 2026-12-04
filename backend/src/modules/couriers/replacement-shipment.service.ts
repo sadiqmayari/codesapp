@@ -6,7 +6,17 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import sharp = require('sharp');
+// sharp's module shape differs by version (CJS `module.exports = fn` vs a
+// default export) and so do its types; a plain default import compiled to
+// `sharp_1.default` = undefined at runtime. Resolve both shapes explicitly.
+type SharpModule = typeof import('sharp');
+type SharpFn = SharpModule extends (...args: never[]) => unknown
+  ? SharpModule
+  : SharpModule extends { default: infer D }
+    ? D
+    : never;
+const sharpModule = require('sharp') as SharpFn & { default?: SharpFn };
+const sharp: SharpFn = sharpModule.default ?? sharpModule;
 import { CourierType } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CourierRegistryService } from './courier-registry.service';
