@@ -12,9 +12,11 @@ import {
   createExpense,
   createRecurring,
   updateExpense,
+  perOrderRateFor,
   uploadReceipt,
   type Expense,
   type ExpenseCategory,
+  type PerOrderCost,
 } from '@/lib/pnl';
 
 const field = 'w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-brand-500/40';
@@ -24,12 +26,16 @@ export function ExpenseSheet({
   open,
   expense,
   categories,
+  perOrder = [],
+  money,
   onClose,
   onSaved,
 }: {
   open: boolean;
   expense: Expense | null;
   categories: ExpenseCategory[];
+  perOrder?: PerOrderCost[];
+  money?: (v: number) => string;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -121,6 +127,17 @@ export function ExpenseSheet({
             ))}
           </select>
         </label>
+        {(() => {
+          const po = perOrder.find((x) => x.categoryId === categoryId);
+          const rate = perOrderRateFor(po, (date || today).slice(0, 7));
+          if (rate == null) return null;
+          const name = categories.find((c) => c.id === categoryId)?.name ?? 'This category';
+          return (
+            <p className="rounded-lg bg-violet-50 px-3 py-2 text-xs text-violet-900">
+              {name} is counted at {money ? money(rate) : rate} per shipped order in Profit. This bill shows in the Cash view (money out) once paid, not in Profit.
+            </p>
+          );
+        })()}
         <div className="grid grid-cols-2 gap-3">
           <label className="flex flex-col gap-1.5 text-sm font-semibold">
             Amount

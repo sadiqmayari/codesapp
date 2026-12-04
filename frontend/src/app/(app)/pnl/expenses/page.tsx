@@ -14,6 +14,7 @@ import { SkeletonRows } from '@/components/ui/skeleton';
 import { ConfirmDialog, Modal } from '@/components/ui/modal';
 import { ExpenseSheet } from '@/components/pnl/expense-sheet';
 import { RecurringSheet } from '@/components/pnl/recurring-sheet';
+import { PerOrderCostsCard } from '@/components/pnl/per-order-costs';
 import { formatMoney } from '@/lib/money';
 import { cn, fmtDate, zonedMonthString } from '@/lib/utils';
 import {
@@ -271,6 +272,18 @@ export default function ExpensesPage() {
         )}
       </Card>
 
+      {settings && report && (
+        <PerOrderCostsCard
+          settings={settings}
+          categories={categories}
+          month={month}
+          detail={report.perOrder ?? []}
+          shippedOrders={report.counts.shippedOrders}
+          money={m}
+          onSaved={(next) => { setSettings(next); loadReport(); }}
+        />
+      )}
+
       <Card className="overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 pb-3 pt-4">
           <div role="tablist" aria-label="Expense views" className="inline-flex rounded-lg bg-sunken p-0.5">
@@ -440,6 +453,8 @@ export default function ExpensesPage() {
         open={sheet.open}
         expense={sheet.expense}
         categories={categories}
+        perOrder={settings?.perOrderCosts ?? []}
+        money={m}
         onClose={() => setSheet({ open: false, expense: null })}
         onSaved={refreshAll}
       />

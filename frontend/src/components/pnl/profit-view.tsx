@@ -64,7 +64,12 @@ function lineSub(l: PnlLine, r: PnlReport): string | null {
       return `${c.payrollPeople} people · ${r.coverage.payrollApproved ? 'approved run' : 'run not approved yet (draft)'}`;
     case 'expenses':
       return l.parts && Object.keys(l.parts).length
-        ? Object.entries(l.parts).map(([k, v]) => `${k} ${formatMoney(v, r.currency)}`).join(' · ')
+        ? Object.entries(l.parts).map(([k, v]) => {
+            const po = r.perOrder?.find((x) => x.category === k);
+            return po
+              ? `${k} ${formatMoney(v, r.currency)} (${formatMoney(po.rate, r.currency)} × ${po.parcels.toLocaleString()} parcels)`
+              : `${k} ${formatMoney(v, r.currency)}`;
+          }).join(' · ')
         : 'Nothing recorded yet';
     default:
       return null;

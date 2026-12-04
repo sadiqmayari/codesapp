@@ -113,8 +113,20 @@ class AdTaxDto {
   @IsOptional() @IsObject() rates?: Record<string, number>;
 }
 
+class PerOrderRateDto {
+  @Matches(/^\d{4}-(0[1-9]|1[0-2])$/) from!: string;
+  @IsNumber() @Min(0) @Max(1e7) rate!: number;
+}
+
+class PerOrderCostDto {
+  @IsInt() categoryId!: number;
+  @IsArray() @ArrayMaxSize(24) @ValidateNested({ each: true }) @Type(() => PerOrderRateDto) rates!: PerOrderRateDto[];
+}
+
 class SettingsDto {
   @IsOptional() @ValidateNested() @Type(() => AdTaxDto) adTax?: AdTaxDto;
+  /** Full list (replaces the saved one). Empty = every category counted by its bills. */
+  @IsOptional() @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => PerOrderCostDto) perOrderCosts?: PerOrderCostDto[];
 }
 
 function query(q: Record<string, string | undefined>): PnlQuery {

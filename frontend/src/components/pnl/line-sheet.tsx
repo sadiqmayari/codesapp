@@ -6,10 +6,10 @@ import { SideSheet } from '@/components/ui/side-sheet';
 import { SkeletonRows } from '@/components/ui/skeleton';
 import { formatMoney } from '@/lib/money';
 import { fmtDate } from '@/lib/utils';
-import { getPnlLine, PLATFORM_LABEL, type CostsToCheck, type PnlQuery } from '@/lib/pnl';
+import { getPnlLine, PLATFORM_LABEL, type CostsToCheck, type PerOrderDetail, type PnlQuery } from '@/lib/pnl';
 
 type AnyRow = Record<string, unknown>;
-type LineData = { key: string; rows?: AnyRow[]; approved?: boolean } & Partial<CostsToCheck>;
+type LineData = { key: string; rows?: AnyRow[]; approved?: boolean; perOrder?: PerOrderDetail[] } & Partial<CostsToCheck>;
 
 const s = (v: unknown) => (v == null || v === '' ? '—' : String(v));
 
@@ -108,6 +108,15 @@ export function LineSheet({
       case 'expenses':
         body = (
           <>
+            {(data.perOrder ?? []).length > 0 && (
+              <div className="mb-3 rounded-lg bg-violet-50 px-3 py-2 text-sm text-violet-900">
+                {(data.perOrder ?? []).map((p) => (
+                  <p key={p.categoryId}>
+                    <b>{p.category}</b>: {m(p.rate)} × {p.parcels.toLocaleString()} shipped parcels = <b>{m(p.amount)}</b>. Its bills below ({m(p.bills)}) count in the Cash view, not here.
+                  </p>
+                ))}
+              </div>
+            )}
             {table(
               ['Date', 'Category', 'Paid to', 'Amount'],
               rows.map((r) => [fmtDate(String(r.incurred_on)), s(r.category), s(r.vendor), m(r.amount)]),

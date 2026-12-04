@@ -17,6 +17,7 @@ import { afterDiscountSql } from '../../common/utils/sales';
 import { COURIER_DISPLAY_NAME } from '../couriers/couriers.constants';
 import {
   adTax,
+  applyPerOrderCosts,
   buildPnl,
   change,
   PnlInputs,
@@ -200,16 +201,30 @@ export class PnlService {
   }
 
   private async expensesBy(companyId: number, p: Period, field: 'incurred_on' | 'paid_on') {
-    const rows = await this.prisma.$queryRawUnsafe<Array<{ name: string; s: unknown; k: unknown }>>(
-      `SELECT c.name, SUM(e.amount) s, COUNT(*) k FROM expenses e JOIN expense_categories c ON c.id = e.category_id
+    const rows = await this.prisma.$queryRawUnsafe<Array<{ id: number; name: string; s: unknown; k: unknown }>>(
+      `SELECT c.id, c.name, SUM(e.amount) s, COUNT(*) k FROM expenses e JOIN expense_categories c ON c.id = e.category_id
         WHERE e.company_id = ? AND e.deleted_at IS NULL AND e.${field} BETWEEN ? AND ?
-        GROUP BY c.name ORDER BY s DESC`,
+        GROUP BY c.id, c.name ORDER BY s DESC`,
       companyId, p.fromDay, p.toDay,
     );
     const out: Record<string, number> = {};
+    const list: Array<{ id: number; name: string; amount: number }> = [];
     let count = 0;
-    for (const r of rows) { out[r.name] = r2(n(r.s)); count += n(r.k); }
-    return { byCategory: out, count };
+    for (const r of rows) {
+      const amount = r2(n(r.s));
+      out[r.name] = r2((out[r.name] ?? 0) + amount);
+      list.push({ id: Number(r.id), name: r.name, amount });
+      count += n(r.k);
+    }
+    return { byCategory: out, list, count };
+  }
+
+  /** Names of the per-order categories (a month with no bills still needs the label). */
+  private async perOrderNames(companyId: number, s: PnlSettings): Promise<Record<number, string>> {
+    const ids = s.perOrderCosts.map((c) => c.categoryId);
+    if (!ids.length) return {};
+    const rows = await this.prisma.expenseCategory.findMany({ where: { company_id: companyId, id: { in: ids } }, select: { id: true, name: true } });
+    return Object.fromEntries(rows.map((r) => [r.id, r.name]));
   }
 
   /** Orders placed in the period that are not sales on the ship basis (info note). */
@@ -231,8 +246,8 @@ export class PnlService {
   }
 
   // ── the statement ────────────────────────────────────────────────────────
-  private async profitInputs(companyId: number, p: Period, store: number | null) {
-    const [ship, ret, shipG, retG, ads, statements, fees, payroll, exp] = await Promise.all([
+  private async profitInputs(companyId: number, p: Period, store: number | null, settings: PnlSettings) {
+    const [ship, ret, shipG, retG, ads, statements, fees, payroll, exp, names] = await Promise.all([
       shippedSales(this.prisma, companyId, p.from, p.to, store),
       returnsReceived(this.prisma, companyId, p.from, p.to, store),
       shippedGids(this.prisma, companyId, p.from, p.to, store),
@@ -242,7 +257,10 @@ export class PnlService {
       this.payfast(companyId, p),
       this.payroll(companyId, p.month),
       this.expensesBy(companyId, p, 'incurred_on'),
+      this.perOrderNames(companyId, settings),
     ]);
+    // Per-order categories (e.g. Packaging) = rate × shipped parcels; a custom range uses its first month's rate.
+    const opex = applyPerOrderCosts(exp.list, ship.orders, settings, p.month ?? p.fromDay.slice(0, 7), names);
     const [cs, cr] = await Promise.all([this.cogsOf(companyId, shipG), this.cogsOf(companyId, retG)]);
     const inputs: PnlInputs = {
       shippedNet: r2(ship.net),
@@ -259,9 +277,9 @@ export class PnlService {
       paymentFees: r2(fees.fees + fees.tax),
       payroll: payroll.amount,
       payrollApproved: payroll.approved,
-      expenses: exp.byCategory,
+      expenses: opex.byCategory,
     };
-    return { inputs, extras: { units: cs.units, statements, payfast: fees, payrollPeople: payroll.people, expenseCount: exp.count } };
+    return { inputs, extras: { units: cs.units, statements, payfast: fees, payrollPeople: payroll.people, expenseCount: exp.count, perOrder: opex.perOrder } };
   }
 
   async report(companyId: number, q: PnlQuery) {
@@ -270,12 +288,12 @@ export class PnlService {
     const store = q.storeId ?? null;
     const current = p.month === this.currentMonth(t.off);
     return this.cached(companyId, `report:${p.fromDay}:${p.toDay}:${store ?? 0}:${q.compare ?? 'prev'}`, current ? 300 : 3600, async () => {
-      const cur = await this.profitInputs(companyId, p, store);
+      const cur = await this.profitInputs(companyId, p, store, t.settings);
       const stmt = buildPnl(cur.inputs, t.settings);
       let previous: { label: string; statement: ReturnType<typeof buildPnl> } | null = null;
       if (q.compare !== 'none') {
         const pp = this.previousPeriod(p, t.off);
-        const prev = await this.profitInputs(companyId, pp, store);
+        const prev = await this.profitInputs(companyId, pp, store, t.settings);
         previous = { label: pp.label, statement: buildPnl(prev.inputs, t.settings) };
       }
       const prevBy = new Map(previous?.statement.lines.map((l) => [l.key, l.amount]) ?? []);
@@ -293,6 +311,7 @@ export class PnlService {
           })),
         },
         previous: previous ? { label: previous.label, netProfit: previous.statement.netProfit, netSales: previous.statement.netSales } : null,
+        perOrder: cur.extras.perOrder,
         counts: {
           shippedOrders: cur.inputs.shippedOrders,
           returnsParcels: cur.inputs.returnsParcels,
@@ -371,7 +390,7 @@ export class PnlService {
     for (const month of list) {
       const p = this.period({ month }, t.off);
       const v = await this.cached(companyId, `month:${month}:${storeId ?? 0}`, month === last ? 300 : 6 * 3600, async () => {
-        const { inputs } = await this.profitInputs(companyId, p, storeId);
+        const { inputs } = await this.profitInputs(companyId, p, storeId, t.settings);
         const s = buildPnl(inputs, t.settings);
         const line = (k: string) => s.lines.find((l) => l.key === k)?.amount ?? 0;
         return {
@@ -492,7 +511,10 @@ export class PnlService {
             ORDER BY e.incurred_on DESC, e.id DESC LIMIT 500`,
           companyId, p.fromDay, p.toDay,
         );
-        return { key, rows: rows.map((r) => ({ ...r, amount: n(r.amount) })) };
+        const ship = await shippedSales(this.prisma, companyId, p.from, p.to, store);
+        const names = await this.perOrderNames(companyId, t.settings);
+        const { perOrder } = applyPerOrderCosts([], ship.orders, t.settings, p.month ?? p.fromDay.slice(0, 7), names);
+        return { key, perOrder, rows: rows.map((r) => ({ ...r, amount: n(r.amount) })) };
       }
       case 'returns': {
         const rows = await this.prisma.$queryRawUnsafe<Array<{ name: string | null; courier_type: string; received_at: Date; v: unknown }>>(
@@ -538,13 +560,25 @@ export class PnlService {
     return t.settings;
   }
 
-  async setSettings(companyId: number, userId: number, patch: { adTax?: { enabled?: boolean; rates?: Record<string, number> } }) {
+  async setSettings(
+    companyId: number,
+    userId: number,
+    patch: { adTax?: { enabled?: boolean; rates?: Record<string, number> }; perOrderCosts?: Array<{ categoryId: number; rates: Array<{ from: string; rate: number }> }> },
+  ) {
     const cur = await this.getSettings(companyId);
+    if (patch.perOrderCosts) {
+      const ids = [...new Set(patch.perOrderCosts.map((c) => c.categoryId))];
+      const own = ids.length
+        ? await this.prisma.expenseCategory.count({ where: { company_id: companyId, id: { in: ids } } })
+        : 0;
+      if (own !== ids.length) throw new BadRequestException('Unknown expense category');
+    }
     const next = resolvePnlSettings({
       adTax: {
         enabled: patch.adTax?.enabled ?? cur.adTax.enabled,
         rates: { ...cur.adTax.rates, ...(patch.adTax?.rates ?? {}) },
       },
+      perOrderCosts: patch.perOrderCosts ?? cur.perOrderCosts,
     });
     await this.prisma.company.update({ where: { id: companyId }, data: { pnl_settings: next as unknown as Prisma.InputJsonValue } });
     await this.prisma.auditLog

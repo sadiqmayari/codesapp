@@ -7,13 +7,47 @@
 export const AD_PLATFORMS = ['meta', 'google', 'tiktok', 'snap'] as const;
 export type AdPlatform = (typeof AD_PLATFORMS)[number];
 
+/** One rate step: from month `from` (YYYY-MM) onward the cost is `rate` per shipped parcel. */
+export interface PerOrderRate { from: string; rate: number }
+/** An expense category counted per shipped parcel instead of by the bills entered. */
+export interface PerOrderCost { categoryId: number; rates: PerOrderRate[] }
+
 export interface PnlSettings {
   adTax: { enabled: boolean; rates: Record<AdPlatform, number> };
+  /** Categories (e.g. Packaging) counted as rate × shipped parcels in Profit; their bills show in the Cash view only. */
+  perOrderCosts: PerOrderCost[];
 }
 
 export const DEFAULT_PNL_SETTINGS: PnlSettings = {
   adTax: { enabled: true, rates: { meta: 16, google: 16, tiktok: 16, snap: 16 } },
+  perOrderCosts: [],
 };
+
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+function resolvePerOrder(raw: unknown): PerOrderCost[] {
+  if (!Array.isArray(raw)) return [];
+  const out: PerOrderCost[] = [];
+  const seen = new Set<number>();
+  for (const e of raw.slice(0, 20)) {
+    const o = e && typeof e === 'object' ? (e as Record<string, unknown>) : {};
+    const id = Number(o.categoryId);
+    if (!Number.isInteger(id) || id <= 0 || seen.has(id)) continue;
+    const byMonth = new Map<string, number>();
+    for (const r of Array.isArray(o.rates) ? o.rates.slice(0, 48) : []) {
+      const x = r && typeof r === 'object' ? (r as Record<string, unknown>) : {};
+      const from = typeof x.from === 'string' ? x.from.slice(0, 7) : '';
+      const rate = Number(x.rate);
+      if (!MONTH.test(from) || !Number.isFinite(rate) || rate < 0) continue;
+      byMonth.set(from, Math.min(1e7, Math.round(rate * 100) / 100));
+    }
+    const rates = [...byMonth.entries()].sort((a, b) => a[0].localeCompare(b[0])).slice(-24).map(([from, rate]) => ({ from, rate }));
+    if (!rates.length) continue;
+    seen.add(id);
+    out.push({ categoryId: id, rates });
+  }
+  return out;
+}
 
 const clampRate = (v: unknown, fb: number): number => {
   const n = Number(v);
@@ -37,7 +71,52 @@ export function resolvePnlSettings(raw: unknown): PnlSettings {
         snap: clampRate(r.snap, d.rates.snap),
       },
     },
+    perOrderCosts: resolvePerOrder(o.perOrderCosts),
   };
+}
+
+/** The per-parcel rate of a category for `month` (latest step with from <= month), or null = counted by bills. */
+export function perOrderRate(s: PnlSettings, categoryId: number, month: string): number | null {
+  const c = s.perOrderCosts.find((x) => x.categoryId === categoryId);
+  if (!c) return null;
+  let rate: number | null = null;
+  for (const r of c.rates) if (r.from <= month) rate = r.rate;
+  return rate;
+}
+
+export interface ExpenseCategoryTotal { id: number; name: string; amount: number }
+export interface PerOrderDetail { categoryId: number; category: string; rate: number; parcels: number; amount: number; bills: number }
+
+/**
+ * Operating expenses by category for Profit. A category on a per-order rate for
+ * `month` is charged rate × shipped parcels; the bills entered for it are left
+ * out here (they still show in the Cash view when paid).
+ */
+export function applyPerOrderCosts(
+  cats: ExpenseCategoryTotal[],
+  shippedParcels: number,
+  s: PnlSettings,
+  month: string,
+  names: Record<number, string> = {},
+): { byCategory: Record<string, number>; perOrder: PerOrderDetail[] } {
+  const byCategory: Record<string, number> = {};
+  const perOrder: PerOrderDetail[] = [];
+  const handled = new Set<number>();
+  for (const c of s.perOrderCosts) {
+    const rate = perOrderRate(s, c.categoryId, month);
+    if (rate == null) continue;
+    handled.add(c.categoryId);
+    const hit = cats.find((x) => x.id === c.categoryId);
+    const name = hit?.name ?? names[c.categoryId] ?? `Category ${c.categoryId}`;
+    const amount = r2(rate * Math.max(0, shippedParcels));
+    perOrder.push({ categoryId: c.categoryId, category: name, rate, parcels: shippedParcels, amount, bills: r2(hit?.amount ?? 0) });
+    if (amount > 0) byCategory[name] = r2((byCategory[name] ?? 0) + amount);
+  }
+  for (const c of cats) {
+    if (handled.has(c.id)) continue;
+    byCategory[c.name] = r2((byCategory[c.name] ?? 0) + c.amount);
+  }
+  return { byCategory, perOrder };
 }
 
 const r2 = (n: number) => Math.round(n * 100) / 100;

@@ -17,8 +17,20 @@ export interface PnlLine {
   change: number | null;
 }
 
+export interface PerOrderCost { categoryId: number; rates: Array<{ from: string; rate: number }> }
+export interface PerOrderDetail { categoryId: number; category: string; rate: number; parcels: number; amount: number; bills: number }
+
 export interface PnlSettings {
   adTax: { enabled: boolean; rates: Record<'meta' | 'google' | 'tiktok' | 'snap', number> };
+  /** Categories counted as rate × shipped parcels in Profit (bills → Cash view only). */
+  perOrderCosts: PerOrderCost[];
+}
+
+/** Rate of a per-order category for `month` (latest step with from <= month), null = counted by bills. */
+export function perOrderRateFor(c: PerOrderCost | undefined | null, month: string): number | null {
+  let rate: number | null = null;
+  for (const r of c?.rates ?? []) if (r.from <= month) rate = r.rate;
+  return rate;
 }
 
 export interface PnlReport {
@@ -35,6 +47,7 @@ export interface PnlReport {
     margins: { gross: number | null; contribution: number | null; net: number | null };
   };
   previous: { label: string; netProfit: number; netSales: number } | null;
+  perOrder?: PerOrderDetail[];
   counts: {
     shippedOrders: number;
     returnsParcels: number;
@@ -95,7 +108,7 @@ export const getPnlMonths = (q: PnlQuery & { count?: number }) =>
 export const getPnlLine = <T = unknown>(key: string, q: PnlQuery) => apiFetch<T>(`/pnl/report/line/${key}`, { params: params(q) });
 export const getCostsToCheck = () => apiFetch<CostsToCheck>('/pnl/costs-to-check');
 export const getPnlSettings = () => apiFetch<PnlSettings>('/pnl/settings');
-export const savePnlSettings = (body: { adTax?: { enabled?: boolean; rates?: Partial<PnlSettings['adTax']['rates']> } }) =>
+export const savePnlSettings = (body: { adTax?: { enabled?: boolean; rates?: Partial<PnlSettings['adTax']['rates']> }; perOrderCosts?: PerOrderCost[] }) =>
   apiFetch<PnlSettings>('/pnl/settings', { method: 'PATCH', body });
 
 // ── expenses ───────────────────────────────────────────────────────────────
