@@ -32,6 +32,7 @@ import {
   Slot,
   chooseImageSource,
   cleanForChannel,
+  freshFacts,
   isChannel,
   isKind,
   nextSlots,
@@ -432,7 +433,7 @@ export class CreativeStudioService implements OnModuleInit, OnModuleDestroy {
       where: { status: { notIn: ['rejected', 'cancelled'] } },
       orderBy: { id: 'desc' },
       take: 12,
-      select: { kind: true, hook: true, saying_id: true },
+      select: { kind: true, hook: true, saying_id: true, facts: true },
     });
     const kind: Kind = isKind(input.kind) ? input.kind : pickKind(cfg.mix, recent.map((r) => r.kind).filter(isKind), Math.random());
     let channels = (input.channels ?? []).filter(isChannel);
@@ -469,7 +470,11 @@ export class CreativeStudioService implements OnModuleInit, OnModuleDestroy {
     }
 
     const factSet = await this.data.facts(cfg.nameCouriers).catch(() => ({ window: '', facts: [] as StudioFact[] }));
-    const facts = kind === 'story' ? factSet.facts.slice(0, 6) : factSet.facts.slice(0, 30);
+    // Leave out numbers (and themes) the last posts already told — two posts in a row
+    // must not both be about e.g. the 3 pm messaging peak.
+    const recentFactKeys = recent.map((r) => (((r.facts ?? {}) as { used?: StudioFact[] }).used ?? []).map((f) => f.key));
+    const offered = freshFacts(factSet.facts, recentFactKeys);
+    const facts = kind === 'story' ? offered.slice(0, 6) : offered.slice(0, 30);
     const links = (input.links ?? []).map((l) => String(l).trim()).filter((l) => /^https?:\/\//i.test(l)).slice(0, 3);
 
     const w = await this.writer.write({

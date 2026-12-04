@@ -155,3 +155,23 @@ describe('LinkedIn API version', () => {
     expect(isLinkedinVersionError(400, '{"message":"Invalid author"}')).toBe(false);
   });
 });
+
+describe('freshFacts — no repeated numbers/themes', () => {
+  const { freshFacts } = require('./studio-math');
+  const F = ['chats_peak_hour', 'chats_inbound', 'delivery_rate', 'city_rto:lahore', 'courier_delivery:A', 'orders_cod_share'].map((key) => ({ key }));
+  it('drops the theme of the last post (peak hour twice in a row)', () => {
+    const out = freshFacts(F, [['chats_peak_hour', 'chats_inbound']]).map((f: { key: string }) => f.key);
+    expect(out).not.toContain('chats_peak_hour');
+    expect(out).not.toContain('chats_inbound');
+    expect(out).toContain('delivery_rate');
+  });
+  it('drops exact keys used in the last 6 posts, themes only for the last 2', () => {
+    const out = freshFacts(F, [['delivery_rate'], ['orders_cod_share'], ['chats_peak_hour']]).map((f: { key: string }) => f.key);
+    expect(out).not.toContain('chats_peak_hour'); // key used 3 posts ago
+    expect(out).toContain('chats_inbound'); // same theme, but 3 posts ago → allowed
+  });
+  it('tops up with the least recently used when too few are left', () => {
+    const out = freshFacts(F.slice(0, 2), [['chats_peak_hour'], ['chats_inbound']], { min: 1 }).map((f: { key: string }) => f.key);
+    expect(out).toEqual(['chats_inbound']); // used longest ago
+  });
+});

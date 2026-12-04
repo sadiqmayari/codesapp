@@ -338,3 +338,36 @@ export function olderLinkedinVersion(version: string, months = 1): string {
 export function isLinkedinVersionError(status: number, message: string): boolean {
   return (status === 426 || status === 400) && /version/i.test(message) && /not active|nonexistent|deprecated|sunset|not found/i.test(message);
 }
+
+/** Theme of a fact key: "chats_peak_hour" → "chats", "city_rto:lahore" → "city". */
+export function factFamily(key: string): string {
+  return key.split(/[:_]/)[0] ?? key;
+}
+
+/**
+ * Facts offered to the writer for the next post, so two posts in a row don't
+ * tell the same story. `recentUsed` = fact keys of earlier posts, newest first.
+ * Drops any fact used in the last `keyWindow` posts and any fact whose theme
+ * (factFamily) was used in the last `familyWindow` posts. If that leaves fewer
+ * than `min`, the least recently used facts come back.
+ */
+export function freshFacts<T extends { key: string }>(
+  facts: T[],
+  recentUsed: string[][],
+  opts: { keyWindow?: number; familyWindow?: number; min?: number } = {},
+): T[] {
+  const keyWindow = opts.keyWindow ?? 6;
+  const familyWindow = opts.familyWindow ?? 2;
+  const min = opts.min ?? 3;
+  const usedKeys = new Set(recentUsed.slice(0, keyWindow).flat());
+  const usedFamilies = new Set(recentUsed.slice(0, familyWindow).flat().map(factFamily));
+  const fresh = facts.filter((f) => !usedKeys.has(f.key) && !usedFamilies.has(factFamily(f.key)));
+  if (fresh.length >= min) return fresh;
+  // Not enough: add back the facts used longest ago (never-used first).
+  const lastUse = (key: string) => {
+    const i = recentUsed.findIndex((keys) => keys.includes(key));
+    return i < 0 ? Number.POSITIVE_INFINITY : i;
+  };
+  const rest = facts.filter((f) => !fresh.includes(f)).sort((a, b) => lastUse(b.key) - lastUse(a.key));
+  return [...fresh, ...rest.slice(0, min - fresh.length)];
+}
