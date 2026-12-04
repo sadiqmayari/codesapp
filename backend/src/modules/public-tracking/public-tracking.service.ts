@@ -1,4 +1,4 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as crypto from 'crypto';
 import { CourierType } from '@prisma/client';
@@ -9,6 +9,7 @@ import { ShopifyService } from '../integrations/shopify/shopify.service';
 import { WorkspaceService } from '../workspace/workspace.service';
 import {
   COURIER_DISPLAY_NAME,
+  COURIER_TRACKING_URL,
   courierTrackingUrl,
 } from '../couriers/couriers.constants';
 import { numifyDecimals } from '../../common/utils/decimal';
@@ -136,6 +137,78 @@ export class PublicTrackingService {
       delivery,
       ads: this.adsConfig(company.tracking_ads_enabled),
     });
+  }
+
+  /**
+   * Public "track any parcel" lookup (track.codentra.pk landing). Anyone who
+   * holds a tracking number may see its STATUS only — store name, courier,
+   * status, destination city and the courier timeline. Never items, address,
+   * phone, amounts or the order link (those stay behind the per-order token).
+   * Cross-tenant on purpose: the buyer doesn't know which workspace booked it.
+   * Unknown number = empty results (not an error) + courier links so the page
+   * can send the buyer to the courier's own site.
+   */
+  async lookupByTracking(raw: string | undefined) {
+    const tn = (raw ?? '').replace(/\s+/g, '').trim();
+    if (!/^[A-Za-z0-9-]{4,40}$/.test(tn)) {
+      throw new BadRequestException('Enter a valid tracking number');
+    }
+    const courierLinks = (Object.keys(COURIER_TRACKING_URL) as CourierType[])
+      .filter((c) => COURIER_TRACKING_URL[c])
+      .map((c) => ({ courier: c, name: COURIER_DISPLAY_NAME[c] ?? c, url: courierTrackingUrl(c, tn) as string }));
+
+    const shipments = await this.prisma.shipment.findMany({
+      where: { courier_tracking_number: tn, courier_type: { not: 'manual' } },
+      orderBy: [{ booked_at: 'desc' }, { id: 'desc' }],
+      take: 3,
+      select: {
+        id: true,
+        company_id: true,
+        courier_type: true,
+        courier_tracking_number: true,
+        status: true,
+        destination_city: true,
+        booked_at: true,
+      },
+    });
+    if (shipments.length === 0) {
+      return { tracking_number: tn, results: [], ads: this.adsConfig(null), courierLinks };
+    }
+
+    const companies = await this.prisma.company.findMany({
+      where: { id: { in: [...new Set(shipments.map((s) => s.company_id))] } },
+      select: { id: true, company_name: true, logo_url: true, tracking_ads_enabled: true },
+    });
+    const byId = new Map(companies.map((c) => [c.id, c]));
+
+    const results = [];
+    for (const s of shipments) {
+      const co = byId.get(s.company_id);
+      if (!co) continue;
+      const d = await this.resolveDelivery(s.company_id, s);
+      results.push({
+        brand: { name: co.company_name, logo_url: co.logo_url ?? null },
+        courier: s.courier_type,
+        city: s.destination_city ?? null,
+        booked_at: s.booked_at ?? null,
+        delivery: {
+          ...d,
+          checkpoints: d.checkpoints.slice(0, 40).map((c) => ({
+            status: String(c.status ?? '').slice(0, 120),
+            detail: c.detail ? String(c.detail).slice(0, 160) : undefined,
+            at: c.at,
+          })),
+        },
+      });
+    }
+    // Ads off if ANY matched tenant switched them off.
+    const adsOff = results.length > 0 && shipments.some((s) => byId.get(s.company_id)?.tracking_ads_enabled === false);
+    return {
+      tracking_number: tn,
+      results,
+      ads: adsOff ? null : this.adsConfig(null),
+      courierLinks,
+    };
   }
 
   /**

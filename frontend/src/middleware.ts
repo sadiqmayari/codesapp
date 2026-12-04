@@ -45,10 +45,18 @@ export function middleware(req: NextRequest) {
   const host = req.headers.get('host') ?? '';
   if (host.startsWith('track.')) {
     if (pathname === '/' || pathname === '') {
-      // Bare subdomain root — nothing to show.
-      return new NextResponse('Not found', { status: 404 });
+      // Bare subdomain root = the public "track your parcel" landing.
+      const url = req.nextUrl.clone();
+      url.pathname = '/track';
+      return NextResponse.rewrite(url);
     }
-    if (!pathname.startsWith('/track/') && !pathname.startsWith('/_next')) {
+    if (
+      pathname !== '/track' &&
+      !pathname.startsWith('/track/') &&
+      !pathname.startsWith('/_next') &&
+      // Root files (robots, ads.txt, icons, sitemap) are served as-is.
+      !/^\/[^/]+\.(txt|xml|ico|png|svg|webmanifest|js)$/.test(pathname)
+    ) {
       const url = req.nextUrl.clone();
       url.pathname = `/track${pathname}`;
       return NextResponse.rewrite(url);
