@@ -25,6 +25,15 @@ export class PublicTrackingController {
     return this.service.lookupByTracking(tn);
   }
 
+  /**
+   * Ad units for the bare track.codentra.pk landing (before any search), so the
+   * public page shows ads too. No tenant involved → the platform default.
+   */
+  @Get('ads')
+  landingAds() {
+    return { ads: this.service.landingAds() };
+  }
+
   /** Public brand (name + logo) by slug — powers the tracking-page favicon. */
   @Get(':slug/brand')
   getBrand(@Param('slug') slug: string) {

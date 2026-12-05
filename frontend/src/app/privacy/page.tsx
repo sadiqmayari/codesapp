@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 
 export default function PrivacyPage() {
   return (
-    <LegalPage title="Privacy Policy" updated="29 November 2026">
+    <LegalPage title="Privacy Policy" updated="6 December 2026">
       <p>
         CodesApp (apps.codentra.pk) is a customer-engagement and order-operations platform run by{' '}
         <strong className="text-ink">{LEGAL_ENTITY}</strong> (&ldquo;Codentra&rdquo;, &ldquo;we&rdquo;), Pakistan.
@@ -69,6 +69,43 @@ export default function PrivacyPage() {
           <li>AI providers (Anthropic, OpenAI) — only when the business turns on AI features, to draft or send replies.</li>
           <li>Google and TikTok — only when the business connects Google Drive, Google Ads, YouTube or TikTok.</li>
           <li>Hosting, email delivery and network providers that run our servers.</li>
+        </ul>
+      </LegalSection>
+
+      <LegalSection title="Cookies and advertising">
+        <p>
+          The CodesApp app itself uses only the cookies it needs to keep you signed in. Our public parcel tracking
+          pages (track.codentra.pk and the order tracking links stores send their buyers) show advertising from{' '}
+          <strong className="text-ink">Google AdSense</strong>.
+        </p>
+        <ul className="list-disc space-y-1 pl-5">
+          <li>
+            Third-party vendors, including Google, use cookies to serve ads based on a visitor&apos;s previous visits
+            to this website or other websites.
+          </li>
+          <li>
+            Google&apos;s use of advertising cookies enables it and its partners to serve ads based on visits to our
+            sites and/or other sites on the Internet.
+          </li>
+          <li>
+            You can opt out of personalised advertising in{' '}
+            <a href="https://adssettings.google.com" target="_blank" rel="noopener noreferrer" className="text-brand-600 underline">
+              Google Ads Settings
+            </a>
+            , or opt out of some third-party vendors&apos; use of cookies at{' '}
+            <a href="https://www.aboutads.info/choices" target="_blank" rel="noopener noreferrer" className="text-brand-600 underline">
+              aboutads.info
+            </a>
+            . Learn more in{' '}
+            <a href="https://policies.google.com/technologies/partner-sites" target="_blank" rel="noopener noreferrer" className="text-brand-600 underline">
+              how Google uses data from partner sites
+            </a>
+            .
+          </li>
+          <li>
+            We never pass your name, phone number, address or order details to advertisers. Tracking pages show only
+            what is needed to follow a parcel.
+          </li>
         </ul>
       </LegalSection>
 

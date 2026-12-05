@@ -217,6 +217,11 @@ export class PublicTrackingService {
    * ADSENSE_SLOT_BOTTOM. null = no ads (env unset, or the tenant switched off
    * by super-admin). A missing slot just drops that one unit.
    */
+  /** Ads for the public track.codentra.pk landing (no tenant). */
+  landingAds() {
+    return this.adsConfig(null);
+  }
+
   private adsConfig(enabled: boolean | null) {
     if (enabled === false) return null;
     const client = (this.config.get<string>('ADSENSE_CLIENT') ?? '').trim();
