@@ -19,6 +19,7 @@ import { BrandMark, CourierLogo, type CourierBrand, type MarkBrand } from '@/com
 import FeatureSlider from '@/components/landing/feature-slider';
 import PricingSection, { type PublicPlan } from '@/components/landing/pricing-section';
 import { HeroCta, NavCta } from '@/components/landing/landing-cta';
+import { FaqJsonLd, PublicAnalytics } from '@/components/analytics/public-analytics';
 
 // Rendered per request: prices come live from Super-admin → Plans and must be
 // in the HTML (search engines + no layout jump). Never baked at build time.
@@ -175,6 +176,8 @@ export default async function LandingPage() {
       </header>
 
       <main id="main">
+        <FaqJsonLd items={FAQ} />
+        <PublicAnalytics />
         <section className="bg-[#0E1A2B] text-white">
           <div className="mx-auto grid max-w-6xl items-center gap-12 px-4 py-16 sm:px-6 sm:py-20 lg:grid-cols-2">
             <div className="flex flex-col gap-6">

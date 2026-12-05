@@ -1,6 +1,8 @@
 import type { Metadata } from 'next';
 import { Suspense } from 'react';
 import { TrackLanding } from '@/components/tracking/track-landing';
+import { TRACK_FAQ } from '@/components/tracking/track-guide-content';
+import { FaqJsonLd, PublicAnalytics } from '@/components/analytics/public-analytics';
 
 // The bare landing (track.codentra.pk/) is a public tool, so — unlike the
 // per-order pages under /track/<slug>/<orderId> — it may be indexed.
@@ -13,8 +15,12 @@ export const metadata: Metadata = {
 
 export default function TrackLandingPage() {
   return (
-    <Suspense fallback={null}>
-      <TrackLanding />
-    </Suspense>
+    <>
+      <FaqJsonLd items={TRACK_FAQ} />
+      <PublicAnalytics />
+      <Suspense fallback={null}>
+        <TrackLanding />
+      </Suspense>
+    </>
   );
 }

@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { CodesAppLogo } from '@/components/brand/codesapp-logo';
+import { PublicAnalytics } from '@/components/analytics/public-analytics';
 
 /** Shared shell for the public legal pages (/privacy, /terms, /data-deletion). */
 export function LegalPage({
@@ -13,6 +14,7 @@ export function LegalPage({
 }) {
   return (
     <main className="min-h-screen bg-sunken px-4 py-10 sm:py-16">
+      <PublicAnalytics />
       <article className="mx-auto max-w-3xl rounded-2xl border border-line bg-surface p-6 shadow-sm sm:p-10">
         <Link href="/" aria-label="CodesApp home" className="inline-flex">
           <CodesAppLogo size={30} />

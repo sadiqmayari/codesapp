@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { PublicAnalytics } from '@/components/analytics/public-analytics';
 
 // Public page (no login) — the "User data deletion → Data deletion
 // instructions URL" Meta requires for App Review:
@@ -28,6 +29,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 export default function DataDeletionPage() {
   return (
     <main className="min-h-screen bg-sunken px-4 py-10 sm:py-16">
+      <PublicAnalytics />
       <article className="mx-auto max-w-2xl rounded-2xl border border-line bg-surface p-6 shadow-sm sm:p-10">
         <p className="text-sm font-semibold text-brand-600">CodesApp by Codentra</p>
         <h1 className="mt-1 text-2xl font-bold text-ink sm:text-3xl">Data Deletion Instructions</h1>
