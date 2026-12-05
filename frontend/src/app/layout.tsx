@@ -20,6 +20,9 @@ export const metadata: Metadata = {
   title: { default: 'CodesApp — WhatsApp CRM', template: '%s' },
   description:
     'One inbox for WhatsApp, Messenger and Instagram, joined to your orders, couriers, stock and ads. By Codentra.',
+  // Google Search Console ownership (Codentra's Google account) for the
+  // apps.codentra.pk + track.codentra.pk URL-prefix properties. Public token.
+  verification: { google: '62OwX-q9-GSOCW0tRM1x-ExJZKIDSsW4U0T6DukJIis' },
   manifest: '/manifest.webmanifest',
   applicationName: 'CodesApp',
   appleWebApp: {
