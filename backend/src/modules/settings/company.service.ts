@@ -4,8 +4,13 @@ import {
   Injectable,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { ModuleRef } from '@nestjs/core';
 import { PrismaService } from '../../prisma/prisma.service';
 import { MediaService } from '../../common/services/media.service';
+
+/** Workspace animation levels (Motion system). null = full. */
+export const MOTION_LEVELS = ['full', 'reduced', 'off'] as const;
+export type MotionLevel = (typeof MOTION_LEVELS)[number];
 
 const SLUG_RE = /^[a-z0-9-]{2,80}$/;
 
@@ -22,7 +27,50 @@ export class CompanyService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly media: MediaService,
+    private readonly moduleRef: ModuleRef,
   ) {}
+
+  /**
+   * Motion system: set the workspace default for UI animations
+   * (owner/admin). null = back to the built-in default (full). Each person
+   * can still override it on their own device. Audited + pushed live so open
+   * sessions pick it up without a reload.
+   */
+  async setMotionDefault(
+    companyId: number,
+    level: MotionLevel | null,
+    actorId?: number,
+  ) {
+    if (level !== null && !MOTION_LEVELS.includes(level)) {
+      throw new BadRequestException('Animations must be full, reduced or off.');
+    }
+    await this.prisma.company.update({
+      where: { id: companyId },
+      data: { motion_default: level },
+    });
+    await this.prisma.auditLog
+      .create({
+        data: {
+          user_id: actorId ?? null,
+          company_id: companyId,
+          action: 'settings.motion_default',
+          entity: 'company',
+          entity_id: companyId,
+          metadata: { level },
+        },
+      })
+      .catch(() => undefined);
+    try {
+      // Lazy: SettingsModule must not import InboxModule.
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const { InboxGateway } = require('../inbox/inbox.gateway');
+      const gw = this.moduleRef.get(InboxGateway, { strict: false });
+      gw?.emitToCompany(companyId, 'company.updated', { motion_default: level });
+    } catch {
+      /* socket push is best-effort */
+    }
+    return { motion_default: level };
+  }
 
   async uploadLogo(
     companyId: number,

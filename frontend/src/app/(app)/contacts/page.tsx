@@ -894,7 +894,7 @@ export default function ContactsPage() {
 
       {/* Bulk bar */}
       {canManage && selectionCount > 0 && (
-        <div className="fixed inset-x-0 bottom-20 md:bottom-5 z-30 flex justify-center px-3 pointer-events-none">
+        <div className="animate-rise fixed inset-x-0 bottom-20 md:bottom-5 z-30 flex justify-center px-3 pointer-events-none">
           <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-xl bg-gray-900 px-3 py-2 text-sm text-white shadow-2xl">
             <span className="px-1 font-semibold tabular-nums">{selectionCount.toLocaleString()} selected</span>
             <span className="h-5 w-px bg-white/20" />

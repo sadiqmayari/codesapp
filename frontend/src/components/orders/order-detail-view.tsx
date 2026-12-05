@@ -160,8 +160,8 @@ export function OrderDetailDrawer({
       className="fixed inset-0 z-[80] flex justify-end whitespace-normal text-left font-normal normal-case tracking-normal"
       data-order-drawer
     >
-      <div className="absolute inset-0 bg-slate-900/40" onClick={onClose} />
-      <div className="relative flex h-full w-full max-w-xl flex-col bg-sunken shadow-2xl">
+      <div className="absolute inset-0 bg-slate-900/40 animate-fade-in" onClick={onClose} />
+      <div className="relative flex h-full w-full max-w-xl flex-col bg-sunken shadow-2xl animate-slide-in-right">
         {chat ? (
           <DrawerChatPanel conversationId={chat.id} title={chat.title} onBack={() => setChat(null)} />
         ) : (
@@ -193,7 +193,8 @@ export function OrderDetailDrawer({
                 </NavBtn>
               </div>
             </div>
-            <div className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
+            {/* Keyed: J/K to the next order fades the new one in. */}
+            <div key={keyOf(orderKey)} className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden animate-fade-in">
               <OrderDetailContent
                 key={keyOf(orderKey)}
                 orderKey={orderKey}

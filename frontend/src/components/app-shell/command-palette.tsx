@@ -257,7 +257,7 @@ function Palette({ onClose }: { onClose: () => void }) {
   let lastGroup = '';
   return (
     <div
-      className="fixed inset-0 z-[95] bg-black/40 flex items-start justify-center p-3 pt-[10dvh]"
+      className="fixed inset-0 z-[95] bg-black/40 flex items-start justify-center p-3 pt-[10dvh] animate-fade-in"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -267,7 +267,7 @@ function Palette({ onClose }: { onClose: () => void }) {
         aria-modal="true"
         aria-label="Search and jump"
         onKeyDown={onKey}
-        className="w-full max-w-xl bg-white rounded-2xl shadow-2xl border border-gray-200 overflow-hidden"
+        className="w-full max-w-xl bg-white rounded-2xl shadow-2xl border border-gray-200 overflow-hidden animate-scale-in origin-top"
       >
         <div className="flex items-center gap-3 px-4 h-14 border-b border-gray-100">
           <Search size={18} className="text-gray-400 shrink-0" />

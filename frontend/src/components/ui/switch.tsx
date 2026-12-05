@@ -43,7 +43,7 @@ export function Switch({
     >
       <span
         className={cn(
-          'inline-block rounded-full bg-white shadow transition-transform',
+          'inline-block rounded-full bg-white shadow transition-transform duration-300 ease-[cubic-bezier(.3,1.5,.5,1)]',
           sm ? 'h-3.5 w-3.5' : 'h-[18px] w-[18px]',
           checked
             ? sm

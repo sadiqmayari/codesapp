@@ -16,8 +16,10 @@
     "@zxing/browser": "^0.2.1",
     "@zxing/library": "^0.23.0",
     "axios": "^1.7.2",
+    "canvas-confetti": "^1.9.4",
     "clsx": "^2.1.1",
     "echarts": "^5.5.1",
+    "framer-motion": "^15.0.1",
     "html2pdf.js": "^0.10.3",
     "jssip": "^3.13.9",
     "lucide-react": "^0.399.0",
@@ -32,6 +34,7 @@
     "zod": "^3.23.8"
   },
   "devDependencies": {
+    "@types/canvas-confetti": "^1.9.0",
     "@types/node": "^20.0.0",
     "@types/react": "^18.3.3",
     "@types/react-dom": "^18.3.0",

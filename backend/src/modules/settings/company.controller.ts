@@ -15,7 +15,15 @@ import { TenantGuard } from '../../common/guards/tenant.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
-import { CompanyService } from './company.service';
+import { IsIn, IsOptional } from 'class-validator';
+import { CompanyService, MOTION_LEVELS, MotionLevel } from './company.service';
+
+class MotionDefaultDto {
+  /** 'full' | 'reduced' | 'off', or null = built-in default (full). */
+  @IsOptional()
+  @IsIn([...MOTION_LEVELS, null])
+  level?: MotionLevel | null;
+}
 
 /**
  * Shell-Polish-A: company branding logo. Lives under the global /api prefix.
@@ -59,5 +67,18 @@ export class CompanyController {
     @Body('slug') slug?: string,
   ) {
     return this.companyService.setPublicSlug(user.companyId, slug);
+  }
+
+  /** Motion system: workspace default for UI animations (owner/admin). */
+  @Patch('motion')
+  setMotion(
+    @CurrentUser() user: { companyId: number; userId: number },
+    @Body() dto: MotionDefaultDto,
+  ) {
+    return this.companyService.setMotionDefault(
+      user.companyId,
+      dto.level ?? null,
+      user.userId,
+    );
   }
 }

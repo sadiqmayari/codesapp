@@ -2,12 +2,19 @@
 
 import { useEffect } from 'react';
 import { X } from 'lucide-react';
+import { AnimatePresence, m } from 'framer-motion';
 import { cn } from '@/lib/utils';
+import { fade, scaleIn, slideUp } from '@/lib/motion';
+
+const isSm = () =>
+  typeof window !== 'undefined' && !!window.matchMedia?.('(min-width: 640px)').matches;
 
 /**
  * Generic modal. Full-screen on narrow viewports, centered card on >=sm.
  * Tailwind only, rendered in place (NOT portalled: callers wrap it in <form>s and
  * outside-click containers that rely on DOM ancestry).
+ * Motion: backdrop fades, card scales in (slides up full-screen on phones) and
+ * animates OUT before unmounting — callers just flip `open`.
  */
 export function Modal({
   open,
@@ -33,46 +40,56 @@ export function Modal({
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
-  if (!open) return null;
-
   return (
-    <div className="fixed inset-0 z-[90] flex items-stretch sm:items-center sm:justify-center">
-      <div
-        className="absolute inset-0 bg-black/50"
-        onClick={onClose}
-        aria-hidden
-      />
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        className={cn(
-          'relative bg-white w-full flex flex-col shadow-xl',
-          'h-full sm:h-auto sm:max-h-[90dvh] sm:rounded-2xl',
-          size === 'md' && 'sm:max-w-lg',
-          size === 'lg' && 'sm:max-w-2xl',
-          size === 'xl' && 'sm:max-w-4xl',
-        )}
-      >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-gray-200 shrink-0">
-          <h2 className="text-lg font-semibold text-gray-900">{title}</h2>
-          <button
-            type="button"
+    <AnimatePresence>
+      {open && (
+        <m.div
+          key="modal"
+          initial="hidden"
+          animate="shown"
+          exit="exit"
+          className="fixed inset-0 z-[90] flex items-stretch sm:items-center sm:justify-center"
+        >
+          <m.div
+            variants={fade}
+            className="absolute inset-0 bg-black/50"
             onClick={onClose}
-            aria-label="Close"
-            className="text-gray-400 hover:text-gray-600"
+            aria-hidden
+          />
+          <m.div
+            variants={isSm() ? scaleIn : slideUp}
+            role="dialog"
+            aria-modal="true"
+            aria-label={title}
+            className={cn(
+              'relative bg-white w-full flex flex-col shadow-xl',
+              'h-full sm:h-auto sm:max-h-[90dvh] sm:rounded-2xl',
+              size === 'md' && 'sm:max-w-lg',
+              size === 'lg' && 'sm:max-w-2xl',
+              size === 'xl' && 'sm:max-w-4xl',
+            )}
           >
-            <X size={20} />
-          </button>
-        </div>
-        <div className="flex-1 overflow-y-auto px-5 py-4">{children}</div>
-        {footer && (
-          <div className="px-5 py-4 border-t border-gray-200 flex justify-end gap-2 shrink-0">
-            {footer}
-          </div>
-        )}
-      </div>
-    </div>
+            <div className="flex items-center justify-between px-5 py-4 border-b border-gray-200 shrink-0">
+              <h2 className="text-lg font-semibold text-gray-900">{title}</h2>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close"
+                className="text-gray-400 hover:text-gray-600"
+              >
+                <X size={20} />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto px-5 py-4">{children}</div>
+            {footer && (
+              <div className="px-5 py-4 border-t border-gray-200 flex justify-end gap-2 shrink-0">
+                {footer}
+              </div>
+            )}
+          </m.div>
+        </m.div>
+      )}
+    </AnimatePresence>
   );
 }
 
@@ -106,7 +123,7 @@ export function ConfirmDialog({
             type="button"
             onClick={onCancel}
             disabled={busy}
-            className="px-4 py-2 text-sm rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+            className="press px-4 py-2 text-sm rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-50 disabled:opacity-50"
           >
             Cancel
           </button>
@@ -115,7 +132,7 @@ export function ConfirmDialog({
             onClick={onConfirm}
             disabled={busy}
             className={cn(
-              'px-4 py-2 text-sm rounded-lg text-white font-medium disabled:opacity-50',
+              'press px-4 py-2 text-sm rounded-lg text-white font-medium disabled:opacity-50',
               danger
                 ? 'bg-red-600 hover:bg-red-700'
                 : 'bg-green-600 hover:bg-green-700',

@@ -77,7 +77,53 @@
 }
 @keyframes sheetup { from { transform: translateY(100%); } to { transform: none; } }
 .pin-land { animation: pinland .5s cubic-bezier(.2,.9,.3,1.2); }
-@media (prefers-reduced-motion: reduce) { .pin-land { animation: none; } }
+
+/* Motion system (lib/motion.ts sets <html data-motion>). Reduced = transform
+   animations become plain fades; Off = no animation/transition at all
+   (spinners keep turning: they mean "loading", not decoration). */
+html[data-motion='reduced'] .pin-land,
+html[data-motion='reduced'] .animate-fade-up,
+html[data-motion='reduced'] .animate-scale-in,
+html[data-motion='reduced'] .animate-slide-in-right,
+html[data-motion='reduced'] .animate-pop-in,
+html[data-motion='reduced'] .animate-rise { animation-name: fade-in; }
+html[data-motion='reduced'] .animate-pop,
+html[data-motion='reduced'] .animate-row-flash { animation: none; }
+html[data-motion='reduced'] .hover-lift:hover { transform: none; }
+html[data-motion='off'] *:not(.animate-spin),
+html[data-motion='off'] *::before,
+html[data-motion='off'] *::after {
+  animation-duration: 0s !important;
+  animation-delay: 0s !important;
+  transition-duration: 0s !important;
+  transition-delay: 0s !important;
+}
+/* Cards that are clickable: a small lift on real hover (not touch). */
+@media (hover: hover) {
+  .hover-lift {
+    transition-property: transform, box-shadow, border-color, background-color, color;
+    transition-duration: .18s;
+    transition-timing-function: ease;
+  }
+  .hover-lift:hover { transform: translateY(-2px); box-shadow: 0 10px 24px rgb(15 23 42 / .08); }
+}
+/* Cards / tiles entering: fade-up, siblings one after another (first 8). */
+.enter { animation: fade-up .26s cubic-bezier(.2,.8,.2,1) both; }
+.enter:nth-child(2) { animation-delay: 45ms; }
+.enter:nth-child(3) { animation-delay: 90ms; }
+.enter:nth-child(4) { animation-delay: 135ms; }
+.enter:nth-child(5) { animation-delay: 180ms; }
+.enter:nth-child(6) { animation-delay: 225ms; }
+.enter:nth-child(7) { animation-delay: 270ms; }
+.enter:nth-child(n+8) { animation-delay: 300ms; }
+html[data-motion='reduced'] .enter { animation-name: fade-in; }
+/* Pressable controls: tiny squash on press. */
+.press {
+  transition-property: transform, color, background-color, border-color, box-shadow, opacity;
+  transition-duration: .15s;
+  transition-timing-function: ease;
+}
+.press:active:not(:disabled) { transform: scale(.97); }
 
 /* Inbox-v2 outbound chat bubble: light tint + ink text (white on green-600 was
    ~3.3:1 and failed AA). Flips with the theme via the token above. */

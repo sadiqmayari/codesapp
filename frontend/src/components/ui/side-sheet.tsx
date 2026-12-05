@@ -3,13 +3,16 @@
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
+import { AnimatePresence, m } from 'framer-motion';
 import { cn } from '@/lib/utils';
+import { fade, slideRight } from '@/lib/motion';
 
 /**
  * Right-hand side sheet (portal'd to <body>). Used for "edit one thing"
  * panels — a courier's credentials, a store's connection — so the list
  * behind stays visible. Esc / backdrop / × close; focus returns to the
- * element that opened it.
+ * element that opened it. Motion: slides in from the right and back out
+ * before unmounting.
  */
 export function SideSheet({
   open,
@@ -53,16 +56,26 @@ export function SideSheet({
     };
   }, [open]);
 
-  if (!open || typeof document === 'undefined') return null;
+  if (typeof document === 'undefined') return null;
 
   return createPortal(
-    <div className="fixed inset-0 z-[85] flex justify-end whitespace-normal text-left normal-case">
-      <div
+    <AnimatePresence>
+    {open && (
+    <m.div
+      key="sheet"
+      initial="hidden"
+      animate="shown"
+      exit="exit"
+      className="fixed inset-0 z-[85] flex justify-end overflow-hidden whitespace-normal text-left normal-case"
+    >
+      <m.div
+        variants={fade}
         className="absolute inset-0 bg-black/40"
         onClick={onClose}
         aria-hidden
       />
-      <div
+      <m.div
+        variants={slideRight}
         ref={panelRef}
         tabIndex={-1}
         role="dialog"
@@ -94,8 +107,10 @@ export function SideSheet({
             {footer}
           </div>
         )}
-      </div>
-    </div>,
+      </m.div>
+    </m.div>
+    )}
+    </AnimatePresence>,
     document.body,
   );
 }

@@ -13,6 +13,7 @@ import {
   zonedYesterdayRange,
   zonedMonthRange,
 } from '@/lib/utils';
+import { CountUp } from '@/components/motion/count-up';
 
 type Kpi = { value: number; prev: number | null; deltaPct: number | null };
 
@@ -104,7 +105,7 @@ function Tile({
                   : 'text-gray-900',
           )}
         >
-          {value}
+          <CountUp value={value} />
         </span>
         {delta !== undefined && <Delta pct={delta} />}
       </div>

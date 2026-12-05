@@ -8,6 +8,7 @@ import { count, fullMoney, money, pct, ratio, type NumberMode } from '@/lib/form
 import type { GrowthQuery, MetricDef } from '@/lib/growth';
 import { useGrowth } from './growth-filters';
 import { AnchoredPopover } from '@/components/ui/popover';
+import { CountUp } from '@/components/motion/count-up';
 
 /** Fetch with abort + stale guard, re-run on filter change and on live updates. */
 export function useGrowthData<T>(fetcher: (q: GrowthQuery, signal: AbortSignal) => Promise<T>, extraKey = '') {
@@ -160,8 +161,8 @@ export function KpiCard({
       onClick={onClick}
       onKeyDown={(e) => onClick && (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onClick())}
       className={cn(
-        'relative min-w-0 rounded-xl border bg-surface px-3.5 pb-2 pt-3 text-left shadow-sm transition',
-        onClick && 'cursor-pointer hover:border-brand-300',
+        'enter relative min-w-0 rounded-xl border bg-surface px-3.5 pb-2 pt-3 text-left shadow-sm transition',
+        onClick && 'hover-lift cursor-pointer hover:border-brand-300',
         active ? 'border-brand-500 ring-1 ring-brand-500' : 'border-line',
       )}
     >
@@ -170,7 +171,7 @@ export function KpiCard({
         <MetricInfo def={def} />
       </div>
       <div className="mt-1 truncate text-[22px] font-extrabold leading-tight tracking-tight text-ink tabular-nums" title={def?.unit === 'money' ? fullMoney(value, cur) : undefined}>
-        {text}
+        <CountUp value={text} />
       </div>
       <div className="mt-0.5 flex items-center justify-between gap-2 text-xs">
         {delta != null && compareLabel ? (

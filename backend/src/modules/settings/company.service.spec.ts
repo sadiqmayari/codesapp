@@ -12,6 +12,7 @@ function build() {
         return Promise.resolve({ id: 1, ...args.data });
       }),
     },
+    auditLog: { create: jest.fn().mockResolvedValue({}) },
   } as unknown as PrismaService;
   const media = {
     saveBrandingLogo: jest
@@ -19,7 +20,9 @@ function build() {
       .mockReturnValue({ webPath: '/storage/branding/1/logo.png' }),
     deleteBrandingLogos: jest.fn(),
   } as unknown as MediaService;
-  const service = new CompanyService(prisma, media);
+  const emitToCompany = jest.fn();
+  const moduleRef = { get: jest.fn().mockReturnValue({ emitToCompany }) };
+  const service = new CompanyService(prisma, media, moduleRef as never);
   return { service, prisma, media, updated };
 }
 
@@ -72,5 +75,28 @@ describe('CompanyService.deleteLogo', () => {
     expect(res).toEqual({ logo_url: null });
     expect(updated[0]).toEqual({ logo_url: null });
     expect(media.deleteBrandingLogos).toHaveBeenCalledWith(1);
+  });
+});
+
+describe('CompanyService.setMotionDefault', () => {
+  it('saves a valid level', async () => {
+    const { service, updated } = build();
+    await expect(service.setMotionDefault(1, 'reduced', 9)).resolves.toEqual({
+      motion_default: 'reduced',
+    });
+    expect(updated[0]).toEqual({ motion_default: 'reduced' });
+  });
+
+  it('null clears back to the default', async () => {
+    const { service, updated } = build();
+    await service.setMotionDefault(1, null);
+    expect(updated[0]).toEqual({ motion_default: null });
+  });
+
+  it('rejects an unknown level with 400', async () => {
+    const { service } = build();
+    await expect(
+      service.setMotionDefault(1, 'wild' as never),
+    ).rejects.toBeInstanceOf(BadRequestException);
   });
 });

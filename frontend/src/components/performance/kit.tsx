@@ -13,6 +13,7 @@ import {
   zonedWeekRange,
   zonedYesterdayRange,
 } from '@/lib/utils';
+import { CountUp } from '@/components/motion/count-up';
 
 /** Small line sparkline (no axes). */
 export function Spark({
@@ -94,10 +95,10 @@ export function KpiTile({
   sparkColor?: string;
 }) {
   return (
-    <div className="min-w-0 rounded-2xl border border-line bg-surface px-4 py-3.5">
+    <div className="enter hover-lift min-w-0 rounded-2xl border border-line bg-surface px-4 py-3.5">
       <div className="text-xs font-bold tracking-wide text-muted">{label}</div>
       <div className="mt-1 flex items-end justify-between gap-2">
-        <span className="truncate text-2xl font-extrabold tracking-tight text-ink tabular-nums">{value}</span>
+        <span className="truncate text-2xl font-extrabold tracking-tight text-ink tabular-nums"><CountUp value={value} /></span>
         {spark && spark.length > 1 && <Spark values={spark} width={72} height={28} color={sparkColor} />}
       </div>
       {sub != null && (

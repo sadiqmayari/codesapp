@@ -183,6 +183,7 @@ import {
   type PrepaidPaymentsSummary,
   type PrepaidPaymentRow,
 } from '@/lib/couriers';
+import { celebrate } from '@/components/motion/celebrate';
 
 const STATUS_STYLES: Record<ShipmentStatus, string> = {
   booked: 'bg-blue-50 text-blue-700',
@@ -3755,7 +3756,7 @@ function FulfillmentQueue({
         <div
           role="region"
           aria-label="Bulk actions"
-          className="fixed bottom-20 left-1/2 z-30 flex w-[min(1040px,calc(100vw-1.5rem))] -translate-x-1/2 flex-wrap items-center gap-2 rounded-2xl bg-slate-900 px-3 py-2 text-white shadow-2xl ring-1 ring-white/10 md:bottom-5 md:pl-4"
+          className="animate-rise fixed bottom-20 left-1/2 z-30 flex w-[min(1040px,calc(100vw-1.5rem))] -translate-x-1/2 flex-wrap items-center gap-2 rounded-2xl bg-slate-900 px-3 py-2 text-white shadow-2xl ring-1 ring-white/10 md:bottom-5 md:pl-4"
         >
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">
             <span className="text-sm font-extrabold">
@@ -4748,6 +4749,7 @@ function FulfillmentQueue({
         <CreateOrderModal
           assignedAgentName={user?.name ?? null}
           onCreated={() => {
+            void celebrate();
             // Pull the freshly-created order onto the board (also arrives via the
             // orders webhook shortly after).
             load({ silent: true, keepSelection: true });

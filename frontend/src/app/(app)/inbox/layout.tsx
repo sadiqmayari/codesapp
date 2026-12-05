@@ -65,6 +65,7 @@ import { SkeletonRows } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Dropdown, type DropdownItem } from '@/components/ui/dropdown';
 import { AnchoredPopover } from '@/components/ui/popover';
+import { resolveMotion } from '@/lib/motion';
 
 const STATUSES = ['all', 'unread', 'open', 'pending', 'resolved'] as const;
 type ListStatus = (typeof STATUSES)[number];
@@ -596,6 +597,7 @@ export default function InboxLayout({
           setUnreadCount((c) => (c == null ? c : c + 1));
         }
         noteNewAbove();
+        if (!isActive) flashRow(p.conversationId);
         // The placeholder lacks labels/assignee/AI flag — fill them in with a
         // slow, coalesced background refetch (never a per-message storm).
         scheduleLoad(3000);
@@ -606,6 +608,7 @@ export default function InboxLayout({
         setUnreadCount((c) => (c == null ? c : c + 1));
       }
       if (idx > 0) noteNewAbove();
+      if (!isActive) flashRow(p.conversationId);
       setRows((cur) => {
         const i = cur.findIndex((r) => r.id === p.conversationId);
         if (i === -1) return cur;
@@ -1650,7 +1653,7 @@ function RowActionSheet({
   const items = rowMenuItems(row, isMine, onAction);
   return createPortal(
     <div className="fixed inset-0 z-[90] flex flex-col justify-end md:hidden" role="dialog" aria-modal="true" aria-label={`Actions for ${name}`}>
-      <button type="button" aria-label="Close" onClick={onClose} className="flex-1 bg-black/40" />
+      <button type="button" aria-label="Close" onClick={onClose} className="flex-1 bg-black/40 animate-fade-in" />
       <div className="animate-[sheetup_.22s_cubic-bezier(.2,.8,.2,1)] rounded-t-2xl bg-surface px-3 pb-[max(16px,env(safe-area-inset-bottom))] pt-2 shadow-2xl">
         <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-line" aria-hidden />
         <p className="truncate px-2 pb-2 text-base font-extrabold text-ink">{name}</p>
@@ -1693,6 +1696,24 @@ const SWIPE_MAX = 112;
  * swipe left = pin/unpin, press-and-hold = the full action sheet.
  * Desktop: ⋯ menu; pinned rows can be dragged to reorder.
  */
+/**
+ * Motion: a short brand-tint flash on a chat row when a new message lands
+ * (after React has re-sorted it). Web Animations on the existing element —
+ * no re-render, no layout animation on the long list.
+ */
+function flashRow(id: number) {
+  if (typeof window === 'undefined' || resolveMotion() !== 'full') return;
+  requestAnimationFrame(() => {
+    const el = document.querySelector<HTMLElement>(`[data-cid="${id}"]`);
+    if (!el || typeof el.animate !== 'function') return;
+    const tint = getComputedStyle(document.documentElement).getPropertyValue('--brand-100').trim();
+    el.animate(
+      [{ backgroundColor: tint ? `rgb(${tint})` : '#dcfce7' }, { backgroundColor: 'transparent' }],
+      { duration: 1300, easing: 'ease-out' },
+    );
+  });
+}
+
 const ConversationRowItem = memo(function ConversationRowItem({
   row: r,
   active,

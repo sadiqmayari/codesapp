@@ -12,6 +12,7 @@ import {
   OrdersHeaderSlot,
   OrdersHeaderSlotProvider,
 } from '@/components/orders/board/header-slot';
+import { ActiveMarker } from '@/components/motion/active-marker';
 
 /**
  * Orders module shell — ONE header + ONE section tab bar for the whole module
@@ -144,9 +145,9 @@ export default function OrdersLayout({ children }: { children: React.ReactNode }
 
   const tabCls = (active: boolean) =>
     cn(
-      'inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-2.5 py-2.5 text-sm font-semibold transition-colors xl:px-3',
+      'relative inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-2.5 py-2.5 text-sm font-semibold transition-colors xl:px-3',
       active
-        ? 'border-brand-600 text-ink'
+        ? 'border-transparent text-ink'
         : 'border-transparent text-muted hover:border-line hover:text-ink',
     );
   const badge = (tab: Tab, active: boolean) => {
@@ -184,6 +185,7 @@ export default function OrdersLayout({ children }: { children: React.ReactNode }
                 <Link key={t.key} href={t.href} aria-current={a ? 'page' : undefined} className={tabCls(a)}>
                   {t.label}
                   {badge(t, a)}
+                  {a && <ActiveMarker id="orders-tab" />}
                 </Link>
               );
             })}
@@ -195,6 +197,7 @@ export default function OrdersLayout({ children }: { children: React.ReactNode }
               return (
                 <Link key={t.key} href={t.href} aria-current={a ? 'page' : undefined} className={tabCls(a)}>
                   {t.label}
+                  {a && <ActiveMarker id="orders-tab" />}
                 </Link>
               );
             })}

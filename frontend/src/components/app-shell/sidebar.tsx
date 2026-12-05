@@ -112,7 +112,7 @@ export function Sidebar({
     <>
       {open && (
         <div
-          className="fixed inset-0 z-[49] bg-black/40 md:hidden"
+          className="fixed inset-0 z-[49] bg-black/40 md:hidden animate-fade-in"
           onClick={onClose}
           aria-hidden
         />

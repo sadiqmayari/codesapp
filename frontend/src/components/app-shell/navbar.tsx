@@ -32,6 +32,9 @@ import {
   watchSystemTheme,
   type ThemePref,
 } from '@/lib/theme';
+import { getMotionPref, setMotionPref, type MotionPref } from '@/lib/motion';
+
+const MOTION_LABEL = { full: 'Full', reduced: 'Less motion', off: 'Off' } as const;
 import { useCommandPalette } from './command-palette';
 import { AttendanceChip } from './attendance-chip';
 import { AnchoredPopover } from '@/components/ui/popover';
@@ -244,6 +247,16 @@ export function Navbar({
     setThemePref(t);
   };
 
+  // Motion system: personal animation choice (device-local), over the
+  // workspace default an owner/admin set in Settings → General.
+  const [motionPref, setMotionPrefState] = useState<MotionPref>('workspace');
+  useEffect(() => setMotionPrefState(getMotionPref()), []);
+  const pickMotion = (v: MotionPref) => {
+    setMotionPrefState(v);
+    setMotionPref(v);
+  };
+  const workspaceMotion = user?.company?.motion_default ?? 'full';
+
   const go = (href: string) => {
     setBellOpen(false);
     router.push(href);
@@ -377,7 +390,7 @@ export function Navbar({
           >
             <Bell size={20} />
             {unread > 0 && !seen && (
-              <span className="absolute top-0.5 right-0.5 bg-red-500 text-white text-[10px] font-semibold rounded-full px-1.5 min-w-[16px] text-center leading-4">
+              <span key={unread} className="animate-pop absolute top-0.5 right-0.5 bg-red-500 text-white text-[10px] font-semibold rounded-full px-1.5 min-w-[16px] text-center leading-4">
                 {unread > 99 ? '99+' : unread}
               </span>
             )}
@@ -570,6 +583,43 @@ export function Navbar({
                         )}
                       >
                         <Icon size={13} />
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="px-4 py-2.5 border-b border-gray-100">
+                  <p className="text-xs font-semibold text-gray-500 mb-1.5">Animations</p>
+                  <div
+                    className="grid grid-cols-4 gap-1 bg-gray-100 rounded-lg p-1"
+                    role="radiogroup"
+                    aria-label="Animations"
+                  >
+                    {(
+                      [
+                        ['workspace', 'Auto'],
+                        ['full', 'Full'],
+                        ['reduced', 'Less'],
+                        ['off', 'Off'],
+                      ] as const
+                    ).map(([v, label]) => (
+                      <button
+                        key={v}
+                        role="radio"
+                        aria-checked={motionPref === v}
+                        title={
+                          v === 'workspace'
+                            ? `Follow the workspace setting (${MOTION_LABEL[workspaceMotion]})`
+                            : `${MOTION_LABEL[v]} on this device`
+                        }
+                        onClick={() => pickMotion(v)}
+                        className={cn(
+                          'rounded-md py-1 text-xs font-semibold',
+                          motionPref === v
+                            ? 'bg-white text-gray-900 shadow-sm'
+                            : 'text-gray-500 hover:text-gray-800',
+                        )}
+                      >
                         {label}
                       </button>
                     ))}

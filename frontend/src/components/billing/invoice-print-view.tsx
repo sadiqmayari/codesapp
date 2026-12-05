@@ -87,7 +87,11 @@ export function InvoicePrintView({
     const wasDark = root.classList.contains('dark');
     root.classList.remove('dark');
     root.style.colorScheme = 'light';
+    // …and with no CSS animation, so nothing is captured mid-fade.
+    const prevMotion = root.dataset.motion;
+    root.dataset.motion = 'off';
     return () => {
+      if (prevMotion) root.dataset.motion = prevMotion;
       if (wasDark) {
         root.classList.add('dark');
         root.style.colorScheme = 'dark';

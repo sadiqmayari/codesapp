@@ -69,7 +69,7 @@ export function SettingsCard({
   return (
     <section
       className={cn(
-        'rounded-2xl border bg-surface shadow-sm',
+        'enter rounded-2xl border bg-surface shadow-sm',
         tone === 'danger' ? 'border-red-200 dark:border-red-900/60' : 'border-line',
       )}
     >

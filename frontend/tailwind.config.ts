@@ -58,11 +58,52 @@ const config: Config = {
           'sans-serif',
         ],
       },
+      // Motion system: CSS-only animations (timings mirror lib/motion.ts).
+      // globals.css downgrades them for data-motion=reduced|off.
       keyframes: {
         shimmer: { to: { backgroundPosition: '-200% 0' } },
+        'fade-in': { from: { opacity: '0' }, to: { opacity: '1' } },
+        'fade-up': {
+          from: { opacity: '0', transform: 'translateY(10px)' },
+          to: { opacity: '1', transform: 'none' },
+        },
+        'scale-in': {
+          from: { opacity: '0', transform: 'scale(.95)' },
+          to: { opacity: '1', transform: 'none' },
+        },
+        'pop-in': {
+          from: { opacity: '0', transform: 'translateY(-4px) scale(.96)' },
+          to: { opacity: '1', transform: 'none' },
+        },
+        'slide-in-right': { from: { transform: 'translateX(100%)' }, to: { transform: 'none' } },
+        // Uses the independent `translate` property so it composes with an
+        // element's own -translate-x-1/2 centering (floating bulk bars).
+        rise: { from: { opacity: '0', translate: '0 16px' }, to: { opacity: '1', translate: '0 0' } },
+        pop: {
+          '0%': { transform: 'scale(.6)' },
+          '60%': { transform: 'scale(1.18)' },
+          '100%': { transform: 'scale(1)' },
+        },
+        'row-flash': {
+          '0%': { backgroundColor: 'rgb(var(--brand-100))' },
+          '100%': { backgroundColor: 'transparent' },
+        },
+        'typing-dot': {
+          '0%, 80%, 100%': { transform: 'translateY(0)', opacity: '.4' },
+          '40%': { transform: 'translateY(-3px)', opacity: '1' },
+        },
       },
       animation: {
         shimmer: 'shimmer 1.4s linear infinite',
+        'fade-in': 'fade-in .18s cubic-bezier(.2,.8,.2,1) both',
+        'fade-up': 'fade-up .26s cubic-bezier(.2,.8,.2,1) both',
+        'scale-in': 'scale-in .2s cubic-bezier(.2,.9,.3,1.15) both',
+        'pop-in': 'pop-in .16s cubic-bezier(.2,.8,.2,1) both',
+        'slide-in-right': 'slide-in-right .28s cubic-bezier(.2,.8,.2,1) both',
+        pop: 'pop .34s cubic-bezier(.2,.9,.3,1.3)',
+        rise: 'rise .26s cubic-bezier(.2,.9,.3,1.15) both',
+        'row-flash': 'row-flash 1.4s ease-out',
+        'typing-dot': 'typing-dot 1s infinite',
       },
     },
   },

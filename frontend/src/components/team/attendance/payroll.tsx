@@ -31,6 +31,7 @@ import {
 } from '@/lib/attendance';
 import { cn, zonedMonthString } from '@/lib/utils';
 import { Field, MonthInput, errMsg, inputCls } from './shared';
+import { celebrate } from '@/components/motion/celebrate';
 
 type Html2PdfWorker = { set: (o: unknown) => Html2PdfWorker; from: (el: HTMLElement) => Html2PdfWorker; save: () => Promise<void> };
 
@@ -288,6 +289,7 @@ export default function PayrollTab() {
     try {
       const fn = confirm === 'approve' ? approvePayroll : confirm === 'paid' ? markPayrollPaid : reopenPayroll;
       setData(await fn(month));
+      if (confirm === 'approve') void celebrate('small');
       toast.success(confirm === 'approve' ? 'Payroll approved and locked' : confirm === 'paid' ? 'Marked as paid' : 'Payroll reopened');
       setConfirm(null);
     } catch (e) {

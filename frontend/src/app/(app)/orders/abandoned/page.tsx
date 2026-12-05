@@ -35,6 +35,7 @@ import {
   type AbandonedCartItem,
   type AbandonedStats,
 } from '@/lib/orders';
+import { celebrate } from '@/components/motion/celebrate';
 
 function money(v: number | null | undefined, cur: string | null): string {
   if (v == null || v <= 0) return '—';
@@ -378,6 +379,7 @@ export default function AbandonedCheckoutsPage() {
   };
 
   const onCreated = async () => {
+    void celebrate();
     if (!active) return;
     const id = active.id;
     try {

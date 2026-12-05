@@ -9,7 +9,9 @@ import { ConfirmDialog } from '@/components/ui/modal';
 import { mediaUrl } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { SaveBar } from '@/components/ui/save-bar';
-import { FormField, SettingsCard, SettingsPage, inputCls } from './shared';
+import { FormField, SettingRow, SettingsCard, SettingsPage, inputCls } from './shared';
+import { setWorkspaceMotion, type MotionLevel } from '@/lib/motion';
+import { cn } from '@/lib/utils';
 
 const LOGO_MIMES = [
   'image/jpeg',
@@ -231,11 +233,78 @@ function CompanyTimezoneCard() {
   );
 }
 
+const MOTION_OPTIONS: { v: MotionLevel; label: string; hint: string }[] = [
+  { v: 'full', label: 'Full', hint: 'Panels slide, cards fade in, numbers count up, wins celebrate.' },
+  { v: 'reduced', label: 'Less', hint: 'Gentle fades only — nothing moves or bounces.' },
+  { v: 'off', label: 'Off', hint: 'Everything appears instantly.' },
+];
+
+/**
+ * Motion system: workspace default for animations (owner/admin). Each person
+ * can still pick their own in the account menu; the device's "reduce motion"
+ * setting always wins. Saves at once (one click), pushed live to open sessions.
+ */
+function CompanyMotionCard() {
+  const { user, refreshCompany } = useAuth();
+  const toast = useToast();
+  const current: MotionLevel = user?.company?.motion_default ?? 'full';
+  const [busy, setBusy] = useState<MotionLevel | null>(null);
+
+  const pick = async (v: MotionLevel) => {
+    if (v === current || busy) return;
+    setBusy(v);
+    try {
+      await apiFetch('/settings/company/motion', {
+        method: 'PATCH',
+        body: { level: v === 'full' ? null : v },
+      });
+      setWorkspaceMotion(v);
+      await refreshCompany();
+      toast.success('Animations updated for the workspace');
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.userMessage : 'Update failed');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const hint = MOTION_OPTIONS.find((o) => o.v === current)?.hint;
+  return (
+    <SettingsCard
+      title="Animations"
+      description="How much the app moves for your team. Anyone can still choose their own in their account menu."
+    >
+      <SettingRow title="Workspace default" description={hint}>
+        <div role="radiogroup" aria-label="Workspace animations" className="grid grid-cols-3 gap-1 rounded-lg bg-sunken p-1">
+          {MOTION_OPTIONS.map((o) => (
+            <button
+              key={o.v}
+              type="button"
+              role="radio"
+              aria-checked={current === o.v}
+              disabled={!!busy}
+              onClick={() => void pick(o.v)}
+              className={cn(
+                'press min-w-[72px] rounded-md px-3 py-1.5 text-sm font-semibold',
+                current === o.v ? 'bg-surface text-ink shadow-sm' : 'text-muted hover:text-ink',
+                busy === o.v && 'opacity-60',
+              )}
+            >
+              {o.label}
+            </button>
+          ))}
+        </div>
+      </SettingRow>
+    </SettingsCard>
+  );
+}
+
 export function GeneralSection() {
   return (
     <SettingsPage title="General" description="Workspace details everyone on your team sees.">
       <CompanyBrandingCard />
       <CompanyTimezoneCard />
+      <CompanyMotionCard />
     </SettingsPage>
   );
 }

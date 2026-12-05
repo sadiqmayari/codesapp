@@ -115,6 +115,7 @@ import {
   ticketStatusLabel,
   type TicketListItem,
 } from '@/lib/tickets';
+import { celebrate } from '@/components/motion/celebrate';
 
 const PAGE = 30;
 
@@ -374,6 +375,8 @@ export default function ThreadPage() {
   const userIdRef = useRef<number | null>(null);
   userIdRef.current = user?.id ?? null;
   // message.status events for a row we don't hold yet (applied when it lands).
+  // Motion: bubbles that arrived live (socket / own send) slide in; history doesn't.
+  const liveKeysRef = useRef(new Set<string | number>());
   const pendingStatusRef = useRef(new Map<number, { status: Message['status']; error?: string }>());
   const nextCursorRef = useRef<number | null>(null);
   nextCursorRef.current = nextCursor;
@@ -764,6 +767,7 @@ export default function ThreadPage() {
   useEffect(() => {
     const appendIfActive = (raw: Message | undefined) => {
       if (!raw || raw.conversation_id !== id) return;
+      liveKeysRef.current.add(raw.client_id ?? raw.id);
       // A status that arrived before this row did (worker ack racing the POST).
       const early = pendingStatusRef.current.get(raw.id);
       const m = early && statusRank(early.status) > statusRank(raw.status)
@@ -1183,6 +1187,7 @@ export default function ThreadPage() {
       context_message_id: null,
       context_message: null,
     };
+    liveKeysRef.current.add(optimistic.client_id ?? optimistic.id);
     setMessages((cur) => [...cur, optimistic]);
     scrollToBottom(true);
     try {
@@ -1277,6 +1282,7 @@ export default function ThreadPage() {
           }
         : null,
     };
+    liveKeysRef.current.add(optimistic.client_id ?? optimistic.id);
     setMessages((cur) => [...cur, optimistic]);
     setText('');
     clearReply();
@@ -1395,6 +1401,7 @@ export default function ThreadPage() {
             }
           : null,
       };
+      liveKeysRef.current.add(optimistic.client_id ?? optimistic.id);
       setMessages((cur) => [...cur, optimistic]);
       if (!opts?.noReply) {
         clearStaged();
@@ -2318,7 +2325,10 @@ export default function ThreadPage() {
                     it.t - prev.t > 5 * 60_000 ||
                     unreadDivider?.id === m.id;
                   return (
-                    <div key={m.client_id ?? m.id}>
+                    <div
+                      key={m.client_id ?? m.id}
+                      className={liveKeysRef.current.has(m.client_id ?? m.id) ? 'animate-fade-up' : undefined}
+                    >
                       {unreadDivider?.id === m.id && (
                         <div
                           className="my-3 flex items-center gap-3 text-xs font-semibold text-brand-700"
@@ -2357,7 +2367,12 @@ export default function ThreadPage() {
           )}
           <div aria-live="polite" className="min-h-[1rem]">
             {typingFrom && (
-              <p className="px-2 pt-1 text-xs italic text-muted">
+              <p className="flex items-center gap-1.5 px-2 pt-1 text-xs italic text-muted animate-fade-in">
+                <span aria-hidden className="inline-flex gap-0.5">
+                  <span className="h-1 w-1 rounded-full bg-current animate-typing-dot" />
+                  <span className="h-1 w-1 rounded-full bg-current animate-typing-dot [animation-delay:.15s]" />
+                  <span className="h-1 w-1 rounded-full bg-current animate-typing-dot [animation-delay:.3s]" />
+                </span>
                 {canManageAssign && typingFrom.name
                   ? `${typingFrom.name} (your team) is typing a reply…`
                   : 'A teammate is typing a reply…'}
@@ -2820,6 +2835,7 @@ export default function ThreadPage() {
           assignedAgentName={convo?.assigned_user?.name}
           conversationId={id}
           aiEnabled={aiEnabled}
+          onCreated={() => void celebrate()}
           onClose={() => {
             setOrderOpen(false);
             // A new order shows up in the drawer + header chip right away.

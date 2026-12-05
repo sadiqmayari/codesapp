@@ -28,7 +28,7 @@ export function Panel({
     <section
       id={id}
       className={cn(
-        'min-w-0 rounded-2xl border border-line bg-surface p-5 shadow-[0_1px_2px_rgba(16,24,40,.04),0_8px_24px_rgba(16,24,40,.05)]',
+        'enter min-w-0 rounded-2xl border border-line bg-surface p-5 shadow-[0_1px_2px_rgba(16,24,40,.04),0_8px_24px_rgba(16,24,40,.05)]',
         className,
       )}
     >

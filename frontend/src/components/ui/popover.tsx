@@ -16,6 +16,9 @@ import { cn } from '@/lib/utils';
  *
  * Use these for every new dropdown, menu, tooltip or picker — never
  * `absolute right-0 w-72` (that ran off phones on the left).
+ *
+ * Motion: once placed, the panel grows from its anchor side (`animate-pop-in`,
+ * origin flips with the placement). Entry only — menus close instantly.
  */
 
 const MARGIN = 8;
@@ -86,6 +89,15 @@ export function useAnchoredPosition(
   }, [open, place, panelRef]);
 
   return pos;
+}
+
+/** transform-origin so the pop-in grows out of the anchor. */
+function originClass(pos: AnchoredStyle, align: PopoverAlign): string {
+  // Literal class names (Tailwind must see them).
+  const up = pos.placement === 'above';
+  if (align === 'start') return up ? 'origin-bottom-left' : 'origin-top-left';
+  if (align === 'center') return up ? 'origin-bottom' : 'origin-top';
+  return up ? 'origin-bottom-right' : 'origin-top-right';
 }
 
 export function AnchoredPopover({
@@ -163,6 +175,8 @@ export function AnchoredPopover({
       }}
       className={cn(
         'z-[98] max-w-[calc(100vw-16px)] overflow-y-auto overscroll-contain whitespace-normal text-left normal-case',
+        pos && 'animate-pop-in',
+        pos && originClass(pos, align),
         className,
       )}
     >
@@ -214,7 +228,12 @@ export function FloatingAtRect({
         maxHeight: pos?.maxHeight,
         visibility: pos ? 'visible' : 'hidden',
       }}
-      className={cn('max-w-[calc(100vw-16px)] overflow-y-auto overscroll-contain', className)}
+      className={cn(
+        'max-w-[calc(100vw-16px)] overflow-y-auto overscroll-contain',
+        pos && 'animate-pop-in',
+        pos && originClass(pos, align),
+        className,
+      )}
     >
       {children}
     </div>

@@ -8,7 +8,9 @@ import {
   useRef,
   useState,
 } from 'react';
+import { AnimatePresence, m } from 'framer-motion';
 import { cn } from '@/lib/utils';
+import { EASE } from '@/lib/motion';
 
 type ToastKind = 'success' | 'error' | 'info';
 /** Optional inline action (e.g. Undo). Clicking it runs `onClick` and closes the toast. */
@@ -62,9 +64,14 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     <ToastCtx.Provider value={api}>
       {children}
       <div className="fixed top-4 right-4 z-[100] flex flex-col gap-2 max-w-sm w-[calc(100vw-2rem)] sm:w-auto">
+        <AnimatePresence initial={false}>
         {items.map((t) => (
-          <div
+          <m.div
             key={t.id}
+            layout
+            initial={{ opacity: 0, x: 28, scale: 0.98 }}
+            animate={{ opacity: 1, x: 0, scale: 1, transition: { duration: 0.24, ease: EASE.springy } }}
+            exit={{ opacity: 0, x: 16, transition: { duration: 0.16, ease: EASE.in } }}
             role="status"
             className={cn(
               'flex items-center gap-3 rounded-lg px-4 py-3 text-sm shadow-lg border',
@@ -87,8 +94,9 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
                 {t.action.label}
               </button>
             )}
-          </div>
+          </m.div>
         ))}
+        </AnimatePresence>
       </div>
     </ToastCtx.Provider>
   );

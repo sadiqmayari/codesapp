@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { SESSION_ENDED_EVENT, api, apiFetch, setAccessToken } from '@/lib/api';
 import { setActiveTimeZone } from '@/lib/utils';
+import { setWorkspaceMotion } from '@/lib/motion';
 
 /** Marketing pages where an anonymous visitor shouldn't trigger /auth/refresh. */
 const PUBLIC_MARKETING_PATHS = new Set(['/', '/privacy', '/terms', '/data-deletion']);
@@ -36,6 +37,8 @@ interface Company {
   logo_url: string | null;
   activation_status?: string;
   timezone?: string | null;
+  /** Motion system: workspace default for animations (null = full). */
+  motion_default?: 'full' | 'reduced' | 'off' | null;
   /** Invoice-import feature gate (super-admin controlled). */
   invoiceImportEnabled?: boolean;
   invoiceImportConfigured?: boolean;
@@ -90,6 +93,7 @@ async function fetchMe(): Promise<User['company'] | undefined> {
     // every `fmtDate`/`fmtDateTime` call renders in the TENANT'S clock.
     // null/undefined → viewer's browser tz (Intl default).
     setActiveTimeZone(me.company?.timezone ?? null);
+    setWorkspaceMotion(me.company?.motion_default ?? null);
     return me.company ?? null;
   } catch {
     return undefined; // older session / transient — leave company unset
@@ -260,6 +264,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // Reset global formatter back to the viewer's browser timezone so the
     // login screen doesn't stay stuck on the previous tenant's clock.
     setActiveTimeZone(null);
+    setWorkspaceMotion(null);
     setAccessToken(null);
     setState({ user: null, loading: false });
   }, []);

@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
+import { resolveMotion } from '@/lib/motion';
+import { CelebrationListener } from '@/components/motion/celebration-listener';
 import { useAuth } from '@/context/auth-context';
 import { SocketProvider, useSocket } from '@/context/socket-context';
 import { SipProvider } from '@/context/sip-context';
@@ -143,6 +145,8 @@ function Shell({ children }: { children: React.ReactNode }) {
 
   // Super-admin changed this workspace's module grants → refresh nav live.
   useEffect(() => on('company.modules.updated', () => void refreshCompany()), [on, refreshCompany]);
+  // Owner/admin changed a workspace setting (e.g. Animations) → reload company.
+  useEffect(() => on('company.updated', () => void refreshCompany()), [on, refreshCompany]);
   // An admin changed MY access (Team → Roles) → reload it live.
   useEffect(
     () =>
@@ -370,7 +374,9 @@ function Shell({ children }: { children: React.ReactNode }) {
             the side ("navbars/tabs out of page"). Every real horizontal scroll
             surface (tables, tab bars) uses its own inner overflow-x-auto. */}
         <main className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden">
-          {blocked ? <ModuleNotEnabled label={blocked.label} /> : children}
+          <PageEnter section={pathname.split('/')[1] ?? ''}>
+            {blocked ? <ModuleNotEnabled label={blocked.label} /> : children}
+          </PageEnter>
         </main>
         <MobileTabBar
           onMore={() => setSidebarOpen(true)}
@@ -379,9 +385,44 @@ function Shell({ children }: { children: React.ReactNode }) {
         />
       </div>
       <TeamMessageDrawer messages={teamDrawer} onDismiss={dismissDrawer} />
+      <CelebrationListener />
       <SoftphoneWidget />
     </div>
     </CommandPaletteProvider>
+  );
+}
+
+/**
+ * Motion system: a short fade-up when moving to another SECTION (inbox →
+ * orders…). Played with the Web Animations API on a stable wrapper — never a
+ * `key` — so the page tree (inbox list, socket, drafts) is never remounted,
+ * and switching chats / orders inside a section doesn't animate.
+ */
+function PageEnter({ section, children }: { section: string; children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    const el = ref.current;
+    const level = resolveMotion();
+    if (!el || level === 'off' || typeof el.animate !== 'function') return;
+    el.animate(
+      level === 'full'
+        ? [
+            { opacity: 0, transform: 'translateY(8px)' },
+            { opacity: 1, transform: 'none' },
+          ]
+        : [{ opacity: 0 }, { opacity: 1 }],
+      { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' },
+    );
+  }, [section]);
+  return (
+    <div ref={ref} className="h-full">
+      {children}
+    </div>
   );
 }
 

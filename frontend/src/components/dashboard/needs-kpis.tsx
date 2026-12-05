@@ -7,6 +7,7 @@ import type { LaneCounts } from '@/lib/couriers';
 import type { ManagerData } from '@/lib/dashboard';
 import { deltaPct, fmtWait } from '@/lib/dashboard';
 import { Chip, Delta, SectionTitle, Sparkbars, type Tone } from './kit';
+import { CountUp } from '@/components/motion/count-up';
 
 export interface NeedTile {
   key: string;
@@ -29,7 +30,7 @@ export function TaskTiles({ tiles, loading }: { tiles: NeedTile[]; loading: bool
           <Link
             key={t.key}
             href={t.href}
-            className="group relative flex min-h-[138px] flex-col gap-1 rounded-2xl border border-line bg-surface p-4 text-ink shadow-[0_1px_2px_rgba(16,24,40,.04)] transition hover:-translate-y-0.5 hover:border-emerald-500 hover:shadow-md"
+            className="enter group relative flex min-h-[138px] flex-col gap-1 rounded-2xl border border-line bg-surface p-4 text-ink shadow-[0_1px_2px_rgba(16,24,40,.04)] transition hover:-translate-y-0.5 hover:border-emerald-500 hover:shadow-md"
           >
             <span aria-hidden="true" className={cn('absolute inset-x-4 top-0 h-[3px] rounded-b', done ? 'bg-emerald-500' : t.accent)} />
             <div className="flex items-start justify-between gap-2">
@@ -40,7 +41,7 @@ export function TaskTiles({ tiles, loading }: { tiles: NeedTile[]; loading: bool
               <span className="mt-1 h-8 w-16 animate-pulse rounded bg-sunken" />
             ) : (
               <span className="text-[32px] font-extrabold leading-tight tracking-tight tabular-nums">
-                {t.value == null ? '—' : t.value.toLocaleString('en-US')}
+                {t.value == null ? '—' : <CountUp value={t.value.toLocaleString('en-US')} />}
               </span>
             )}
             <span className="text-[12.5px] text-muted">{done ? 'All clear' : t.hint}</span>
@@ -167,11 +168,11 @@ function KpiCard({
   barTone?: 'good' | 'bad' | 'accent';
 }) {
   return (
-    <div className="flex min-w-0 flex-col gap-2 rounded-2xl border border-line bg-surface p-3.5 shadow-[0_1px_2px_rgba(16,24,40,.04)] sm:gap-2.5 sm:p-4">
+    <div className="enter flex min-w-0 flex-col gap-2 rounded-2xl border border-line bg-surface p-3.5 shadow-[0_1px_2px_rgba(16,24,40,.04)] sm:gap-2.5 sm:p-4">
       <span className="text-[11px] font-bold uppercase leading-snug tracking-[.05em] text-muted sm:text-[11.5px]">{label}</span>
       {/* Never truncate a figure: smaller on phones, wraps if it must. */}
       <span className="break-words text-[20px] font-extrabold leading-tight tracking-tight tabular-nums text-ink sm:text-[26px]" title={title}>
-        {value}
+        <CountUp value={value} />
       </span>
       <div className="flex flex-wrap items-center gap-1.5">{delta}</div>
       <Sparkbars values={bars} tone={barTone} />

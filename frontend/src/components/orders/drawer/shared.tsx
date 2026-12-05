@@ -46,7 +46,7 @@ export function CopyButton({
         className,
       )}
     >
-      {done ? <Check size={size} /> : <Copy size={size} />}
+      {done ? <Check size={size} className="animate-pop" /> : <Copy size={size} />}
     </button>
   );
 }

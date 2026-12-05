@@ -5,6 +5,8 @@ import './dark-overrides.css';
 import { AuthProvider } from '@/context/auth-context';
 import { ToastProvider } from '@/components/toast';
 import { THEME_BOOT_SCRIPT } from '@/lib/theme';
+import { MOTION_BOOT_SCRIPT } from '@/lib/motion-boot';
+import { MotionProvider } from '@/components/motion/motion-provider';
 
 const fontSans = Manrope({
   subsets: ['latin'],
@@ -41,11 +43,15 @@ export default function RootLayout({
       <head>
         {/* Applies the saved light/dark theme before paint (no flash). */}
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
+        {/* Applies the saved animation level before paint (Motion system). */}
+        <script dangerouslySetInnerHTML={{ __html: MOTION_BOOT_SCRIPT }} />
       </head>
       <body className="font-sans antialiased">
-        <ToastProvider>
-          <AuthProvider>{children}</AuthProvider>
-        </ToastProvider>
+        <MotionProvider>
+          <ToastProvider>
+            <AuthProvider>{children}</AuthProvider>
+          </ToastProvider>
+        </MotionProvider>
       </body>
     </html>
   );

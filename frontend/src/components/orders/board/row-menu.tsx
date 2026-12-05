@@ -141,7 +141,7 @@ export function RowMenu({
             top: pos?.top ?? -9999,
             visibility: pos ? 'visible' : 'hidden',
           }}
-          className="fixed z-[60] min-w-[210px] rounded-xl border border-line bg-surface p-1.5 text-left shadow-lg"
+          className="animate-pop-in origin-top-right fixed z-[60] min-w-[210px] rounded-xl border border-line bg-surface p-1.5 text-left shadow-lg"
         >
           {items.map((it, i) => {
             const Icon = it.icon;

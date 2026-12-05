@@ -7,6 +7,7 @@ import { ArrowUpRight, Search, X } from 'lucide-react';
 import { useAuth } from '@/context/auth-context';
 import { cn } from '@/lib/utils';
 import { settingsNavFor, type SettingsNavItem } from '@/components/settings/nav';
+import { ActiveMarker } from '@/components/motion/active-marker';
 
 /**
  * Settings shell: a grouped sub-nav (desktop: left column with search;
@@ -120,15 +121,16 @@ export default function SettingsLayout({ children }: { children: React.ReactNode
                         href={itemHref(i)}
                         aria-current={on ? 'page' : undefined}
                         className={cn(
-                          'flex items-center gap-2.5 rounded-lg px-2.5 py-[7px] text-sm',
+                          'relative flex items-center gap-2.5 rounded-lg px-2.5 py-[7px] text-sm',
                           on
-                            ? 'bg-brand-50 font-bold text-brand-700 dark:bg-brand-900/40 dark:text-brand-300'
+                            ? 'font-bold text-brand-700 dark:text-brand-300'
                             : 'font-medium text-ink hover:bg-sunken',
                         )}
                       >
-                        <Icon size={17} className={cn('shrink-0', on ? '' : 'text-muted')} />
-                        <span className="min-w-0 flex-1 truncate">{i.label}</span>
-                        {i.href && <ArrowUpRight size={14} className="shrink-0 text-muted" aria-label="opens another page" />}
+                        {on && <ActiveMarker id="settings-nav" variant="pill" />}
+                        <Icon size={17} className={cn('relative shrink-0', on ? '' : 'text-muted')} />
+                        <span className="relative min-w-0 flex-1 truncate">{i.label}</span>
+                        {i.href && <ArrowUpRight size={14} className="relative shrink-0 text-muted" aria-label="opens another page" />}
                       </Link>
                     );
                   })}

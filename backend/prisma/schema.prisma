@@ -338,6 +338,9 @@ model Company {
   // date/time helpers read this so timestamps render in the tenant's own
   // clock rather than the agent/admin's browser clock. NULL = browser default.
   timezone                          String?           @db.VarChar(64)
+  // Motion system: workspace default for UI animations ('full'|'reduced'|'off').
+  // NULL = full. Each person may override it on their device.
+  motion_default                    String?           @db.VarChar(8)
   // Phase 4: per-client editable limit overrides — beat the plan defaults.
   // NULL on any of these = use the subscription's value for that dimension.
   // The Enterprise plan can ship with placeholder defaults and be tuned
@@ -4120,24 +4123,24 @@ model CustomRole {
 // Platform tables, no company_id (like sales_*). One idea (studio_posts) →
 // one variant per channel (studio_variants).
 model StudioAccount {
-  id                       Int       @id @default(autoincrement())
+  id                      Int       @id @default(autoincrement())
   /// linkedin_page | linkedin_profile | facebook | instagram | x | tiktok
-  channel                  String    @unique @db.VarChar(24)
-  external_id              String    @db.VarChar(191)
-  name                     String?   @db.VarChar(191)
-  avatar_url               String?   @db.VarChar(500)
-  access_token_encrypted   String    @db.Text
-  refresh_token_encrypted  String?   @db.Text
-  expires_at               DateTime?
-  refresh_expires_at       DateTime?
-  scopes                   String?   @db.VarChar(500)
+  channel                 String    @unique @db.VarChar(24)
+  external_id             String    @db.VarChar(191)
+  name                    String?   @db.VarChar(191)
+  avatar_url              String?   @db.VarChar(500)
+  access_token_encrypted  String    @db.Text
+  refresh_token_encrypted String?   @db.Text
+  expires_at              DateTime?
+  refresh_expires_at      DateTime?
+  scopes                  String?   @db.VarChar(500)
   /// TikTok: inbox (drafts) | direct
-  mode                     String?   @db.VarChar(16)
-  enabled                  Boolean   @default(true)
-  last_error               String?   @db.VarChar(500)
-  warned_at                DateTime?
-  created_at               DateTime  @default(now())
-  updated_at               DateTime  @updatedAt
+  mode                    String?   @db.VarChar(16)
+  enabled                 Boolean   @default(true)
+  last_error              String?   @db.VarChar(500)
+  warned_at               DateTime?
+  created_at              DateTime  @default(now())
+  updated_at              DateTime  @updatedAt
 
   @@map("studio_accounts")
 }
@@ -4179,27 +4182,27 @@ model StudioTopic {
 }
 
 model StudioPost {
-  id            Int              @id @default(autoincrement())
+  id            Int             @id @default(autoincrement())
   /// market | data | product | story
-  kind          String           @db.VarChar(16)
-  topic         String?          @db.VarChar(500)
-  hook          String?          @db.VarChar(300)
+  kind          String          @db.VarChar(16)
+  topic         String?         @db.VarChar(500)
+  hook          String?         @db.VarChar(300)
   saying_id     Int?
   topic_id      Int?
   facts         Json?
   links         Json?
-  image_mode    String           @default("auto") @db.VarChar(16)
+  image_mode    String          @default("auto") @db.VarChar(16)
   /// draft | approved | publishing | published | partial | failed | rejected | expired | cancelled
-  status        String           @default("draft") @db.VarChar(16)
+  status        String          @default("draft") @db.VarChar(16)
   scheduled_for DateTime?
   approved_at   DateTime?
   published_at  DateTime?
-  version       Int              @default(1)
-  cost_micros   Int              @default(0)
-  created_by    String           @default("auto") @db.VarChar(8)
-  error         String?          @db.VarChar(500)
-  created_at    DateTime         @default(now())
-  updated_at    DateTime         @updatedAt
+  version       Int             @default(1)
+  cost_micros   Int             @default(0)
+  created_by    String          @default("auto") @db.VarChar(8)
+  error         String?         @db.VarChar(500)
+  created_at    DateTime        @default(now())
+  updated_at    DateTime        @updatedAt
   variants      StudioVariant[]
 
   @@index([status, scheduled_for])
