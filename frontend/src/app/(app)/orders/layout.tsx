@@ -13,6 +13,7 @@ import {
   OrdersHeaderSlotProvider,
 } from '@/components/orders/board/header-slot';
 import { ActiveMarker } from '@/components/motion/active-marker';
+import { AnchoredPopover } from '@/components/ui/popover';
 
 /**
  * Orders module shell — ONE header + ONE section tab bar for the whole module
@@ -120,26 +121,7 @@ export default function OrdersLayout({ children }: { children: React.ReactNode }
   }, [on, isDetail, isMember]);
 
   const [insOpen, setInsOpen] = useState(false);
-  const insRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!insOpen) return;
-    // The menu renders OUTSIDE insRef (so the overflow-x nav can't clip it), and
-    // in the App Router React's event root is `document` itself — a synthetic
-    // stopPropagation can't shield this listener. So ignore clicks inside the
-    // menu explicitly, else mousedown closes it before the link's click lands.
-    const onDoc = (e: MouseEvent) => {
-      const t = e.target as Element | null;
-      if (insRef.current?.contains(t as Node) || t?.closest?.('[data-insights-menu]')) return;
-      setInsOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setInsOpen(false);
-    document.addEventListener('mousedown', onDoc);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDoc);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [insOpen]);
+  const insRef = useRef<HTMLButtonElement>(null);
   useEffect(() => setInsOpen(false), [pathname, view]);
 
   if (isDetail) return <>{children}</>;
@@ -203,8 +185,9 @@ export default function OrdersLayout({ children }: { children: React.ReactNode }
               );
             })}
             {insights.length > 0 && (
-              <div ref={insRef} className="relative shrink-0">
+              <div className="relative shrink-0">
                 <button
+                  ref={insRef}
                   type="button"
                   onClick={() => setInsOpen((o) => !o)}
                   aria-haspopup="menu"
@@ -220,52 +203,34 @@ export default function OrdersLayout({ children }: { children: React.ReactNode }
           </nav>
         </header>
 
-        {/* The Insights menu sits outside the overflow-x nav so it isn't clipped. */}
-        {insOpen && (
-          <InsightsMenu
-            anchor={insRef.current}
-            items={insights}
-            activeKey={insightActive?.key}
-          />
-        )}
+        {/* Shared anchored popover: portalled (never clipped by the
+            overflow-x nav), follows scroll, closes on outside click / Esc. */}
+        <AnchoredPopover
+          open={insOpen}
+          onClose={() => setInsOpen(false)}
+          anchorRef={insRef}
+          align="start"
+          role="menu"
+          className="w-56 p-1.5"
+        >
+          {insights.map((t) => (
+            <Link
+              key={t.key}
+              href={t.href}
+              role="menuitem"
+              onClick={() => setInsOpen(false)}
+              className={cn(
+                'block rounded-lg px-3 py-2 text-sm font-semibold',
+                t.key === insightActive?.key ? 'bg-brand-50 text-brand-700' : 'text-ink hover:bg-sunken',
+              )}
+            >
+              {t.label}
+            </Link>
+          ))}
+        </AnchoredPopover>
 
         {children}
       </div>
     </OrdersHeaderSlotProvider>
-  );
-}
-
-function InsightsMenu({
-  anchor,
-  items,
-  activeKey,
-}: {
-  anchor: HTMLElement | null;
-  items: Tab[];
-  activeKey?: string;
-}) {
-  const r = anchor?.getBoundingClientRect();
-  if (!r) return null;
-  return (
-    <div
-      role="menu"
-      style={{ left: Math.max(8, Math.min(r.left, window.innerWidth - 232)), top: r.bottom + 4 }}
-      data-insights-menu
-      className="fixed z-40 w-56 origin-top animate-pop-in rounded-xl border border-line bg-surface p-1.5 shadow-lg"
-    >
-      {items.map((t) => (
-        <Link
-          key={t.key}
-          href={t.href}
-          role="menuitem"
-          className={cn(
-            'block rounded-lg px-3 py-2 text-sm font-semibold',
-            t.key === activeKey ? 'bg-brand-50 text-brand-700' : 'text-ink hover:bg-sunken',
-          )}
-        >
-          {t.label}
-        </Link>
-      ))}
-    </div>
   );
 }
