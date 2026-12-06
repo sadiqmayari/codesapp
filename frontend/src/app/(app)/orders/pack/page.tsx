@@ -55,6 +55,17 @@ export default function PackStationPage() {
   );
 
   const allChecked = !!parcel && parcel.items.every((_, i) => checked[i]);
+  // Parcels that must not be packed: never booked, already done, or with no
+  // tracking number (the server refuses them too).
+  const blockReason = !parcel
+    ? null
+    : ['cancelled', 'returned', 'failed', 'delivered'].includes(parcel.status)
+      ? `This parcel is ${parcel.status}.`
+      : parcel.status === 'address_issue'
+        ? 'Address problem — this order was never booked.'
+        : !parcel.tracking
+          ? 'No tracking number yet — book it first.'
+          : null;
 
   const pack = async () => {
     if (!parcel) return;
@@ -172,17 +183,38 @@ export default function PackStationPage() {
                     </li>
                   ))}
                 </ul>
+                {blockReason && (
+                  <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                    Can&apos;t pack: {blockReason}
+                  </p>
+                )}
+                {parcel.packedBy && !blockReason && (
+                  <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                    Already packed by {parcel.packedBy}. Packing again keeps their credit.
+                  </p>
+                )}
                 <div className="flex gap-2">
                   <Button variant="secondary" onClick={() => setParcel(null)}>
                     Skip
                   </Button>
                   <span className="flex-1" />
-                  {!allChecked && parcel.items.length > 0 && (
-                    <Button variant="ghost" onClick={() => setChecked(Object.fromEntries(parcel.items.map((_, i) => [i, true])))}>
+                  {!allChecked && parcel.items.length > 0 && !blockReason && (
+                    <Button
+                      variant="ghost"
+                      onClick={() => {
+                        if (!window.confirm('Tick every item without checking each one?')) return;
+                        setChecked(Object.fromEntries(parcel.items.map((_, i) => [i, true])));
+                      }}
+                    >
                       Tick all
                     </Button>
                   )}
-                  <Button loading={busy} disabled={!allChecked && parcel.items.length > 0} onClick={pack}>
+                  <Button
+                    loading={busy}
+                    disabled={!!blockReason || (!allChecked && parcel.items.length > 0)}
+                    title={blockReason ?? undefined}
+                    onClick={pack}
+                  >
                     <PackageCheck size={16} /> Packed · next
                   </Button>
                 </div>

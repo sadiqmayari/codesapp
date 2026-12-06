@@ -1,7 +1,7 @@
 'use client';
 import { SkeletonRows } from '@/components/ui/skeleton';
 
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTenantCouriers } from '@/lib/use-tenant-couriers';
 import {
   Loader2,
@@ -2247,6 +2247,26 @@ function FulfillmentQueue({
   // edits (e.g. correcting an address) so the user isn't thrown back to the top
   // with their selection cleared. Defensive `=== true` reads mean a stray arg
   // (an event object from a bare `onClick={load}`) behaves exactly as before.
+  const [loadError, setLoadError] = useState<string | null>(null);
+  // Delayed refreshes after a background job starts. Tracked so they're
+  // cleared on unmount (they used to fire into an unmounted board) and run
+  // silently so the selection and scroll survive.
+  const laterTimers = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+  useEffect(() => {
+    const timers = laterTimers.current;
+    return () => {
+      timers.forEach((t) => clearTimeout(t));
+      timers.clear();
+    };
+  }, []);
+  const refreshLater = (ms: number) => {
+    const t = setTimeout(() => {
+      laterTimers.current.delete(t);
+      void loadRef.current?.({ silent: true, keepSelection: true });
+    }, ms);
+    laterTimers.current.add(t);
+  };
+
   const load = useCallback(
     async (opts?: { silent?: boolean; keepSelection?: boolean }) => {
       const silent = opts?.silent === true;
@@ -2313,10 +2333,18 @@ function FulfillmentQueue({
           setTotal(res.total);
         }
         if (!keepSelection) setSelected(new Set()); // clear on reload/page change
+        setLoadError(null);
       } catch (e) {
         if (stale()) return;
-        toast.error(e instanceof ApiError ? e.userMessage : 'Failed to load orders');
-        if (!silent) setRows([]);
+        const msg = e instanceof ApiError ? e.userMessage : 'Failed to load orders';
+        // A silent refresh keeps the rows on screen; a real load shows the
+        // error instead of a misleading "Nothing waiting to be booked".
+        if (!silent) {
+          setLoadError(msg);
+          setRows([]);
+        } else {
+          toast.error(msg);
+        }
       } finally {
         // Only the LATEST request may end the spinner (silent or not).
         if (!stale()) setLoading(false);
@@ -2615,7 +2643,7 @@ function FulfillmentQueue({
       toast.success(
         `Sync started for ${syncScopeLabel} — open orders refresh and archived ones drop off shortly.`,
       );
-      setTimeout(load, 5000);
+      refreshLater(5000);
     } catch (e) {
       toast.error(e instanceof ApiError ? e.userMessage : 'Import failed to start');
     } finally {
@@ -2631,7 +2659,7 @@ function FulfillmentQueue({
       toast.success(
         `Reconcile started for ${syncScopeLabel} — orders archived/cancelled in Shopify will drop off shortly.`,
       );
-      setTimeout(load, 6000);
+      refreshLater(6000);
     } catch (e) {
       toast.error(e instanceof ApiError ? e.userMessage : 'Reconcile failed to start');
     } finally {
@@ -2969,6 +2997,10 @@ function FulfillmentQueue({
   // ── Row helpers (redesigned board) ──────────────────────────────────
   // Clicking a row (or Enter on the keyboard cursor) opens the order drawer.
   const [drawerGid, setDrawerGid] = useState<string | null>(null);
+  // Stable key objects: an inline {gid} made a new object every render, and
+  // the drawer refetched the order on each one (a request storm while the
+  // board refreshed).
+  const drawerKey = useMemo(() => (drawerGid ? { gid: drawerGid } : null), [drawerGid]);
   const closeDrawer = useCallback(() => setDrawerGid(null), []);
 
   /** The one thing a person must know about this row, with its fix. Shown as a
@@ -3096,6 +3128,10 @@ function FulfillmentQueue({
   const selectedBookableGids = rows
     .filter((r) => selected.has(r.orderGid) && bookable(r) && !lockedByOther(r.orderGid))
     .map((r) => r.orderGid);
+  // "Select all N matching" can pick orders that aren't on this page; Book /
+  // advice / receive only act on the rows loaded here — say so on the button.
+  const selectedOnPage = rows.filter((r) => selected.has(r.orderGid)).length;
+  const pageOnlyNote = selected.size > selectedOnPage ? ' (this page)' : '';
 
   const toggleOne = (gid: string) => {
     setSelected((prev) => {
@@ -3215,7 +3251,7 @@ function FulfillmentQueue({
       setProgressOpen(true);
       setSelected(new Set());
       // Bulk runs in the background; the progress panel polls, then refresh.
-      setTimeout(load, 6000);
+      refreshLater(6000);
     } catch (e) {
       toast.error(e instanceof ApiError ? e.userMessage : 'Bulk booking failed');
     } finally {
@@ -3230,8 +3266,14 @@ function FulfillmentQueue({
       bulkCourier || undefined,
       bulkCourier ? undefined : courierMapFor(failedGids),
     );
-    setTimeout(load, 6000);
+    refreshLater(6000);
   };
+
+  // Latest handlers for the key listener below (it only re-binds on `rows`,
+  // so reading book/lockedByOther directly used the courier picks and booking
+  // locks from when the rows last changed).
+  const keyActionsRef = useRef({ book, bookable, toggleOne, lockedByOther });
+  keyActionsRef.current = { book, bookable, toggleOne, lockedByOther };
 
   // ── Keyboard: j/k move, x select, b book, / search, Esc clear ────────
   // Dispatch is a repetitive queue; hands stay on the keyboard. Ignored while
@@ -3256,6 +3298,9 @@ function FulfillmentQueue({
       // The order drawer owns J/K/Esc while it's open (it steps through these
       // same rows) — don't also move the board cursor behind it.
       if (document.querySelector('[data-order-drawer]')) return;
+      // Same for any open dialog / scan overlay.
+      if (document.querySelector('[aria-modal="true"]')) return;
+      const act = keyActionsRef.current;
 
       const max = rows.length - 1;
       if (max < 0) return;
@@ -3270,13 +3315,13 @@ function FulfillmentQueue({
       } else if (e.key === 'x' || e.key === ' ') {
         if (cur < 0 || cur > max) return;
         e.preventDefault();
-        toggleOne(rows[cur].orderGid);
+        act.toggleOne(rows[cur].orderGid);
       } else if (e.key === 'b') {
         if (cur < 0 || cur > max) return;
         const r = rows[cur];
-        if (!bookable(r)) return;
+        if (!act.bookable(r) || act.lockedByOther(r.orderGid)) return;
         e.preventDefault();
-        book(r);
+        act.book(r);
       } else if (e.key === 'Enter') {
         if (cur < 0 || cur > max) return;
         if (el && (el.tagName === 'BUTTON' || el.tagName === 'A')) return;
@@ -3807,6 +3852,7 @@ function FulfillmentQueue({
                     <button onClick={bulkBook} disabled={bulkBusy} className={BULK_PRIMARY}>
                       {bulkBusy ? <Loader2 size={14} className="animate-spin" /> : <Truck size={14} />}
                       Book {selectedBookableGids.length}
+                      {pageOnlyNote}
                     </button>
                   </>
                 )}
@@ -3819,6 +3865,7 @@ function FulfillmentQueue({
                   >
                     {bulkAdviceBusy ? <Loader2 size={14} className="animate-spin" /> : <RotateCcw size={14} />}
                     Post advice {selectedAdviceIds.length}
+                    {pageOnlyNote}
                   </button>
                 )}
                 {isReceivableView && selectedReceivableIds.length > 0 && (
@@ -3829,7 +3876,7 @@ function FulfillmentQueue({
                     title="Mark selected parcels received (RTO) — blacklist, cancel & archive"
                   >
                     {bulkReceiveBusy ? <Loader2 size={14} className="animate-spin" /> : <ArchiveRestore size={14} />}
-                    Mark received {selectedReceivableIds.length}
+                    Mark received {selectedReceivableIds.length}{pageOnlyNote}
                   </button>
                 )}
               </>
@@ -3949,7 +3996,21 @@ function FulfillmentQueue({
         </div>
       ) : rows.length === 0 ? (
         <div className="rounded-xl border border-line bg-surface">
-          {search || boardFiltered ? (
+          {loadError ? (
+            <EmptyState
+              icon={AlertTriangle}
+              title="Couldn't load orders"
+              description={loadError}
+              action={
+                <button
+                  onClick={() => void load()}
+                  className="rounded-lg border border-line px-3 py-1.5 text-sm font-medium text-ink hover:bg-sunken"
+                >
+                  Retry
+                </button>
+              }
+            />
+          ) : search || boardFiltered ? (
             <NoResults
               query={search}
               noun="orders"
@@ -4689,7 +4750,7 @@ function FulfillmentQueue({
         const drawerRow = rows.find((r) => r.orderGid === drawerGid);
         return (
           <OrderDetailDrawer
-            orderKey={{ gid: drawerGid }}
+            orderKey={drawerKey ?? { gid: drawerGid }}
             onClose={closeDrawer}
             siblings={rows.map((r) => ({ gid: r.orderGid }))}
             onNavigate={(k) => k.gid && setDrawerGid(k.gid)}
@@ -5328,6 +5389,7 @@ function BookingProgressBar({
     let alive = true;
     let timer: ReturnType<typeof setTimeout> | null = null;
     const CEILING_MS = 2_400_000; // 40-min hard stop, matches the modal's ceiling
+    let fails = 0;
     const poll = async () => {
       try {
         const res = await bookingProgress(gids);
@@ -5342,8 +5404,14 @@ function BookingProgressBar({
           doneFiredRef.current = true;
           onDone();
         }
+        fails = 0;
       } catch {
-        if (alive) timer = setTimeout(poll, 3500);
+        // Stop after ~1 minute of straight failures instead of polling forever;
+        // the rows on the board still show the real outcome after a refresh.
+        fails += 1;
+        if (alive && fails < 18 && Date.now() - startedRef.current < CEILING_MS) {
+          timer = setTimeout(poll, 3500);
+        }
       }
     };
     poll();
@@ -5489,6 +5557,7 @@ function BulkBookProgressModal({
   useEffect(() => {
     let alive = true;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let fails = 0;
     const poll = async () => {
       try {
         const res = await bookingProgress(gids);
@@ -5502,8 +5571,12 @@ function BulkBookProgressModal({
         if (pending && Date.now() - startedRef.current < POLL_CEILING_MS) {
           timer = setTimeout(poll, 2000);
         }
+        fails = 0;
       } catch {
-        if (alive) timer = setTimeout(poll, 3000);
+        fails += 1;
+        if (alive && fails < 20 && Date.now() - startedRef.current < POLL_CEILING_MS) {
+          timer = setTimeout(poll, 3000);
+        }
       }
     };
     poll();
@@ -5713,6 +5786,7 @@ function BulkCancelProgressModal({
   useEffect(() => {
     let alive = true;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let fails = 0;
     const poll = async () => {
       try {
         const res = await bulkCancelProgress(batchId);
@@ -5726,8 +5800,20 @@ function BulkCancelProgressModal({
           errors: res.errors ?? [],
         });
         if (!res.finished) timer = setTimeout(poll, 1500);
+        fails = 0;
       } catch {
-        if (alive) timer = setTimeout(poll, 2500);
+        fails += 1;
+        if (!alive) return;
+        if (fails < 24) {
+          timer = setTimeout(poll, 2500);
+        } else {
+          // Lost contact: stop and say so — the job keeps running on the server.
+          setP((prev) => ({
+            ...prev,
+            finished: true,
+            errors: [...prev.errors, 'Lost contact with the server — refresh the board to see the result.'],
+          }));
+        }
       }
     };
     poll();

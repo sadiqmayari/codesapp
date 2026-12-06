@@ -70,6 +70,10 @@ function ScannerSheet({
   const controlsRef = useRef<IScannerControls | null>(null);
   const doneRef = useRef(false);
   const [state, setState] = useState<'starting' | 'live' | 'error'>('starting');
+  // Latest callback without restarting the camera: callers pass an inline
+  // arrow, so depending on it re-opened the camera on every parent render.
+  const onScanRef = useRef(onScan);
+  onScanRef.current = onScan;
 
   useEffect(() => {
     const hints = new Map<DecodeHintType, unknown>();
@@ -108,7 +112,7 @@ function ScannerSheet({
           if (!result || doneRef.current) return;
           doneRef.current = true;
           controlsRef.current?.stop();
-          onScan(result.getText().trim());
+          onScanRef.current(result.getText().trim());
         },
       )
       .then((controls) => {
@@ -127,7 +131,7 @@ function ScannerSheet({
       controlsRef.current?.stop();
       controlsRef.current = null;
     };
-  }, [onScan, product]);
+  }, [product]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

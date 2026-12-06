@@ -185,6 +185,7 @@ export function OrderItemsEditor({
   const [ratesError, setRatesError] = useState(false);
   const [previewError, setPreviewError] = useState(false);
   const previewSeq = useRef(0);
+  const ratesSeq = useRef(0);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -464,6 +465,9 @@ export function OrderItemsEditor({
       return;
     }
     ratesTimer.current = setTimeout(async () => {
+      // Only the latest request may write (a slow earlier answer used to
+      // overwrite the rates for the current cart).
+      const my = ++ratesSeq.current;
       setRatesLoading(true);
       setRatesError(false);
       try {
@@ -474,21 +478,25 @@ export function OrderItemsEditor({
             address1: shipAddr?.address1 || undefined,
             city: shipAddr?.city || undefined,
             countryCode: shipAddr?.countryCode || undefined,
+            // Rates of THIS order's store, not the primary one.
+            ...(orderStoreId ? { storeId: orderStoreId } : {}),
           },
         });
+        if (my !== ratesSeq.current) return;
         setShipRates(Array.isArray(r) ? r : []);
       } catch {
+        if (my !== ratesSeq.current) return;
         setShipRates([]);
         setRatesError(true);
       } finally {
-        setRatesLoading(false);
+        if (my === ratesSeq.current) setRatesLoading(false);
       }
     }, 500);
     return () => {
       if (ratesTimer.current) clearTimeout(ratesTimer.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cartKey, editable]);
+  }, [cartKey, editable, orderStoreId]);
 
   // Live authoritative total (stage against Shopify, no commit).
   const changesKey = useMemo(() => JSON.stringify(buildChanges()), [buildChanges]);

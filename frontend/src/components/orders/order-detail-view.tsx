@@ -130,6 +130,10 @@ export function OrderDetailDrawer({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // A dialog opened from inside the drawer (edit order, confirm…) owns the
+      // keyboard: Esc closes IT, not the drawer, and J/K don't move the order
+      // underneath it.
+      if (document.querySelector('[aria-modal="true"]')) return;
       if (e.key === 'Escape') {
         if (chat) setChat(null);
         else onClose();
@@ -357,6 +361,7 @@ export function OrderDetailContent({
   const loadMirror = useCallback(async () => {
     try {
       setD(await getOrderDetail(orderKey));
+      setErr(null);
     } catch (e) {
       setErr(e instanceof ApiError ? e.userMessage : 'Could not load this order');
     }
@@ -452,7 +457,23 @@ export function OrderDetailContent({
     onChanged?.();
   };
 
-  if (err) return <div className="p-10 text-center text-sm text-muted">{err}</div>;
+  if (err && !d)
+    return (
+      <div className="space-y-3 p-10 text-center text-sm text-muted">
+        <p>{err}</p>
+        <button
+          type="button"
+          onClick={() => {
+            setErr(null);
+            void loadMirror();
+            void loadLive();
+          }}
+          className="rounded-lg border border-line px-3 py-1.5 text-sm font-medium text-ink hover:bg-sunken"
+        >
+          Retry
+        </button>
+      </div>
+    );
   if (!d) return <DetailSkeleton />;
 
   const o = d.order;

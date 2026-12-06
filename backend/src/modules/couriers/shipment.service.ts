@@ -4392,15 +4392,36 @@ export class ShipmentService implements OnModuleInit {
   async markPacked(companyId: number, userId: number, shipmentId: number) {
     const s = await this.prisma.shipment.findFirst({
       where: { id: shipmentId, company_id: companyId },
-      select: { id: true, status: true, packed_by_user_id: true, shopify_order_gid: true, shopify_order_name: true },
+      select: {
+        id: true,
+        status: true,
+        packed_by_user_id: true,
+        shopify_order_gid: true,
+        shopify_order_name: true,
+        courier_tracking_number: true,
+        received_at: true,
+      },
     });
     if (!s) throw new NotFoundException('Shipment not found');
-    if (['cancelled', 'returned', 'failed', 'delivered'].includes(s.status)) {
-      throw new BadRequestException(`This parcel is ${s.status}, so it cannot be packed.`);
+    if (['cancelled', 'returned', 'failed', 'delivered', 'address_issue'].includes(s.status) || s.received_at) {
+      throw new BadRequestException(
+        s.status === 'address_issue'
+          ? 'This order has an address problem and was never booked — fix it before packing.'
+          : `This parcel is ${s.status}, so it cannot be packed.`,
+      );
+    }
+    if (!s.courier_tracking_number) {
+      throw new BadRequestException('This parcel has no tracking number yet — book it first.');
     }
     const now = new Date();
-    if (s.packed_by_user_id !== userId) {
-      await this.prisma.shipment.update({ where: { id: s.id }, data: { packed_by_user_id: userId, packed_at: now } });
+    // First packer keeps the credit; a second scan by someone else is a no-op
+    // (it used to move the "packed" credit to whoever scanned last).
+    if (s.packed_by_user_id == null) {
+      const claimed = await this.prisma.shipment.updateMany({
+        where: { id: s.id, packed_by_user_id: null },
+        data: { packed_by_user_id: userId, packed_at: now },
+      });
+      if (claimed.count !== 1) return { ok: true, ...(await this.packStats(companyId, userId)) };
       void this.attribution.record(
         companyId,
         userId,
