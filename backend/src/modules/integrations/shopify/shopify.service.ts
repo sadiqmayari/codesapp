@@ -9176,6 +9176,11 @@ export class ShopifyService implements OnModuleInit {
       lineItems: dto.lineItems,
       prepaid: dto.prepaid,
       depositAmount: dto.depositAmount,
+      storeId: storeId ?? null,
+      pricingKey: JSON.stringify([
+        (dto.lineItems ?? []).map((l) => [l.price ?? null, l.lockUnitPrice ?? null, l.discount ?? null]),
+        dto.orderDiscount ?? null,
+      ]),
       // Keeps a sparse (no phone/address) cart deduped within its conversation
       // instead of skipping the guard.
       identityFallback: dto.conversationId ?? null,

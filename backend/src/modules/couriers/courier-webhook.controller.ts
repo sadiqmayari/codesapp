@@ -124,9 +124,14 @@ export class CourierWebhookController {
     @Req() req: Request,
   ) {
     // Shared secret DEX sends in the `api-token` header (one token, all
-    // tenants). Unset env = open (setup phase only).
+    // tenants). Fails CLOSED: with no token configured nobody can push
+    // statuses into every tenant's parcels.
     const expected = (this.config.get<string>('DEX_WEBHOOK_TOKEN') || '').trim();
-    if (expected && !this.tokenEq((apiToken || '').trim(), expected)) {
+    if (!expected) {
+      this.logger.warn('dex push rejected: DEX_WEBHOOK_TOKEN is not set');
+      throw new UnauthorizedException('Webhook not configured.');
+    }
+    if (!this.tokenEq((apiToken || '').trim(), expected)) {
       this.logger.warn(`dex push rejected: bad api-token ua=${String(req.headers['user-agent'] ?? '').slice(0, 120)}`);
       throw new UnauthorizedException('Invalid api-token.');
     }

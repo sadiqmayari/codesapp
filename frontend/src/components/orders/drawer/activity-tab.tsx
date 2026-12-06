@@ -31,6 +31,38 @@ const CONF_TEXT: Record<string, string> = {
   undeliverable: 'Confirmation could not be delivered (not on WhatsApp)',
 };
 
+/** One line per audited order action (backend OrderAuditService). */
+function teamActionText(action: string, meta: Record<string, unknown>): string {
+  const list = (v: unknown) => (Array.isArray(v) ? v.map(String).join(', ') : '');
+  switch (action) {
+    case 'marked_paid':
+      return 'marked the order paid';
+    case 'booking_cancelled':
+      return `cancelled the booking${meta.tracking ? ` (${String(meta.tracking)})` : ''}`;
+    case 'cod_settled':
+      return 'marked the courier COD as received';
+    case 'tags_changed': {
+      const a = list(meta.added);
+      const r = list(meta.removed);
+      return `changed tags${a ? ` · added ${a}` : ''}${r ? ` · removed ${r}` : ''}`;
+    }
+    case 'confirmation_resent':
+      return meta.toOtherNumber ? 'resent the confirmation to another number' : 'resent the confirmation';
+    case 'no_response':
+      return 'marked “No response”';
+    case 'archived':
+      return 'archived the order';
+    case 'unarchived':
+      return 'unarchived the order';
+    case 'manual_fulfilled':
+      return `fulfilled it manually${meta.markPaid ? ' and marked it paid' : ''}`;
+    case 'items_edited':
+      return 'edited the items';
+    default:
+      return action.replace(/_/g, ' ');
+  }
+}
+
 /** Merge every source the drawer already has into one time-ordered feed. */
 export function buildActivity(
   d: OrderDetail,
@@ -48,6 +80,10 @@ export function buildActivity(
   if (d.order.manualConfirmedAt)
     out.push({ src: 'team', at: d.order.manualConfirmedAt, text: 'Order marked confirmed by an agent' });
   for (const c of d.callLogs) out.push({ src: 'team', at: c.at, text: `${c.agent ?? 'An agent'} logged a call to the customer` });
+  for (const t of d.teamActions ?? []) {
+    const who = t.by ?? 'Someone';
+    out.push({ src: 'team', at: t.at, text: `${who} ${teamActionText(t.action, t.meta)}` });
+  }
   return out.sort((a, b) => new Date(b.at ?? 0).getTime() - new Date(a.at ?? 0).getTime());
 }
 

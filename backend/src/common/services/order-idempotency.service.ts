@@ -75,6 +75,11 @@ export interface OrderFingerprintInput {
     quantity: number;
   }>;
   prepaid?: boolean;
+  /** Store the order goes to — the same cart in two stores is two orders. */
+  storeId?: number | null;
+  /** Prices + discounts the agent set (any stable string). A changed price or
+   *  discount is a different order, not a duplicate. */
+  pricingKey?: string | null;
   /**
    * Fixed Rs advance already paid (partial-payment orders). Folded into the
    * payment key so a partial order isn't deduped against a plain COD order with
@@ -171,8 +176,14 @@ export class OrderIdempotencyService {
       : deposit > 0
         ? `partial:${deposit}`
         : 'cod';
+    // Store + pricing only join the key when given, so existing callers keep
+    // the exact same hash.
+    const extra = [
+      input.storeId ? `store:${input.storeId}` : '',
+      input.pricingKey ? `price:${input.pricingKey}` : '',
+    ].filter(Boolean);
     return createHash('sha256')
-      .update([phone, address, identity, cart, payment].join('|'))
+      .update([phone, address, identity, cart, payment, ...extra].join('|'))
       .digest('hex');
   }
 
@@ -201,8 +212,24 @@ export class OrderIdempotencyService {
       if (existing) {
         const fresh = existing.expires_at.getTime() > now.getTime();
 
+        // An order that was cancelled since is not something to hand back —
+        // the customer is ordering again.
+        const cancelledSince =
+          existing.status === 'created' && existing.order_gid && fresh
+            ? !!(await this.prisma.shopifyOrder
+                .findUnique({
+                  where: {
+                    company_id_shopify_order_gid: {
+                      company_id: companyId,
+                      shopify_order_gid: existing.order_gid,
+                    },
+                  },
+                  select: { cancelled_at: true },
+                })
+                .catch(() => null))?.cancelled_at
+            : false;
         // A real, completed order with this fingerprint within the window.
-        if (existing.status === 'created' && existing.order_gid && fresh) {
+        if (existing.status === 'created' && existing.order_gid && fresh && !cancelledSince) {
           await this.recordDuplicatePrevented(companyId, conversationId, existing);
           return {
             kind: 'duplicate',

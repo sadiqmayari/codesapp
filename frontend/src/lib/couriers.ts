@@ -1438,6 +1438,7 @@ export function listShipments(params: {
 
 export function bookShipment(body: {
   shopifyOrderName: string;
+  shopifyOrderGid?: string;
   courierType?: CourierType;
   overrideAddressIssue?: boolean;
 }) {
@@ -1450,6 +1451,7 @@ export function bookShipment(body: {
 /** Fulfil an order WITHOUT booking a courier (Shopify-style manual fulfilment). */
 export function manualFulfill(body: {
   shopifyOrderName: string;
+  shopifyOrderGid?: string;
   trackingNumber?: string;
   notifyCustomer?: boolean;
   markPaid?: boolean;
@@ -1461,10 +1463,10 @@ export function manualFulfill(body: {
 }
 
 /** Mark a COD order PAID in Shopify (cash collected / manual settlement). */
-export function markOrderPaid(shopifyOrderName: string) {
+export function markOrderPaid(shopifyOrderName: string, shopifyOrderGid?: string) {
   return apiFetch<{ ok: boolean; alreadyPaid: boolean }>('/shipments/mark-order-paid', {
     method: 'POST',
-    body: { shopifyOrderName },
+    body: shopifyOrderGid ? { shopifyOrderName, shopifyOrderGid } : { shopifyOrderName },
   });
 }
 

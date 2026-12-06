@@ -24,6 +24,11 @@ export class BookShipmentDto {
   @IsString()
   shopifyOrderName!: string;
 
+  /** The order's GID (drawer / board know it) — exact store. */
+  @IsOptional()
+  @IsString()
+  shopifyOrderGid?: string;
+
   @IsOptional()
   @IsIn(COURIER_TYPES)
   courierType?: (typeof COURIER_TYPES)[number];
@@ -35,6 +40,11 @@ export class BookShipmentDto {
 export class ManualFulfillDto {
   @IsString()
   shopifyOrderName!: string;
+
+  /** The order's GID (drawer / board know it) — exact store. */
+  @IsOptional()
+  @IsString()
+  shopifyOrderGid?: string;
 
   // Optional tracking number for the manual fulfilment (self/hand delivery).
   @IsOptional()
@@ -55,6 +65,12 @@ export class ManualFulfillDto {
 export class MarkOrderPaidDto {
   @IsString()
   shopifyOrderName!: string;
+
+  /** The order's GID when the caller knows it (drawer) — avoids picking the
+   *  same number in another store. */
+  @IsOptional()
+  @IsString()
+  shopifyOrderGid?: string;
 }
 
 export class BulkBookDto {

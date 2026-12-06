@@ -31,6 +31,7 @@ import { ReplacementShipmentService } from './replacement-shipment.service';
 import { ReturnsSheetService } from './returns-sheet.service';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Can } from '../../common/decorators/can.decorator';
+import { OrderAuditService } from '../../common/services/order-audit.service';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { INBOX_ROLES } from '../../common/auth/roles';
 
@@ -129,6 +130,7 @@ export class ShipmentsController {
     private readonly cityMapping: CityMappingService,
     private readonly courierInvoices: CourierInvoiceService,
     private readonly replacements: ReplacementShipmentService,
+    private readonly audit: OrderAuditService,
     private readonly returnsSheetService: ReturnsSheetService,
     private readonly registry: CourierRegistryService,
   ) {}
@@ -307,6 +309,7 @@ export class ShipmentsController {
    * it can only ever touch parcels with a zero balance.
    */
   @Post('pending-payments/stamp-zero-value')
+  @RequireModule('couriers')
   @UseGuards(RolesGuard)
   @Roles('owner', 'admin', 'finance') // courier money: not agents
   stampZeroValue(@CurrentUser() user: { companyId: number }) {
@@ -315,16 +318,22 @@ export class ShipmentsController {
 
   /** Mark courier COD as remitted/reconciled (by shipment ids or whole courier). */
   @Post('pending-payments/settle')
+  @RequireModule('couriers')
   @UseGuards(RolesGuard)
   @Roles('owner', 'admin', 'finance') // courier money: not agents
-  settlePayments(
-    @CurrentUser() user: { companyId: number },
+  async settlePayments(
+    @CurrentUser() user: { companyId: number; userId: number },
     @Body() body: { shipmentIds?: number[]; courierType?: CourierType },
   ) {
-    return this.shipments.settlePayments(user.companyId, {
+    const res = await this.shipments.settlePayments(user.companyId, {
       shipmentIds: body?.shipmentIds,
       courierType: body?.courierType,
     });
+    if (body?.shipmentIds?.length) {
+      const gids = await this.shipments.orderGidsForShipments(user.companyId, body.shipmentIds);
+      this.audit.logMany(user.companyId, user.userId, 'cod_settled', gids);
+    }
+    return res;
   }
 
   // ── Courier settlement invoices (upload → reconcile → apply) ────────────
@@ -776,6 +785,7 @@ export class ShipmentsController {
     return this.shipments.bookShipment({
       companyId: user.companyId,
       shopifyOrderName: dto.shopifyOrderName,
+      shopifyOrderGid: dto.shopifyOrderGid,
       courierType: dto.courierType,
       overrideAddressIssue: dto.overrideAddressIssue,
       createdByUserId: user.userId,
@@ -786,27 +796,48 @@ export class ShipmentsController {
   @Post('manual-fulfill')
   @Roles(...ORDER_OPS) // booking / dispatch / returns: not finance
   @Can('orders.book')
-  manualFulfill(
-    @CurrentUser() user: { companyId: number; userId: number },
+  async manualFulfill(
+    @CurrentUser() user: { companyId: number; userId: number; access?: { permissions: string[] } },
     @Body() dto: ManualFulfillDto,
   ) {
-    return this.shipments.manualFulfill({
+    // "Also mark as paid" needs the mark-paid right, same as the standalone button.
+    const mayPay = !user.access || user.access.permissions.includes('orders.mark_paid');
+    if (dto.markPaid && !mayPay) {
+      throw new ForbiddenException({ message: 'Your role cannot mark orders paid.', code: 'NO_PERMISSION' });
+    }
+    const res = await this.shipments.manualFulfill({
       companyId: user.companyId,
       shopifyOrderName: dto.shopifyOrderName,
       trackingNumber: dto.trackingNumber,
       notifyCustomer: dto.notifyCustomer,
       markPaid: dto.markPaid,
       createdByUserId: user.userId,
+      shopifyOrderGid: dto.shopifyOrderGid,
     });
+    this.audit.log(user.companyId, user.userId, 'manual_fulfilled', { gid: dto.shopifyOrderGid ?? null, name: dto.shopifyOrderName }, {
+      tracking: dto.trackingNumber ?? null,
+      markPaid: !!dto.markPaid,
+    });
+    return res;
   }
 
   /** Mark a COD order PAID in Shopify (cash collected / manual settlement). */
   @Post('mark-order-paid')
-  markOrderPaid(
-    @CurrentUser() user: { companyId: number },
+  @Can('orders.mark_paid')
+  async markOrderPaid(
+    @CurrentUser() user: { companyId: number; userId: number },
     @Body() dto: MarkOrderPaidDto,
   ) {
-    return this.shipments.markOrderPaidByName(user.companyId, dto.shopifyOrderName);
+    const res = await this.shipments.markOrderPaidByName(
+      user.companyId,
+      dto.shopifyOrderName,
+      dto.shopifyOrderGid,
+    );
+    this.audit.log(user.companyId, user.userId, 'marked_paid', {
+      gid: dto.shopifyOrderGid ?? null,
+      name: dto.shopifyOrderName,
+    });
+    return res;
   }
 
   /** Bulk-book many selected orders at once (background fan-out). */
@@ -1054,11 +1085,19 @@ export class ShipmentsController {
   @Roles(...ORDER_OPS) // booking / dispatch / returns: not finance
   @Can('orders.book')
   @RequireModule('couriers')
-  cancelBooking(
-    @CurrentUser() user: { companyId: number },
+  async cancelBooking(
+    @CurrentUser() user: { companyId: number; userId: number },
     @Param('id', ParseIntPipe) id: number,
   ) {
-    return this.ops.cancelBooking(user.companyId, id);
+    const before = await this.shipments.shipmentOrderRef(user.companyId, id);
+    const res = await this.ops.cancelBooking(user.companyId, id);
+    if (before) {
+      this.audit.log(user.companyId, user.userId, 'booking_cancelled', { gid: before.gid }, {
+        courier: before.courier,
+        tracking: before.tracking,
+      });
+    }
+    return res;
   }
 
   /** Printable shipping labels for the selected parcels (single courier). */
@@ -1088,6 +1127,7 @@ export class ShipmentsController {
    * confirms before calling.
    */
   @Post(':id/mark-received')
+  @RequireModule('couriers')
   @Roles(...ORDER_OPS) // booking / dispatch / returns: not finance
   @Can('orders.returns')
   markReceived(
@@ -1114,6 +1154,7 @@ export class ShipmentsController {
 
   /** Bulk RTO — mark many parcels received by shipment ids or order numbers. */
   @Post('bulk-receive')
+  @RequireModule('couriers')
   @Roles(...ORDER_OPS) // booking / dispatch / returns: not finance
   @Can('orders.returns')
   bulkReceive(
@@ -1134,6 +1175,7 @@ export class ShipmentsController {
    *  (damaged barcode → resolved by order number). An optional `receivedAt`
    *  (YYYY-MM-DD) backdates the whole batch to the day the parcels came back. */
   @Post('rto-receive/scan')
+  @RequireModule('couriers')
   @Roles(...ORDER_OPS) // booking / dispatch / returns: not finance
   @Can('orders.returns')
   rtoReceiveScan(
@@ -1153,11 +1195,13 @@ export class ShipmentsController {
 
   /** Per-courier staging counts + oldest-waiting age for the Dispatch lane. */
   @Get('loadsheets/staging')
+  @RequireModule('couriers')
   loadsheetStaging(@CurrentUser() user: { companyId: number }) {
     return this.shipments.loadsheetStagingSummary(user.companyId);
   }
 
   @Get('loadsheets/list')
+  @RequireModule('couriers')
   listLoadsheets(
     @CurrentUser() user: { companyId: number },
     @Query('courier') courier?: string,
@@ -1206,6 +1250,7 @@ export class ShipmentsController {
    * would be silently left off the manifest. Accepts a courier or a selection.
    */
   @Post('loadsheets/readiness')
+  @RequireModule('couriers')
   loadsheetReadiness(
     @CurrentUser() user: { companyId: number },
     @Body() body: { courierType?: string; shipmentIds?: number[] },
@@ -1261,6 +1306,7 @@ export class ShipmentsController {
   /** Delete a FAILED loadsheet batch (a dead create-failure whose parcels were
    *  already released) so it stops occupying a row + its count in the totals. */
   @Delete('loadsheets/:id')
+  @RequireModule('couriers')
   @Roles(...ORDER_OPS) // booking / dispatch / returns: not finance
   @Can('orders.dispatch')
   deleteLoadsheet(
@@ -1274,6 +1320,7 @@ export class ShipmentsController {
    *  recovery when the courier returned an incomplete loadsheet PDF (e.g. PostEx
    *  split a >259-parcel request across sheets and gave back only one). */
   @Post('loadsheets/:id/rebuild-manifest')
+  @RequireModule('couriers')
   @Roles(...ORDER_OPS) // booking / dispatch / returns: not finance
   @Can('orders.dispatch')
   rebuildManifest(
@@ -1287,6 +1334,7 @@ export class ShipmentsController {
    *  (all couriers). `from`/`to` are ISO day bounds. Static segment — stays
    *  distinct from `loadsheets/:id/picklist` (different path depth). */
   @Get('loadsheets/picklist')
+  @RequireModule('couriers')
   loadsheetsCombinedPicklist(
     @CurrentUser() user: { companyId: number },
     @Query('from') from?: string,
@@ -1306,6 +1354,7 @@ export class ShipmentsController {
 
   /** Downloadable product pick sheet (aggregated line items) for one loadsheet. */
   @Get('loadsheets/:id/picklist')
+  @RequireModule('couriers')
   loadsheetPicklist(
     @CurrentUser() user: { companyId: number },
     @Param('id', ParseIntPipe) id: number,
@@ -1315,6 +1364,7 @@ export class ShipmentsController {
 
   /** Downloadable dispatch/invoice list (one row per order) for one loadsheet. */
   @Get('loadsheets/:id/dispatch-list')
+  @RequireModule('couriers')
   loadsheetDispatchList(
     @CurrentUser() user: { companyId: number },
     @Param('id', ParseIntPipe) id: number,
@@ -1325,6 +1375,7 @@ export class ShipmentsController {
   /** 2-up slip PDF for every parcel on one loadsheet batch (byte-label couriers
    *  only — Trax/PostEx/Rocket; Leopards excluded, same as the selection slips). */
   @Post('loadsheets/:id/slips')
+  @RequireModule('couriers')
   loadsheetSlips(
     @CurrentUser() user: { companyId: number },
     @Param('id', ParseIntPipe) id: number,

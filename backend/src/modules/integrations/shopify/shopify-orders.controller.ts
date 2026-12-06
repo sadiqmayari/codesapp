@@ -23,6 +23,12 @@ import { INBOX_ROLES, isPrivileged } from '../../../common/auth/roles';
 import { Roles } from '../../../common/decorators/roles.decorator';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { editDiscountPct, manualDiscountPct } from './discount-limit';
+import { Can } from '../../../common/decorators/can.decorator';
+import { OrderAuditService } from '../../../common/services/order-audit.service';
+import { RateLimit, RateLimitGuard } from '../../../common/guards/rate-limit.guard';
+
+/** Order WRITE routes: order roles without finance (finance reads only). */
+const ORDER_WRITERS = [...INBOX_ROLES, 'fulfillment'] as const;
 import {
   CreateShopifyOrderDto,
   CreateCustomerDto,
@@ -66,6 +72,7 @@ export class ShopifyOrdersController {
     private readonly commerce: CommerceResolverService,
     private readonly woo: WooCommerceService,
     private readonly prisma: PrismaService,
+    private readonly audit: OrderAuditService,
   ) {}
 
   /**
@@ -317,6 +324,8 @@ export class ShopifyOrdersController {
 
   /** Edit an order's shipping address (writes to Shopify + the local mirror). */
   @Post('orders/update-address')
+  @Roles(...ORDER_WRITERS)
+  @Can('orders.confirm')
   updateOrderAddress(
     @CurrentUser() user: { companyId: number; userId: number },
     @Body() dto: UpdateOrderAddressDto,
@@ -330,6 +339,8 @@ export class ShopifyOrdersController {
    * confirm tag in Shopify. Any agent may confirm.
    */
   @Post('orders/mark-confirmed')
+  @Roles(...ORDER_WRITERS)
+  @Can('orders.confirm')
   markOrderConfirmed(
     @CurrentUser() user: { companyId: number; userId: number },
     @Body() body: { orderGid: string },
@@ -357,11 +368,15 @@ export class ShopifyOrdersController {
    * CodesApp badge. Any agent may do this (mirrors mark-confirmed).
    */
   @Post('orders/mark-no-response')
-  markOrderNoResponse(
-    @CurrentUser() user: { companyId: number },
+  @Roles(...ORDER_WRITERS)
+  @Can('orders.confirm')
+  async markOrderNoResponse(
+    @CurrentUser() user: { companyId: number; userId: number },
     @Body() body: { orderGid: string },
   ) {
-    return this.shopifyService.markOrderNoResponse(user.companyId, body.orderGid);
+    const res = await this.shopifyService.markOrderNoResponse(user.companyId, body.orderGid);
+    this.audit.log(user.companyId, user.userId, 'no_response', { gid: body.orderGid });
+    return res;
   }
 
   /**
@@ -371,15 +386,30 @@ export class ShopifyOrdersController {
    * stored phone/address are left unchanged.
    */
   @Post('orders/resend-confirmation')
-  resendConfirmation(
-    @CurrentUser() user: { companyId: number },
+  @Roles(...ORDER_WRITERS)
+  @Can('orders.confirm')
+  @UseGuards(RateLimitGuard)
+  @RateLimit('resend-confirmation', 120, 600)
+  async resendConfirmation(
+    @CurrentUser() user: { companyId: number; userId: number },
     @Body() body: { orderGid: string; phone?: string },
   ) {
-    return this.shopifyService.resendConfirmation(
+    // A cancelled / archived order must not get a fresh "please confirm".
+    const o = await this.prisma.shopifyOrder.findUnique({
+      where: {
+        company_id_shopify_order_gid: { company_id: user.companyId, shopify_order_gid: body?.orderGid ?? '' },
+      },
+      select: { cancelled_at: true, archived_at: true },
+    });
+    if (o?.cancelled_at) throw new BadRequestException('This order is cancelled — no confirmation sent.');
+    if (o?.archived_at) throw new BadRequestException('This order is archived — no confirmation sent.');
+    const res = await this.shopifyService.resendConfirmation(
       user.companyId,
       body.orderGid,
       body.phone,
     );
+    this.audit.log(user.companyId, user.userId, 'confirmation_resent', { gid: body.orderGid }, body.phone ? { toOtherNumber: true } : {});
+    return res;
   }
 
   /** Current line items of an order, for the in-app item editor. */
@@ -402,8 +432,9 @@ export class ShopifyOrdersController {
    *  Shopify. Lines are matched by their original line-item id (exact), so the
    *  edit never lands on the wrong line. Blocked once a shipment is booked. */
   @Post('orders/edit-items')
+  @Roles(...ORDER_WRITERS)
   async editOrderItems(
-    @CurrentUser() user: { companyId: number; access?: Access },
+    @CurrentUser() user: { companyId: number; userId: number; access?: Access },
     @Body() body: EditItemsBody,
   ) {
     // The role's discount limit applies to edits too (an agent could create a
@@ -422,11 +453,16 @@ export class ShopifyOrdersController {
         throw new ForbiddenException({ message: `Your role allows discounts up to ${max}%. This edit has ${Math.round(pct)}%. Ask an admin for a bigger one.`, code: 'DISCOUNT_LIMIT' });
       }
     }
-    return this.shopifyService.editOrderItems(user.companyId, body.orderGid, {
+    const res = await this.shopifyService.editOrderItems(user.companyId, body.orderGid, {
       updates: body?.updates,
       adds: body?.adds,
       shipping: body?.shipping,
     });
+    this.audit.log(user.companyId, user.userId, 'items_edited', { gid: body.orderGid }, {
+      changed: (body?.updates?.length ?? 0),
+      added: (body?.adds?.length ?? 0),
+    });
+    return res;
   }
 
   /** Live authoritative total for an in-progress items edit — stages it against
@@ -445,15 +481,18 @@ export class ShopifyOrdersController {
 
   /** Archive (or unarchive) orders in Shopify + mirror the state locally. */
   @Post('orders/archive')
-  archiveOrders(
-    @CurrentUser() user: { companyId: number },
+  @Roles(...ORDER_WRITERS)
+  async archiveOrders(
+    @CurrentUser() user: { companyId: number; userId: number },
     @Body() dto: ArchiveOrdersDto,
   ) {
-    return this.shopifyService.archiveOrders(
+    const res = await this.shopifyService.archiveOrders(
       user.companyId,
       dto.orderGids,
       dto.archive !== false,
     );
+    this.audit.logMany(user.companyId, user.userId, dto.archive !== false ? 'archived' : 'unarchived', dto.orderGids ?? []);
+    return res;
   }
 
   /**
@@ -587,14 +626,19 @@ export class ShopifyOrdersController {
    * from Shopify. Key on either `gid` or `number`.
    */
   @Get('orders/detail')
-  getOrderDetail(
+  async getOrderDetail(
     @CurrentUser() user: { companyId: number },
     @Query('gid') gid?: string,
     @Query('number') number?: string,
     @Query('store') store?: string,
   ) {
     const storeId = Number(store) > 0 ? Math.trunc(Number(store)) : undefined;
-    return this.shopifyService.getOrderDetail(user.companyId, { gid, number, store: storeId });
+    const detail = await this.shopifyService.getOrderDetail(user.companyId, { gid, number, store: storeId });
+    // Who did what to this order (cancel booking, mark paid, tags, archive…).
+    const teamActions = detail?.order?.orderGid
+      ? await this.audit.forOrderGid(user.companyId, detail.order.orderGid).catch(() => [])
+      : [];
+    return { ...detail, teamActions };
   }
 
   @Get('orders/detail/live')
@@ -642,17 +686,20 @@ export class ShopifyOrdersController {
 
   /** Add / remove manual tags on the Shopify order (leaves other tags intact). */
   @Post('orders/tags')
-  setOrderTags(
-    @CurrentUser() user: { companyId: number },
+  @Roles(...ORDER_WRITERS)
+  async setOrderTags(
+    @CurrentUser() user: { companyId: number; userId: number },
     @Body() body: { orderGid?: string; add?: string[]; remove?: string[] },
   ) {
     if (!body?.orderGid) throw new BadRequestException('orderGid is required.');
-    return this.shopifyService.setOrderTags(
-      user.companyId,
-      body.orderGid,
-      Array.isArray(body?.add) ? body.add : [],
-      Array.isArray(body?.remove) ? body.remove : [],
-    );
+    const add = Array.isArray(body?.add) ? body.add : [];
+    const remove = Array.isArray(body?.remove) ? body.remove : [];
+    const res = await this.shopifyService.setOrderTags(user.companyId, body.orderGid, add, remove);
+    this.audit.log(user.companyId, user.userId, 'tags_changed', { gid: body.orderGid }, {
+      added: add.slice(0, 20),
+      removed: remove.slice(0, 20),
+    });
+    return res;
   }
 
   /**

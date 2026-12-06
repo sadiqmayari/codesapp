@@ -26,6 +26,8 @@ import { cn, fmtDateTime } from '@/lib/utils';
 import { ApiError } from '@/lib/api';
 import { useToast } from '@/components/toast';
 import { useSip } from '@/context/sip-context';
+import { useAuth } from '@/context/auth-context';
+import { can } from '@/lib/access';
 import { Dropdown, type DropdownItem } from '@/components/ui/dropdown';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
@@ -320,6 +322,8 @@ export function OrderDetailContent({
   onChanged?: () => void;
 }) {
   const toast = useToast();
+  const { user: me } = useAuth();
+  const mayMarkPaid = can(me, 'orders.mark_paid');
   const router = useRouter();
   const sip = useSip();
   const [d, setD] = useState<OrderDetail | null>(null);
@@ -485,7 +489,7 @@ export function OrderDetailContent({
   const editable = canEditItems || canEditAddress;
   const canConfirmActions = !readOnly && active && unfulfilled;
   const canManualFulfil = !readOnly && active && unfulfilled && !d.shipment;
-  const canMarkPaid = !readOnly && active && outstanding > 0;
+  const canMarkPaid = !readOnly && active && outstanding > 0 && mayMarkPaid;
   const adviceCourier = sh && !['manual', 'rapidxpk'].includes(sh.courierType);
 
   const items: DrawerItem[] =
@@ -564,7 +568,7 @@ export function OrderDetailContent({
     if (!o.orderName) return;
     setPayBusy(true);
     try {
-      await markOrderPaid(o.orderName);
+      await markOrderPaid(o.orderName, o.orderGid);
       toast.success(`${o.orderName} marked paid`);
       await loadMirror();
       await loadLive();
@@ -580,6 +584,7 @@ export function OrderDetailContent({
     try {
       await manualFulfill({
         shopifyOrderName: o.orderName,
+        shopifyOrderGid: o.orderGid,
         trackingNumber: manualTracking.trim() || undefined,
         notifyCustomer: manualNotify,
         markPaid: manualMarkPaid,
@@ -749,7 +754,7 @@ export function OrderDetailContent({
         />
         Email the customer Shopify&apos;s shipment confirmation
       </label>
-      {hasCOD && (
+      {hasCOD && mayMarkPaid && (
         <label className="flex items-center gap-2 text-[13px] text-ink">
           <input
             type="checkbox"

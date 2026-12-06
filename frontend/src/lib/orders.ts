@@ -225,6 +225,8 @@ export interface OrderDetail {
   lineItemsSummary: string | null;
   /** Call logs on this order (agent + timestamp), newest first. */
   callLogs: Array<{ agent: string | null; at: string }>;
+  /** Who did what to this order (audit trail), newest first. */
+  teamActions?: Array<{ action: string; at: string; by: string | null; meta: Record<string, unknown> }>;
   createdByAgent: { id: number; name: string } | null;
   assignedAgent: { id: number; name: string } | null;
   shipment: {

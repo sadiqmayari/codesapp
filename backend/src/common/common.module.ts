@@ -1,3 +1,4 @@
+import { OrderAuditService } from './services/order-audit.service';
 import { Module, Global } from '@nestjs/common';
 import { EncryptionService } from './services/encryption.service';
 import { CacheService } from './services/cache.service';
@@ -46,6 +47,7 @@ import { InventoryHoldsService } from '../modules/inventory/core/inventory-holds
     CallingReadinessService,
     SharedStateService,
     OrderAttributionService,
+    OrderAuditService,
     AgentPerformanceService,
     InventoryLedgerService,
     InventoryBatchService,
@@ -73,6 +75,7 @@ import { InventoryHoldsService } from '../modules/inventory/core/inventory-holds
     CallingReadinessService,
     SharedStateService,
     OrderAttributionService,
+    OrderAuditService,
     AgentPerformanceService,
     InventoryLedgerService,
     InventoryBatchService,

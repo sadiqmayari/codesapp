@@ -2443,6 +2443,7 @@ model AuditLog {
   company Company? @relation(fields: [company_id], references: [id])
   user    User?    @relation(fields: [user_id], references: [id])
 
+  @@index([company_id, entity, entity_id], map: "audit_logs_company_entity_idx")
   @@map("audit_logs")
 }
 

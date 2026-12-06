@@ -290,6 +290,9 @@ const LANE_STATUS_GROUPS: Record<string, ShipmentStatus[]> = {
 export interface BookShipmentParams {
   companyId: number;
   shopifyOrderName: string;
+  /** The order's GID when the caller knows it — picks the right store when the
+   *  same number exists in two. */
+  shopifyOrderGid?: string;
   courierType?: CourierType;
   createdByUserId?: number;
   /** Agent explicitly accepted an address-issue warning and wants to book anyway. */
@@ -3067,20 +3070,11 @@ export class ShipmentService implements OnModuleInit {
   async bookShipment(params: BookShipmentParams) {
     // Multi-Store: resolve which store this order belongs to from the mirror so
     // the Shopify lookup/fulfillment targets the right store (not primary).
-    const bookDigits = (params.shopifyOrderName || '').replace(/[^0-9]/g, '');
-    const bookStoreRow = bookDigits
-      ? await this.prisma.shopifyOrder.findFirst({
-          where: {
-            company_id: params.companyId,
-            OR: [
-              { order_number: bookDigits },
-              { order_name: `#${bookDigits}` },
-              { order_name: bookDigits },
-            ],
-          },
-          select: { shopify_store_id: true },
-        })
-      : null;
+    const bookStoreRow = await this.resolveOrderStore(
+      params.companyId,
+      params.shopifyOrderName,
+      params.shopifyOrderGid,
+    );
     const order = await this.shopify.getOrderForBooking(
       params.companyId,
       params.shopifyOrderName,
@@ -3230,21 +3224,13 @@ export class ShipmentService implements OnModuleInit {
     notifyCustomer?: boolean;
     markPaid?: boolean;
     createdByUserId?: number;
+    shopifyOrderGid?: string;
   }): Promise<Shipment> {
-    const digits = (params.shopifyOrderName || '').replace(/[^0-9]/g, '');
-    const storeRow = digits
-      ? await this.prisma.shopifyOrder.findFirst({
-          where: {
-            company_id: params.companyId,
-            OR: [
-              { order_number: digits },
-              { order_name: `#${digits}` },
-              { order_name: digits },
-            ],
-          },
-          select: { shopify_store_id: true },
-        })
-      : null;
+    const storeRow = await this.resolveOrderStore(
+      params.companyId,
+      params.shopifyOrderName,
+      params.shopifyOrderGid,
+    );
     const order = await this.shopify.getOrderForBooking(
       params.companyId,
       params.shopifyOrderName,
@@ -3376,21 +3362,41 @@ export class ShipmentService implements OnModuleInit {
   async markOrderPaidByName(
     companyId: number,
     shopifyOrderName: string,
+    shopifyOrderGid?: string,
   ): Promise<{ ok: boolean; alreadyPaid: boolean; error?: string }> {
-    const digits = (shopifyOrderName || '').replace(/[^0-9]/g, '');
-    const row = digits
-      ? await this.prisma.shopifyOrder.findFirst({
-          where: {
-            company_id: companyId,
-            OR: [
-              { order_number: digits },
-              { order_name: `#${digits}` },
-              { order_name: digits },
-            ],
-          },
-          select: { shopify_order_gid: true },
-        })
-      : null;
+    let row: { shopify_order_gid: string } | null = null;
+    if (shopifyOrderGid) {
+      row = await this.prisma.shopifyOrder.findUnique({
+        where: {
+          company_id_shopify_order_gid: { company_id: companyId, shopify_order_gid: shopifyOrderGid },
+        },
+        select: { shopify_order_gid: true },
+      });
+    } else {
+      const digits = (shopifyOrderName || '').replace(/[^0-9]/g, '');
+      const rows = digits
+        ? await this.prisma.shopifyOrder.findMany({
+            where: {
+              company_id: companyId,
+              OR: [
+                { order_number: digits },
+                { order_name: `#${digits}` },
+                { order_name: digits },
+              ],
+            },
+            select: { shopify_order_gid: true, shopify_store_id: true },
+            take: 5,
+          })
+        : [];
+      // The same number in two stores: never guess which one gets paid.
+      if (new Set(rows.map((r) => r.shopify_store_id ?? 0)).size > 1) {
+        throw new ConflictException({
+          message: `Order ${shopifyOrderName} exists in more than one store — open it from the order itself.`,
+          code: 'AMBIGUOUS_ORDER',
+        });
+      }
+      row = rows[0] ?? null;
+    }
     if (!row?.shopify_order_gid) {
       throw new BadRequestException(`Shopify order ${shopifyOrderName} not found.`);
     }
@@ -3577,6 +3583,65 @@ export class ShipmentService implements OnModuleInit {
    * All destructive steps are best-effort/non-throwing so one failing step
    * (e.g. Shopify already-cancelled) never blocks the others.
    */
+  /**
+   * Which store an order number belongs to. With a GID it's exact; by number
+   * alone, the same number in two stores is refused (409 AMBIGUOUS_ORDER)
+   * instead of silently picking one — booking / fulfilling the wrong store's
+   * order ships the wrong parcel.
+   */
+  private async resolveOrderStore(
+    companyId: number,
+    orderName: string,
+    orderGid?: string,
+  ): Promise<{ shopify_store_id: number | null } | null> {
+    if (orderGid) {
+      return this.prisma.shopifyOrder.findUnique({
+        where: { company_id_shopify_order_gid: { company_id: companyId, shopify_order_gid: orderGid } },
+        select: { shopify_store_id: true },
+      });
+    }
+    const digits = (orderName || '').replace(/[^0-9]/g, '');
+    if (!digits) return null;
+    const rows = await this.prisma.shopifyOrder.findMany({
+      where: {
+        company_id: companyId,
+        OR: [{ order_number: digits }, { order_name: `#${digits}` }, { order_name: digits }],
+      },
+      select: { shopify_store_id: true },
+      take: 5,
+    });
+    if (new Set(rows.map((r) => r.shopify_store_id ?? 0)).size > 1) {
+      throw new ConflictException({
+        message: `Order ${orderName} exists in more than one store — open it from the order itself.`,
+        code: 'AMBIGUOUS_ORDER',
+      });
+    }
+    return rows[0] ?? null;
+  }
+
+  /** Order reference for a shipment (audit trail). Null when not found. */
+  async shipmentOrderRef(
+    companyId: number,
+    shipmentId: number,
+  ): Promise<{ gid: string; courier: string; tracking: string | null } | null> {
+    const s = await this.prisma.shipment.findFirst({
+      where: { id: shipmentId, company_id: companyId },
+      select: { shopify_order_gid: true, courier_type: true, courier_tracking_number: true },
+    });
+    return s
+      ? { gid: s.shopify_order_gid, courier: s.courier_type, tracking: s.courier_tracking_number }
+      : null;
+  }
+
+  /** Order GIDs of a set of shipments (audit trail for bulk actions). */
+  async orderGidsForShipments(companyId: number, shipmentIds: number[]): Promise<string[]> {
+    const rows = await this.prisma.shipment.findMany({
+      where: { company_id: companyId, id: { in: shipmentIds.slice(0, 2000) } },
+      select: { shopify_order_gid: true },
+    });
+    return [...new Set(rows.map((r) => r.shopify_order_gid))];
+  }
+
   /** Refresh every open Orders board for a tenant (socket `orders.changed`).
    *  Used by paths outside this service that move an order between lanes. */
   notifyOrdersChanged(companyId: number): void {
@@ -4232,6 +4297,26 @@ export class ShipmentService implements OnModuleInit {
     const raw = (code || '').trim();
     if (!raw) throw new BadRequestException('Scan or type a tracking or order number');
     const digits = raw.replace(/^#/, '');
+    // A typed order number that matches parcels of two different orders (same
+    // number in two stores) is refused — packing the wrong order is worse.
+    if (/^\d+$/.test(digits)) {
+      const byName = await this.prisma.shipment.findMany({
+        where: {
+          company_id: companyId,
+          is_replacement: false,
+          shopify_order_name: { in: [`#${digits}`, digits] },
+          courier_tracking_number: { not: raw },
+        },
+        select: { shopify_order_gid: true },
+        take: 5,
+      });
+      if (new Set(byName.map((r) => r.shopify_order_gid)).size > 1) {
+        throw new ConflictException({
+          message: `Order #${digits} exists in more than one store — scan the tracking label instead.`,
+          code: 'AMBIGUOUS_ORDER',
+        });
+      }
+    }
     const shipment = await this.prisma.shipment.findFirst({
       where: {
         company_id: companyId,

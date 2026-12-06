@@ -2662,6 +2662,7 @@ function FulfillmentQueue({
     try {
       await bookShipment({
         shopifyOrderName: r.orderName,
+        shopifyOrderGid: r.orderGid,
         courierType: courier,
       });
       toast.success(
