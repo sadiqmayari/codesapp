@@ -193,7 +193,7 @@ export function AskPanel() {
 
   return (
     <>
-      {askOpen && <div className="fixed inset-0 z-40 bg-black/20 md:bg-transparent" onClick={() => setAskOpen(false)} aria-hidden />}
+      {askOpen && <div className="fixed inset-0 z-40 bg-black/20 md:bg-transparent animate-fade-in" onClick={() => setAskOpen(false)} aria-hidden />}
       <aside
         aria-label="Ask Growth"
         aria-hidden={!askOpen}

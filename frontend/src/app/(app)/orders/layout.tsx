@@ -250,7 +250,7 @@ function InsightsMenu({
       role="menu"
       style={{ left: Math.max(8, Math.min(r.left, window.innerWidth - 232)), top: r.bottom + 4 }}
       data-insights-menu
-      className="fixed z-40 w-56 rounded-xl border border-line bg-surface p-1.5 shadow-lg"
+      className="fixed z-40 w-56 origin-top animate-pop-in rounded-xl border border-line bg-surface p-1.5 shadow-lg"
     >
       {items.map((t) => (
         <Link

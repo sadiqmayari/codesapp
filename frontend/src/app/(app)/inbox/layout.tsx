@@ -1246,7 +1246,7 @@ export default function InboxLayout({
                     scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
                     setNewAbove(0);
                   }}
-                  className="absolute left-1/2 top-2 z-20 -translate-x-1/2 inline-flex items-center gap-1 rounded-full bg-brand-600 px-3 py-1 text-xs font-semibold text-white shadow-md"
+                  className="animate-rise absolute left-1/2 top-2 z-20 -translate-x-1/2 inline-flex items-center gap-1 rounded-full bg-brand-600 px-3 py-1 text-xs font-semibold text-white shadow-md"
                 >
                   <ArrowUp size={13} /> {newAbove} new {newAbove === 1 ? 'update' : 'updates'}
                 </button>

@@ -41,7 +41,7 @@ export function Popover({ anchor, onClose, children, width = 300 }: { anchor: HT
   }, [anchor, onClose]);
   return createPortal(
     <div ref={ref} role="dialog" style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999, width }}
-      className="fixed z-[60] whitespace-normal rounded-xl border border-line bg-surface p-3 text-left text-sm font-normal normal-case text-ink shadow-2xl">
+      className="fixed z-[60] origin-top animate-pop-in whitespace-normal rounded-xl border border-line bg-surface p-3 text-left text-sm font-normal normal-case text-ink shadow-2xl">
       {children}
     </div>,
     document.body,

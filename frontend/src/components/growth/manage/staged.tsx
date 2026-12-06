@@ -113,7 +113,7 @@ function StagedBar() {
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-20 z-40 flex justify-center px-3 md:bottom-6">
       <div role="region" aria-label="Staged ad changes"
-        className="pointer-events-auto flex w-full max-w-2xl items-center gap-3 rounded-2xl border border-violet-300/40 bg-gray-900 px-4 py-3 text-white shadow-2xl dark:border-violet-500/30">
+        className="animate-rise pointer-events-auto flex w-full max-w-2xl items-center gap-3 rounded-2xl border border-violet-300/40 bg-gray-900 px-4 py-3 text-white shadow-2xl dark:border-violet-500/30">
         <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-violet-500/20 text-violet-200"><Layers size={18} /></span>
         <div className="min-w-0 flex-1">
           <div className="text-sm font-bold">{items.length} change{items.length === 1 ? '' : 's'} staged</div>

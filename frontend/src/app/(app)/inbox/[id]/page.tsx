@@ -3451,7 +3451,7 @@ function BubbleImpl({
       {reactOpen && (
         <div
           className={cn(
-            'absolute bottom-full z-40 mb-1 flex gap-0.5 rounded-full border border-line bg-surface p-1 shadow-lg',
+            'absolute bottom-full z-40 mb-1 flex gap-0.5 rounded-full border border-line bg-surface p-1 shadow-lg animate-pop-up',
             out ? 'right-0' : 'left-0',
           )}
           role="menu"
@@ -3984,7 +3984,7 @@ function BubbleMenu({
         <>
           <div
             className={cn(
-              'absolute z-30 w-48 max-w-[calc(100vw-16px)] rounded-lg border border-gray-200 bg-white py-1 text-sm shadow-lg',
+              'absolute z-30 w-48 max-w-[calc(100vw-16px)] rounded-lg border border-gray-200 bg-white py-1 text-sm shadow-lg animate-pop-in',
               alignLeft ? 'left-0' : 'right-0',
               dropUp ? 'bottom-6' : 'top-6',
             )}

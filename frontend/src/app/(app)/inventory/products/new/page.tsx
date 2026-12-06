@@ -443,7 +443,7 @@ export default function NewProductPage() {
           </section>
         </aside>
       </div>
-      <div className="fixed inset-x-0 bottom-14 z-30 border-t border-line bg-surface/95 px-4 py-3 backdrop-blur md:left-auto md:right-6 md:bottom-5 md:rounded-2xl md:border">
+      <div className="animate-rise fixed inset-x-0 bottom-14 z-30 border-t border-line bg-surface/95 px-4 py-3 backdrop-blur md:left-auto md:right-6 md:bottom-5 md:rounded-2xl md:border">
         <div className="mx-auto flex max-w-[1280px] flex-wrap items-center justify-between gap-3 text-sm">
           <span className="text-muted">
             {rows.length} variant{rows.length === 1 ? '' : 's'} · {chosen.length} store{chosen.length === 1 ? '' : 's'} · {totalStock} units opening stock

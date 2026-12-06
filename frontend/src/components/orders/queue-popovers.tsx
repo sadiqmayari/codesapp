@@ -119,7 +119,7 @@ export function ItemsPopover({
         <div
           ref={panelRef}
           style={{ top: pos?.top ?? 0, left: pos?.left ?? -9999, maxHeight: pos?.maxHeight, visibility: pos ? 'visible' : 'hidden' }}
-          className="fixed z-50 w-72 max-w-[calc(100vw-16px)] overflow-y-auto overscroll-contain whitespace-normal rounded-xl border border-gray-200 bg-white p-3 shadow-xl"
+          className="fixed z-50 origin-top animate-pop-in w-72 max-w-[calc(100vw-16px)] overflow-y-auto overscroll-contain whitespace-normal rounded-xl border border-gray-200 bg-white p-3 shadow-xl"
         >
           <span
             className={cn(
@@ -197,7 +197,7 @@ export function CustomerPopover({
         <div
           ref={panelRef}
           style={{ top: pos?.top ?? 0, left: pos?.left ?? -9999, maxHeight: pos?.maxHeight, visibility: pos ? 'visible' : 'hidden' }}
-          className="fixed z-50 w-72 max-w-[calc(100vw-16px)] overflow-y-auto whitespace-normal rounded-xl border border-gray-200 bg-white p-3 text-xs shadow-xl"
+          className="fixed z-50 origin-top animate-pop-in w-72 max-w-[calc(100vw-16px)] overflow-y-auto whitespace-normal rounded-xl border border-gray-200 bg-white p-3 text-xs shadow-xl"
         >
           <p className="mb-1 text-sm font-semibold text-gray-900">{name || 'Customer'}</p>
           {(city || address) && (

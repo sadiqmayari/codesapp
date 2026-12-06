@@ -402,31 +402,73 @@ function Shell({ children }: { children: React.ReactNode }) {
 // not a new page — moving between them must never animate the content.
 const NO_SUB_ANIM = new Set(['inbox', 'team-chat']);
 
+/**
+ * The page's content blocks (header, tiles row, cards, table…) found by
+ * walking down single-child wrappers until a level has 2+ children. Only
+ * blocks near the top of the screen are returned (the rest are off-screen).
+ */
+function pageBlocks(root: HTMLElement): HTMLElement[] {
+  let el: Element = root;
+  for (let depth = 0; depth < 6; depth++) {
+    const kids = Array.from(el.children).filter(
+      (c): c is HTMLElement => c instanceof HTMLElement && c.offsetParent !== null,
+    );
+    if (kids.length >= 2) {
+      const limit = window.innerHeight + 80;
+      return kids.filter((k) => k.getBoundingClientRect().top < limit).slice(0, 8);
+    }
+    if (kids.length !== 1) return [];
+    el = kids[0];
+  }
+  return [];
+}
+
 function PageEnter({ pathname, children }: { pathname: string; children: React.ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const prev = useRef<string | null>(null);
   useEffect(() => {
     const before = prev.current;
     prev.current = pathname;
-    if (before === null || before === pathname) return;
+    if (before === pathname) return;
     const section = pathname.split('/')[1] ?? '';
-    const sameSection = (before.split('/')[1] ?? '') === section;
+    const sameSection = before !== null && (before.split('/')[1] ?? '') === section;
     if (sameSection && NO_SUB_ANIM.has(section)) return;
+    // Inbox / team chat keep their perf-tuned shells still on first load too.
+    if (before === null && NO_SUB_ANIM.has(section)) return;
     const el = ref.current;
     const level = resolveMotion();
     if (!el || level === 'off' || typeof el.animate !== 'function') return;
-    // New section = fade up; another page inside the same section (tabs,
-    // detail pages) = a plain fade so the section's own header + sliding tab
-    // marker don't jump.
-    el.animate(
-      level === 'full' && !sameSection
-        ? [
-            { opacity: 0, transform: 'translateY(8px)' },
-            { opacity: 1, transform: 'none' },
-          ]
-        : [{ opacity: sameSection ? 0.35 : 0 }, { opacity: 1 }],
-      { duration: sameSection ? 180 : 220, easing: 'cubic-bezier(.2,.8,.2,1)' },
-    );
+    const easing = 'cubic-bezier(.2,.8,.2,1)';
+    // Content blocks rise in one after another (new page or first load);
+    // the wrapper itself only fades, so a section's header + sliding tab
+    // marker don't jump when moving between its pages.
+    const raf = requestAnimationFrame(() => {
+      let blocks = pageBlocks(el);
+      // Same section: keep its header + tab bar still (the tab marker is
+      // already sliding) — only the page content below them moves.
+      if (sameSection) {
+        blocks = blocks.filter(
+          (b) => !b.matches('nav,header') && !b.querySelector('nav,[role="tablist"],[aria-current="page"]'),
+        );
+      }
+      if (level === 'full' && blocks.length >= 1) {
+        blocks.forEach((b, i) =>
+          b.animate(
+            [
+              { opacity: 0, transform: 'translateY(10px)' },
+              { opacity: 1, transform: 'none' },
+            ],
+            { duration: 260, delay: i * 45, easing, fill: 'backwards' },
+          ),
+        );
+      } else {
+        el.animate([{ opacity: sameSection ? 0.35 : 0 }, { opacity: 1 }], {
+          duration: sameSection ? 180 : 220,
+          easing,
+        });
+      }
+    });
+    return () => cancelAnimationFrame(raf);
   }, [pathname]);
   return (
     <div ref={ref} className="h-full">

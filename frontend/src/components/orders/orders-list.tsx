@@ -136,7 +136,7 @@ function ItemsCell({
         <div
           ref={popRef}
           style={{ position: 'fixed', top: pos?.top ?? 0, left: pos?.left ?? -9999, maxHeight: pos?.maxHeight, visibility: pos ? 'visible' : 'hidden', width: 320, maxWidth: 'calc(100vw - 16px)', overflowY: 'auto' }}
-          className="z-50 rounded-xl border border-gray-200 bg-white p-3 shadow-xl"
+          className="z-50 origin-top animate-pop-in rounded-xl border border-gray-200 bg-white p-3 shadow-xl"
         >
           {fulfillmentStatus && (
             <div className="mb-2">

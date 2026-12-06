@@ -120,7 +120,7 @@ export function SalesBreakdownButton({ b, fmt, label = 'How Gross becomes Net' }
       {open &&
         createPortal(
           <div ref={box} role="dialog" aria-label={label} style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999, width: 320 }}
-            className="fixed z-[70] whitespace-normal rounded-xl border border-line bg-surface p-3 text-left normal-case shadow-2xl">
+            className="fixed z-[70] origin-top animate-pop-in whitespace-normal rounded-xl border border-line bg-surface p-3 text-left normal-case shadow-2xl">
             <div className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">{label}</div>
             <SalesBreakdownRows b={b} fmt={fmt} />
           </div>,
