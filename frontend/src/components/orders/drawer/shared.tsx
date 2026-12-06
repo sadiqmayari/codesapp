@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Check, Copy, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { CountUp } from '@/components/motion/count-up';
 import { useToast } from '@/components/toast';
 
 /** Formats a money value in the order's currency ("PKR 6,480"). */
@@ -98,7 +99,7 @@ export function Stat({
           tone === 'good' && 'text-brand-700',
         )}
       >
-        {value}
+        <CountUp value={value} />
       </div>
       <div className="text-xs text-muted">{label}</div>
     </div>

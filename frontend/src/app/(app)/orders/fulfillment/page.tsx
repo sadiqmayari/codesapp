@@ -1,4 +1,5 @@
 'use client';
+import { CountUp } from '@/components/motion/count-up';
 import { SkeletonRows } from '@/components/ui/skeleton';
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -617,7 +618,7 @@ ${frames}</body></html>`);
             <div
               key={c}
               className={cn(
-                'relative overflow-hidden rounded-xl border bg-surface p-3',
+                'enter relative overflow-hidden rounded-xl border bg-surface p-3',
                 count > 0 ? 'border-line' : 'border-line opacity-60',
               )}
             >
@@ -637,7 +638,7 @@ ${frames}</body></html>`);
                     count > 0 ? 'text-amber-700' : 'text-muted',
                   )}
                 >
-                  {count}
+                  <CountUp value={count} />
                 </p>
                 <p className="mt-1 min-h-[16px] text-xs text-muted">
                   {count === 0

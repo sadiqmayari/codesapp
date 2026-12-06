@@ -1,5 +1,6 @@
 'use client';
 
+import { CountUp } from '@/components/motion/count-up';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, PackageCheck, ScanLine } from 'lucide-react';
 import { useToast } from '@/components/toast';
@@ -225,7 +226,7 @@ export default function PackStationPage() {
 
         <Card className="p-4 text-center space-y-2">
           <p className="text-xs font-semibold uppercase tracking-wide text-muted">You packed today</p>
-          <p className="text-5xl font-bold tabular-nums text-ink">{stats?.packedToday ?? '—'}</p>
+          <p className="text-5xl font-bold tabular-nums text-ink"><CountUp value={stats?.packedToday ?? '—'} /></p>
           <p className="text-xs text-muted">{stats ? `${stats.packedThisMonth.toLocaleString()} this month` : ''}</p>
           {recent.length > 0 && (
             <ul className="mt-3 space-y-1 text-left text-xs">

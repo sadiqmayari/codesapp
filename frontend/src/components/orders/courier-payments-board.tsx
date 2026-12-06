@@ -5,6 +5,7 @@
    render the identical board. A Next.js page.tsx may not carry extra named
    exports, which is why this lives in its own module. */
 
+import { CountUp } from '@/components/motion/count-up';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Loader2,
@@ -379,7 +380,7 @@ function PrepaidPaymentsPanel({ toast }: { toast: ReturnType<typeof useToast> })
             </span>
           </div>
           <p className="mt-1 text-3xl font-bold text-gray-800">
-            {qmoney(bankTotal, bank?.currency ?? null)}
+            <CountUp value={qmoney(bankTotal, bank?.currency ?? null)} />
           </p>
           <p className="text-xs text-gray-400">
             {bankCount.toLocaleString()} prepaid parcel{bankCount === 1 ? '' : 's'} · already paid
@@ -422,7 +423,7 @@ function PrepaidPaymentsPanel({ toast }: { toast: ReturnType<typeof useToast> })
             )}
           </div>
           <p className="mt-1 text-3xl font-bold text-green-600">
-            {qmoney(cardTotal, card?.currency ?? null)}
+            <CountUp value={qmoney(cardTotal, card?.currency ?? null)} />
           </p>
           <p className="text-xs text-gray-400">
             {cardCount.toLocaleString()} order{cardCount === 1 ? '' : 's'} · awaiting gateway payout
@@ -1553,7 +1554,7 @@ function ShortfallsPanel({ toast }: { toast: ReturnType<typeof useToast> }) {
             Short-paid by couriers
           </p>
           <p className="mt-0.5 text-3xl font-bold tabular-nums text-rose-600">
-            {qmoney(data.totals.total, cur)}
+            <CountUp value={qmoney(data.totals.total, cur)} />
           </p>
           <p className="text-xs text-gray-500">
             across {data.totals.count.toLocaleString()} parcel
@@ -1584,12 +1585,12 @@ function ShortfallsPanel({ toast }: { toast: ReturnType<typeof useToast> }) {
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {data.couriers.map((c) => (
-          <div key={c.courier} className="rounded-xl border border-gray-200 bg-white p-3">
+          <div key={c.courier} className="enter rounded-xl border border-gray-200 bg-white p-3">
             <p className="text-sm font-semibold text-gray-800">
               {COURIER_LABELS[c.courier]}
             </p>
             <p className="mt-0.5 text-xl font-bold tabular-nums text-rose-600">
-              {qmoney(c.total, cur)}
+              <CountUp value={qmoney(c.total, cur)} />
             </p>
             <p className="text-xs text-gray-500">
               {c.count.toLocaleString()} parcel{c.count === 1 ? '' : 's'}
@@ -2447,7 +2448,7 @@ function PendingPaymentsPanel({ toast }: { toast: ReturnType<typeof useToast> })
             Owed to you by couriers
           </p>
           <p className="mt-0.5 text-3xl font-bold tabular-nums text-green-600">
-            {qmoney(summary?.totals.receivable ?? 0, cur)}
+            <CountUp value={qmoney(summary?.totals.receivable ?? 0, cur)} />
           </p>
           <p className="text-xs text-gray-500">
             {(summary?.totals.receivableCount ?? 0).toLocaleString()} delivered

@@ -576,7 +576,7 @@ export function CourierPerformancePanel({ toast }: { toast: ReturnType<typeof us
                   </p>
                 ) : (
                   visibleCities.map((city) => (
-                    <div key={city.city} className="rounded-xl border border-line bg-surface p-3">
+                    <div key={city.city} className="enter rounded-xl border border-line bg-surface p-3">
                       <div className="flex items-center justify-between">
                         <span className="font-medium text-ink">{city.city}</span>
                         <span className="text-xs text-muted">

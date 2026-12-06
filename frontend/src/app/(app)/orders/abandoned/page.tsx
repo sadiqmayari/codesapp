@@ -1,5 +1,6 @@
 'use client';
 
+import { CountUp } from '@/components/motion/count-up';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Loader2,
@@ -883,9 +884,9 @@ function Stat({
         ? 'text-green-600'
         : 'text-gray-900';
   return (
-    <div className="rounded-xl border border-gray-200 bg-white p-4">
+    <div className="enter hover-lift rounded-xl border border-gray-200 bg-white p-4">
       <p className="text-xs text-gray-500">{label}</p>
-      <p className={`text-2xl font-bold mt-1 ${color}`}>{value}</p>
+      <p className={`text-2xl font-bold mt-1 ${color}`}><CountUp value={value} /></p>
       {hint && <p className="text-xs text-gray-400 mt-0.5">{hint}</p>}
     </div>
   );
