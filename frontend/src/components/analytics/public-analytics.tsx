@@ -1,6 +1,7 @@
 'use client';
 
 import Script from 'next/script';
+import { useEffect } from 'react';
 
 /**
  * Google Analytics 4 for CodesApp's PUBLIC pages only (landing, legal pages,
@@ -21,6 +22,26 @@ export const GA_MEASUREMENT_ID = 'G-D4GPBSDLPQ';
 const PROD_HOSTS = ['apps.codentra.pk', 'track.codentra.pk'];
 
 export function PublicAnalytics() {
+  // gtag stays loaded after a client-side navigation into the app (landing →
+  // Log in → /dashboard), and GA4's history-change page views would then
+  // record private app routes. GA's opt-out flag blocks every hit while no
+  // public page is mounted; re-enabled (with a manual page view) on return.
+  useEffect(() => {
+    const w = window as unknown as Record<string, unknown> & { gtag?: (...a: unknown[]) => void };
+    const flag = `ga-disable-${GA_MEASUREMENT_ID}`;
+    const wasDisabled = w[flag] === true;
+    w[flag] = false;
+    if (wasDisabled && typeof w.gtag === 'function' && PROD_HOSTS.includes(location.hostname)) {
+      w.gtag('event', 'page_view', {
+        page_location: location.origin + location.pathname,
+        page_title: document.title,
+      });
+    }
+    return () => {
+      w[flag] = true;
+    };
+  }, []);
+
   return (
     <>
       <Script
