@@ -104,6 +104,11 @@ interface CreatedOrder {
   orderId: string;
   orderName: string;
   adminUrl: string;
+  /** Advance orders: the advance CodesApp saved, whether Shopify recorded it
+   *  too (Shopify Plus only), and what the courier will collect. */
+  advance?: number;
+  advanceInShopify?: boolean;
+  codToCollect?: number;
 }
 
 /**
@@ -783,7 +788,11 @@ export default function CreateOrderModal({
       });
       setCreated(res);
       onCreated?.(res);
-      toast.success(`Order ${res.orderName} created in Shopify`);
+      toast.success(
+        res.advance
+          ? `Order ${res.orderName} created · advance ${money(res.advance)} saved · courier collects ${money(res.codToCollect ?? balance)}`
+          : `Order ${res.orderName} created in Shopify`,
+      );
     } catch (e) {
       toast.error(
         e instanceof ApiError ? e.userMessage : 'Failed to create order',
@@ -804,10 +813,18 @@ export default function CreateOrderModal({
             {prepaid
               ? 'prepaid — marked paid'
               : payMode === 'partial'
-                ? `advance ${money(depositNum)} paid · ${money(balance)} COD on delivery`
+                ? `advance ${money(created.advance ?? depositNum)} paid · ${money(created.codToCollect ?? balance)} COD on delivery`
                 : 'payment pending'}
             ).
           </p>
+          {payMode === 'partial' && created.advance != null && !created.advanceInShopify && (
+            <p className="rounded-lg border border-violet-200 bg-violet-50 p-2 text-violet-800">
+              Advance saved in CodesApp. Your Shopify plan can&apos;t record
+              part-payments, so Shopify still shows {money(disp.total)} due and
+              has a <span className="font-medium">💰 Advance</span> tag. The courier
+              will be booked for {money(created.codToCollect ?? balance)}.
+            </p>
+          )}
           <a
             href={created.adminUrl}
             target="_blank"

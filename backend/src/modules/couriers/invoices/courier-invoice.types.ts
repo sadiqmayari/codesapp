@@ -109,6 +109,9 @@ export interface ReconciledLine extends ParsedInvoiceLine {
   expectedCod: number | null;
   /** Set when the invoice's COD differs from expectedCod — reported, never auto-fixed. */
   codMismatch: boolean;
+  /** Advance order where the courier collected the advance too (paid ≈ total,
+   *  expected = total - advance). The amount over is the advance. */
+  advanceOvercharge?: number | null;
   /** Paid line whose shipment isn't delivered yet → will be promoted on apply. */
   willPromote: boolean;
   /** Paid line not yet settled → will get courier_settled_at on apply. */
@@ -155,7 +158,11 @@ export interface ReconcileSummary {
     orderName: string | null;
     invoiceCod: number;
     expectedCod: number | null;
+    /** Set when this is an advance order the courier over-collected. */
+    advanceOvercharge?: number | null;
   }>;
+  /** Advance orders where the courier collected the advance as well. */
+  advanceOvercharged?: number;
   /** Order names that will be flipped to delivered (capped sample). */
   promoteSamples: Array<{ trackingNumber: string; orderName: string | null; ourStatus: string | null }>;
   /** Delivered with no COD and the order was prepaid → settled (M&P). */

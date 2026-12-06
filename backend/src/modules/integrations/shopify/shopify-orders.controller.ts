@@ -684,6 +684,28 @@ export class ShopifyOrdersController {
     );
   }
 
+  /**
+   * Record / change / clear the advance (partial payment) on an order before it
+   * is booked. CodesApp keeps it (Shopify records it only on Plus); the courier
+   * then collects total - advance. amount 0/null clears it.
+   */
+  @Post('orders/advance')
+  @Roles(...ORDER_WRITERS)
+  async setOrderAdvance(
+    @CurrentUser() user: { companyId: number; userId: number },
+    @Body() body: { orderGid?: string; amount?: number | null },
+  ) {
+    if (!body?.orderGid) throw new BadRequestException('orderGid is required.');
+    const amount = body.amount == null || body.amount === ('' as unknown) ? null : Number(body.amount);
+    const res = await this.shopifyService.setOrderAdvance(user.companyId, body.orderGid, amount);
+    this.audit.log(user.companyId, user.userId, 'advance_set', { gid: body.orderGid }, {
+      amount: res.advanceAmount,
+      previous: res.previous,
+      cod: res.codToCollect,
+    });
+    return res;
+  }
+
   /** Add / remove manual tags on the Shopify order (leaves other tags intact). */
   @Post('orders/tags')
   @Roles(...ORDER_WRITERS)

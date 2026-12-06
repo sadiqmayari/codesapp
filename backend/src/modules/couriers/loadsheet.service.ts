@@ -385,6 +385,7 @@ export class LoadsheetService implements OnModuleInit {
           total_outstanding: true,
           financial_status: true,
           payment_gateway: true,
+          advance_amount: true,
         },
       });
       const orderByGid = new Map(orders.map((o) => [o.shopify_order_gid, o]));
@@ -396,6 +397,7 @@ export class LoadsheetService implements OnModuleInit {
           o?.total_outstanding != null ? Number(o.total_outstanding) : null,
           o?.financial_status ?? null,
           o?.payment_gateway ?? null,
+          o?.advance_amount != null ? Number(o.advance_amount) : null,
         );
         const arr = idsByLabel.get(label) ?? [];
         arr.push(s.id);
@@ -769,6 +771,7 @@ export class LoadsheetService implements OnModuleInit {
           currency: true,
           financial_status: true,
           payment_gateway: true,
+          advance_amount: true,
         },
       }),
     ]);
@@ -815,12 +818,13 @@ export class LoadsheetService implements OnModuleInit {
         // dispatch; fall back to the live classifier for legacy/un-stamped rows.
         const snap = s.payment_at_dispatch;
         const payment: DispatchPayment =
-          snap === 'Pending' || snap === 'Online' || snap === 'Gateway'
+          snap === 'Pending' || snap === 'Partial' || snap === 'Online' || snap === 'Gateway'
             ? snap
             : this.classifyPayment(
                 o?.total_outstanding != null ? Number(o.total_outstanding) : null,
                 o?.financial_status ?? null,
                 o?.payment_gateway ?? null,
+                o?.advance_amount != null ? Number(o.advance_amount) : null,
               );
         return {
           date: fmtDMY(s.booked_at ?? s.created_at),
@@ -885,12 +889,16 @@ export class LoadsheetService implements OnModuleInit {
     outstanding: number | null,
     financialStatus: string | null,
     gateway: string | null,
+    advance: number | null = null,
   ): DispatchPayment {
     // COD / unpaid: an outstanding balance (or, when unknown, a not-paid status).
     const isPending =
       outstanding != null
         ? outstanding > 0
         : (financialStatus ?? '').toLowerCase() !== 'paid';
+    // Advance order: part paid up front, the courier collects the balance.
+    if (isPending && ((advance ?? 0) > 0 || (financialStatus ?? '').toLowerCase() === 'partially_paid'))
+      return 'Partial';
     if (isPending) return 'Pending';
     // Prepaid: a REAL online gateway → "Gateway"; an offline/manual method
     // (bank deposit/transfer/cash/manual/COD-marked-paid) or unknown → "Online".

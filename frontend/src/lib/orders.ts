@@ -197,7 +197,12 @@ export interface OrderDetail {
     address2: string | null;
     countryCode: string | null;
     totalPrice: number | null;
+    /** What the courier collects (already total - advance for advance orders). */
     totalOutstanding: number | null;
+    /** Advance (partial payment) kept by CodesApp. */
+    advanceAmount?: number | null;
+    /** true = Shopify recorded the advance too (Shopify Plus). */
+    advanceInShopify?: boolean | null;
     /** Shopify subtotal = after discounts, before shipping/tax. */
     subtotalPrice?: number | null;
     totalDiscounts?: number | null;
@@ -361,6 +366,17 @@ export function updateOrderNote(orderGid: string, note: string) {
     method: 'POST',
     body: { orderGid, note },
   });
+}
+
+/**
+ * Record / change / clear (amount null or 0) the advance on an unbooked order.
+ * CodesApp keeps it; the courier is then booked for total - advance.
+ */
+export function setOrderAdvance(orderGid: string, amount: number | null) {
+  return apiFetch<{ ok: boolean; advanceAmount: number | null; codToCollect: number | null }>(
+    '/shopify/orders/advance',
+    { method: 'POST', body: { orderGid, amount } },
+  );
 }
 
 /** Add / remove manual Shopify tags (other tags on the order are left intact). */

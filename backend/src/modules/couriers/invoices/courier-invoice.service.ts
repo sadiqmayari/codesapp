@@ -357,7 +357,7 @@ export class CourierInvoiceService implements OnModuleInit {
     const orders = gids.length
       ? await this.prisma.shopifyOrder.findMany({
           where: { company_id: companyId, shopify_order_gid: { in: gids } },
-          select: { shopify_order_gid: true, total_outstanding: true, currency: true },
+          select: { shopify_order_gid: true, total_outstanding: true, currency: true, advance_amount: true },
         })
       : [];
     const orderByGid = new Map(orders.map((o) => [o.shopify_order_gid, o]));
@@ -405,6 +405,16 @@ export class CourierInvoiceService implements OnModuleInit {
         // Only meaningful on a paid line — an undelivered parcel has no COD yet.
         codMismatch:
           paid && expectedCod != null && Math.abs(l.codAmount - expectedCod) > 0.5,
+        // Advance order: expected = total - advance. The courier paying (about)
+        // the full total means it collected the advance from the customer too.
+        advanceOvercharge:
+          paid &&
+          expectedCod != null &&
+          o?.advance_amount != null &&
+          Number(o.advance_amount) > 0 &&
+          l.codAmount > expectedCod + 0.5
+            ? Math.round((l.codAmount - expectedCod) * 100) / 100
+            : null,
         willPromote:
           !!s &&
           (paid || deliveredUnpaid) &&
@@ -440,6 +450,7 @@ export class CourierInvoiceService implements OnModuleInit {
       toSettle: lines.filter((l) => l.willSettle).length,
       alreadySettled: lines.filter((l) => l.alreadySettled).length,
       codMismatches: lines.filter((l) => l.codMismatch).length,
+      advanceOvercharged: lines.filter((l) => (l.advanceOvercharge ?? 0) > 0).length,
       unmatchedTracking: lines.filter((l) => !l.shipmentId).map((l) => l.trackingNumber),
       codMismatchSamples: lines
         .filter((l) => l.codMismatch)
@@ -449,6 +460,7 @@ export class CourierInvoiceService implements OnModuleInit {
           orderName: l.orderName,
           invoiceCod: l.codAmount,
           expectedCod: l.expectedCod,
+          advanceOvercharge: l.advanceOvercharge ?? null,
         })),
       promoteSamples: lines
         .filter((l) => l.willPromote)

@@ -58,6 +58,10 @@ function teamActionText(action: string, meta: Record<string, unknown>): string {
       return `fulfilled it manually${meta.markPaid ? ' and marked it paid' : ''}`;
     case 'items_edited':
       return 'edited the items';
+    case 'advance_set':
+      return meta.amount
+        ? `recorded an advance of ${Number(meta.amount).toLocaleString()}${meta.cod != null ? ` · courier collects ${Number(meta.cod).toLocaleString()}` : ''}`
+        : 'removed the advance';
     default:
       return action.replace(/_/g, ' ');
   }

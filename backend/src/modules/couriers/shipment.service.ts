@@ -36,6 +36,7 @@ import {
   SummaryLineItem,
 } from '../../common/utils/line-items-summary';
 import { liveLines } from '../../common/utils/order-lines';
+import { codToCollect } from '../../common/utils/order-advance';
 import { RECEIVABLE_STATUSES, notReturnReason } from './return-rules';
 export { RECEIVABLE_STATUSES, notReturnReason } from './return-rules';
 import { SharedStateService } from '../../common/services/shared-state.service';
@@ -1847,6 +1848,8 @@ export class ShipmentService implements OnModuleInit {
         address: [r.address1, r.address2].filter(Boolean).join(', ') || null,
         totalPrice: r.total_price == null ? null : Number(r.total_price),
         totalOutstanding: r.total_outstanding == null ? null : Number(r.total_outstanding),
+        // Advance (partial payment) kept by CodesApp; totalOutstanding is the balance.
+        advanceAmount: r.advance_amount == null ? null : Number(r.advance_amount),
         currency: r.currency,
         courierInvoiceNumber: r.courier_invoice_number ?? null,
         items: (r.line_items as unknown) ?? [],
@@ -4754,6 +4757,7 @@ export class ShipmentService implements OnModuleInit {
         select: {
           total_outstanding: true,
           total_price: true,
+          advance_amount: true,
           email: true,
           line_items: true,
           customer_name: true,
@@ -4824,6 +4828,9 @@ export class ShipmentService implements OnModuleInit {
           : mirror?.total_price != null
             ? Number(mirror.total_price)
             : undefined;
+      // Advance orders: the courier collects total - advance (Shopify only
+      // records the advance on Plus, so its live outstanding may be the full total).
+      codAmount = codToCollect(codAmount, totalPrice, mirror?.advance_amount != null ? Number(mirror.advance_amount) : null) ?? codAmount;
       // Total units across the order's line items (mirror stores the raw JSON —
       // Prisma may hand it back already-parsed or as a string).
       let totalQuantity: number | undefined;

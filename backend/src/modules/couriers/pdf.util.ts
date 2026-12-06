@@ -456,7 +456,8 @@ export async function buildPicklistPdf(opts: {
   return Buffer.from(await doc.save());
 }
 
-export type DispatchPayment = 'Pending' | 'Gateway' | 'Online';
+// Partial = an advance order: part paid up front, the courier collects the rest.
+export type DispatchPayment = 'Pending' | 'Partial' | 'Gateway' | 'Online';
 
 export interface DispatchListRow {
   /** Pre-formatted fulfilment date (e.g. "15-Aug-2026"). */
@@ -497,6 +498,7 @@ export async function buildDispatchListPdf(opts: {
   // Payment pill palette: [bg, text].
   const pill: Record<DispatchPayment, [ReturnType<typeof rgb>, ReturnType<typeof rgb>]> = {
     Pending: [rgb(0.99, 0.94, 0.83), rgb(0.63, 0.44, 0.04)],
+    Partial: [rgb(0.95, 0.93, 1), rgb(0.43, 0.16, 0.85)],
     Gateway: [rgb(0.86, 0.95, 0.89), rgb(0.08, 0.44, 0.24)],
     Online: [rgb(0.87, 0.92, 0.99), rgb(0.11, 0.35, 0.66)],
   };

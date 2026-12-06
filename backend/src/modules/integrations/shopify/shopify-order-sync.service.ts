@@ -9,6 +9,7 @@ import { currentOrOriginal, mirrorLines } from '../../../common/utils/order-line
 import { CustomerRegistryService } from '../../../common/services/customer-registry.service';
 import { classify } from '../../growth/attribution/attribution';
 import { canMoveStatus } from '../../couriers/status-rank';
+import { applyAdvanceToMirror } from '../../../common/utils/order-advance';
 
 const DEFAULT_API_VERSION = 'v19.0';
 const TIMEOUT_MS = 20_000;
@@ -60,6 +61,10 @@ export interface OrderUpsert {
   utmContent?: string | null;
   shopifyCreatedAt?: Date | null;
   cancelledAt?: Date | null;
+  /** CodesApp-owned advance (partial payment). Only order creation / Record
+   *  advance set these; webhooks + reconcile never do. */
+  advanceAmount?: number | null;
+  advanceInShopify?: boolean | null;
 }
 
 /**
@@ -285,6 +290,13 @@ export class ShopifyOrderSyncService implements OnModuleInit {
           ? o.shopifyUpdatedAt
           : undefined,
       synced_at: new Date(),
+      ...(o.advanceAmount !== undefined
+        ? {
+            advance_amount: o.advanceAmount,
+            advance_in_shopify: o.advanceInShopify ?? null,
+            advance_at: o.advanceAmount ? new Date() : null,
+          }
+        : {}),
     };
     // Webhooks can arrive out of order: skip one older than what we hold, so a
     // late "orders/updated" never rolls back a newer edit / payment / cancel.
@@ -343,6 +355,7 @@ export class ShopifyOrderSyncService implements OnModuleInit {
               }`,
             ),
           );
+        await applyAdvanceToMirror(this.prisma, companyId, o.orderGid);
         this.snapshotCustomer(companyId, o);
         return;
       }
@@ -352,6 +365,9 @@ export class ShopifyOrderSyncService implements OnModuleInit {
         }`,
       );
     }
+    // Advance orders: cap the courier amount at total - advance (Shopify only
+    // records the advance on Plus, so its raw outstanding can be the full total).
+    await applyAdvanceToMirror(this.prisma, companyId, o.orderGid);
     this.snapshotCustomer(companyId, o);
   }
 
@@ -1094,6 +1110,7 @@ export class ShopifyOrderSyncService implements OnModuleInit {
               data,
             })
             .catch(() => undefined);
+          if (data.total_outstanding != null) await applyAdvanceToMirror(this.prisma, companyId, n.id);
         }
       } catch (e) {
         this.logger.warn(

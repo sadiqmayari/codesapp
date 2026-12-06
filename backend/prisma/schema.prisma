@@ -2922,6 +2922,12 @@ model ShopifyOrder {
   // (Invoice-import feature), matched by order number. Shown on order tables,
   // the order drawer, contact order cards, and payment/return statements.
   courier_invoice_number  String?            @db.VarChar(64)
+  // Advance (partial payment) kept by CodesApp - Shopify only records it on
+  // Plus. total_outstanding is capped at total_price - advance_amount by
+  // common/utils/order-advance.ts. Never written by webhooks/reconcile.
+  advance_amount          Decimal?           @db.Decimal(12, 2)
+  advance_in_shopify      Boolean?
+  advance_at              DateTime?
   courier_invoice_amount  Decimal?           @db.Decimal(12, 2)
   courier_invoice_date    DateTime?
   courier_invoice_courier String?            @db.VarChar(32)

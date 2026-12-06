@@ -455,6 +455,11 @@ export function CourierInvoiceModal({
                   <li key={m.trackingNumber}>
                     {m.orderName ?? m.trackingNumber}: statement {money(m.invoiceCod)} vs expected{' '}
                     {money(m.expectedCod)}
+                    {(m.advanceOvercharge ?? 0) > 0 && (
+                      <span className="ml-1 font-semibold text-violet-800">
+                        · advance order: courier collected the advance too (over by {money(m.advanceOvercharge ?? 0)})
+                      </span>
+                    )}
                   </li>
                 ))}
               </ul>

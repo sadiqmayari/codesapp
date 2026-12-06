@@ -1830,6 +1830,18 @@ function PayPill({ row }: { row: QueueOrder }) {
     fin === 'pending' ||
     fin === 'authorized';
   const label = isCod ? 'COD' : notPaid ? fin.replace(/_/g, ' ') || 'Unpaid' : 'Paid';
+  // Advance order: part paid up front, the courier collects the balance.
+  if (isCod && (row.advanceAmount ?? 0) > 0) {
+    return (
+      <span
+        title={`Advance ${qmoney(row.advanceAmount ?? null, row.currency)} paid · courier collects ${qmoney(row.totalOutstanding, row.currency)}`}
+        className="inline-flex items-center gap-1 rounded-full bg-violet-50 px-1.5 py-0.5 text-[10px] font-bold text-violet-700"
+      >
+        <span className="h-1.5 w-1.5 rounded-full bg-violet-500" />
+        Partial · Adv {qmoney(row.advanceAmount ?? null, row.currency)}
+      </span>
+    );
+  }
   return (
     <span
       className={cn(

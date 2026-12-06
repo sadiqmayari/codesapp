@@ -39,6 +39,7 @@ import { runsBackground } from '../../../common/utils/process-role';
 import { classifySearch, likeContains } from '../../../common/utils/search';
 import { SharedStateService } from '../../../common/services/shared-state.service';
 import { matchShopifyHmac } from './webhook-hmac';
+import { advanceNoteLine, advanceTag, applyAdvanceToMirror, codToCollect } from '../../../common/utils/order-advance';
 
 export interface ShopifyOrderPayload {
   id?: number | string;
@@ -8310,6 +8311,18 @@ export class ShopifyService implements OnModuleInit {
         )}. No changes were saved.`,
       );
     }
+    // Advance order: the new total must still cover the advance already paid
+    // (the courier collects total - advance). Staged-only, so nothing is saved.
+    const adv = await this.prisma.shopifyOrder.findUnique({
+      where: { company_id_shopify_order_gid: { company_id: companyId, shopify_order_gid: orderGid } },
+      select: { advance_amount: true },
+    });
+    const advance = adv?.advance_amount != null ? Number(adv.advance_amount) : 0;
+    if (advance > 0 && staged.totals.total != null && staged.totals.total < advance - 0.004) {
+      throw new BadRequestException(
+        `The new total (${staged.totals.total}) is below the advance the customer already paid (${advance}). Lower the advance first (order drawer → Edit advance). No changes were saved.`,
+      );
+    }
 
     // Commit.
     type CommitRes = {
@@ -8519,6 +8532,8 @@ export class ShopifyService implements OnModuleInit {
         synced_at: new Date(),
       },
     });
+    // Advance orders: re-cap the courier amount after storing Shopify's number.
+    await applyAdvanceToMirror(this.prisma, companyId, orderGid);
     this.afterOrderMutated(companyId, orderGid);
   }
 
@@ -8742,12 +8757,77 @@ export class ShopifyService implements OnModuleInit {
           ue.map((e) => e.message).join('; ') ||
           (res?.errors ?? []).map((e) => e.message).join('; ') ||
           'no order returned'
+        } — trying REST capture`,
+      );
+      // Shopify only allows `amount` on orderCreateManualPayment for Plus
+      // stores. Every other plan (Sois = Basic) is rejected, so record the
+      // advance as a partial CAPTURE of the order's pending manual payment via
+      // the REST transactions endpoint, which non-Plus stores accept.
+      return await this.recordPartialCaptureRest(
+        api,
+        orderGid,
+        amount,
+        currencyCode,
+      );
+    } catch (err) {
+      this.logger.warn(
+        `recordPartialPayment threw for ${orderGid}: ${
+          err instanceof Error ? err.message : String(err)
         }`,
+      );
+      return false;
+    }
+  }
+
+  /**
+   * Non-Plus fallback for {@link recordPartialPayment}: REST
+   * `POST /orders/{id}/transactions.json` with `kind: capture` + an amount
+   * below the total captures part of the pending manual payment → Shopify sets
+   * the order to PARTIALLY_PAID. Non-throwing; false on any failure.
+   */
+  private async recordPartialCaptureRest(
+    api: { shopDomain: string; apiVersion: string; token: string },
+    orderGid: string,
+    amount: number,
+    currencyCode: string,
+  ): Promise<boolean> {
+    const numericId = orderGid.split('/').pop();
+    if (!numericId) return false;
+    try {
+      const res = await fetch(
+        `https://${api.shopDomain}/admin/api/${api.apiVersion}/orders/${numericId}/transactions.json`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Shopify-Access-Token': api.token,
+          },
+          body: JSON.stringify({
+            transaction: {
+              kind: 'capture',
+              amount: amount.toFixed(2),
+              currency: currencyCode,
+            },
+          }),
+          signal: AbortSignal.timeout(20_000),
+        },
+      );
+      const body = (await res.json().catch(() => null)) as {
+        transaction?: { id?: number; status?: string };
+        errors?: unknown;
+      } | null;
+      if (res.ok && body?.transaction?.id && body.transaction.status !== 'failure') {
+        return true;
+      }
+      this.logger.warn(
+        `REST partial capture failed for ${orderGid}: HTTP ${res.status} ${JSON.stringify(
+          body?.errors ?? body?.transaction ?? null,
+        ).slice(0, 300)}`,
       );
       return false;
     } catch (err) {
       this.logger.warn(
-        `recordPartialPayment threw for ${orderGid}: ${
+        `REST partial capture threw for ${orderGid}: ${
           err instanceof Error ? err.message : String(err)
         }`,
       );
@@ -9149,7 +9229,14 @@ export class ShopifyService implements OnModuleInit {
     // user_id → correct "orders per agent" analytics. Undefined for AI-auto
     // and storefront orders (no human creator).
     createdByUserId?: number,
-  ): Promise<{ orderId: string; orderName: string; adminUrl: string }> {
+  ): Promise<{
+    orderId: string;
+    orderName: string;
+    adminUrl: string;
+    advance?: number;
+    advanceInShopify?: boolean;
+    codToCollect?: number;
+  }> {
     // Multi-Store: a tenant-configured FIXED order store overrides whatever the
     // caller/picker passed (so every chat order lands in the locked store).
     const fixed = await this.prisma.company.findUnique({
@@ -9234,8 +9321,13 @@ export class ShopifyService implements OnModuleInit {
         `createOrder: proceeding WITHOUT a linked Shopify customer (company ${companyId}, source=${dto.source ?? 'inbox'}, phone=${dto.phone ?? '-'}, email=${dto.email ?? '-'})`,
       );
     if (dto.email) input.email = dto.email;
-    if (dto.note) input.note = dto.note;
-    const tags = (dto.tags ?? [])
+    // Advance order: mark it in Shopify itself (tag + note line) so anyone
+    // working in Shopify admin sees the customer already paid part. Shopify
+    // Basic can't record the payment; CodesApp keeps the amount (see below).
+    const advanceAsked = !dto.prepaid && Number(dto.depositAmount ?? 0) > 0 ? Number(dto.depositAmount) : 0;
+    const noteParts = [dto.note?.trim(), advanceAsked ? advanceNoteLine(advanceAsked, null) : null].filter(Boolean);
+    if (noteParts.length) input.note = noteParts.join(String.fromCharCode(10));
+    const tags = [...(dto.tags ?? []), ...(advanceAsked ? [advanceTag(advanceAsked)] : [])]
       .map((t) => t.trim())
       .filter(Boolean)
       .slice(0, 20);
@@ -9400,11 +9492,11 @@ export class ShopifyService implements OnModuleInit {
       dto.source === 'abandoned_cart' ? 'abandoned_cart' : 'inbox',
     );
     // ── Partial payment (advance) ─────────────────────────────────────────
-    // The customer paid a fixed Rs advance (e.g. bank/JazzCash); the COD courier
-    // collects the balance. Record the advance as a REAL Shopify partial payment
-    // so the order shows "Partially paid" and `total_outstanding` = the balance
-    // the courier must collect. Best-effort: if the payment write fails the order
-    // simply stays fully unpaid (full COD) — the order is never lost.
+    // The customer paid a fixed advance (bank/JazzCash); the COD courier
+    // collects the balance. Try to record it as a real Shopify payment (works on
+    // Shopify Plus only). Either way CodesApp keeps the advance on its order row
+    // (`advance_amount`) and `total_outstanding` = total - advance, so booking,
+    // slips, loadsheets and statements all use the balance.
     const orderTotal = Number(order.totalPriceSet?.shopMoney?.amount ?? 0);
     const currency = order.totalPriceSet?.shopMoney?.currencyCode ?? 'PKR';
     let outstanding: number | null = dto.prepaid
@@ -9412,6 +9504,8 @@ export class ShopifyService implements OnModuleInit {
       : orderTotal || null;
     let finStatus: string | null = dto.prepaid ? 'PAID' : null;
     const deposit = Number(dto.depositAmount ?? 0);
+    const advanceRequested = !dto.prepaid && deposit > 0;
+    let advanceInShopify = false;
     if (!dto.prepaid && deposit > 0 && orderTotal > 0) {
       if (deposit >= orderTotal) {
         // Advance covers (or exceeds) the whole order → mark it fully paid.
@@ -9427,14 +9521,13 @@ export class ShopifyService implements OnModuleInit {
           deposit,
           currency,
         );
-        if (ok) {
-          outstanding = Number((orderTotal - deposit).toFixed(2));
-          finStatus = 'PARTIALLY_PAID';
-        } else {
-          this.logger.warn(
-            `Partial payment of ${deposit} ${currency} FAILED for ${order.name} (company ${companyId}); order left fully unpaid (full COD)`,
+        advanceInShopify = ok;
+        outstanding = codToCollect(orderTotal, orderTotal, deposit);
+        if (ok) finStatus = 'PARTIALLY_PAID';
+        else
+          this.logger.log(
+            `Advance ${deposit} ${currency} on ${order.name} kept in CodesApp (company ${companyId}); Shopify did not record it (non-Plus store)`,
           );
-        }
       }
     }
 
@@ -9462,6 +9555,9 @@ export class ShopifyService implements OnModuleInit {
           currency: order.totalPriceSet?.shopMoney?.currencyCode ?? null,
           fulfillmentStatus: 'unfulfilled',
           shopifyCreatedAt: new Date(),
+          ...(advanceRequested && orderTotal > deposit
+            ? { advanceAmount: deposit, advanceInShopify }
+            : {}),
         },
         'codesapp',
         storeId,
@@ -9486,7 +9582,17 @@ export class ShopifyService implements OnModuleInit {
         this.autoConfirmPaidOrder(companyId, order.id, 'paid'),
       );
     }
-    return ref;
+    // Tell the agent where the advance lives: Shopify too (Plus) or CodesApp
+    // only. Either way the courier is booked for the balance.
+    if (advanceRequested) await mirror;
+    return advanceRequested
+      ? {
+          ...ref,
+          advance: deposit,
+          advanceInShopify: advanceInShopify || finStatus === 'PAID',
+          codToCollect: outstanding ?? undefined,
+        }
+      : ref;
     } catch (e) {
       // Any failure between reservation and a confirmed order → release the
       // slot (marked 'failed' with a short TTL so an immediate retry can't
@@ -11734,6 +11840,11 @@ export class ShopifyService implements OnModuleInit {
         countryCode: o.country_code,
         totalPrice: o.total_price == null ? null : Number(o.total_price),
         totalOutstanding: o.total_outstanding == null ? null : Number(o.total_outstanding),
+        // Advance (partial payment) kept by CodesApp; total_outstanding is already
+        // the balance the courier collects.
+        advanceAmount: o.advance_amount == null ? null : Number(o.advance_amount),
+        advanceInShopify: o.advance_in_shopify ?? null,
+        advanceAt: o.advance_at ?? null,
         // Money breakdown from the mirror (drawer falls back to these when the
         // live Shopify fetch fails). subtotal = AFTER discounts, before shipping/tax.
         subtotalPrice: o.subtotal_price == null ? null : Number(o.subtotal_price),
@@ -11982,7 +12093,15 @@ export class ShopifyService implements OnModuleInit {
           .filter((d) => d.label || d.percentage != null || d.amount != null),
         totalRefunded: amt(ord.totalRefundedSet),
         netPayment: amt(ord.netPaymentSet),
-        totalOutstanding: amt(ord.totalOutstandingSet),
+        // Advance orders: Shopify (non-Plus) still shows the full amount due —
+        // report what the courier collects, and keep Shopify's own number too.
+        totalOutstanding: codToCollect(
+          amt(ord.totalOutstandingSet),
+          o.total_price != null ? Number(o.total_price) : amt(ord.totalPriceSet),
+          o.advance_amount != null ? Number(o.advance_amount) : null,
+        ),
+        shopifyOutstanding: amt(ord.totalOutstandingSet),
+        advanceAmount: o.advance_amount == null ? null : Number(o.advance_amount),
         transactions: (ord.transactions ?? []).map((t) => ({
           id: t.id,
           kind: t.kind ?? null,
@@ -12081,6 +12200,92 @@ export class ShopifyService implements OnModuleInit {
     });
     if (!res.count) throw new NotFoundException('Order not found.');
     return { ok: true, internalNote: clean || null };
+  }
+
+  /**
+   * Record / change / clear the advance (partial payment) on an order, kept by
+   * CodesApp (Shopify only records it on Plus). Only before the order is booked:
+   * after that the courier already has a COD amount. The mirror's
+   * total_outstanding becomes total - advance (re-read from Shopify first so a
+   * lowered or cleared advance raises it again). Tags the Shopify order.
+   */
+  async setOrderAdvance(companyId: number, orderGid: string, amount: number | null) {
+    const o = await this.prisma.shopifyOrder.findUnique({
+      where: { company_id_shopify_order_gid: { company_id: companyId, shopify_order_gid: orderGid } },
+      select: {
+        total_price: true,
+        total_outstanding: true,
+        financial_status: true,
+        cancelled_at: true,
+        currency: true,
+        shopify_store_id: true,
+        advance_amount: true,
+      },
+    });
+    if (!o) throw new NotFoundException('Order not found.');
+    if (o.cancelled_at) throw new BadRequestException('This order is cancelled.');
+    await this.assertOrderNotBooked(companyId, orderGid);
+    const amt = amount == null ? 0 : Math.round(Number(amount) * 100) / 100;
+    if (!Number.isFinite(amt) || amt < 0) throw new BadRequestException('Enter a valid advance amount.');
+    const total = o.total_price != null ? Number(o.total_price) : null;
+    const fin = (o.financial_status ?? '').toLowerCase();
+    if (amt > 0) {
+      if (fin === 'paid') throw new BadRequestException('This order is already paid.');
+      if (total == null || amt >= total - 0.004)
+        throw new BadRequestException(
+          'The advance must be less than the order total. If the customer paid everything, use Mark as paid.',
+        );
+    }
+    const prev = o.advance_amount != null ? Number(o.advance_amount) : 0;
+    await this.prisma.shopifyOrder.updateMany({
+      where: { company_id: companyId, shopify_order_gid: orderGid },
+      data: {
+        advance_amount: amt > 0 ? amt : null,
+        advance_in_shopify: amt > 0 ? false : null,
+        advance_at: amt > 0 ? new Date() : null,
+      },
+    });
+    // Re-read Shopify's own outstanding (raw) then re-apply the cap. If the store
+    // can't be reached, assume nothing was paid in Shopify (we refused 'paid').
+    let refreshed = false;
+    if (!orderGid.startsWith('woo://')) {
+      refreshed = await this.refreshOrderMirror(companyId, orderGid)
+        .then(() => true)
+        .catch(() => false);
+    }
+    if (!refreshed && total != null) {
+      await this.prisma.shopifyOrder.updateMany({
+        where: { company_id: companyId, shopify_order_gid: orderGid },
+        data: { total_outstanding: codToCollect(total, total, amt) ?? total },
+      });
+      this.afterOrderMutated(companyId, orderGid);
+    }
+    // Shopify tag: swap the old advance tag for the new one (best-effort).
+    if (!orderGid.startsWith('woo://') && Math.abs(prev - amt) > 0.004) {
+      try {
+        const api = await this.requireAdminApi(companyId, o.shopify_store_id ?? undefined);
+        await this.shopifyTagMutate(
+          api,
+          orderGid,
+          amt > 0 ? [advanceTag(amt, o.currency)] : [],
+          prev > 0 ? [advanceTag(prev, o.currency)] : [],
+        );
+      } catch (e) {
+        this.logger.warn(
+          `setOrderAdvance tag update failed (${orderGid}): ${e instanceof Error ? e.message : e}`,
+        );
+      }
+    }
+    const after = await this.prisma.shopifyOrder.findUnique({
+      where: { company_id_shopify_order_gid: { company_id: companyId, shopify_order_gid: orderGid } },
+      select: { total_outstanding: true, advance_amount: true },
+    });
+    return {
+      ok: true,
+      advanceAmount: after?.advance_amount != null ? Number(after.advance_amount) : null,
+      codToCollect: after?.total_outstanding != null ? Number(after.total_outstanding) : null,
+      previous: prev || null,
+    };
   }
 
   /**

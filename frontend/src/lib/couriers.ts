@@ -504,7 +504,10 @@ export interface QueueOrder {
   city: string | null;
   address: string | null;
   totalPrice: number | null;
+  /** What the courier collects (already total - advance for advance orders). */
   totalOutstanding: number | null;
+  /** Advance (partial payment) kept by CodesApp, if any. */
+  advanceAmount?: number | null;
   currency: string | null;
   /** Courier invoice number stamped from an uploaded statement (Invoice import). */
   courierInvoiceNumber: string | null;
@@ -1000,7 +1003,11 @@ export interface CourierInvoiceSummary {
     orderName: string | null;
     invoiceCod: number;
     expectedCod: number | null;
+    /** Advance order: the courier collected the advance too (this much over). */
+    advanceOvercharge?: number | null;
   }>;
+  /** Advance orders where the courier collected the advance as well. */
+  advanceOvercharged?: number;
   promoteSamples: Array<{
     trackingNumber: string;
     orderName: string | null;

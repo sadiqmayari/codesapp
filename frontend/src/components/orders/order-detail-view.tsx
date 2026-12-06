@@ -35,6 +35,7 @@ import {
   getOrderDetail,
   getOrderDetailLive,
   listAssignableUsers,
+  setOrderAdvance,
   type AssignableUser,
   type OrderDetail,
   type OrderKey,
@@ -851,7 +852,13 @@ export function OrderDetailContent({
         </div>
 
         <div className="mt-2.5 flex flex-wrap gap-1.5">
-          <StatusPill value={o.financialStatus} />
+          {(o.advanceAmount ?? 0) > 0 && (o.financialStatus ?? '').toLowerCase() !== 'paid' ? (
+            <span className="rounded-full bg-violet-50 px-2.5 py-0.5 text-xs font-bold text-violet-700 dark:bg-violet-950 dark:text-violet-300">
+              Partially paid
+            </span>
+          ) : (
+            <StatusPill value={o.financialStatus} />
+          )}
           <StatusPill value={o.fulfillmentStatus} />
           {o.deliveryStatus && <StatusPill value={o.deliveryStatus} />}
           {o.cancelledAt &&
@@ -987,6 +994,28 @@ export function OrderDetailContent({
               total={o.totalPrice}
               outstanding={outstanding}
               paid={paid}
+              advance={{
+                amount: o.advanceAmount ?? null,
+                codesAppOnly: !o.advanceInShopify,
+                onSave:
+                  !readOnly && active && unfulfilled && !bookedSh && !paid
+                    ? async (amount) => {
+                        try {
+                          const r = await setOrderAdvance(o.orderGid, amount);
+                          toast.success(
+                            r.advanceAmount
+                              ? `Advance ${money(r.advanceAmount)} saved · courier collects ${money(r.codToCollect)}`
+                              : 'Advance removed',
+                          );
+                          await loadMirror();
+                          void loadLive();
+                        } catch (e) {
+                          toast.error(e instanceof ApiError ? e.userMessage : 'Could not save the advance');
+                          throw e;
+                        }
+                      }
+                    : undefined,
+              }}
             />
             <ShippingCard
               d={d}

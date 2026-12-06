@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import { Package } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Section, type MoneyFmt } from './shared';
@@ -33,6 +34,15 @@ export interface OrderMoney {
   state: 'kept' | 'cancelled' | 'returned';
 }
 
+/** Advance (partial payment) kept by CodesApp + the inline Record/Edit control. */
+export interface AdvanceInfo {
+  amount: number | null;
+  /** true = only CodesApp has it (Shopify plan can't record part-payments). */
+  codesAppOnly: boolean;
+  /** Set when the advance can be recorded/changed (unbooked, active order). */
+  onSave?: (amount: number | null) => Promise<void>;
+}
+
 export function ItemsCard({
   items,
   money,
@@ -40,6 +50,7 @@ export function ItemsCard({
   total,
   outstanding,
   paid,
+  advance,
 }: {
   items: DrawerItem[];
   money: MoneyFmt;
@@ -47,7 +58,9 @@ export function ItemsCard({
   total: number | null;
   outstanding: number;
   paid: boolean;
+  advance?: AdvanceInfo;
 }) {
+  const hasAdvance = (advance?.amount ?? 0) > 0;
   const units = items.reduce((n, it) => n + (it.quantity ?? 0), 0);
   return (
     <Section
@@ -133,7 +146,12 @@ export function ItemsCard({
           <Row label="Order total" value={money(total)} strong />
         </div>
         {m.received > 0.009 && outstanding > 0.009 && (
-          <Row label="Advance received" value={`− ${money(m.received)}`} />
+          <Row
+            label="Advance received"
+            value={`− ${money(m.received)}`}
+            hint={hasAdvance && advance?.codesAppOnly ? 'saved in CodesApp' : undefined}
+            className={hasAdvance ? 'text-violet-700 dark:text-violet-300' : undefined}
+          />
         )}
         {m.refunded > 0.009 && <Row label="Refunded" value={money(m.refunded)} />}
         {outstanding > 0 ? (
@@ -149,6 +167,14 @@ export function ItemsCard({
             className="text-brand-700"
           />
         )}
+        {advance?.onSave && (outstanding > 0.009 || hasAdvance) && (
+          <AdvanceEditor
+            current={advance.amount}
+            total={total}
+            money={money}
+            onSave={advance.onSave}
+          />
+        )}
         {m.state !== 'kept' && m.itemsAfter != null && (
           <p className="pt-1 text-xs font-semibold text-red-600 dark:text-red-400">
             {m.state === 'returned' ? 'Returned' : 'Cancelled'} · {money(m.itemsAfter)} not counted in net sales.
@@ -156,6 +182,98 @@ export function ItemsCard({
         )}
       </div>
     </Section>
+  );
+}
+
+/**
+ * Record / change / clear the advance before the order is booked. CodesApp
+ * keeps it (Shopify records part-payments only on Plus); the courier is then
+ * booked for total - advance.
+ */
+function AdvanceEditor({
+  current,
+  total,
+  money,
+  onSave,
+}: {
+  current: number | null;
+  total: number | null;
+  money: MoneyFmt;
+  onSave: (amount: number | null) => Promise<void>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [val, setVal] = useState(current ? String(current) : '');
+  const [busy, setBusy] = useState(false);
+  const n = Number(val);
+  const valid = val.trim() === '' || (Number.isFinite(n) && n >= 0 && (total == null || n < total));
+  const save = async (amount: number | null) => {
+    setBusy(true);
+    try {
+      await onSave(amount);
+      setOpen(false);
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!open)
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          setVal(current ? String(current) : '');
+          setOpen(true);
+        }}
+        className="!mt-2 text-xs font-bold text-violet-700 hover:underline dark:text-violet-300"
+      >
+        {current ? 'Edit advance' : 'Customer paid part? Record advance'}
+      </button>
+    );
+  return (
+    <div className="!mt-2 rounded-lg border border-violet-200 bg-violet-50 p-2.5 dark:border-violet-900 dark:bg-violet-950/40">
+      <label htmlFor="advance-amount" className="block text-xs font-semibold text-violet-800 dark:text-violet-200">
+        Advance received
+      </label>
+      <div className="mt-1 flex flex-wrap items-center gap-2">
+        <input
+          id="advance-amount"
+          type="number"
+          inputMode="decimal"
+          min={0}
+          value={val}
+          onChange={(e) => setVal(e.target.value)}
+          placeholder="e.g. 2000"
+          className="w-32 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-sm text-ink"
+        />
+        <button
+          type="button"
+          disabled={busy || !valid}
+          onClick={() => save(val.trim() === '' || n === 0 ? null : n)}
+          className="rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50"
+        >
+          {busy ? 'Saving…' : 'Save'}
+        </button>
+        {current ? (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => save(null)}
+            className="text-xs font-semibold text-muted hover:text-ink"
+          >
+            Remove
+          </button>
+        ) : null}
+        <button type="button" onClick={() => setOpen(false)} className="text-xs text-muted hover:text-ink">
+          Cancel
+        </button>
+      </div>
+      <p className="mt-1 text-xs text-violet-800/80 dark:text-violet-200/80">
+        {valid && n > 0 && total != null
+          ? `Courier will collect ${money(Math.max(0, total - n))}.`
+          : valid
+            ? 'Leave empty to remove the advance.'
+            : `Must be less than the order total (${money(total)}). If they paid everything, use Mark as paid.`}
+      </p>
+    </div>
   );
 }
 
