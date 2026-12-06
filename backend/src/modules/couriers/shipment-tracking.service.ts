@@ -12,6 +12,7 @@ import {
 } from './couriers.constants';
 import { UnmappedCourierStatusError } from './adapters/courier-adapter.interface';
 import { isReturnedToShipper } from './adapters/return-status.util';
+import { canMoveStatus } from './status-rank';
 import { resolveShipperAdviceRequired } from './shipper-advice.util';
 import { AddressIssueNotifier } from './address-issue-notifier.service';
 
@@ -258,9 +259,11 @@ export class ShipmentTrackingService {
     // handed back to the shipper afterwards; that final "Returned to shipper"
     // must be allowed through so it lands in the Returned tab and drives the
     // receive-flow. Only this specific promotion bypasses the terminal guard.
-    if (TERMINAL_SHIPMENT_STATUSES.includes(shipment.status)) {
+    if (TERMINAL_SHIPMENT_STATUSES.includes(shipment.status) || shipment.received_at) {
       const promotesToReturned =
-        shipment.status !== 'returned' && isReturnedToShipper(event.rawStatus);
+        shipment.status !== 'returned' &&
+        !shipment.received_at &&
+        isReturnedToShipper(event.rawStatus);
       if (!promotesToReturned) return;
     }
 
@@ -301,6 +304,26 @@ export class ShipmentTrackingService {
       if (courierType === 'rapidxpk') {
         await this.releaseCourierCancelled(companyId, shipment.id, shipment.status);
       }
+      return;
+    }
+
+    // Forward-only (status-rank.ts): a received parcel is locked, a delivered
+    // parcel whose COD was paid never becomes a return automatically, and an
+    // in-flight parcel never drops back to booked. Keep the raw text so the
+    // drawer shows what the courier said.
+    if (
+      !canMoveStatus(shipment.status, mapped, {
+        receivedAt: shipment.received_at,
+        settledAt: shipment.courier_settled_at,
+      })
+    ) {
+      await this.prisma.shipment.update({
+        where: { id: shipment.id },
+        data: { last_courier_status_raw: event.rawStatus, raw_last_webhook: rawItem as object },
+      });
+      this.logger.warn(
+        `${courierType} ${event.trackingNumber}: ignored ${shipment.status} -> ${mapped} (forward-only rule, shipment ${shipment.id}).`,
+      );
       return;
     }
 
@@ -615,6 +638,15 @@ export class ShipmentTrackingService {
     });
     if (!shipment || !shipment.courier_tracking_number) {
       throw new NotFoundException('Shipment not found or not yet booked.');
+    }
+    // Advice only makes sense while a delivery attempt is open with the
+    // courier — never after delivery or once the parcel is back with us.
+    if (shipment.received_at || !['attempted', 'failed'].includes(shipment.status)) {
+      throw new BadRequestException(
+        shipment.received_at
+          ? 'This parcel is already back with you — no advice needed.'
+          : `Shipper advice is only for attempted or failed parcels (this one is ${shipment.status}).`,
+      );
     }
     const adapter = this.registry.getAdapter(shipment.courier_type);
     if (!adapter.sendShipperAdvice) {

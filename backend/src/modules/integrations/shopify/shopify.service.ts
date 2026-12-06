@@ -8959,6 +8959,9 @@ export class ShopifyService implements OnModuleInit {
       const ue = res?.data?.orderCancel?.orderCancelUserErrors ?? [];
       if (!res?.errors?.length && !ue.length) {
         cancelled = true;
+      } else if (ue.some((e) => /already.*cancel/i.test(e.message))) {
+        // Shopify already has it cancelled — same end state.
+        cancelled = true;
       } else {
         this.logger.warn(
           `orderCancel for ${orderGid} (company ${companyId}) reported: ${JSON.stringify(
@@ -8980,13 +8983,15 @@ export class ShopifyService implements OnModuleInit {
       () => ({ done: 0, failed: 1, errors: [] as string[] }),
     );
 
-    // Local mirror: cancelled + archived regardless of the Shopify close result,
-    // so the order leaves the working queue immediately.
+    // Local mirror: archived regardless (the order leaves the working queue at
+    // once), but CANCELLED only when Shopify really cancelled it — a failed
+    // cancel leaves cancelled_at empty so the next receive / reconcile retries
+    // it instead of the mirror claiming a cancel Shopify never made.
     await this.prisma.shopifyOrder
       .updateMany({
         where: { company_id: companyId, shopify_order_gid: orderGid },
         data: {
-          cancelled_at: new Date(),
+          ...(cancelled ? { cancelled_at: new Date() } : {}),
           archived_at: new Date(),
           synced_at: new Date(),
         },

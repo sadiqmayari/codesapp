@@ -2936,6 +2936,7 @@ model ShopifyOrder {
   utm_campaign            String?            @db.VarChar(512)
   utm_content             String?            @db.VarChar(512)
   shopify_created_at      DateTime?
+  shopify_updated_at      DateTime?
   cancelled_at            DateTime?
   // Delivery tracking captured from Shopify fulfillments/* webhooks — present
   // for EVERY fulfilled order (incl. those fulfilled outside CodesApp), so

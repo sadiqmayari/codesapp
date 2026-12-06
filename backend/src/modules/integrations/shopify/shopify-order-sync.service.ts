@@ -8,6 +8,7 @@ import { formatLineItemsSummary } from '../../../common/utils/line-items-summary
 import { currentOrOriginal, mirrorLines } from '../../../common/utils/order-lines';
 import { CustomerRegistryService } from '../../../common/services/customer-registry.service';
 import { classify } from '../../growth/attribution/attribution';
+import { canMoveStatus } from '../../couriers/status-rank';
 
 const DEFAULT_API_VERSION = 'v19.0';
 const TIMEOUT_MS = 20_000;
@@ -20,6 +21,8 @@ const IMPORT_QUEUE = 'shopify-order-import';
  */
 export interface OrderUpsert {
   orderGid: string;
+  /** Shopify's own updated_at (webhooks). An older one than stored is skipped. */
+  shopifyUpdatedAt?: Date | null;
   orderName?: string | null;
   orderNumber?: string | null;
   fulfillmentOrderGid?: string | null;
@@ -277,8 +280,30 @@ export class ShopifyOrderSyncService implements OnModuleInit {
       utm_content: o.utmContent ?? undefined,
       shopify_created_at: o.shopifyCreatedAt ?? undefined,
       cancelled_at: o.cancelledAt ?? undefined,
+      shopify_updated_at:
+        o.shopifyUpdatedAt && !Number.isNaN(o.shopifyUpdatedAt.getTime())
+          ? o.shopifyUpdatedAt
+          : undefined,
       synced_at: new Date(),
     };
+    // Webhooks can arrive out of order: skip one older than what we hold, so a
+    // late "orders/updated" never rolls back a newer edit / payment / cancel.
+    if (shopifyOwned.shopify_updated_at) {
+      const held = await this.prisma.shopifyOrder
+        .findUnique({
+          where: {
+            company_id_shopify_order_gid: { company_id: companyId, shopify_order_gid: o.orderGid },
+          },
+          select: { shopify_updated_at: true },
+        })
+        .catch(() => null);
+      if (held?.shopify_updated_at && held.shopify_updated_at > shopifyOwned.shopify_updated_at) {
+        this.logger.log(
+          `Skipped stale order webhook ${o.orderGid} (company ${companyId}): ${shopifyOwned.shopify_updated_at.toISOString()} < ${held.shopify_updated_at.toISOString()}`,
+        );
+        return;
+      }
+    }
     try {
       await this.prisma.shopifyOrder.upsert({
         where: {
@@ -443,6 +468,9 @@ export class ShopifyOrderSyncService implements OnModuleInit {
         ...parseUtmFromLandingSite(payload.landing_site as string | undefined),
         shopifyCreatedAt: payload.created_at
           ? new Date(payload.created_at as string)
+          : null,
+        shopifyUpdatedAt: payload.updated_at
+          ? new Date(payload.updated_at as string)
           : null,
         cancelledAt: payload.cancelled_at
           ? new Date(payload.cancelled_at as string)
@@ -630,6 +658,8 @@ export class ShopifyOrderSyncService implements OnModuleInit {
           ...(fulfillmentScope ?? {
             status: { notIn: ['delivered', 'returned', 'cancelled'] as ShipmentStatus[] },
           }),
+          // A parcel we already received back keeps its return record.
+          received_at: null,
         },
         data: {
           status: 'cancelled',
@@ -705,27 +735,55 @@ export class ShopifyOrderSyncService implements OnModuleInit {
     try {
       const existing = await this.prisma.shipment.findFirst({
         where: { company_id: companyId, shopify_order_gid: orderGid },
-        select: { id: true, status: true },
+        select: {
+          id: true,
+          status: true,
+          courier_type: true,
+          courier_tracking_number: true,
+          received_at: true,
+          courier_settled_at: true,
+        },
       });
       if (existing) {
-        if (TERMINAL.includes(existing.status)) return; // done — ignore late echoes
+        if (TERMINAL.includes(existing.status) || existing.received_at) return; // done — ignore late echoes
+        // A Shopify 'cancelled' fulfilment echo is handled by the fulfilment
+        // cancel path (cancelShipmentForOrder), never here.
+        if (status === 'cancelled') return;
+        // Our own booking owns the courier leg: an echo never re-labels it.
+        if (existing.courier_type === 'manual') return;
         // Never DOWNGRADE a real progression back to 'booked' when a later
         // fulfilment echo arrives without a shipment_status (mapped to 'booked'
         // via the 'confirmed' fallback). Only advance, or refresh a 'booked' row.
         const nextStatus =
           status === 'booked' && existing.status !== 'booked' ? existing.status : status;
-        await this.prisma.shipment.update({
-          where: { id: existing.id },
+        if (
+          !canMoveStatus(existing.status, nextStatus, {
+            receivedAt: existing.received_at,
+            settledAt: existing.courier_settled_at,
+          })
+        ) {
+          return;
+        }
+        const keepLeg = !!existing.courier_tracking_number;
+        await this.prisma.shipment.updateMany({
+          where: { id: existing.id, status: existing.status, received_at: null },
           data: {
             status: nextStatus,
-            courier_type: courier,
-            courier_tracking_number: trackingNumber ?? undefined,
+            ...(keepLeg
+              ? {}
+              : {
+                  courier_type: courier,
+                  courier_tracking_number: trackingNumber ?? undefined,
+                }),
             last_courier_status_raw: shipmentStatus,
-            delivered_at: nextStatus === 'delivered' ? new Date() : undefined,
+            delivered_at:
+              nextStatus === 'delivered' && existing.status !== 'delivered' ? new Date() : undefined,
           },
         });
         return;
       }
+      // Never create a parcel row from a cancelled fulfilment echo.
+      if (status === 'cancelled') return;
       const o = await this.prisma.shopifyOrder.findUnique({
         where: {
           company_id_shopify_order_gid: { company_id: companyId, shopify_order_gid: orderGid },

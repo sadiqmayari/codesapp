@@ -12,6 +12,7 @@ import { CourierChangeCursor } from './adapters/courier-adapter.interface';
 import { ShopifyFulfillmentClient } from './shopify-fulfillment-client.service';
 import { SHIPMENT_STATUS_TO_SHOPIFY_EVENT } from './couriers.constants';
 import { isReturnedToShipper } from './adapters/return-status.util';
+import { canMoveStatus } from './status-rank';
 import { resolveShipperAdviceRequired } from './shipper-advice.util';
 import { planExternalBookings } from './external-bookings.util';
 import {
@@ -409,8 +410,13 @@ export class CourierStatusSyncService implements OnModuleInit, OnModuleDestroy {
         attempted_at: true,
         shipper_advice_at: true,
         shipper_advice_required_at: true,
+        received_at: true,
+        courier_settled_at: true,
       },
-      take: 5000,
+      // Newest bookings first so a tenant with a huge backlog still gets its
+      // live parcels checked; the cap only drops the oldest stragglers.
+      orderBy: { id: 'desc' },
+      take: 8000,
     });
     const shipments = allShipments.filter((s) => !feedOk.has(s.courier_type));
     if (!shipments.length) {
@@ -592,6 +598,19 @@ export class CourierStatusSyncService implements OnModuleInit, OnModuleDestroy {
             return;
           }
 
+          // Forward-only (status-rank.ts) — same rule as the webhook path.
+          if (
+            !canMoveStatus(s.status, mapped, {
+              receivedAt: s.received_at,
+              settledAt: s.courier_settled_at,
+            })
+          ) {
+            await this.prisma.shipment
+              .update({ where: { id: s.id }, data: { last_courier_status_raw: raw ?? undefined } })
+              .catch(() => undefined);
+            return;
+          }
+
           const delivered = mapped === 'delivered';
           const attemptedOrFailed = mapped === 'attempted' || mapped === 'failed';
           // Detect/clear the shipper-advice-required flag on this transition
@@ -599,9 +618,11 @@ export class CourierStatusSyncService implements OnModuleInit, OnModuleDestroy {
           // off 'attempted'). Computed once, reused for the write + counter.
           const advice = this.adviceDelta(adapter, mapped, raw, reason, s);
           if (advice.shipper_advice_required_at) shipperAdviceFlagged++;
-          await this.prisma.shipment
-            .update({
-              where: { id: s.id },
+          // Precondition: the row still has the status we read and wasn't
+          // received meanwhile (a webhook or a scan may have moved it).
+          const wrote = await this.prisma.shipment
+            .updateMany({
+              where: { id: s.id, status: s.status, received_at: null },
               data: {
                 status: mapped,
                 courier_tracking_number: tracking ?? undefined,
@@ -621,7 +642,9 @@ export class CourierStatusSyncService implements OnModuleInit, OnModuleDestroy {
                 ...advice,
               },
             })
-            .catch(() => undefined);
+            .catch(() => null);
+          // Lost the race (status moved under us) — leave the newer state alone.
+          if (!wrote || wrote.count !== 1) return;
           // Keep the orders mirror consistent for delivered (feeds performance
           // + payments). Non-throwing, targeted.
           if (delivered) {

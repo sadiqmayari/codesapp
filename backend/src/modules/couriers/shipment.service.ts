@@ -299,6 +299,33 @@ export interface BookShipmentParams {
   throttleMs?: number;
 }
 
+/** Every field of a parcel's courier leg — cleared when a cancelled row is
+ *  reused for a new booking or an address hold, so nothing of the old
+ *  consignment (tracking, slip, loadsheet, advice) leaks into the new one. */
+const COURIER_LEG_RESET: Prisma.ShipmentUncheckedUpdateInput = {
+  courier_tracking_number: null,
+  courier_credential_id: null,
+  courier_city_code: null,
+  courier_slip_link: null,
+  shopify_fulfillment_gid: null,
+  booked_at: null,
+  cancelled_at: null,
+  loadsheet_batch_id: null,
+  payment_at_dispatch: null,
+  raw_last_webhook: Prisma.DbNull,
+  last_courier_status_raw: null,
+  last_status_reason: null,
+  shipper_advice_status: null,
+  shipper_advice_remarks: null,
+  shipper_advice_at: null,
+  shipper_advice_required_at: null,
+  shipper_advice_required_raw: null,
+  attempted_at: null,
+  failed_at: null,
+  packed_by_user_id: null,
+  packed_at: null,
+};
+
 @Injectable()
 export class ShipmentService implements OnModuleInit {
   private readonly logger = new Logger(ShipmentService.name);
@@ -479,27 +506,7 @@ export class ShipmentService implements OnModuleInit {
           const freshLeg: Prisma.ShipmentUncheckedUpdateInput =
             existing.status === 'cancelled'
               ? {
-                  courier_tracking_number: null,
-                  courier_credential_id: null,
-                  courier_city_code: null,
-                  courier_slip_link: null,
-                  shopify_fulfillment_gid: null,
-                  booked_at: null,
-                  cancelled_at: null,
-                  loadsheet_batch_id: null,
-                  payment_at_dispatch: null,
-                  raw_last_webhook: Prisma.DbNull,
-                  last_courier_status_raw: null,
-                  last_status_reason: null,
-                  shipper_advice_status: null,
-                  shipper_advice_remarks: null,
-                  shipper_advice_at: null,
-                  shipper_advice_required_at: null,
-                  shipper_advice_required_raw: null,
-                  attempted_at: null,
-                  failed_at: null,
-                  packed_by_user_id: null,
-                  packed_at: null,
+                  ...COURIER_LEG_RESET,
                   destination_city: args.destinationCity,
                   destination_address: args.destinationAddress,
                   created_by_user_id: args.createdByUserId,
@@ -3501,15 +3508,21 @@ export class ShipmentService implements OnModuleInit {
         company_id_shopify_order_gid: { company_id: companyId, shopify_order_gid: orderGid },
       },
     });
+    // Only an order that never reached a courier (no row, an address hold, or
+    // a cancelled booking) can be put on an address hold. A parcel that is with
+    // the courier, came back, or was delivered keeps its real status.
     if (
       existing &&
-      ['booked', 'in_transit', 'out_for_delivery', 'picked_up', 'ready_for_pickup', 'delivered'].includes(
-        existing.status,
-      )
+      existing.status !== 'address_issue' &&
+      existing.status !== 'cancelled'
     ) {
       throw new BadRequestException(
-        `Order ${orderRow.order_name ?? orderGid} is already booked (${existing.status}). Cancel the booking first.`,
+        `Order ${orderRow.order_name ?? orderGid} already has a parcel (${existing.status}). ` +
+          (existing.courier_tracking_number ? 'Cancel the booking first.' : 'Open the order to fix it.'),
       );
+    }
+    if (existing?.received_at) {
+      throw new BadRequestException('This parcel was already received back.');
     }
 
     // Need a courier for the shipment row; the real one is picked at Resolve
@@ -3542,6 +3555,8 @@ export class ShipmentService implements OnModuleInit {
         address_issue_notified_at: new Date(),
       },
       update: {
+        // A cancelled booking's old consignment must not survive into the hold.
+        ...(existing?.status === 'cancelled' ? COURIER_LEG_RESET : {}),
         status: 'address_issue',
         address_issue_reason: reasonText,
         address_issue_notified_at: new Date(),

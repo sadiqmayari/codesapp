@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { CourierType, ShipmentStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { runsBackground } from '../../common/utils/process-role';
 import { JobQueueService } from '../../common/services/job-queue.service';
 import { MediaService } from '../../common/services/media.service';
 import { CourierRegistryService } from './courier-registry.service';
@@ -85,6 +86,40 @@ export class LoadsheetService implements OnModuleInit {
       300,
     );
     this.logger.log('Registered courier-loadsheet worker (concurrency=2, lease=300s)');
+    if (runsBackground()) {
+      // A batch stuck in 'generating' (worker restarted mid-job, retries
+      // exhausted without reaching the catch) would block every new loadsheet
+      // for that courier. Fail it + release its parcels after 45 min.
+      setInterval(() => void this.reapStuckGenerating(), 10 * 60 * 1000).unref?.();
+    }
+  }
+
+  /** Per-batch create attempts seen by this worker (the create job retries). */
+  private readonly createAttempts = new Map<number, number>();
+
+  private async reapStuckGenerating(): Promise<void> {
+    try {
+      const cutoff = new Date(Date.now() - 45 * 60 * 1000);
+      const stuck = await this.prisma.loadsheetBatch.findMany({
+        where: { status: 'generating', created_at: { lt: cutoff } },
+        select: { id: true },
+        take: 100,
+      });
+      for (const b of stuck) {
+        const r = await this.prisma.loadsheetBatch.updateMany({
+          where: { id: b.id, status: 'generating' },
+          data: { status: 'failed', error: 'Timed out while generating — try again.' },
+        });
+        if (r.count !== 1) continue;
+        await this.prisma.shipment.updateMany({
+          where: { loadsheet_batch_id: b.id },
+          data: { loadsheet_batch_id: null },
+        });
+        this.logger.warn(`Loadsheet ${b.id} stuck in generating > 45m — failed + released.`);
+      }
+    } catch (err) {
+      this.logger.warn(`reapStuckGenerating failed: ${err instanceof Error ? err.message : err}`);
+    }
   }
 
   async listBatches(
@@ -407,6 +442,22 @@ export class LoadsheetService implements OnModuleInit {
         `Importing a loadsheet by id isn't supported for ${COURIER_DISPLAY_NAME[courierType]}.`,
       );
     }
+    // One import per courier loadsheet — a second import would create a twin
+    // batch and double the day's dispatch count.
+    const dup = await this.prisma.loadsheetBatch.findFirst({
+      where: {
+        company_id: companyId,
+        courier_type: courierType,
+        courier_loadsheet_id: String(loadsheetId),
+        status: { not: 'failed' },
+      },
+      select: { id: true },
+    });
+    if (dup) {
+      throw new BadRequestException(
+        `${COURIER_DISPLAY_NAME[courierType]} loadsheet ${loadsheetId} is already in CodesApp (batch ${dup.id}).`,
+      );
+    }
     const { creds } = await this.registry.requireCredentials(companyId, courierType);
     const { pdfBuffer, trackingNumbers } = await adapter.fetchLoadsheetById(
       creds,
@@ -418,14 +469,23 @@ export class LoadsheetService implements OnModuleInit {
       );
     }
     // Match our shipments by CN (last-6 fallback covered by exact match first).
-    const shipments = await this.prisma.shipment.findMany({
+    const matchedAll = await this.prisma.shipment.findMany({
       where: {
         company_id: companyId,
         courier_type: courierType,
         courier_tracking_number: { in: trackingNumbers },
       },
-      select: { id: true },
+      select: { id: true, loadsheet_batch_id: true, status: true, received_at: true },
     });
+    // Never steal a parcel already pinned to another sheet, and never re-dispatch
+    // one that was cancelled or came back.
+    const pinnedElsewhere = matchedAll.filter((s) => s.loadsheet_batch_id != null).length;
+    const shipments = matchedAll.filter(
+      (s) =>
+        s.loadsheet_batch_id == null &&
+        !s.received_at &&
+        !['cancelled', 'returned', 'address_issue'].includes(s.status),
+    );
     const pdfMediaUrl = pdfBuffer ? this.savePdf(pdfBuffer, companyId) : undefined;
 
     const batch = await this.prisma.loadsheetBatch.create({
@@ -442,7 +502,7 @@ export class LoadsheetService implements OnModuleInit {
     });
     if (shipments.length) {
       await this.prisma.shipment.updateMany({
-        where: { id: { in: shipments.map((s) => s.id) } },
+        where: { id: { in: shipments.map((s) => s.id) }, loadsheet_batch_id: null },
         data: { loadsheet_batch_id: batch.id },
       });
       // Freeze the payment classification at (re)dispatch, same as a fresh batch.
@@ -454,7 +514,9 @@ export class LoadsheetService implements OnModuleInit {
       loadsheetId: String(loadsheetId),
       onLoadsheet: trackingNumbers.length,
       matched: shipments.length,
-      unmatched: trackingNumbers.length - shipments.length,
+      unmatched: trackingNumbers.length - matchedAll.length,
+      skipped: matchedAll.length - shipments.length,
+      pinnedElsewhere,
       pdf: !!pdfMediaUrl,
     };
   }
@@ -1063,18 +1125,33 @@ export class LoadsheetService implements OnModuleInit {
       // every retry then failed because the parcels were already on a sheet).
       // Ask the courier which parcels are on a sheet; if any are, keep them on
       // this batch as `ready` with our own manifest instead of failing.
-      if (await this.recoverFromCourier(batch, message, err)) return;
+      if (await this.recoverFromCourier(batch, message, err)) {
+        this.createAttempts.delete(batch.id);
+        return;
+      }
+      // The create job retries (maxAttempts 3). Keep the parcels pinned while a
+      // retry is still coming — releasing them first made every retry see an
+      // empty batch and fail as "superseded", hiding the courier's real error.
+      const attempt = (this.createAttempts.get(batch.id) ?? 0) + 1;
+      this.createAttempts.set(batch.id, attempt);
+      if (attempt < 3) {
+        await this.prisma.loadsheetBatch
+          .update({ where: { id: batch.id }, data: { error: `Retrying: ${message}`.slice(0, 1000) } })
+          .catch(() => undefined);
+        throw err;
+      }
+      this.createAttempts.delete(batch.id);
       await this.prisma.loadsheetBatch.update({
         where: { id: batch.id },
         data: { status: 'failed', error: message },
       });
-      // Release the shipments back for the next generation attempt instead
-      // of leaving them permanently pinned to a failed batch.
+      // Last attempt: release the shipments back for the next generation
+      // instead of leaving them pinned to a failed batch. No rethrow — there is
+      // nothing left to retry.
       await this.prisma.shipment.updateMany({
         where: { loadsheet_batch_id: batch.id },
         data: { loadsheet_batch_id: null },
       });
-      throw err;
     }
   }
 
