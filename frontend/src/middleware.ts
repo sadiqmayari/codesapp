@@ -54,6 +54,8 @@ export function middleware(req: NextRequest) {
       pathname !== '/track' &&
       !pathname.startsWith('/track/') &&
       !pathname.startsWith('/_next') &&
+      // Public static folders (courier logos, brand kit, icons, sounds).
+      !/^\/(brands|logo|icons|sounds)\//.test(pathname) &&
       // Root files (robots, ads.txt, icons, sitemap) are served as-is.
       !/^\/[^/]+\.(txt|xml|ico|png|svg|webmanifest|js)$/.test(pathname)
     ) {

@@ -239,6 +239,11 @@ export function TrackLanding() {
               </Help>
               <Help title="Which couriers?">
                 TCS, Leopards, M&amp;P, PostEx, Trax, Rocket, RapidXpk and DEX parcels booked through CodesApp.
+                <span className="mt-3 flex flex-wrap gap-1.5">
+                  {(['tcs', 'leopards', 'mnp', 'postex', 'trax', 'rocket', 'rapidxpk', 'dex'] as const).map((c) => (
+                    <CourierLogo key={c} courier={c} size="xs" />
+                  ))}
+                </span>
               </Help>
               <Help title="Need help?">
                 Contact the store you ordered from — they can see your full order.
