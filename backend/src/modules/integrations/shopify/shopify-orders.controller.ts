@@ -22,6 +22,7 @@ import { RolesGuard } from '../../../common/guards/roles.guard';
 import { INBOX_ROLES, isPrivileged } from '../../../common/auth/roles';
 import { Roles } from '../../../common/decorators/roles.decorator';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
+import { editDiscountPct, manualDiscountPct } from './discount-limit';
 import {
   CreateShopifyOrderDto,
   CreateCustomerDto,
@@ -269,34 +270,18 @@ export class ShopifyOrdersController {
     // are the store's own price, not an agent discount).
     const max = user.access?.settings.discountMax;
     if (max != null) {
-      const pct = this.manualDiscountPct(dto);
+      const prices = await this.shopifyService.liveVariantPrices(
+        user.companyId,
+        dto.storeId,
+        (dto.lineItems ?? []).map((li) => li.variantId ?? ''),
+      );
+      const pct = manualDiscountPct(dto, prices);
       if (pct > max + 0.01) {
-        throw new ForbiddenException({ message: `Your role allows discounts up to ${max}%. Ask an admin for a bigger one.`, code: 'DISCOUNT_LIMIT' });
+        throw new ForbiddenException({ message: `Your role allows discounts up to ${max}%. This order has ${Math.round(pct)}%. Ask an admin for a bigger one.`, code: 'DISCOUNT_LIMIT' });
       }
     }
     const provider = await this.commerce.forStore(user.companyId, dto.storeId);
     return provider.createOrder(user.companyId, dto, user.userId);
-  }
-
-  /** Highest manual discount % on the order (per line, or order-level). */
-  private manualDiscountPct(dto: CreateShopifyOrderDto): number {
-    let pct = 0;
-    let gross = 0;
-    let fixedOff = 0;
-    for (const li of dto.lineItems ?? []) {
-      const line = (li.price ?? 0) * li.quantity;
-      gross += line;
-      if (!li.discount || li.discount.value <= 0) continue;
-      if (li.discount.type === 'percentage') pct = Math.max(pct, li.discount.value);
-      else if (line > 0) pct = Math.max(pct, (li.discount.value / line) * 100);
-      else fixedOff += li.discount.value;
-    }
-    const od = dto.orderDiscount;
-    if (od && od.value > 0) {
-      if (od.type === 'percentage') pct = Math.max(pct, od.value);
-      else if (gross > 0) pct = Math.max(pct, ((od.value + fixedOff) / gross) * 100);
-    }
-    return pct;
   }
 
   /** Local cart calculator for providers without a server-side draft calc (Woo). */
@@ -417,10 +402,26 @@ export class ShopifyOrdersController {
    *  Shopify. Lines are matched by their original line-item id (exact), so the
    *  edit never lands on the wrong line. Blocked once a shipment is booked. */
   @Post('orders/edit-items')
-  editOrderItems(
-    @CurrentUser() user: { companyId: number },
+  async editOrderItems(
+    @CurrentUser() user: { companyId: number; access?: Access },
     @Body() body: EditItemsBody,
   ) {
+    // The role's discount limit applies to edits too (an agent could create a
+    // compliant order, then edit the discount up).
+    const max = user.access?.settings.discountMax;
+    if (max != null) {
+      const lines = [...(body?.updates ?? []), ...(body?.adds ?? [])];
+      const storeId = await this.shopifyService.orderStoreId(user.companyId, body.orderGid).catch(() => null);
+      const prices = await this.shopifyService.liveVariantPrices(
+        user.companyId,
+        storeId,
+        lines.map((l) => l.variantId ?? ''),
+      );
+      const pct = editDiscountPct(lines, prices);
+      if (pct > max + 0.01) {
+        throw new ForbiddenException({ message: `Your role allows discounts up to ${max}%. This edit has ${Math.round(pct)}%. Ask an admin for a bigger one.`, code: 'DISCOUNT_LIMIT' });
+      }
+    }
     return this.shopifyService.editOrderItems(user.companyId, body.orderGid, {
       updates: body?.updates,
       adds: body?.adds,

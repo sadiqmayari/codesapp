@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import * as fs from 'fs';
+import { runsBackground } from '../../../common/utils/process-role';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { MediaService } from '../../../common/services/media.service';
 import { JobQueueService } from '../../../common/services/job-queue.service';
@@ -64,6 +65,21 @@ export class PayfastSettlementService implements OnModuleInit {
       900,
     );
     this.logger.log('Registered payfast-settlement-apply worker (concurrency=1, lease=900s)');
+    // Reset a settlement left in 'applying' by a crashed apply (see the courier
+    // statement reaper): 45 minutes with no progress write = dead job.
+    if (runsBackground()) {
+      setInterval(() => {
+        this.prisma.paymentSettlement
+          .updateMany({
+            where: { status: 'applying', updated_at: { lt: new Date(Date.now() - 45 * 60_000) } },
+            data: { status: 'parsed' },
+          })
+          .then((r) => {
+            if (r.count) this.logger.warn(`Reset ${r.count} PayFast settlement(s) stuck in 'applying'.`);
+          })
+          .catch(() => undefined);
+      }, 10 * 60_000).unref();
+    }
   }
 
   // ── Phase 1: upload + preview (no order writes) ─────────────────────────
@@ -103,8 +119,13 @@ export class PayfastSettlementService implements OnModuleInit {
           `Open it from the settlement history instead of re-uploading.`,
       );
     }
+    if (existing?.status === 'applying') {
+      throw new BadRequestException('This settlement is being applied right now. Wait for it to finish before uploading it again.');
+    }
     if (existing) {
-      await this.prisma.paymentSettlement.delete({ where: { id: existing.id } }).catch(() => undefined);
+      await this.prisma.paymentSettlement
+        .deleteMany({ where: { id: existing.id, status: { notIn: ['applied', 'applying'] } } })
+        .catch(() => undefined);
     }
 
     const { batches, summary } = await this.reconcile(companyId, parsed);
@@ -329,6 +350,11 @@ export class PayfastSettlementService implements OnModuleInit {
 
     const summary = (s.summary as unknown as PayfastReconcileSummary) ?? null;
     const total = summary?.matchedTxns ?? 0;
+    const claim = await this.prisma.paymentSettlement.updateMany({
+      where: { id: s.id, company_id: companyId, status: { notIn: ['applied', 'applying'] } },
+      data: { status: 'applying' },
+    });
+    if (claim.count !== 1) throw new BadRequestException('This settlement is already being applied.');
     await this.prisma.paymentSettlement.update({
       where: { id: s.id },
       data: {
@@ -342,7 +368,7 @@ export class PayfastSettlementService implements OnModuleInit {
     await this.jobQueue.enqueue(
       PAYFAST_APPLY_QUEUE,
       { companyId, settlementId: s.id, userId } satisfies ApplyJob,
-      { maxAttempts: 1 },
+      { maxAttempts: 1, dedupKey: `payfast-apply:${s.id}` },
     );
     return { started: true, settlementId: s.id, total };
   }
@@ -410,8 +436,13 @@ export class PayfastSettlementService implements OnModuleInit {
             select: { financial_status: true, total_outstanding: true },
           });
           const outstanding = order?.total_outstanding != null ? Number(order.total_outstanding) : 0;
-          const alreadyPaid = (order?.financial_status ?? '').toUpperCase() === 'PAID';
-          if (outstanding > 0 && !alreadyPaid) {
+          const fin = (order?.financial_status ?? '').toUpperCase();
+          const alreadyPaid = fin === 'PAID';
+          // Only when THIS PayFast payment covers what is still owed. An advance
+          // paid by card on a partial-payment order leaves a COD balance the
+          // courier collects — marking the whole order paid would erase it.
+          const coversBalance = Number(t.amount ?? 0) >= outstanding - 1;
+          if (outstanding > 0 && !alreadyPaid && fin !== 'PARTIALLY_PAID' && coversBalance) {
             const paidRes = await this.shopify.markOrderPaid(job.companyId, t.orderGid!);
             if (paidRes.ok) markedPaid++;
             else if (paidRes.error && errors.length < 20) errors.push(`${t.orderName}: mark-paid — ${paidRes.error}`);

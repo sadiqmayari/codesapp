@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   Param,
   ParseIntPipe,
@@ -706,6 +707,13 @@ export class ShipmentsController {
     );
   }
 
+  /** Parcels whose records disagree in a way that costs money (owner/admin). */
+  @Get('needs-review')
+  @Roles('owner', 'admin')
+  needsReview(@CurrentUser() user: { companyId: number }) {
+    return this.shipments.needsReview(user.companyId);
+  }
+
   /** Drill-down parcels behind a courier scorecard cell (received/in-return/delivered). */
   @Get('performance/parcels')
   performanceParcels(
@@ -1083,16 +1091,24 @@ export class ShipmentsController {
   @Roles(...ORDER_OPS) // booking / dispatch / returns: not finance
   @Can('orders.returns')
   markReceived(
-    @CurrentUser() user: { companyId: number; userId: number },
+    @CurrentUser() user: { companyId: number; userId: number; role: string },
     @Param('id', ParseIntPipe) id: number,
-    @Body() body: { receivedAt?: string } = {},
+    @Body() body: { receivedAt?: string; force?: boolean } = {},
   ) {
+    // `force` receives a parcel the system says is not a return (delivered /
+    // cancelled before pickup). Owner/admin only — it blocks the customer and
+    // cancels the order.
+    const force = body?.force === true;
+    if (force && !['owner', 'admin', 'super_admin'].includes(user.role)) {
+      throw new ForbiddenException('Only an owner or admin can receive a parcel that is not a return.');
+    }
     return this.shipments.processReturn(
       user.companyId,
       id,
       'manual',
       user.userId,
       parseReturnDate(body?.receivedAt),
+      { force },
     );
   }
 

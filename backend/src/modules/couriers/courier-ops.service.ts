@@ -1,5 +1,5 @@
 import { OrderAttributionService } from '../../common/services/order-attribution.service';
-import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { MediaService } from '../../common/services/media.service';
 import { CourierRegistryService } from './courier-registry.service';
@@ -57,6 +57,23 @@ export class CourierOpsService {
         `Can't cancel a ${shipment.status} shipment — it has already reached a final state.`,
       );
     }
+    // A received return is history (RTO record, restock) — never delete it.
+    if (shipment.received_at) {
+      throw new BadRequestException(
+        'This parcel was already received back as a return, so its booking cannot be cancelled.',
+      );
+    }
+    // Fail closed: once the courier has the parcel, cancelling here would free the
+    // order for a SECOND booking while the first parcel is still on the road. Only
+    // a parcel that hasn't been handed over can be cancelled (the status-sync path
+    // passes skipCourierCancel when the courier itself already cancelled it).
+    const PRE_PICKUP = ['booked', 'ready_for_pickup', 'address_issue'];
+    if (!opts.skipCourierCancel && shipment.courier_tracking_number && !PRE_PICKUP.includes(shipment.status)) {
+      throw new ConflictException({
+        message: `This parcel is already with ${COURIER_DISPLAY_NAME[shipment.courier_type] ?? shipment.courier_type} (${shipment.status.replace(/_/g, ' ')}). It can't be cancelled now: post a "Return to shipper" advice instead.`,
+        code: 'PARCEL_WITH_COURIER',
+      });
+    }
 
     let cancelledAtCourier = false;
     // `skipCourierCancel` is used by the status-sync path: the courier ALREADY
@@ -86,6 +103,12 @@ export class CourierOpsService {
             this.logger.warn(
               `Courier cancel returned not-ok for shipment ${shipment.id} (${shipment.courier_type}): ${JSON.stringify(r.raw).slice(0, 200)}`,
             );
+            // The courier still has a live consignment — keep the booking so the
+            // order can't be booked a second time. Nothing in Shopify is touched.
+            throw new ConflictException({
+              message: `${COURIER_DISPLAY_NAME[shipment.courier_type] ?? shipment.courier_type} did not accept the cancel, so the booking was kept. Cancel it on the courier's portal first, then try again.`,
+              code: 'COURIER_CANCEL_REFUSED',
+            });
           }
         }
       }
@@ -124,7 +147,11 @@ export class CourierOpsService {
       .catch(() => undefined);
 
     // Free the order for re-booking.
-    await this.prisma.shipment.delete({ where: { id: shipment.id } }).catch(() => undefined);
+    await this.prisma.shipment.delete({ where: { id: shipment.id } }).catch((err) => {
+      this.logger.warn(
+        `Cancel booking: could not delete shipment ${shipment.id}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    });
     // A cancelled booking earns no booking/packing commission.
     await this.attribution.remove(companyId, shipment.shopify_order_gid, 'booked');
     await this.attribution.remove(companyId, shipment.shopify_order_gid, 'packed');

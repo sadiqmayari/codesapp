@@ -32,6 +32,7 @@ import {
   ReconcileSummary,
 } from './courier-invoice.types';
 import { SharedStateService } from '../../../common/services/shared-state.service';
+import { runsBackground } from '../../../common/utils/process-role';
 
 // A courier statement arrives as an Excel workbook (Rocket) or a CSV (PostEx).
 // The outer guard just accepts the container; each parser validates its own shape.
@@ -87,6 +88,25 @@ export class CourierInvoiceService implements OnModuleInit {
       900,
     );
     this.logger.log('Registered courier-invoice-apply worker (concurrency=1, lease=900s)');
+
+    // A crashed apply (process restart mid-job) used to leave the statement in
+    // 'applying' forever — apply, delete and adjust all refuse that state. The
+    // job flushes progress every 25 parcels, so 45 minutes with no write means
+    // it is dead: put it back to 'parsed' so it can be applied again (every
+    // per-parcel step is guarded and safe to re-run).
+    if (runsBackground()) {
+      const reap = () =>
+        this.prisma.courierInvoice
+          .updateMany({
+            where: { status: 'applying', updated_at: { lt: new Date(Date.now() - 45 * 60_000) } },
+            data: { status: 'parsed' },
+          })
+          .then((r) => {
+            if (r.count) this.logger.warn(`Reset ${r.count} courier statement(s) stuck in 'applying'.`);
+          })
+          .catch(() => undefined);
+      setInterval(reap, 10 * 60_000).unref();
+    }
   }
 
   supportedCouriers(): CourierType[] {
@@ -210,9 +230,16 @@ export class CourierInvoiceService implements OnModuleInit {
             `Open it from the invoice history instead of re-uploading.`,
         );
       }
+      if (existing?.status === 'applying') {
+        throw new BadRequestException(
+          `Invoice ${invoiceNumber} is being applied right now. Wait for it to finish before uploading it again.`,
+        );
+      }
       // A previous un-applied parse of the same statement is replaced.
       if (existing) {
-        await this.prisma.courierInvoice.delete({ where: { id: existing.id } }).catch(() => undefined);
+        await this.prisma.courierInvoice
+          .deleteMany({ where: { id: existing.id, status: { notIn: ['applied', 'applying'] } } })
+          .catch(() => undefined);
       }
     }
 
@@ -313,6 +340,7 @@ export class CourierInvoiceService implements OnModuleInit {
         shopify_order_name: true,
         shopify_order_gid: true,
         courier_settled_at: true,
+        received_at: true,
       },
     });
 
@@ -377,13 +405,33 @@ export class CourierInvoiceService implements OnModuleInit {
         // Only meaningful on a paid line — an undelivered parcel has no COD yet.
         codMismatch:
           paid && expectedCod != null && Math.abs(l.codAmount - expectedCod) > 0.5,
-        willPromote: !!s && (paid || deliveredUnpaid) && s.status !== 'delivered',
+        willPromote:
+          !!s &&
+          (paid || deliveredUnpaid) &&
+          s.status !== 'delivered' &&
+          !s.received_at &&
+          !['failed', 'returned'].includes(s.status),
         willSettle: !!s && paid && !alreadySettled,
         alreadySettled: paid && alreadySettled,
       };
     });
 
+    const receivedById = new Map(shipments.map((s) => [s.id, s]));
+    const heldConflicts = lines
+      .filter((l) => (l.paid || l.deliveredUnpaid) && l.shipmentId)
+      .map((l) => ({ l, s: receivedById.get(l.shipmentId!) }))
+      .filter(({ s }) => s && (s.received_at || ['failed', 'returned'].includes(s.status)))
+      .slice(0, 200)
+      .map(({ l, s }) => ({
+        trackingNumber: l.trackingNumber,
+        orderName: l.orderName,
+        reason: s!.received_at
+          ? `Statement says delivered, but we received it back on ${s!.received_at.toISOString().slice(0, 10)}.`
+          : `Statement says delivered, but our parcel is ${s!.status}.`,
+      }));
+
     const summary: ReconcileSummary = {
+      heldConflicts,
       totalRows: lines.length,
       paidRows: lines.filter((l) => l.paid).length,
       matched: lines.filter((l) => l.shipmentId).length,
@@ -447,6 +495,15 @@ export class CourierInvoiceService implements OnModuleInit {
     const total = ((inv.lines as unknown as ReconciledLine[]) ?? []).filter(
       (l) => (l.paid || l.deliveredUnpaid) && l.shipmentId,
     ).length;
+    // Atomic claim: only ONE request moves a statement into 'applying' (a
+    // double-click or a second tab gets the error below, never a second job).
+    const claim = await this.prisma.courierInvoice.updateMany({
+      where: { id: inv.id, company_id: companyId, status: { notIn: ['applied', 'applying'] } },
+      data: { status: 'applying' },
+    });
+    if (claim.count !== 1) {
+      throw new BadRequestException('This invoice is already being applied.');
+    }
     await this.prisma.courierInvoice.update({
       where: { id: inv.id },
       data: {
@@ -469,7 +526,7 @@ export class CourierInvoiceService implements OnModuleInit {
     await this.jobQueue.enqueue(
       COURIER_INVOICE_APPLY_QUEUE,
       { companyId, invoiceId: inv.id, userId } satisfies ApplyJob,
-      { maxAttempts: 1 }, // per-line outcomes are recorded; no whole-batch retry
+      { maxAttempts: 1, dedupKey: `invoice-apply:${inv.id}` }, // per-line outcomes are recorded; no whole-batch retry
     );
     return { started: true, invoiceId: inv.id, total };
   }
@@ -491,7 +548,12 @@ export class CourierInvoiceService implements OnModuleInit {
     let markedPaid = 0;
     let archived = 0;
     let failed = 0;
+    let held = 0;
+    let shortPaid = 0;
     const errors: string[] = [];
+    // Parcels this statement calls DELIVERED but that we physically received back
+    // (or already failed/returned). Never auto-promoted: a person decides.
+    const conflicts: { trackingNumber: string; orderName: string | null; reason: string }[] = [];
 
     const flush = async (finished = false) => {
       await this.prisma.courierInvoice
@@ -545,9 +607,25 @@ export class CourierInvoiceService implements OnModuleInit {
               shopify_store_id: true,
               shopify_fulfillment_gid: true,
               courier_settled_at: true,
+              received_at: true,
+              shopify_order_name: true,
             },
           });
-          if (shipment) {
+          if (shipment && (shipment.received_at || ['failed', 'returned'].includes(shipment.status))) {
+            // The courier says delivered, but the parcel came back to us (or is a
+            // failed/returned parcel). Flipping it to delivered + paid silently is
+            // how received returns turned "delivered" in Nov-2026. Hold it.
+            held++;
+            if (conflicts.length < 200) {
+              conflicts.push({
+                trackingNumber: line.trackingNumber,
+                orderName: shipment.shopify_order_name ?? line.orderName ?? null,
+                reason: shipment.received_at
+                  ? `Statement says delivered, but we received it back on ${shipment.received_at.toISOString().slice(0, 10)}.`
+                  : `Statement says delivered, but our parcel is ${shipment.status}.`,
+              });
+            }
+          } else if (shipment) {
             // 1. The courier says delivered — make CodesApp agree.
             if (shipment.status !== 'delivered') {
               await this.prisma.shipment.update({
@@ -605,7 +683,16 @@ export class CourierInvoiceService implements OnModuleInit {
             const alreadyPaidInShopify =
               (order?.financial_status ?? '').toUpperCase() === 'PAID';
 
-            if (outstanding > 0 && !alreadyPaidInShopify) {
+            // Short-paid: the courier paid LESS than the COD we expected. Don't
+            // mark the order fully paid (that hid the gap); it stays open with
+            // its outstanding amount and shows under Shortfalls.
+            const isShort =
+              !!line.codMismatch &&
+              line.expectedCod != null &&
+              line.codAmount < line.expectedCod - 0.5;
+            if (isShort) shortPaid++;
+
+            if (outstanding > 0 && !alreadyPaidInShopify && !isShort) {
               const paidRes = await this.retryOnThrottle(
                 () =>
                   this.shopifyService.markOrderPaid(
@@ -620,7 +707,7 @@ export class CourierInvoiceService implements OnModuleInit {
               }
             }
 
-            if (!order?.archived_at) {
+            if (!order?.archived_at && !isShort) {
               const arch = await this.retryOnThrottle(
                 () =>
                   this.shopifyService
@@ -677,6 +764,8 @@ export class CourierInvoiceService implements OnModuleInit {
             ...summary,
             toPromote: promoted,
             toSettle: settled,
+            heldConflicts: conflicts,
+            shortPaidKeptOpen: shortPaid,
             progress: {
               processed,
               total: paid.length,
@@ -696,7 +785,7 @@ export class CourierInvoiceService implements OnModuleInit {
     this.logger.log(
       `Courier invoice ${inv.invoice_number ?? inv.id} applied (company ${job.companyId}): ` +
         `promoted=${promoted} settled=${settled} markedPaid=${markedPaid} archived=${archived} ` +
-        `failed=${failed} of ${paid.length}`,
+        `held=${held} shortPaid=${shortPaid} failed=${failed} of ${paid.length}`,
     );
   }
 
@@ -1124,6 +1213,9 @@ export class CourierInvoiceService implements OnModuleInit {
         company_id: companyId,
         courier_type: courierType,
         is_rollup: false,
+        // Only statements that were actually applied — a parsed draft (or a
+        // duplicate upload) must not inflate the month's totals.
+        status: 'applied',
         OR: [
           { report_date: { gte: start, lt: end } },
           { report_date: null, created_at: { gte: start, lt: end } },
@@ -1133,7 +1225,7 @@ export class CourierInvoiceService implements OnModuleInit {
     });
     if (sources.length === 0) {
       throw new BadRequestException(
-        `No ${COURIER_DISPLAY_NAME[courierType]} statements found for ${period}.`,
+        `No applied ${COURIER_DISPLAY_NAME[courierType]} statements found for ${period}.`,
       );
     }
 
@@ -1253,12 +1345,24 @@ export class CourierInvoiceService implements OnModuleInit {
   async deleteInvoice(companyId: number, invoiceId: number) {
     const inv = await this.prisma.courierInvoice.findFirst({
       where: { id: invoiceId, company_id: companyId },
-      select: { id: true, status: true, invoice_number: true, is_rollup: true },
+      select: { id: true, status: true, invoice_number: true, is_rollup: true, summary: true },
     });
     if (!inv) throw new NotFoundException('Invoice not found.');
     if (inv.status === 'applying') {
       throw new BadRequestException(
         "This statement is still being applied — wait for it to finish, then delete it.",
+      );
+    }
+    // Once apply marked orders PAID in Shopify, deleting the statement would
+    // leave those parcels neither settled nor receivable (their outstanding is
+    // already 0). Refuse, and say why.
+    const markedPaid = Number(
+      ((inv.summary as unknown as ReconcileSummary | null)?.progress?.markedPaid) ?? 0,
+    );
+    if (!inv.is_rollup && inv.status === 'applied' && markedPaid > 0) {
+      throw new BadRequestException(
+        `This statement already marked ${markedPaid} order${markedPaid === 1 ? '' : 's'} paid in Shopify, so it can't be deleted. ` +
+          'Use an adjustment to correct its total instead.',
       );
     }
 

@@ -182,6 +182,15 @@ export interface ReconcileSummary {
    * display/print correction — it NEVER changes which parcels are settled on apply.
    */
   adjustment?: { label: string; amount: number } | null;
+  /**
+   * Parcels the statement calls delivered that we had received back (or that
+   * are failed/returned). Held on apply — nothing promoted, settled or marked
+   * paid — so a person decides (courier paid for a returned parcel, or the
+   * receive scan was wrong).
+   */
+  heldConflicts?: Array<{ trackingNumber: string; orderName: string | null; reason: string }>;
+  /** Short-paid lines kept open (not marked paid in Shopify) on apply. */
+  shortPaidKeptOpen?: number;
   /** Live progress while the apply job runs. */
   progress?: {
     processed: number;

@@ -28,10 +28,13 @@ import {
   lookupByTracking,
   lookupByOrder,
   confirmScannedReturns,
+  markShipmentReceived,
   returnsSheetUrl,
   COURIER_LABELS,
   type CourierType,
 } from '@/lib/couriers';
+import { useAuth } from '@/context/auth-context';
+import { zonedDayRange, zonedYMDString } from '@/lib/utils';
 
 type ScanRow = {
   tracking: string; // the AWB (scanned) or a synthetic key for a manual add
@@ -43,7 +46,14 @@ type ScanRow = {
   notFound: boolean;
   alreadyReceived: boolean;
   manual: boolean; // added by order number (damaged barcode)
+  /** Server says this parcel is not a return (e.g. delivered + paid). */
+  refusedReason: string | null;
+  /** Owner/admin forced it through with "Receive anyway". */
+  forced?: boolean;
 };
+
+const BATCH_KEY = 'ca_rto_scan_batch';
+
 
 /** Short WebAudio beep — no asset needed. High = new scan, low = dup/not-found. */
 function beep(freq: number, ms = 90) {
@@ -72,6 +82,8 @@ function beep(freq: number, ms = 90) {
 
 export default function ReceiveScanPage() {
   const toast = useToast();
+  const { user } = useAuth();
+  const canForce = user?.role === 'owner' || user?.role === 'admin';
   const videoRef = useRef<HTMLVideoElement>(null);
   const controlsRef = useRef<IScannerControls | null>(null);
   const seenRef = useRef<Set<string>>(new Set());
@@ -84,10 +96,53 @@ export default function ReceiveScanPage() {
   // Download state: the just-confirmed batch, and the by-date picker.
   const [lastBatch, setLastBatch] = useState<{ ids: number[]; count: number } | null>(null);
   const [sheetBusy, setSheetBusy] = useState<string | null>(null);
-  const [dateVal, setDateVal] = useState(() => new Date().toISOString().slice(0, 10));
+  // Tenant-clock "today" (a UTC slice showed yesterday after midnight PKT).
+  const [dateVal, setDateVal] = useState(() => zonedYMDString());
   // The day the parcels in THIS batch physically came back. Defaults to today;
   // backdate it to file the whole scan under an earlier day in Returns received.
-  const [returnedOn, setReturnedOn] = useState(() => new Date().toISOString().slice(0, 10));
+  const [returnedOn, setReturnedOn] = useState(() => zonedYMDString());
+  const [forcingId, setForcingId] = useState<number | null>(null);
+
+  // Keep the unconfirmed batch across a reload / closed tab, and warn before
+  // leaving with parcels scanned but not confirmed.
+  const restoredRef = useRef(false);
+  useEffect(() => {
+    if (restoredRef.current) return;
+    restoredRef.current = true;
+    try {
+      const raw = localStorage.getItem(BATCH_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw) as ScanRow[];
+      if (!Array.isArray(saved) || !saved.length) return;
+      const clean = saved
+        .filter((r) => r && typeof r.tracking === 'string')
+        .map((r) => ({ ...r, pending: false, refusedReason: r.refusedReason ?? null }));
+      clean.forEach((r) => seenRef.current.add(r.tracking));
+      setRows(clean);
+      toast.info(`Restored ${clean.length} unconfirmed scan${clean.length === 1 ? '' : 's'}.`);
+    } catch {
+      /* ignore a bad saved batch */
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (!restoredRef.current) return;
+    try {
+      if (rows.length) localStorage.setItem(BATCH_KEY, JSON.stringify(rows));
+      else localStorage.removeItem(BATCH_KEY);
+    } catch {
+      /* storage full / private mode */
+    }
+  }, [rows]);
+  useEffect(() => {
+    if (!rows.length) return;
+    const h = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', h);
+    return () => window.removeEventListener('beforeunload', h);
+  }, [rows.length]);
 
   // Handle a decoded barcode: dedupe, beep, resolve the order (best-effort).
   const onDecode = useCallback((raw: string) => {
@@ -110,6 +165,7 @@ export default function ReceiveScanPage() {
         notFound: false,
         alreadyReceived: false,
         manual: false,
+        refusedReason: null,
       },
       ...prev,
     ]);
@@ -128,11 +184,15 @@ export default function ReceiveScanPage() {
                   courier: hit?.courier ?? null,
                   customerName: hit?.customerName ?? null,
                   alreadyReceived: !!hit?.receivedAt,
+                  refusedReason:
+                    hit && hit.receivable === false && !hit.receivedAt
+                      ? hit.notReturnReason ?? 'This parcel is not a return.'
+                      : null,
                 }
               : r,
           ),
         );
-        if (!hit) beep(320, 70);
+        if (!hit || (hit.receivable === false && !hit.receivedAt)) beep(320, 70);
       })
       .catch(() => {
         setRows((prev) =>
@@ -209,8 +269,15 @@ export default function ReceiveScanPage() {
   // scan. Resolves the order → shipment and drops it into the same list.
   const addByOrder = async () => {
     const raw = manualInput.trim();
+    if (!raw || manualBusy) return;
+    // A USB scanner types the AWB + Enter into this box: anything that isn't a
+    // plain order number (#1234 / 1234) is treated as a tracking number.
+    if (!/^#?\d{1,7}$/.test(raw)) {
+      setManualInput('');
+      onDecode(raw);
+      return;
+    }
     const digits = raw.replace(/[^0-9]/g, '');
-    if (!digits || manualBusy) return;
     const key = `#${digits}`;
     if (seenRef.current.has(key)) {
       toast.info(`Order ${key} is already in the list.`);
@@ -245,6 +312,10 @@ export default function ReceiveScanPage() {
           notFound: false,
           alreadyReceived: !!hit.receivedAt,
           manual: true,
+          refusedReason:
+            hit.receivable === false && !hit.receivedAt
+              ? hit.notReturnReason ?? 'This parcel is not a return.'
+              : null,
         },
         ...prev,
       ]);
@@ -266,8 +337,9 @@ export default function ReceiveScanPage() {
       const opts: Parameters<typeof returnsSheetUrl>[0] = { format };
       if (scope.shipmentIds) opts.shipmentIds = scope.shipmentIds;
       if (scope.date) {
-        opts.from = new Date(`${scope.date}T00:00:00`).toISOString();
-        opts.to = new Date(`${scope.date}T23:59:59.999`).toISOString();
+        const range = zonedDayRange(scope.date, scope.date);
+        opts.from = range.from;
+        opts.to = range.to;
       }
       const { url } = await returnsSheetUrl(opts);
       window.open(url, '_blank', 'noreferrer');
@@ -279,15 +351,27 @@ export default function ReceiveScanPage() {
   };
 
   const confirm = async () => {
-    if (!rows.length || submitting) return;
-    // Scanned parcels confirm by their AWB; manual adds by shipment id.
-    const trackingNumbers = rows.filter((r) => !r.manual).map((r) => r.tracking);
-    const shipmentIds = rows
+    if (!rows.length || submitting || pendingCount > 0) return;
+    // Refused rows (not a return) and forced rows (already received) are left
+    // out; scanned parcels confirm by their AWB, manual adds by shipment id.
+    const live = rows.filter((r) => !r.refusedReason && !r.forced && !r.notFound);
+    const trackingNumbers = live.filter((r) => !r.manual).map((r) => r.tracking);
+    const shipmentIds = live
       .filter((r) => r.manual && r.shipmentId != null)
       .map((r) => r.shipmentId as number);
     const batchIds = rows
-      .filter((r) => r.shipmentId != null)
+      .filter((r) => r.shipmentId != null && !r.refusedReason)
       .map((r) => r.shipmentId as number);
+    if (!trackingNumbers.length && !shipmentIds.length) {
+      if (batchIds.length) {
+        setLastBatch({ ids: batchIds, count: batchIds.length });
+        seenRef.current.clear();
+        setRows([]);
+      } else {
+        toast.error('Nothing to confirm: every parcel in the list was refused or not found.');
+      }
+      return;
+    }
     setSubmitting(true);
     try {
       const res = await confirmScannedReturns({
@@ -295,12 +379,27 @@ export default function ReceiveScanPage() {
         shipmentIds,
         receivedAt: returnedOn || undefined,
       });
+      const refused = res.refused ?? [];
+      const notFound = res.notFound?.length ?? 0;
       toast.success(
         `${res.queued} parcel${res.queued === 1 ? '' : 's'} marked received — processing in the background.`,
       );
-      setLastBatch(batchIds.length ? { ids: batchIds, count: batchIds.length } : null);
-      seenRef.current.clear();
-      setRows([]);
+      if (refused.length) {
+        toast.error(
+          `${refused.length} not received (not a return): ${refused
+            .slice(0, 5)
+            .map((x) => x.orderName ?? x.tracking ?? `#${x.shipmentId}`)
+            .join(', ')}${refused.length > 5 ? '…' : ''}`,
+        );
+      }
+      if (notFound) toast.info(`${notFound} label${notFound === 1 ? '' : 's'} not found and skipped.`);
+      const refusedIds = new Set(refused.map((x) => x.shipmentId));
+      const keptIds = batchIds.filter((id) => !refusedIds.has(id));
+      setLastBatch(keptIds.length ? { ids: keptIds, count: keptIds.length } : null);
+      // Keep refused rows on screen so someone can look at them.
+      const keep = rows.filter((r) => r.shipmentId != null && refusedIds.has(r.shipmentId));
+      seenRef.current = new Set(keep.map((r) => r.tracking));
+      setRows(keep.map((r) => ({ ...r, refusedReason: refused.find((x) => x.shipmentId === r.shipmentId)?.reason ?? r.refusedReason })));
     } catch (e) {
       toast.error(e instanceof ApiError ? e.userMessage : 'Could not confirm returns');
     } finally {
@@ -308,6 +407,26 @@ export default function ReceiveScanPage() {
     }
   };
 
+  const forceReceive = async (r: ScanRow) => {
+    if (r.shipmentId == null || forcingId != null) return;
+    if (!window.confirm(`Receive ${r.orderName ?? r.tracking} as a return anyway?\n\n${r.refusedReason ?? ''}\n\nThis cancels the order and blacklists the customer.`)) return;
+    setForcingId(r.shipmentId);
+    try {
+      await markShipmentReceived(r.shipmentId, returnedOn || undefined, true);
+      toast.success(`${r.orderName ?? r.tracking} received.`);
+      setRows((prev) =>
+        prev.map((x) => (x.tracking === r.tracking ? { ...x, refusedReason: null, forced: true } : x)),
+      );
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.userMessage : 'Could not receive this parcel');
+    } finally {
+      setForcingId(null);
+    }
+  };
+
+  const pendingCount = rows.filter((r) => r.pending).length;
+  const refusedCount = rows.filter((r) => r.refusedReason).length;
+  const confirmable = rows.filter((r) => !r.refusedReason && !r.forced && !r.notFound && !r.pending).length;
   const resolved = rows.filter((r) => !r.notFound && !r.pending).length;
   const resolvedIds = rows
     .filter((r) => r.shipmentId != null)
@@ -391,9 +510,8 @@ export default function ReceiveScanPage() {
             <input
               value={manualInput}
               onChange={(e) => setManualInput(e.target.value)}
-              inputMode="numeric"
               enterKeyHint="done"
-              placeholder="Barcode won't scan? Add order #"
+              placeholder="Order # or tracking number (USB scanner works here)"
               className="min-w-0 flex-1 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-green-500 focus:outline-none focus:ring-1 focus:ring-green-500"
             />
             <button
@@ -428,7 +546,7 @@ export default function ReceiveScanPage() {
                     <span className="mt-0.5 shrink-0">
                       {r.pending ? (
                         <Loader2 size={16} className="animate-spin text-gray-400" />
-                      ) : r.notFound ? (
+                      ) : r.notFound || r.refusedReason ? (
                         <AlertTriangle size={16} className="text-red-500" />
                       ) : (
                         <CheckCircle2 size={16} className="text-green-600" />
@@ -461,7 +579,27 @@ export default function ReceiveScanPage() {
                           Not found — verify this label. It&apos;ll be skipped on confirm.
                         </p>
                       )}
-                      {r.alreadyReceived && (
+                      {r.refusedReason && (
+                        <div className="mt-0.5 space-y-1">
+                          <p className="text-xs text-red-600">
+                            Not a return: {r.refusedReason} It&apos;ll be skipped on confirm.
+                          </p>
+                          {canForce && r.shipmentId != null && (
+                            <button
+                              onClick={() => void forceReceive(r)}
+                              disabled={forcingId != null}
+                              className="inline-flex items-center gap-1 rounded-md border border-red-200 px-2 py-0.5 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
+                            >
+                              {forcingId === r.shipmentId && <Loader2 size={12} className="animate-spin" />}
+                              Receive anyway
+                            </button>
+                          )}
+                        </div>
+                      )}
+                      {r.forced && (
+                        <p className="mt-0.5 text-xs text-green-700">Received (forced by you).</p>
+                      )}
+                      {r.alreadyReceived && !r.refusedReason && (
                         <p className="mt-0.5 text-xs text-amber-600">
                           Already marked received — confirming again is harmless.
                         </p>
@@ -522,7 +660,7 @@ export default function ReceiveScanPage() {
                   <input
                     type="date"
                     value={returnedOn}
-                    max={new Date().toISOString().slice(0, 10)}
+                    max={zonedYMDString()}
                     onChange={(e) => setReturnedOn(e.target.value)}
                     className="rounded-lg border border-gray-300 bg-white px-2 py-1 text-xs focus:border-green-500 focus:outline-none"
                   />
@@ -530,9 +668,15 @@ export default function ReceiveScanPage() {
                     applies to all {rows.length} parcel{rows.length === 1 ? '' : 's'}
                   </span>
                 </div>
+                {(pendingCount > 0 || refusedCount > 0) && (
+                  <p className="text-xs text-gray-500">
+                    {pendingCount > 0 && `Looking up ${pendingCount}… `}
+                    {refusedCount > 0 && `${refusedCount} not a return (skipped).`}
+                  </p>
+                )}
                 <button
                   onClick={confirm}
-                  disabled={submitting}
+                  disabled={submitting || pendingCount > 0}
                   className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-green-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-green-700 disabled:opacity-50"
                 >
                   {submitting ? (
@@ -540,7 +684,7 @@ export default function ReceiveScanPage() {
                   ) : (
                     <PackageCheck size={16} />
                   )}
-                  Confirm return ({rows.length})
+                  Confirm return ({confirmable})
                 </button>
                 {resolvedIds.length > 0 && (
                   <div className="flex flex-wrap items-center gap-2">
@@ -569,7 +713,7 @@ export default function ReceiveScanPage() {
               <input
                 type="date"
                 value={dateVal}
-                max={new Date().toISOString().slice(0, 10)}
+                max={zonedYMDString()}
                 onChange={(e) => setDateVal(e.target.value)}
                 className="rounded-lg border border-gray-300 bg-white px-2 py-1 text-xs focus:border-green-500 focus:outline-none"
               />

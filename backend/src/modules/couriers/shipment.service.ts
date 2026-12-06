@@ -36,6 +36,8 @@ import {
   SummaryLineItem,
 } from '../../common/utils/line-items-summary';
 import { liveLines } from '../../common/utils/order-lines';
+import { RECEIVABLE_STATUSES, notReturnReason } from './return-rules';
+export { RECEIVABLE_STATUSES, notReturnReason } from './return-rules';
 import { SharedStateService } from '../../common/services/shared-state.service';
 
 const LANE_COUNTS_TTL_MS = 15_000;
@@ -80,6 +82,14 @@ export interface ParcelLookupResult {
   status: ShipmentStatus;
   customerName: string | null;
   receivedAt: Date | null;
+  /** When the courier said delivered (a delivered parcel is NOT a return). */
+  deliveredAt: Date | null;
+  /** When the COD was settled by a courier statement. */
+  codSettledAt: Date | null;
+  /** False when this parcel can't be received as a return (delivered, or a
+   *  booking cancelled before pickup). The scan page shows `notReturnReason`. */
+  receivable: boolean;
+  notReturnReason: string | null;
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -677,6 +687,8 @@ export class ShipmentService implements OnModuleInit {
         city: true,
         address1: true,
         address2: true,
+        cancelled_at: true,
+        fulfillment_status: true,
       },
     });
     const mirrorByGid = new Map(mirrors.map((m) => [m.shopify_order_gid, m]));
@@ -712,6 +724,18 @@ export class ShipmentService implements OnModuleInit {
           error: 'Order not found in the local mirror — try Refresh, then re-book.',
           at: Date.now(),
         });
+        continue;
+      }
+      // Same gates as single Book, checked BEFORE a consignment exists: a
+      // cancelled or already-fulfilled order must never reach the courier.
+      const preflight = m.cancelled_at
+        ? 'Order is cancelled in Shopify — not booked.'
+        : /^fulfilled$/i.test(m.fulfillment_status ?? '')
+          ? 'Order is already fulfilled in Shopify — not booked.'
+          : null;
+      if (preflight) {
+        this.prunePreflightErrors();
+        this.bulkPreflightErrors.set(key, { error: preflight, at: Date.now() });
         continue;
       }
       const city = m.city || '';
@@ -1011,12 +1035,32 @@ export class ShipmentService implements OnModuleInit {
       where: { company_id: companyId, shopify_order_gid: orderGid },
     });
 
+    // Fail closed. A delivered order is never cancelled from here (its COD is
+    // collected), and a parcel the courier already has can't be called back by a
+    // cancel — the order stays as it is and the batch reports why.
+    if (shipment && shipment.status === 'delivered') {
+      throw new ConflictException(`${shipment.shopify_order_name ?? 'Order'} was delivered, so it can't be cancelled.`);
+    }
+    const PRE_PICKUP: ShipmentStatus[] = ['booked', 'ready_for_pickup', 'address_issue'];
+    if (
+      shipment &&
+      shipment.courier_type !== 'manual' &&
+      shipment.courier_tracking_number &&
+      !shipment.received_at &&
+      !['returned', 'cancelled', 'failed'].includes(shipment.status) &&
+      !PRE_PICKUP.includes(shipment.status)
+    ) {
+      throw new ConflictException(
+        `${shipment.shopify_order_name ?? 'Order'} is already with the courier (${shipment.status.replace(/_/g, ' ')}). Post a "Return to shipper" advice instead.`,
+      );
+    }
+
     // Cancel the parcel at the courier while it's still cancellable. `manual`
     // fulfilments have no courier booking / adapter — skip (getAdapter would throw).
     if (
       shipment &&
       shipment.courier_type !== 'manual' &&
-      !['delivered', 'returned', 'cancelled'].includes(shipment.status) &&
+      PRE_PICKUP.includes(shipment.status) &&
       shipment.courier_tracking_number
     ) {
       const adapter = this.registry.getAdapter(shipment.courier_type);
@@ -1026,15 +1070,14 @@ export class ShipmentService implements OnModuleInit {
           .then((c) => c.creds)
           .catch(() => null);
         if (creds) {
-          await adapter
+          const r = await adapter
             .cancelShipment(creds, shipment.courier_tracking_number)
-            .catch((e) =>
-              this.logger.warn(
-                `cancelOrderFully: courier cancel failed for shipment ${shipment.id}: ${
-                  e instanceof Error ? e.message : String(e)
-                }`,
-              ),
+            .catch(() => ({ ok: false, raw: null }));
+          if (!r.ok) {
+            throw new ConflictException(
+              `${shipment.shopify_order_name ?? 'Order'}: the courier did not accept the cancel, so the order was kept. Cancel it on the courier's portal first.`,
             );
+          }
         }
       }
     }
@@ -3260,6 +3303,17 @@ export class ShipmentService implements OnModuleInit {
           `manual fulfillmentCreate userErrors (shipment ${shipment.id}): ${errors.join('; ')}`,
         );
       }
+      if (!fulfillmentId) {
+        // Shopify refused: undo the claim so the order goes back to To book,
+        // instead of showing delivered + settled while Shopify is unfulfilled.
+        await this.prisma.shipment
+          .deleteMany({ where: { id: shipment.id, company_id: params.companyId, courier_type: 'manual' } })
+          .catch(() => undefined);
+        await this.attribution.remove(params.companyId, gid, 'booked').catch(() => undefined);
+        throw new BadRequestException(
+          `Shopify did not fulfil the order: ${errors.join('; ').slice(0, 300) || 'no fulfilment returned'}`,
+        );
+      }
       // A manual fulfilment has NO courier adapter, so nothing will ever advance
       // it from 'booked' — it would otherwise sit forever in the Booked dispatch
       // lane AND courier pending-payments (both key on 'booked'). It's already
@@ -3613,6 +3667,7 @@ export class ShipmentService implements OnModuleInit {
     // The returns-received history groups strictly by `received_at`, so this is
     // what files the parcel under the chosen day. Ignored for the auto path.
     receivedAt?: Date,
+    opts: { force?: boolean } = {},
   ): Promise<{
     blacklisted: boolean;
     cancelled: boolean;
@@ -3623,6 +3678,16 @@ export class ShipmentService implements OnModuleInit {
       where: { id: shipmentId, company_id: companyId },
     });
     if (!shipment) throw new NotFoundException('Shipment not found.');
+
+    // A MANUAL receipt must be a real return. A delivered parcel (often with its
+    // COD already paid) or a booking cancelled before pickup is refused unless an
+    // owner/admin confirms with `force` — on 2026-10-31 two delivered, paid Rocket
+    // parcels were scanned into a returns batch, which blocked the customers and
+    // marked the paid orders failed.
+    if (source === 'manual' && !opts.force) {
+      const reason = notReturnReason(shipment);
+      if (reason) throw new ConflictException({ message: reason, code: 'NOT_A_RETURN' });
+    }
 
     const alreadyProcessed =
       (shipment.status === 'failed' || shipment.status === 'returned') &&
@@ -3635,22 +3700,32 @@ export class ShipmentService implements OnModuleInit {
     // status promoting to returned) never stamps it: nothing was physically
     // confirmed. ('returned' rows from before this change stay valid; nothing new
     // is written to 'returned' from here.)
-    await this.prisma.shipment.update({
-      where: { id: shipment.id },
-      data: {
-        status: 'failed',
-        cancelled_at: shipment.cancelled_at ?? new Date(),
-        ...(source === 'manual'
-          ? {
-              received_at: shipment.received_at ?? receivedAt ?? new Date(),
-              received_by_user_id:
-                shipment.received_by_user_id ?? userId ?? null,
-            }
-          : {}),
-      },
-    });
+    // The FIRST manual receipt is claimed atomically (`received_at IS NULL`), so
+    // a double-click or a scan racing a bulk receive runs the one-time side
+    // effects (restock, ticket event, attribution) exactly once.
+    let firstReceive = false;
+    if (source === 'manual' && shipment.received_at == null) {
+      const claim = await this.prisma.shipment.updateMany({
+        where: { id: shipment.id, company_id: companyId, received_at: null },
+        data: {
+          status: 'failed',
+          cancelled_at: shipment.cancelled_at ?? new Date(),
+          received_at: receivedAt ?? new Date(),
+          received_by_user_id: userId ?? null,
+        },
+      });
+      firstReceive = claim.count === 1;
+    } else {
+      await this.prisma.shipment.update({
+        where: { id: shipment.id },
+        data: {
+          status: 'failed',
+          cancelled_at: shipment.cancelled_at ?? new Date(),
+        },
+      });
+    }
 
-    if (source === 'manual' && shipment.received_at == null && userId) {
+    if (firstReceive && userId) {
       void this.attribution.record(
         companyId,
         userId,
@@ -3665,7 +3740,7 @@ export class ShipmentService implements OnModuleInit {
     // is no CouriersModule→ShopifyService import; the handler is idempotent per
     // shipment (ref="return:{id}") and self-gates on inventory_enabled +
     // inventory_restock_returns, so a no-op is cheap and safe.
-    if (source === 'manual' && shipment.received_at == null) {
+    if (firstReceive) {
       await this.jobQueue
         .enqueue(
           'inventory',
@@ -3683,8 +3758,17 @@ export class ShipmentService implements OnModuleInit {
     // CUSTOMER (best-effort). Both are idempotent.
     // A ticket replacement coming back (e.g. the collected item of an exchange)
     // goes on the ticket's timeline — and must NOT blacklist the customer.
-    if (shipment.is_replacement && source === 'manual' && shipment.received_at == null) {
+    if (shipment.is_replacement && firstReceive) {
       await this.ticketHooks.onReplacementReturned(companyId, shipment);
+    }
+    // A ticket replacement coming back is an EXCHANGE pickup or a refused
+    // re-send — never a reason to blacklist the customer, and its suffixed
+    // `gid#R1` is not a Shopify order to cancel. Stop here for replacements.
+    if (shipment.is_replacement) {
+      this.logger.log(
+        `Replacement return processed (${source}) shipment ${shipment.id} ${shipment.shopify_order_name ?? ''}: no blacklist, no Shopify cancel`,
+      );
+      return { blacklisted: false, cancelled: false, archived: false, alreadyProcessed };
     }
     let blacklisted = false;
     // Resolved from the linked contact or the mirror order — also used to find
@@ -3704,7 +3788,7 @@ export class ShipmentService implements OnModuleInit {
       identPhone = order?.phone ?? null;
       identEmail = order?.email ?? null;
 
-      let contactId = shipment.is_replacement ? null : shipment.contact_id ?? null;
+      let contactId = shipment.contact_id ?? null;
       if (!contactId) {
         const digits = (identPhone ?? '').replace(/\D/g, '');
         const last10 = digits.slice(-10);
@@ -3760,7 +3844,26 @@ export class ShipmentService implements OnModuleInit {
     // Cancel + archive the Shopify order (skip the heavy re-run if already done).
     let cancelled = false;
     let archived = false;
-    if (!alreadyProcessed) {
+    // A Shopify cancel that failed earlier (throttle, network) is retried on the
+    // next receive of the same parcel: "already processed" only skips the work
+    // when the mirror order is actually cancelled.
+    let needsShopifyCancel = !alreadyProcessed;
+    if (alreadyProcessed) {
+      const mirror = await this.prisma.shopifyOrder
+        .findUnique({
+          where: {
+            company_id_shopify_order_gid: {
+              company_id: companyId,
+              shopify_order_gid: shipment.shopify_order_gid,
+            },
+          },
+          select: { cancelled_at: true, financial_status: true },
+        })
+        .catch(() => null);
+      const paid = /^paid$/i.test(mirror?.financial_status ?? '');
+      needsShopifyCancel = !!mirror && mirror.cancelled_at == null && !paid;
+    }
+    if (needsShopifyCancel) {
       // BEFORE cancelling, mark the delivery FAILED in Shopify too — push a
       // FAILURE fulfillment event so the order's fulfillment reflects the failed
       // delivery, matching the shipment's 'failed' status here. Best-effort and
@@ -3852,17 +3955,7 @@ export class ShipmentService implements OnModuleInit {
     // the courier status often lags the parcel arriving back in hand (e.g. an
     // 'out_for_delivery' RTO). Only a delivered or already-cancelled parcel can't
     // be received here.
-    const RECEIVABLE: ShipmentStatus[] = [
-      'booked',
-      'ready_for_pickup',
-      'picked_up',
-      'in_transit',
-      'out_for_delivery',
-      'attempted',
-      'failed',
-      'address_issue',
-      'returned',
-    ];
+    const RECEIVABLE = RECEIVABLE_STATUSES;
 
     let shipments: { id: number; status: ShipmentStatus; shopify_order_name: string | null }[] = [];
     let requested: string[] = [];
@@ -3960,6 +4053,161 @@ export class ShipmentService implements OnModuleInit {
       company_id: companyId,
       shopify_order_name: { in: [`#${digits}`, digits] },
     });
+  }
+
+  /**
+   * "Needs review" — parcels whose records disagree in a way that costs money
+   * and that no rule could settle automatically (owner/admin, read-only):
+   *  - paid_then_received: delivered + COD paid by the courier, then received as
+   *    a return (customer blocked, order marked failed) — was the scan wrong, or
+   *    did the courier pay for a parcel it brought back?
+   *  - received_then_delivered: received back, later flipped to delivered/settled
+   *    by a courier statement.
+   *  - short_paid_marked_paid: statement paid less than the COD but the order is
+   *    marked fully paid.
+   * Each row carries the facts needed to decide; fixes are done by a person
+   * (unblock the customer from the contact, claim from the courier, …).
+   */
+  async needsReview(companyId: number) {
+    type Row = {
+      kind: 'paid_then_received' | 'received_then_delivered' | 'short_paid_marked_paid';
+      shipmentId: number | null;
+      orderName: string | null;
+      courier: string | null;
+      tracking: string | null;
+      deliveredAt: Date | null;
+      receivedAt: Date | null;
+      settledAt: Date | null;
+      statement: string | null;
+      amount: number | null;
+      shortBy: number | null;
+      contactId: number | null;
+      contactBlocked: boolean;
+      receivedBy: string | null;
+    };
+    const rows: Row[] = [];
+    const ships = await this.prisma.shipment.findMany({
+      where: {
+        company_id: companyId,
+        is_replacement: false,
+        received_at: { not: null },
+        OR: [
+          { delivered_at: { not: null }, courier_settled_at: { not: null } },
+          { status: 'delivered' },
+        ],
+      },
+      select: {
+        id: true,
+        status: true,
+        shopify_order_gid: true,
+        shopify_order_name: true,
+        courier_type: true,
+        courier_tracking_number: true,
+        delivered_at: true,
+        received_at: true,
+        courier_settled_at: true,
+        contact_id: true,
+        received_by_user_id: true,
+        courier_invoice_id: true,
+      },
+      orderBy: { received_at: 'desc' },
+      take: 300,
+    });
+    const gids = ships.map((s) => s.shopify_order_gid);
+    const [orders, invoices, users] = await Promise.all([
+      gids.length
+        ? this.prisma.shopifyOrder.findMany({
+            where: { company_id: companyId, shopify_order_gid: { in: gids } },
+            select: { shopify_order_gid: true, total_price: true, phone: true },
+          })
+        : [],
+      this.prisma.courierInvoice.findMany({
+        where: { company_id: companyId, id: { in: ships.map((s) => s.courier_invoice_id).filter((x): x is number => x != null) } },
+        select: { id: true, invoice_number: true },
+      }),
+      this.prisma.user.findMany({
+        where: { company_id: companyId, id: { in: ships.map((s) => s.received_by_user_id).filter((x): x is number => x != null) } },
+        select: { id: true, name: true },
+      }),
+    ]);
+    const orderBy = new Map(orders.map((o) => [o.shopify_order_gid, o]));
+    const invBy = new Map(invoices.map((i) => [i.id, i.invoice_number]));
+    const userBy = new Map(users.map((u) => [u.id, u.name]));
+    for (const s of ships) {
+      const paidThenReceived =
+        !!s.delivered_at && !!s.courier_settled_at && !!s.received_at &&
+        s.delivered_at < s.received_at && s.courier_settled_at < s.received_at;
+      const flipped = s.status === 'delivered';
+      if (!paidThenReceived && !flipped) continue;
+      const o = orderBy.get(s.shopify_order_gid);
+      rows.push({
+        kind: flipped ? 'received_then_delivered' : 'paid_then_received',
+        shipmentId: s.id,
+        orderName: s.shopify_order_name,
+        courier: s.courier_type,
+        tracking: s.courier_tracking_number,
+        deliveredAt: s.delivered_at,
+        receivedAt: s.received_at,
+        settledAt: s.courier_settled_at,
+        statement: s.courier_invoice_id ? invBy.get(s.courier_invoice_id) ?? null : null,
+        amount: o?.total_price != null ? Number(o.total_price) : null,
+        shortBy: null,
+        contactId: s.contact_id,
+        contactBlocked: false,
+        receivedBy: s.received_by_user_id ? userBy.get(s.received_by_user_id) ?? null : null,
+      });
+    }
+
+    // Short-paid statement lines whose order is now marked fully paid.
+    const short = await this.prisma.$queryRaw<
+      Array<{ invoice_number: string | null; courier_type: string; orderName: string | null; expectedCod: number | null; codAmount: number | null; trackingNumber: string | null; shipmentId: number | null }>
+    >`
+      SELECT ci.invoice_number, ci.courier_type, j.orderName, j.expectedCod, j.codAmount, j.trackingNumber, j.shipmentId
+        FROM courier_invoices ci
+        CROSS JOIN JSON_TABLE(ci.\`lines\`, '$[*]' COLUMNS(
+          codMismatch VARCHAR(5) PATH '$.codMismatch',
+          codAmount DOUBLE PATH '$.codAmount',
+          expectedCod DOUBLE PATH '$.expectedCod',
+          orderName VARCHAR(64) PATH '$.orderName',
+          trackingNumber VARCHAR(64) PATH '$.trackingNumber',
+          shipmentId INT PATH '$.shipmentId'
+        )) j
+        JOIN shopify_orders o ON o.company_id = ci.company_id AND o.order_name = j.orderName
+       WHERE ci.company_id = ${companyId} AND ci.status = 'applied' AND ci.is_rollup = 0
+         AND j.codMismatch = 'true' AND j.codAmount > 0 AND j.codAmount < j.expectedCod - 0.5
+         AND o.total_outstanding <= 0.5
+       ORDER BY ci.id DESC
+       LIMIT 200`.catch(() => []);
+    for (const r of short) {
+      rows.push({
+        kind: 'short_paid_marked_paid',
+        shipmentId: r.shipmentId != null ? Number(r.shipmentId) : null,
+        orderName: r.orderName,
+        courier: r.courier_type,
+        tracking: r.trackingNumber,
+        deliveredAt: null,
+        receivedAt: null,
+        settledAt: null,
+        statement: r.invoice_number,
+        amount: r.expectedCod != null ? Number(r.expectedCod) : null,
+        shortBy: r.expectedCod != null && r.codAmount != null ? Math.round((Number(r.expectedCod) - Number(r.codAmount)) * 100) / 100 : null,
+        contactId: null,
+        contactBlocked: false,
+        receivedBy: null,
+      });
+    }
+
+    // Is the customer still blocked? (by linked contact)
+    const cids = [...new Set(rows.map((r) => r.contactId).filter((x): x is number => x != null))];
+    if (cids.length) {
+      const blocked = await this.prisma.contact.findMany({
+        where: { company_id: companyId, id: { in: cids }, status: 'blocked' },
+        select: { id: true },
+      });
+      const set = new Set(blocked.map((b) => b.id));
+      for (const r of rows) r.contactBlocked = r.contactId != null && set.has(r.contactId);
+    }
+    return { rows };
   }
 
   // ── Pack station ─────────────────────────────────────────────────────────
@@ -4099,6 +4347,8 @@ export class ShipmentService implements OnModuleInit {
         courier_tracking_number: true,
         status: true,
         received_at: true,
+        delivered_at: true,
+        courier_settled_at: true,
       },
     });
     if (!shipment) return null;
@@ -4119,6 +4369,10 @@ export class ShipmentService implements OnModuleInit {
       status: shipment.status,
       customerName: order?.customer_name ?? null,
       receivedAt: shipment.received_at,
+      deliveredAt: shipment.delivered_at,
+      codSettledAt: shipment.courier_settled_at,
+      receivable: notReturnReason(shipment) == null,
+      notReturnReason: notReturnReason(shipment),
     };
   }
 
@@ -4186,7 +4440,11 @@ export class ShipmentService implements OnModuleInit {
     companyId: number,
     input: { trackingNumbers?: string[]; shipmentIds?: number[]; receivedAt?: Date },
     userId?: number,
-  ): Promise<{ queued: number }> {
+  ): Promise<{
+    queued: number;
+    refused: { shipmentId: number; tracking: string | null; orderName: string | null; reason: string }[];
+    notFound: string[];
+  }> {
     const tns = [
       ...new Set((input.trackingNumbers ?? []).map((t) => (t || '').trim()).filter(Boolean)),
     ].slice(0, 500);
@@ -4195,18 +4453,55 @@ export class ShipmentService implements OnModuleInit {
     ].slice(0, 500);
     if (!tns.length && !sids.length)
       throw new BadRequestException('No parcels scanned or added.');
+
+    // Refuse what isn't a return BEFORE queueing (the worker re-checks too), so
+    // the scanner shows the operator which parcels were left out and why.
+    const rows = await this.prisma.shipment.findMany({
+      where: {
+        company_id: companyId,
+        OR: [
+          ...(tns.length ? [{ courier_tracking_number: { in: tns } }] : []),
+          ...(sids.length ? [{ id: { in: sids } }] : []),
+        ],
+      },
+      select: {
+        id: true,
+        courier_tracking_number: true,
+        shopify_order_name: true,
+        status: true,
+        received_at: true,
+        delivered_at: true,
+        courier_settled_at: true,
+      },
+    });
+    const refused: { shipmentId: number; tracking: string | null; orderName: string | null; reason: string }[] = [];
+    const okIds = new Set<number>();
+    for (const r of rows) {
+      const reason = notReturnReason(r);
+      if (reason) refused.push({ shipmentId: r.id, tracking: r.courier_tracking_number, orderName: r.shopify_order_name, reason });
+      else okIds.add(r.id);
+    }
+    const foundTns = new Set(rows.map((r) => r.courier_tracking_number));
+    const notFound = tns.filter((t) => !foundTns.has(t));
+    if (!okIds.size) {
+      return { queued: 0, refused, notFound };
+    }
     await this.jobQueue.enqueue(
       COURIER_RTO_RECEIVE_QUEUE,
       {
         companyId,
-        trackingNumbers: tns,
-        shipmentIds: sids,
+        trackingNumbers: [],
+        shipmentIds: [...okIds],
         userId,
         receivedAtIso: input.receivedAt?.toISOString(),
       } satisfies RtoReceiveJobPayload,
-      { maxAttempts: 1 }, // per-parcel outcomes captured in confirmReceived; no whole-batch retry
+      {
+        maxAttempts: 1, // per-parcel outcomes captured in confirmReceived; no whole-batch retry
+        // A double-clicked Confirm must not queue the same batch twice.
+        dedupKey: `rto-receive:${companyId}:${[...okIds].sort((a, b) => a - b).join(',').slice(0, 180)}`,
+      },
     );
-    return { queued: tns.length + sids.length };
+    return { queued: okIds.size, refused, notFound };
   }
 
   private async processRtoReceiveJob(payload: RtoReceiveJobPayload): Promise<void> {
@@ -4353,7 +4648,8 @@ export class ShipmentService implements OnModuleInit {
       // of the same number must never leak into the slip.
       const liveOrder =
         order && order.orderGid === shipment.shopify_order_gid ? order : null;
-      const live = liveOrder?.shipping ?? order?.shipping;
+      // Never fall back to a mismatched order's shipping (same number, other store).
+      const live = liveOrder?.shipping;
       const dest = {
         // Shipping name first (that's what an agent corrects); mirror next.
         name: (liveOrder?.shipping?.name || mirror?.customer_name || live?.name || '').trim(),
@@ -4391,12 +4687,16 @@ export class ShipmentService implements OnModuleInit {
         shipment.courier_type,
       );
       const adapter = this.registry.getAdapter(shipment.courier_type);
-      const codAmount =
-        liveOrder?.totalOutstanding != null
-          ? liveOrder.totalOutstanding
-          : mirror?.total_outstanding
-            ? Number(mirror.total_outstanding)
-            : 0;
+      // COD must come from THIS order — live Shopify, else our mirror. When
+      // neither knows it, stop: booking a parcel with COD 0 gives it away free.
+      let codAmount: number;
+      if (liveOrder?.totalOutstanding != null) codAmount = liveOrder.totalOutstanding;
+      else if (mirror?.total_outstanding != null) codAmount = Number(mirror.total_outstanding);
+      else {
+        throw new Error(
+          'COD amount unknown: the order could not be read from Shopify and has no saved outstanding amount. Refresh the order, then book again.',
+        );
+      }
       const totalPrice =
         liveOrder?.currentTotal != null
           ? liveOrder.currentTotal
@@ -4412,7 +4712,7 @@ export class ShipmentService implements OnModuleInit {
       // Falls back to the stored summary, then to empty. Sent UNCAPPED — only
       // Trax documents a field limit (190 chars), which its adapter enforces;
       // PostEx/Leopards/Rocket document none, so they get the full description.
-      let itemsDescription = order?.lineItemsSummary ?? '';
+      let itemsDescription = liveOrder?.lineItemsSummary ?? '';
       // Structured lines for couriers that take items[] (RapidXpk).
       let items: Array<{ sku?: string; name: string; qty: number }> | undefined;
       try {
@@ -4518,8 +4818,11 @@ export class ShipmentService implements OnModuleInit {
 
     // ---- Phase B: fulfill in Shopify (skip if already fulfilled) ----
     const courierName = COURIER_DISPLAY_NAME[shipment.courier_type];
+    // Only ever act on THIS order in Shopify (never a same-number order of
+    // another store).
+    const ownOrder = order && order.orderGid === shipment.shopify_order_gid ? order : null;
     if (!shipment.shopify_fulfillment_gid) {
-      if (!order?.fulfillmentOrderId) {
+      if (!ownOrder?.fulfillmentOrderId) {
         // Parcel IS booked at the courier, but Shopify has no open fulfillment
         // order (already fulfilled/closed elsewhere). Not a courier failure —
         // record it and stop; the status-sync keeps Shopify's tracking in step.
@@ -4536,7 +4839,7 @@ export class ShipmentService implements OnModuleInit {
         courierTrackingUrl(shipment.courier_type, trackingNumber || '') || undefined;
       const { fulfillmentId, errors } = await this.shopify.createFulfillment(
         shipment.company_id,
-        order.fulfillmentOrderId,
+        ownOrder.fulfillmentOrderId,
         trackingNumber || '',
         courierName,
         trackingUrl,
@@ -4552,13 +4855,26 @@ export class ShipmentService implements OnModuleInit {
           where: { id: shipment.id },
           data: { shopify_fulfillment_gid: fulfillmentId },
         });
+      } else {
+        // Booked at the courier but Shopify refused the fulfilment: keep the
+        // error visible on the parcel (it used to be cleared below, so the order
+        // looked fulfilled while Shopify still showed it unfulfilled).
+        await this.prisma.shipment.update({
+          where: { id: shipment.id },
+          data: {
+            booking_error: `Booked at courier, but Shopify fulfilment failed: ${
+              errors.join('; ').slice(0, 300) || 'no fulfilment returned'
+            }`,
+          },
+        });
+        return;
       }
     }
 
     // ---- Phase C: tag the order (best-effort; tag-add is idempotent) ----
-    if (order?.orderGid) {
+    if (ownOrder?.orderGid) {
       await this.shopify
-        .tagOrder(shipment.company_id, order.orderGid, [courierName], [shipment.courier_type], storeId)
+        .tagOrder(shipment.company_id, ownOrder.orderGid, [courierName], [shipment.courier_type], storeId)
         .catch((e: unknown) =>
           this.logger.warn(
             `tagOrder failed (shipment ${shipment.id}): ${

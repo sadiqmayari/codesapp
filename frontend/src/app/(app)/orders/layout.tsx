@@ -87,6 +87,7 @@ export default function OrdersLayout({ children }: { children: React.ReactNode }
     ...(canManage ? [{ key: 'analytics', label: 'Analytics', href: '/orders/analytics' }] : []),
     { key: 'performance', label: 'Courier performance', href: `${BOARD}?view=performance` },
     ...(canManage ? [{ key: 'attribution', label: 'Ad attribution', href: '/orders/attribution' }] : []),
+    ...(canManage ? [{ key: 'review', label: 'Needs review', href: '/orders/review' }] : []),
   ];
   const insightActive = insights.find((t) => isActive(t, pathname, view));
 

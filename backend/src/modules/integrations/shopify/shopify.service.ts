@@ -7003,6 +7003,23 @@ export class ShopifyService implements OnModuleInit {
   }
 
   /**
+   * Public: live unit prices for variant GIDs in a store — used to check a
+   * role's discount limit against the STORE's prices, never a price the browser
+   * sent. Empty map when the store can't be reached (the caller decides).
+   */
+  async liveVariantPrices(
+    companyId: number,
+    storeId: number | null | undefined,
+    variantIds: string[],
+  ): Promise<Map<string, number>> {
+    const ids = variantIds.filter((v) => typeof v === 'string' && v.startsWith('gid://shopify/ProductVariant/'));
+    if (!ids.length) return new Map();
+    const api = await this.requireAdminApi(companyId, storeId ?? undefined).catch(() => null);
+    if (!api) return new Map();
+    return this.fetchVariantUnitPrices(api, ids);
+  }
+
+  /**
    * Fetch the LIVE unit price (store currency) for each variant GID as a
    * id→price map. A draft order always prices a variant at its live store
    * price, so a bundle / automatic cart discount the shopper had is lost unless
@@ -8653,7 +8670,11 @@ export class ShopifyService implements OnModuleInit {
         res?.errors?.map((e) => e.message).join('; ') ||
         'orderMarkAsPaid returned no order';
       // Shopify rejects a second mark-as-paid — treat that as success, not failure.
-      const already = /already|no.*outstanding|cannot be marked/i.test(msg);
+      // Only a true "already paid / nothing outstanding" answer counts: "cannot be
+      // marked as paid because it is cancelled" is a real failure and must not
+      // stamp the mirror PAID.
+      const already =
+        /already|no.*outstanding/i.test(msg) && !/cancel|void|refund|archiv/i.test(msg);
       if (already) {
         await this.prisma.shopifyOrder
           .updateMany({

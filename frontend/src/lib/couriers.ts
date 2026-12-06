@@ -1015,6 +1015,10 @@ export interface CourierInvoiceSummary {
     orderName: string | null;
     expectedCod: number | null;
   }>;
+  /** Parcels the statement says delivered but we already received back (or the courier returned): held, nothing changed. */
+  heldConflicts?: Array<{ trackingNumber: string; orderName: string | null; reason: string }>;
+  /** Short-paid lines left unpaid (stay in Shortfalls). */
+  shortPaidKeptOpen?: number;
   progress?: {
     processed: number;
     total: number;
@@ -1703,7 +1707,7 @@ export function loadsheetSlips(batchId: number) {
  * A returned parcel was received back (RTO): blacklists the customer + cancels
  * & archives the order in Shopify. Destructive — confirm in the UI first.
  */
-export function markShipmentReceived(id: number, receivedAt?: string) {
+export function markShipmentReceived(id: number, receivedAt?: string, force = false) {
   return apiFetch<{
     blacklisted: boolean;
     cancelled: boolean;
@@ -1711,7 +1715,7 @@ export function markShipmentReceived(id: number, receivedAt?: string) {
     alreadyProcessed: boolean;
   }>(`/shipments/${id}/mark-received`, {
     method: 'POST',
-    body: receivedAt ? { receivedAt } : {},
+    body: { ...(receivedAt ? { receivedAt } : {}), ...(force ? { force: true } : {}) },
   });
 }
 
@@ -1775,6 +1779,11 @@ export interface TrackingLookup {
   status: ShipmentStatus;
   customerName: string | null;
   receivedAt: string | null;
+  deliveredAt?: string | null;
+  codSettledAt?: string | null;
+  /** False when the parcel is not a return (delivered, or cancelled before pickup). */
+  receivable?: boolean;
+  notReturnReason?: string | null;
 }
 
 /** Resolve a scanned AWB/CN barcode to an order (barcode-scan receive flow).
@@ -1801,7 +1810,11 @@ export function confirmScannedReturns(input: {
   shipmentIds?: number[];
   receivedAt?: string;
 }) {
-  return apiFetch<{ queued: number }>('/shipments/rto-receive/scan', {
+  return apiFetch<{
+    queued: number;
+    refused?: { shipmentId: number; tracking: string | null; orderName: string | null; reason: string }[];
+    notFound?: string[];
+  }>('/shipments/rto-receive/scan', {
     method: 'POST',
     body: input,
   });
@@ -2087,4 +2100,26 @@ export function seedMnpCities() {
   return apiFetch<{ seeded: number }>('/settings/couriers/mnp/seed-cities', {
     method: 'POST',
   });
+}
+
+export interface NeedsReviewRow {
+  kind: 'paid_then_received' | 'received_then_delivered' | 'short_paid_marked_paid';
+  shipmentId: number | null;
+  orderName: string | null;
+  courier: string | null;
+  tracking: string | null;
+  deliveredAt: string | null;
+  receivedAt: string | null;
+  settledAt: string | null;
+  statement: string | null;
+  amount: number | null;
+  shortBy: number | null;
+  contactId: number | null;
+  contactBlocked: boolean;
+  receivedBy: string | null;
+}
+
+/** Parcels whose records disagree in a way that costs money (owner/admin). */
+export function getNeedsReview() {
+  return apiFetch<{ rows: NeedsReviewRow[] }>('/shipments/needs-review');
 }

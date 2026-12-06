@@ -482,22 +482,26 @@ export class ReplacementShipmentService {
 
     // A stable, human-traceable reference: the order name + the next replacement
     // index for this ticket (e.g. "#1042-R1"). Also drives the suffixed gid.
-    const priorCount = await this.prisma.shipment.count({
-      where: {
-        company_id: companyId,
-        replacement_of_ticket_id: dto.ticketId,
-        is_replacement: true,
-      },
+    // The index is counted over EVERY replacement of the same order (or ticket
+    // when there is no order) — two tickets on one order used to both pick #R1,
+    // the second insert hit the unique key AFTER the courier booked it, and the
+    // consignment was left orphaned at the courier.
+    const originalGid = mirror?.shopify_order_gid ?? null;
+    const gidBase = originalGid ?? `ticket:${ticket.id}`;
+    const prior = await this.prisma.shipment.findMany({
+      where: { company_id: companyId, shopify_order_gid: { startsWith: `${gidBase}#R` } },
+      select: { shopify_order_gid: true },
     });
-    const rIndex = priorCount + 1;
+    const maxIdx = prior.reduce((m, r) => {
+      const n = Number(/#R(\d+)$/.exec(r.shopify_order_gid)?.[1] ?? 0);
+      return Number.isFinite(n) && n > m ? n : m;
+    }, 0);
+    const rIndex = maxIdx + 1;
     const baseName = ticket.linked_order_name || `TICKET-${ticket.ticket_number}`;
     const replacementRef = `${baseName}-R${rIndex}`;
-    const originalGid = mirror?.shopify_order_gid ?? null;
     // Suffixed gid keeps the existing `@@unique([company_id, shopify_order_gid])`
     // intact. When there's no linked order, key off the ticket.
-    const suffixedGid = originalGid
-      ? `${originalGid}#R${rIndex}`
-      : `ticket:${ticket.id}#R${rIndex}`;
+    const suffixedGid = `${gidBase}#R${rIndex}`;
 
     const codAmount = Math.max(0, Math.round(dto.codAmount));
     const totalPrice =
@@ -566,7 +570,9 @@ export class ReplacementShipmentService {
       );
     }
 
-    const shipment = await this.prisma.shipment.create({
+    let shipment;
+    try {
+     shipment = await this.prisma.shipment.create({
       data: {
         company_id: companyId,
         shopify_order_gid: suffixedGid,
@@ -589,7 +595,21 @@ export class ReplacementShipmentService {
         raw_last_webhook: bookRaw as object,
         created_by_user_id: userId,
       },
-    });
+     });
+    } catch (e) {
+      // The courier already booked it — don't leave an orphan consignment.
+      if (adapter.cancelShipment) {
+        await adapter.cancelShipment(creds, trackingNumber).catch(() => undefined);
+      }
+      this.logger.warn(
+        `Replacement save failed after booking ${trackingNumber} (ticket ${dto.ticketId}); courier cancel attempted: ${
+          e instanceof Error ? e.message : String(e)
+        }`,
+      );
+      throw new BadRequestException(
+        'The replacement could not be saved, so its booking was cancelled at the courier. Please try again.',
+      );
+    }
     // Booking a replacement is ops work like any booking (ops board +
     // ops commission). Keyed on the suffixed gid, so it never touches the
     // original order's credits or sales.

@@ -405,6 +405,29 @@ export function CourierInvoiceModal({
             </details>
           )}
 
+          {(summary.heldConflicts?.length ?? 0) > 0 && (
+            <details open className="rounded-lg border border-red-200 bg-red-50/40 px-3 py-2 text-xs">
+              <summary className="cursor-pointer font-medium text-red-800">
+                {summary.heldConflicts!.length} held — statement says delivered, but the parcel came back to you.
+                Nothing is changed for these; check with the courier.
+              </summary>
+              <ul className="mt-2 space-y-0.5 text-red-900">
+                {summary.heldConflicts!.map((p) => (
+                  <li key={p.trackingNumber}>
+                    {p.orderName ?? p.trackingNumber} — {p.reason}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+
+          {(summary.shortPaidKeptOpen ?? 0) > 0 && (
+            <p className="rounded-lg border border-amber-200 bg-amber-50/40 px-3 py-2 text-xs text-amber-900">
+              {summary.shortPaidKeptOpen} short-paid order{summary.shortPaidKeptOpen === 1 ? '' : 's'} left unpaid — the
+              difference stays in Courier payments → Shortfalls.
+            </p>
+          )}
+
           {(summary.deliveredUnpaidSamples?.length ?? 0) > 0 && (
             <details className="rounded-lg border border-amber-200 bg-amber-50/40 px-3 py-2 text-xs">
               <summary className="cursor-pointer font-medium text-amber-800">
