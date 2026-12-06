@@ -116,3 +116,28 @@ describe('per-order costs (packaging)', () => {
     expect(r.perOrder).toEqual([]);
   });
 });
+
+describe('buildPnl with unfulfilled orders', () => {
+  const s = resolvePnlSettings(null);
+  const plain = buildPnl(base, s);
+  const u = { orders: 214, net: 845_450, discounts: 134_950, cogs: 189_450 };
+  const p = buildPnl({ ...base, unfulfilled: u }, s);
+  const line = (k: string) => p.lines.find((l) => l.key === k)!;
+
+  it('adds unfulfilled sales, discounts and cost', () => {
+    expect(line('unfulfilled_gross').amount).toBe(980_400);
+    expect(line('sales_total').amount).toBe(32_943_773 + 980_400);
+    expect(line('discounts').amount).toBe(2_592_554 + 134_950);
+    expect(line('discounts').parts).toEqual({ Shipped: 2_592_554, Unfulfilled: 134_950 });
+    expect(p.netSales).toBe(plain.netSales + 845_450);
+    expect(line('cogs').amount).toBe(6_128_806 + 189_450);
+  });
+  it('leaves returns and costs below gross profit alone', () => {
+    expect(line('returns').amount).toBe(4_526_704);
+    expect(p.netProfit).toBe(Math.round((plain.netProfit + 845_450 - 189_450) * 100) / 100);
+  });
+  it('has no extra lines when not asked for', () => {
+    expect(plain.lines.find((l) => l.key === 'unfulfilled_gross')).toBeUndefined();
+    expect(plain.lines.find((l) => l.key === 'discounts')!.parts).toBeUndefined();
+  });
+});

@@ -19,14 +19,20 @@ import {
   shiftMonth,
   type CostsToCheck,
   type PnlCash,
+  type PnlMode,
   type PnlMonth,
   type PnlReport,
 } from '@/lib/pnl';
-import { CostsToCheckCard, CoverageCallout, KpiTiles, MonthsTable, Statement, Waterfall } from '@/components/pnl/profit-view';
+import { CostsToCheckCard, CoverageCallout, KpiTiles, MonthsTable, ProjectionNote, Statement, Waterfall } from '@/components/pnl/profit-view';
 import { CashView } from '@/components/pnl/cash-view';
 import { LineSheet } from '@/components/pnl/line-sheet';
 
 type View = 'profit' | 'cash';
+const MODE_KEY = 'ca_pnl_mode';
+const MODES: Array<{ id: PnlMode; label: string }> = [
+  { id: 'shipped', label: 'Shipped only' },
+  { id: 'with_unfulfilled', label: 'Shipped + unfulfilled' },
+];
 interface StoreRow { id: number; label: string | null; shop_domain?: string | null }
 
 function PnlPage() {
@@ -36,6 +42,26 @@ function PnlPage() {
   const [view, setView] = useState<View>(sp.get('view') === 'cash' ? 'cash' : 'profit');
   const [month, setMonth] = useState<string>(/^\d{4}-\d{2}$/.test(sp.get('month') ?? '') ? sp.get('month')! : thisMonth);
   const [store, setStore] = useState<number | null>(Number(sp.get('store')) || null);
+  const urlMode = sp.get('mode');
+  const [mode, setModeState] = useState<PnlMode>(urlMode === 'with_unfulfilled' ? 'with_unfulfilled' : 'shipped');
+  // No ?mode= in the link → use this device's last choice.
+  useEffect(() => {
+    if (urlMode) return;
+    try {
+      if (window.localStorage.getItem(MODE_KEY) === 'with_unfulfilled') setModeState('with_unfulfilled');
+    } catch {
+      /* private mode */
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const setMode = (m: PnlMode) => {
+    setModeState(m);
+    try {
+      window.localStorage.setItem(MODE_KEY, m);
+    } catch {
+      /* private mode */
+    }
+  };
   const [stores, setStores] = useState<StoreRow[]>([]);
   const [report, setReport] = useState<PnlReport | null>(null);
   const [cash, setCash] = useState<PnlCash | null>(null);
@@ -45,7 +71,7 @@ function PnlPage() {
   const [line, setLine] = useState<{ key: string; label: string } | null>(null);
   const [exporting, setExporting] = useState(false);
 
-  const query = useMemo(() => ({ month, storeId: store }), [month, store]);
+  const query = useMemo(() => ({ month, storeId: store, mode }), [month, store, mode]);
 
   // Keep the URL shareable without a navigation.
   useEffect(() => {
@@ -53,9 +79,10 @@ function PnlPage() {
     if (view === 'cash') p.set('view', 'cash');
     if (month !== thisMonth) p.set('month', month);
     if (store) p.set('store', String(store));
+    if (view === 'profit' && mode === 'with_unfulfilled') p.set('mode', mode);
     const qs = p.toString();
     window.history.replaceState(null, '', `/pnl${qs ? `?${qs}` : ''}`);
-  }, [view, month, store, thisMonth]);
+  }, [view, month, store, mode, thisMonth]);
 
   useEffect(() => {
     apiFetch<StoreRow[]>('/shopify/stores').then(setStores).catch(() => undefined);
@@ -72,7 +99,7 @@ function PnlPage() {
         const c = await getPnlCash(query);
         if (alive()) setCash(c);
       } else {
-        const [r, m] = await Promise.all([getPnlReport(query), getPnlMonths({ ...query, count: 6 }).catch(() => null)]);
+        const [r, m] = await Promise.all([getPnlReport(query), getPnlMonths({ month: query.month, storeId: query.storeId, count: 6 }).catch(() => null)]);
         if (alive()) {
           setReport(r);
           setMonths(m?.months ?? null);
@@ -90,7 +117,10 @@ function PnlPage() {
   }, [load]);
 
   const currency = (view === 'cash' ? cash?.currency : report?.currency) ?? 'PKR';
-  const ready = view === 'cash' ? !!cash && cash.period.month === month : !!report && report.period.month === month;
+  const ready =
+    view === 'cash'
+      ? !!cash && cash.period.month === month
+      : !!report && report.period.month === month && (report.mode ?? 'shipped') === mode;
 
   return (
     <div className="mx-auto flex max-w-7xl flex-col gap-5 p-4 sm:p-6">
@@ -100,7 +130,9 @@ function PnlPage() {
           <p className="mt-1 text-sm text-muted">
             {view === 'cash'
               ? 'Money that reached the bank and money that left it.'
-              : 'Shipped sales minus returns, product cost, ads, delivery, fees, payroll and expenses. Click a line to see what’s behind it.'}
+              : mode === 'with_unfulfilled'
+                ? 'Projection: shipped sales plus orders placed this month that aren’t shipped yet, minus returns and every cost.'
+                : 'Shipped sales minus returns, product cost, ads, delivery, fees, payroll and expenses. Click a line to see what’s behind it.'}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -117,6 +149,24 @@ function PnlPage() {
               </button>
             ))}
           </div>
+          {view === 'profit' && (
+            <div role="group" aria-label="Which orders count" className="inline-flex rounded-lg bg-sunken p-0.5">
+              {MODES.map((x) => (
+                <button
+                  key={x.id}
+                  type="button"
+                  aria-pressed={mode === x.id}
+                  onClick={() => setMode(x.id)}
+                  className={cn(
+                    'rounded-md px-3 py-1.5 text-sm font-semibold',
+                    mode === x.id ? (x.id === 'with_unfulfilled' ? 'bg-violet-600 text-white shadow-sm' : 'bg-surface text-ink shadow-sm') : 'text-muted hover:text-ink',
+                  )}
+                >
+                  {x.label}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="inline-flex items-center rounded-lg border border-line bg-surface">
             <button type="button" aria-label="Previous month" onClick={() => setMonth((m) => shiftMonth(m, -1))} className="p-2 text-muted hover:text-ink">
               <ChevronLeft className="h-4 w-4" />
@@ -175,6 +225,7 @@ function PnlPage() {
       ) : report ? (
         <>
           <KpiTiles r={report} />
+          <ProjectionNote r={report} />
           <CoverageCallout r={report} expensesHref="/pnl/expenses" />
           <div className="flex flex-wrap items-start gap-5">
             <div className="min-w-0 flex-[3_1_560px]">

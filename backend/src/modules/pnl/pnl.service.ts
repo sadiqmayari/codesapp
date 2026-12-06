@@ -13,7 +13,7 @@ import {
   shippedSales,
   tzOffsetOf,
 } from '../../common/utils/sales-by-ship';
-import { afterDiscountSql } from '../../common/utils/sales';
+import { afterDiscountSql, discountsSql } from '../../common/utils/sales';
 import { COURIER_DISPLAY_NAME } from '../couriers/couriers.constants';
 import {
   adTax,
@@ -37,6 +37,8 @@ export interface PnlQuery {
   to?: string;
   storeId?: number | null;
   compare?: 'prev' | 'none';
+  /** 'with_unfulfilled' = also count orders placed in the period that aren't shipped yet (projection). */
+  mode?: 'shipped' | 'with_unfulfilled';
 }
 
 interface Period {
@@ -245,8 +247,32 @@ export class PnlService {
     };
   }
 
+  /** Unfulfilled orders = the same set as notShipped().unfulfilled, with discounts + gids (COGS). */
+  private unfulfilledWhere(store?: number | null): string {
+    return `o.company_id = ? AND o.created_at >= ? AND o.created_at < ?${store ? ' AND o.shopify_store_id = ?' : ''}
+          AND o.cancelled_at IS NULL
+          AND NOT EXISTS (SELECT 1 FROM shipments s WHERE s.company_id = o.company_id
+                            AND s.shopify_order_gid = o.shopify_order_gid AND s.booked_at IS NOT NULL)`;
+  }
+
+  private async unfulfilledOrders(companyId: number, p: Period, store: number | null) {
+    const args = [companyId, p.from, p.to, ...(store ? [store] : [])];
+    const [agg, gids] = await Promise.all([
+      this.prisma.$queryRawUnsafe<Array<{ k: unknown; v: unknown; d: unknown }>>(
+        `SELECT COUNT(*) k, SUM(${afterDiscountSql('o')}) v, SUM(${discountsSql('o')}) d FROM shopify_orders o WHERE ${this.unfulfilledWhere(store)}`,
+        ...args,
+      ),
+      this.prisma.$queryRawUnsafe<Array<{ g: string }>>(
+        `SELECT o.shopify_order_gid g FROM shopify_orders o WHERE ${this.unfulfilledWhere(store)}`,
+        ...args,
+      ),
+    ]);
+    const c = await this.cogsOf(companyId, gids.map((r) => r.g));
+    return { orders: n(agg[0]?.k), net: r2(n(agg[0]?.v)), discounts: r2(n(agg[0]?.d)), cogs: c.cogs, noCost: c.noCost };
+  }
+
   // ── the statement ────────────────────────────────────────────────────────
-  private async profitInputs(companyId: number, p: Period, store: number | null, settings: PnlSettings) {
+  private async profitInputs(companyId: number, p: Period, store: number | null, settings: PnlSettings, withUnfulfilled = false) {
     const [ship, ret, shipG, retG, ads, statements, fees, payroll, exp, names] = await Promise.all([
       shippedSales(this.prisma, companyId, p.from, p.to, store),
       returnsReceived(this.prisma, companyId, p.from, p.to, store),
@@ -261,7 +287,11 @@ export class PnlService {
     ]);
     // Per-order categories (e.g. Packaging) = rate × shipped parcels; a custom range uses its first month's rate.
     const opex = applyPerOrderCosts(exp.list, ship.orders, settings, p.month ?? p.fromDay.slice(0, 7), names);
-    const [cs, cr] = await Promise.all([this.cogsOf(companyId, shipG), this.cogsOf(companyId, retG)]);
+    const [cs, cr, uf] = await Promise.all([
+      this.cogsOf(companyId, shipG),
+      this.cogsOf(companyId, retG),
+      withUnfulfilled ? this.unfulfilledOrders(companyId, p, store) : Promise.resolve(null),
+    ]);
     const inputs: PnlInputs = {
       shippedNet: r2(ship.net),
       discounts: r2(ship.discounts),
@@ -270,7 +300,7 @@ export class PnlService {
       returnsParcels: ret.parcels,
       cogsShipped: cs.cogs,
       cogsReturned: cr.cogs,
-      unitsNoCost: cs.noCost,
+      unitsNoCost: cs.noCost + (uf?.noCost ?? 0),
       adSpend: ads,
       delivery: r2(statements.reduce((a, s) => a + s.charges, 0)),
       deliveryStatements: statements.reduce((a, s) => a + s.statements, 0),
@@ -278,6 +308,7 @@ export class PnlService {
       payroll: payroll.amount,
       payrollApproved: payroll.approved,
       expenses: opex.byCategory,
+      unfulfilled: uf ? { orders: uf.orders, net: uf.net, discounts: uf.discounts, cogs: uf.cogs } : null,
     };
     return { inputs, extras: { units: cs.units, statements, payfast: fees, payrollPeople: payroll.people, expenseCount: exp.count, perOrder: opex.perOrder } };
   }
@@ -287,19 +318,21 @@ export class PnlService {
     const p = this.period(q, t.off);
     const store = q.storeId ?? null;
     const current = p.month === this.currentMonth(t.off);
-    return this.cached(companyId, `report:${p.fromDay}:${p.toDay}:${store ?? 0}:${q.compare ?? 'prev'}`, current ? 300 : 3600, async () => {
-      const cur = await this.profitInputs(companyId, p, store, t.settings);
+    const withU = q.mode === 'with_unfulfilled';
+    return this.cached(companyId, `report:${p.fromDay}:${p.toDay}:${store ?? 0}:${q.compare ?? 'prev'}:${withU ? 'u' : 's'}`, current ? 300 : 3600, async () => {
+      const cur = await this.profitInputs(companyId, p, store, t.settings, withU);
       const stmt = buildPnl(cur.inputs, t.settings);
       let previous: { label: string; statement: ReturnType<typeof buildPnl> } | null = null;
       if (q.compare !== 'none') {
         const pp = this.previousPeriod(p, t.off);
-        const prev = await this.profitInputs(companyId, pp, store, t.settings);
+        const prev = await this.profitInputs(companyId, pp, store, t.settings, withU);
         previous = { label: pp.label, statement: buildPnl(prev.inputs, t.settings) };
       }
       const prevBy = new Map(previous?.statement.lines.map((l) => [l.key, l.amount]) ?? []);
       const [notShipped, costs] = await Promise.all([this.notShipped(companyId, p, store), this.costsToCheck(companyId)]);
       return {
         period: { label: p.label, from: p.fromDay, to: p.toDay, month: p.month, current },
+        mode: withU ? 'with_unfulfilled' : 'shipped',
         currency: t.currency,
         settings: t.settings,
         statement: {
@@ -314,6 +347,7 @@ export class PnlService {
         perOrder: cur.extras.perOrder,
         counts: {
           shippedOrders: cur.inputs.shippedOrders,
+          unfulfilledOrders: cur.inputs.unfulfilled?.orders ?? 0,
           returnsParcels: cur.inputs.returnsParcels,
           units: cur.extras.units,
           deliveryStatements: cur.inputs.deliveryStatements,
@@ -534,6 +568,15 @@ export class PnlService {
           })),
         };
       }
+      case 'unfulfilled_gross': {
+        const rows = await this.prisma.$queryRawUnsafe<Array<{ name: string | null; created_at: Date; v: unknown; d: unknown }>>(
+          `SELECT o.order_name name, o.created_at, ${afterDiscountSql('o')} v, ${discountsSql('o')} d
+             FROM shopify_orders o WHERE ${this.unfulfilledWhere(store)}
+            ORDER BY o.created_at DESC LIMIT 1000`,
+          companyId, p.from, p.to, ...(store ? [store] : []),
+        );
+        return { key, rows: rows.map((r) => ({ order: r.name, placedAt: r.created_at, value: r2(n(r.v)), discount: r2(n(r.d)) })) };
+      }
       case 'cogs':
         return { key, ...(await this.costsToCheck(companyId)) };
       default:
@@ -549,7 +592,7 @@ export class PnlService {
       if (/^[=+\-@\t\r]/.test(s) && !/^-?\d/.test(s)) s = `'${s}`;
       return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
     };
-    const head = ['Line', `${r.period.label} (${r.currency})`, '% of net sales', r.previous ? r.previous.label : '', r.previous ? 'Change %' : ''];
+    const head = [r.mode === 'with_unfulfilled' ? 'Line (shipped + unfulfilled projection)' : 'Line', `${r.period.label} (${r.currency})`, '% of net sales', r.previous ? r.previous.label : '', r.previous ? 'Change %' : ''];
     const body = r.statement.lines.map((l) => [l.label, l.amount, l.pct ?? '', l.previous ?? '', l.change ?? '']);
     return '﻿' + [head, ...body].map((row) => row.map(esc).join(',')).join('\n');
   }

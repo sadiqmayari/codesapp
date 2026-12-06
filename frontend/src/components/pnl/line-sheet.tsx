@@ -126,6 +126,18 @@ export function LineSheet({
           </>
         );
         break;
+      case 'unfulfilled_gross':
+        body = (
+          <>
+            <p className="mb-3 text-sm text-muted">Orders placed this period that aren&apos;t cancelled and haven&apos;t been booked with a courier yet (newest first).</p>
+            {table(
+              ['Order', 'Placed', 'Discount', 'Value'],
+              rows.map((r) => [r.order ? <Link key="o" href={`/orders/${String(r.order).replace('#', '')}`} className="hover:underline">{String(r.order)}</Link> : '—', fmtDate(String(r.placedAt)), m(r.discount), m(r.value)]),
+              [2, 3],
+            )}
+          </>
+        );
+        break;
       case 'returns':
         body = (
           <>

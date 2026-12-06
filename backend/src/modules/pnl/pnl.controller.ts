@@ -137,6 +137,7 @@ function query(q: Record<string, string | undefined>): PnlQuery {
     to: q.to || undefined,
     storeId: store && Number.isInteger(store) && store > 0 ? store : null,
     compare: q.compare === 'none' ? 'none' : 'prev',
+    mode: q.mode === 'with_unfulfilled' ? 'with_unfulfilled' : 'shipped',
   };
 }
 

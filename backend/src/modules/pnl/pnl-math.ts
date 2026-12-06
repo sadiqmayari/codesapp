@@ -155,10 +155,16 @@ export interface PnlInputs {
   payrollApproved: boolean;
   /** Operating expenses by category name. */
   expenses: Record<string, number>;
+  /**
+   * "Shipped + unfulfilled" view only: orders placed this period that are not
+   * cancelled and not handed to a courier yet, counted as if they ship. A
+   * projection — the same orders count again in the month they really ship.
+   */
+  unfulfilled?: { orders: number; net: number; discounts: number; cogs: number } | null;
 }
 
 export type PnlLineKey =
-  | 'shipped_gross' | 'discounts' | 'shipped_net' | 'returns' | 'net_sales' | 'cogs' | 'gross_profit'
+  | 'shipped_gross' | 'unfulfilled_gross' | 'sales_total' | 'discounts' | 'shipped_net' | 'returns' | 'net_sales' | 'cogs' | 'gross_profit'
   | 'ad_spend' | 'ad_tax' | 'delivery' | 'payment_fees' | 'contribution' | 'payroll' | 'expenses' | 'net_profit';
 
 export interface PnlLine {
@@ -183,8 +189,11 @@ export interface PnlStatement {
 }
 
 export function buildPnl(i: PnlInputs, s: PnlSettings): PnlStatement {
-  const netSales = r2(i.shippedNet - i.returnsReceived);
-  const cogs = r2(Math.max(0, i.cogsShipped - i.cogsReturned));
+  const u = i.unfulfilled ?? null;
+  const uNet = u ? u.net : 0;
+  const uDisc = u ? u.discounts : 0;
+  const netSales = r2(i.shippedNet + uNet - i.returnsReceived);
+  const cogs = r2(Math.max(0, i.cogsShipped + (u ? u.cogs : 0) - i.cogsReturned));
   const grossProfit = r2(netSales - cogs);
   const ads = r2(sum(i.adSpend));
   const taxBy = adTax(i.adSpend, s);
@@ -198,7 +207,13 @@ export function buildPnl(i: PnlInputs, s: PnlSettings): PnlStatement {
 
   const lines: PnlLine[] = [
     L('shipped_gross', 'Shipped sales', i.shippedNet + i.discounts, 'revenue'),
-    L('discounts', 'Discounts', i.discounts, 'deduction'),
+    ...(u
+      ? [
+          L('unfulfilled_gross', 'Unfulfilled orders', u.net + u.discounts, 'revenue'),
+          L('sales_total', 'Sales incl. unfulfilled', i.shippedNet + i.discounts + u.net + u.discounts, 'subtotal'),
+        ]
+      : []),
+    L('discounts', 'Discounts', i.discounts + uDisc, 'deduction', u ? { Shipped: r2(i.discounts), Unfulfilled: r2(uDisc) } : undefined),
     L('returns', 'Returns received', i.returnsReceived, 'deduction'),
     L('net_sales', 'Net sales', netSales, 'subtotal'),
     L('cogs', 'Product cost (COGS)', cogs, 'cost'),

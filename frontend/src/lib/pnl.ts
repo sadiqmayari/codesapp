@@ -3,7 +3,7 @@ import { api, apiFetch, postMultipart } from '@/lib/api';
 /** Profit & loss + expenses API (`/api/pnl`, owner/admin, module `pnl`). */
 
 export type PnlLineKey =
-  | 'shipped_gross' | 'discounts' | 'shipped_net' | 'returns' | 'net_sales' | 'cogs' | 'gross_profit'
+  | 'shipped_gross' | 'unfulfilled_gross' | 'sales_total' | 'discounts' | 'shipped_net' | 'returns' | 'net_sales' | 'cogs' | 'gross_profit'
   | 'ad_spend' | 'ad_tax' | 'delivery' | 'payment_fees' | 'contribution' | 'payroll' | 'expenses' | 'net_profit';
 
 export interface PnlLine {
@@ -35,6 +35,8 @@ export function perOrderRateFor(c: PerOrderCost | undefined | null, month: strin
 
 export interface PnlReport {
   period: { label: string; from: string; to: string; month: string | null; current: boolean };
+  /** 'with_unfulfilled' = projection that also counts placed-but-not-shipped orders. */
+  mode?: PnlMode;
   currency: string;
   settings: PnlSettings;
   statement: {
@@ -50,6 +52,7 @@ export interface PnlReport {
   perOrder?: PerOrderDetail[];
   counts: {
     shippedOrders: number;
+    unfulfilledOrders?: number;
     returnsParcels: number;
     units: number;
     deliveryStatements: number;
@@ -97,9 +100,14 @@ export interface CostsToCheck {
   items: Array<{ variantId: number; name: string; price: number; cost: number; pct: number | null }>;
 }
 
-export interface PnlQuery { month?: string; storeId?: number | null }
+export type PnlMode = 'shipped' | 'with_unfulfilled';
+export interface PnlQuery { month?: string; storeId?: number | null; mode?: PnlMode }
 
-const params = (q: PnlQuery) => ({ ...(q.month ? { month: q.month } : {}), ...(q.storeId ? { storeId: q.storeId } : {}) });
+const params = (q: PnlQuery) => ({
+  ...(q.month ? { month: q.month } : {}),
+  ...(q.storeId ? { storeId: q.storeId } : {}),
+  ...(q.mode === 'with_unfulfilled' ? { mode: q.mode } : {}),
+});
 
 export const getPnlReport = (q: PnlQuery) => apiFetch<PnlReport>('/pnl/report', { params: params(q) });
 export const getPnlCash = (q: PnlQuery) => apiFetch<PnlCash>('/pnl/report', { params: { ...params(q), basis: 'cash' } });
@@ -177,7 +185,7 @@ export async function downloadPnlCsv(q: PnlQuery) {
   const url = URL.createObjectURL(res.data as Blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `profit-and-loss-${q.month ?? 'period'}.csv`;
+  a.download = `profit-and-loss-${q.month ?? 'period'}${q.mode === 'with_unfulfilled' ? '-with-unfulfilled' : ''}.csv`;
   document.body.appendChild(a);
   a.click();
   a.remove();

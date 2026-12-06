@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle, Sparkles } from 'lucide-react';
 import { Card, CardHeader } from '@/components/ui/card';
 import { formatMoney } from '@/lib/money';
 import { cn } from '@/lib/utils';
@@ -10,7 +10,7 @@ import { monthLabel, PLATFORM_LABEL, type CostsToCheck, type PnlLine, type PnlMo
 const COST_KINDS = new Set(['cost', 'deduction']);
 
 /** Lines whose drill-down sheet exists. */
-export const DRILLABLE = new Set(['returns', 'cogs', 'ad_spend', 'ad_tax', 'delivery', 'payment_fees', 'payroll', 'expenses']);
+export const DRILLABLE = new Set(['unfulfilled_gross', 'returns', 'cogs', 'ad_spend', 'ad_tax', 'delivery', 'payment_fees', 'payroll', 'expenses']);
 
 function pctText(v: number | null) {
   return v == null ? '—' : `${v}%`;
@@ -37,11 +37,21 @@ function lineSub(l: PnlLine, r: PnlReport): string | null {
   switch (l.key) {
     case 'shipped_gross':
       return `${c.shippedOrders.toLocaleString()} orders handed to couriers, before discounts`;
+    case 'unfulfilled_gross':
+      return `${(c.unfulfilledOrders ?? 0).toLocaleString()} placed this period, not booked with a courier yet`;
+    case 'sales_total':
+      return 'Shipped + unfulfilled, before discounts';
+    case 'discounts':
+      return l.parts ? Object.entries(l.parts).map(([k, v]) => `${k} ${formatMoney(v, r.currency)}`).join(' · ') : null;
     case 'returns':
       return `${c.returnsParcels.toLocaleString()} parcels physically back this period`;
     case 'net_sales':
-      return 'Unfulfilled and cancelled-before-shipping orders are not counted';
+      return r.mode === 'with_unfulfilled'
+        ? 'Includes unfulfilled orders · cancelled-before-shipping not counted'
+        : 'Unfulfilled and cancelled-before-shipping orders are not counted';
     case 'cogs':
+      if (r.mode === 'with_unfulfilled')
+        return `Cost of shipped + unfulfilled items (today's cost), less returned stock${r.coverage.unitsNoCost ? ` · ${r.coverage.unitsNoCost.toLocaleString()} units have no cost` : ''}`;
       return r.coverage.unitsNoCost
         ? `Cost of shipped items, less returned stock · ${r.coverage.unitsNoCost.toLocaleString()} units have no cost`
         : 'Cost of shipped items, less returned stock';
@@ -102,7 +112,7 @@ export function KpiTiles({ r }: { r: PnlReport }) {
       {tile(
         'Net sales',
         formatMoney(s.netSales, r.currency),
-        ns?.change != null && r.previous ? `${ns.change > 0 ? '▲' : '▼'} ${Math.abs(ns.change)}% vs ${monthLabel(r.previous.label.slice(0, 7))}` : 'Shipped − returned',
+        ns?.change != null && r.previous ? `${ns.change > 0 ? '▲' : '▼'} ${Math.abs(ns.change)}% vs ${monthLabel(r.previous.label.slice(0, 7))}` : r.mode === 'with_unfulfilled' ? 'Shipped + unfulfilled − returned' : 'Shipped − returned',
         ns?.change != null ? (ns.change >= 0 ? 'good' : 'bad') : undefined,
       )}
       {tile('Gross profit', formatMoney(s.grossProfit, r.currency), `${pctText(s.margins.gross)} margin · after product cost`, 'good')}
@@ -139,8 +149,12 @@ export function CoverageCallout({ r, expensesHref }: { r: PnlReport; expensesHre
       </span>,
     );
   const ns = c.notShipped;
-  const info =
-    ns.unfulfilled.orders + ns.cancelledBeforeShipping.orders > 0
+  const withU = r.mode === 'with_unfulfilled';
+  const info = withU
+    ? ns.cancelledBeforeShipping.orders > 0
+      ? `Not counted in net sales: ${ns.cancelledBeforeShipping.orders.toLocaleString()} cancelled before shipping (${formatMoney(ns.cancelledBeforeShipping.value, r.currency)}).`
+      : null
+    : ns.unfulfilled.orders + ns.cancelledBeforeShipping.orders > 0
       ? `Not counted in net sales: ${ns.unfulfilled.orders.toLocaleString()} unfulfilled orders (${formatMoney(ns.unfulfilled.value, r.currency)}) and ${ns.cancelledBeforeShipping.orders.toLocaleString()} cancelled before shipping (${formatMoney(ns.cancelledBeforeShipping.value, r.currency)}).`
       : null;
   if (!items.length && !info) return null;
@@ -168,13 +182,30 @@ export function CoverageCallout({ r, expensesHref }: { r: PnlReport; expensesHre
   );
 }
 
+/** Shown only in the "Shipped + unfulfilled" view. */
+export function ProjectionNote({ r }: { r: PnlReport }) {
+  if (r.mode !== 'with_unfulfilled') return null;
+  const u = r.statement.lines.find((l) => l.key === 'unfulfilled_gross');
+  return (
+    <div className="flex gap-3 rounded-xl border border-violet-200 bg-violet-50 px-4 py-3 text-sm text-violet-900">
+      <Sparkles className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+      <div>
+        <strong>Projection.</strong> Includes {(r.counts.unfulfilledOrders ?? 0).toLocaleString()} unfulfilled orders
+        {u ? ` (${formatMoney(u.amount, r.currency)} before discounts)` : ''} as if they ship. Some may still be cancelled or
+        returned, and their delivery charges aren&apos;t in yet. Don&apos;t add months together in this view — an order counted here
+        is counted again in the month it ships.
+      </div>
+    </div>
+  );
+}
+
 export function Statement({ r, onLine }: { r: PnlReport; onLine: (key: string, label: string) => void }) {
   const prevLabel = r.previous ? monthLabel(r.previous.label.slice(0, 7)).split(' ')[0] : null;
   return (
     <Card className="min-w-0 overflow-hidden">
       <CardHeader
         title={`Statement · ${r.period.month ? monthLabel(r.period.month) : r.period.label}`}
-        description={`${r.counts.shippedOrders.toLocaleString()} orders shipped · ${r.counts.returnsParcels.toLocaleString()} returns received`}
+        description={`${r.counts.shippedOrders.toLocaleString()} orders shipped${r.mode === 'with_unfulfilled' ? ` · ${(r.counts.unfulfilledOrders ?? 0).toLocaleString()} unfulfilled` : ''} · ${r.counts.returnsParcels.toLocaleString()} returns received`}
       />
       <div className="overflow-x-auto">
         <table className="w-full min-w-[620px] border-collapse text-sm">
@@ -195,18 +226,19 @@ export function Statement({ r, onLine }: { r: PnlReport; onLine: (key: string, l
               const loss = final && l.amount < 0;
               const child = l.kind === 'deduction';
               const drill = DRILLABLE.has(l.key);
-              const label = `${COST_KINDS.has(l.kind) ? '− ' : ''}${final && loss ? 'Net profit (loss)' : l.label}`;
+              const projected = l.key === 'unfulfilled_gross';
+              const label = `${COST_KINDS.has(l.kind) ? '− ' : projected ? '+ ' : ''}${final && loss ? 'Net profit (loss)' : l.label}`;
               return (
                 <tr
                   key={l.key}
                   className={cn(
                     'border-t border-line',
-                    final ? (loss ? 'bg-red-50' : 'bg-brand-50') : total ? 'bg-sunken/60' : '',
+                    final ? (loss ? 'bg-red-50' : 'bg-brand-50') : total ? 'bg-sunken/60' : projected ? 'bg-violet-50' : '',
                     drill && 'cursor-pointer hover:bg-sunken',
                   )}
                   onClick={drill ? () => onLine(l.key, l.label) : undefined}
                 >
-                  <td className={cn('px-5 py-2.5', child && 'pl-9 text-[13px]', total ? 'font-extrabold' : 'font-semibold')}>
+                  <td className={cn('px-5 py-2.5', (child || projected) && 'pl-9 text-[13px]', projected && 'text-violet-800', total ? 'font-extrabold' : 'font-semibold')}>
                     {drill ? (
                       <button type="button" className="text-left hover:underline" onClick={(e) => { e.stopPropagation(); onLine(l.key, l.label); }}>
                         {label}
@@ -220,7 +252,7 @@ export function Statement({ r, onLine }: { r: PnlReport; onLine: (key: string, l
                     className={cn(
                       'px-3 py-2.5 text-right tabular-nums',
                       total && 'font-extrabold',
-                      loss ? 'text-red-700' : final ? 'text-brand-700' : COST_KINDS.has(l.kind) ? 'text-orange-800' : '',
+                      loss ? 'text-red-700' : final ? 'text-brand-700' : projected ? 'text-violet-700' : COST_KINDS.has(l.kind) ? 'text-orange-800' : '',
                     )}
                   >
                     {formatMoney(l.amount, r.currency)}
@@ -241,14 +273,15 @@ export function Statement({ r, onLine }: { r: PnlReport; onLine: (key: string, l
 /** "Shipped sales → profit" horizontal waterfall (CSS bars, no chart lib). */
 export function Waterfall({ r }: { r: PnlReport }) {
   const L = Object.fromEntries(r.statement.lines.map((l) => [l.key, l.amount]));
-  const top = Math.max(1, L.shipped_gross ?? 0);
+  const withU = r.mode === 'with_unfulfilled';
+  const top = Math.max(1, (L.shipped_gross ?? 0) + (withU ? L.unfulfilled_gross ?? 0 : 0));
   const pct = (v: number) => (v / top) * 100;
   const short = (v: number) => {
     const a = Math.abs(v);
     const s = a >= 1e6 ? `${(a / 1e6).toFixed(a >= 1e7 ? 1 : 2)}M` : a >= 1e3 ? `${Math.round(a / 1e3)}K` : `${Math.round(a)}`;
     return `${v < 0 ? '−' : ''}${s}`;
   };
-  type Row = { label: string; left: number; width: number; amount: string; tone: 'keep' | 'cost' | 'lost' | 'loss' };
+  type Row = { label: string; left: number; width: number; amount: string; tone: 'keep' | 'cost' | 'lost' | 'loss' | 'projected' };
   const rows: Row[] = [];
   let level = top;
   const step = (label: string, v: number, tone: 'cost' | 'lost') => {
@@ -261,7 +294,13 @@ export function Waterfall({ r }: { r: PnlReport }) {
     rows.push(v >= 0 ? { label, left: 0, width: pct(v), amount: short(v), tone: 'keep' } : { label, left: 0, width: pct(-v), amount: short(v), tone: 'loss' });
     level = v;
   };
-  keep('Shipped sales', top);
+  if (withU) {
+    const shipped = L.shipped_gross ?? 0;
+    const unf = L.unfulfilled_gross ?? 0;
+    rows.push({ label: 'Shipped sales', left: 0, width: pct(shipped), amount: short(shipped), tone: 'keep' });
+    rows.push({ label: 'Unfulfilled', left: pct(shipped), width: pct(unf), amount: `+${short(unf)}`, tone: 'projected' });
+    keep('Sales incl. unf.', top);
+  } else keep('Shipped sales', top);
   step('Discounts', L.discounts ?? 0, 'lost');
   step('Returns', L.returns ?? 0, 'lost');
   keep('Net sales', L.net_sales ?? 0);
@@ -274,10 +313,10 @@ export function Waterfall({ r }: { r: PnlReport }) {
   step('Payroll', L.payroll ?? 0, 'cost');
   step('Expenses', L.expenses ?? 0, 'cost');
   keep(r.statement.netProfit < 0 ? 'Net loss' : 'Net profit', r.statement.netProfit);
-  const color = { keep: 'bg-brand-600', cost: 'bg-orange-400', lost: 'bg-gray-400', loss: 'bg-red-600' };
+  const color = { keep: 'bg-brand-600', cost: 'bg-orange-400', lost: 'bg-gray-400', loss: 'bg-red-600', projected: 'bg-violet-500' };
   return (
     <Card className="min-w-0">
-      <CardHeader title="From shipped sales to profit" />
+      <CardHeader title={withU ? 'From all sales to profit' : 'From shipped sales to profit'} />
       <div className="flex flex-col gap-2 px-5 pb-5">
         {rows.map((row) => (
           <div key={row.label} className="grid grid-cols-[110px_minmax(0,1fr)_72px] items-center gap-2 text-xs">
@@ -285,13 +324,14 @@ export function Waterfall({ r }: { r: PnlReport }) {
             <div className="relative h-4 rounded bg-sunken">
               <div className={cn('absolute inset-y-0 rounded', color[row.tone])} style={{ left: `${row.left}%`, width: `${Math.max(row.width, 0.6)}%` }} />
             </div>
-            <span className={cn('text-right font-semibold tabular-nums', row.tone === 'cost' && 'text-orange-800', row.tone === 'loss' && 'text-red-700')}>{row.amount}</span>
+            <span className={cn('text-right font-semibold tabular-nums', row.tone === 'cost' && 'text-orange-800', row.tone === 'loss' && 'text-red-700', row.tone === 'projected' && 'text-violet-700')}>{row.amount}</span>
           </div>
         ))}
         <div className="mt-1 flex flex-wrap gap-3 text-xs text-muted">
           <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-brand-600" />What&apos;s left</span>
           <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-orange-400" />Costs</span>
           <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-gray-400" />Sales lost</span>
+          {withU && <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-violet-500" />Not shipped yet</span>}
         </div>
       </div>
     </Card>
