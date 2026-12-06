@@ -533,8 +533,10 @@ export class CourierStatusSyncService implements OnModuleInit, OnModuleDestroy {
             }
             return;
           }
-          // Fallback: Shopify's own delivery status (couriers with no pull API).
-          if (!mapped && enr?.displayStatus) {
+          // Fallback: Shopify's own delivery status — ONLY for couriers we can't
+          // pull ourselves. For a connected courier an empty pull (API hiccup)
+          // must not let Shopify's status (often an echo of an old push) win.
+          if (!mapped && !cred && enr?.displayStatus) {
             mapped = this.mapShopifyDisplay(enr.displayStatus);
             if (mapped) raw = enr.displayStatus;
           }

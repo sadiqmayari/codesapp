@@ -751,6 +751,19 @@ export class ShopifyOrderSyncService implements OnModuleInit {
         if (status === 'cancelled') return;
         // Our own booking owns the courier leg: an echo never re-labels it.
         if (existing.courier_type === 'manual') return;
+        // A parcel CodesApp tracks itself (tracking number + the courier is
+        // connected) takes its status ONLY from the courier (webhook / pull).
+        // Shopify's shipment_status is often just the echo of an event WE
+        // pushed earlier — Rocket #60025/#60563 (Dec-2026) were flipped back
+        // to delivered by an old DELIVERED echo while Rocket said "Delivery
+        // Failed" / "Refused". Shopify status stays the source only for
+        // parcels booked outside CodesApp with a courier that isn't connected.
+        if (existing.courier_tracking_number) {
+          const tracked = await this.prisma.courierCredential.count({
+            where: { company_id: companyId, courier_type: existing.courier_type, is_active: true },
+          });
+          if (tracked > 0) return;
+        }
         // Never DOWNGRADE a real progression back to 'booked' when a later
         // fulfilment echo arrives without a shipment_status (mapped to 'booked'
         // via the 'confirmed' fallback). Only advance, or refresh a 'booked' row.
