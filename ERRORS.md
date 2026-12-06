@@ -1265,3 +1265,9 @@ The old `/ad-report` had these defects; each is fixed by the Growth module (see 
 ## [Dashboard] "Today −32.8% vs previous period" while today was ahead (2026-11-29)
 - Cause: `/analytics/orders` compared a partial window with the equal-length window just before it — "today 00:00–15:00" vs "yesterday 09:00–24:00" (yesterday's busiest hours).
 - Fix: `DashboardDto.prevFrom/prevTo` (explicit compare window, must end ≤ `from`). The dashboard sends like-for-like windows (`compareRangeFor` in `manager-home.tsx`): Today = yesterday to the same time, Month = same days last month, 7D/30D = equal window before. Any new "partial period" compare must pass an explicit window.
+
+## [Orders] Delivered + paid parcels received as returns; returns flipped back to delivered (fixed 2026-12-06)
+- **Symptom:** Sois #48420 (and 7 more, Rs 26,894) was delivered and its COD settled by the courier, then scanned in on the Receive page as a return: marked failed, customer blacklisted, order cancelled. Separately 7 received returns were later promoted to delivered + settled by a statement apply, and 3 short-paid orders were marked fully paid.
+- **Cause:** `processReturn` had no status guard (only `bulkReceive` checked); statement apply promoted any matched line regardless of `received_at`; apply marked every matched line paid even when `codMismatch` said the courier paid less.
+- **Fix:** shared `couriers/return-rules.ts` guard (409 `NOT_A_RETURN`, owner/admin force), statement apply holds received-back parcels (`heldConflicts`) and leaves short-paid lines unpaid; `/orders/review` lists the old damaged rows for a person to fix.
+
