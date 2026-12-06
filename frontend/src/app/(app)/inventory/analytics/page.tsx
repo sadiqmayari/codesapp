@@ -50,6 +50,7 @@ import {
   type Kpi,
   type Quadrant,
 } from '@/lib/inventory-analytics';
+import { CountUp } from '@/components/motion/count-up';
 
 type Preset =
   | 'today' | 'yesterday' | 'month' | 'last_month'
@@ -655,9 +656,9 @@ function KpiCard({
   const valueColor =
     tone === 'green' ? 'text-green-600' : tone === 'red' ? 'text-red-600' : tone === 'amber' ? 'text-amber-600' : 'text-gray-900';
   return (
-    <div className="bg-white border border-gray-200 rounded-xl p-4">
+    <div className="enter bg-white border border-gray-200 rounded-xl p-4">
       <p className="text-xs text-gray-500 uppercase tracking-wide">{label}</p>
-      <p className={cn('text-xl font-bold mt-1 tabular-nums', valueColor)}>{fmt(kpi.value)}</p>
+      <p className={cn('text-xl font-bold mt-1 tabular-nums', valueColor)}><CountUp value={fmt(kpi.value)} /></p>
       <Delta deltaPct={kpi.deltaPct} prev={kpi.prev} fmt={fmt} compareLabel={compareLabel} invert={invertDelta} sub={sub} />
     </div>
   );

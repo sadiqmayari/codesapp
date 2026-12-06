@@ -75,6 +75,10 @@ const config: Config = {
           from: { opacity: '0', transform: 'translateY(-4px) scale(.96)' },
           to: { opacity: '1', transform: 'none' },
         },
+        'pop-up': {
+          from: { opacity: '0', transform: 'translateY(4px) scale(.96)' },
+          to: { opacity: '1', transform: 'none' },
+        },
         'slide-in-right': { from: { transform: 'translateX(100%)' }, to: { transform: 'none' } },
         // Uses the independent `translate` property so it composes with an
         // element's own -translate-x-1/2 centering (floating bulk bars).
@@ -99,6 +103,7 @@ const config: Config = {
         'fade-up': 'fade-up .26s cubic-bezier(.2,.8,.2,1) both',
         'scale-in': 'scale-in .2s cubic-bezier(.2,.9,.3,1.15) both',
         'pop-in': 'pop-in .16s cubic-bezier(.2,.8,.2,1) both',
+        'pop-up': 'pop-up .16s cubic-bezier(.2,.8,.2,1) both',
         'slide-in-right': 'slide-in-right .28s cubic-bezier(.2,.8,.2,1) both',
         pop: 'pop .34s cubic-bezier(.2,.9,.3,1.3)',
         rise: 'rise .26s cubic-bezier(.2,.9,.3,1.15) both',

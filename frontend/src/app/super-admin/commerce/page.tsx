@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
 import { SaCard, SaPageHeader, SaSpinner, SaAvatar } from '../_components/sa-ui';
+import { CountUp } from '@/components/motion/count-up';
 
 interface Courier {
   courier: string;
@@ -359,12 +360,12 @@ function Tile({
   label: string; value: string; icon: typeof DollarSign; tone: 'slate' | 'green' | 'amber' | 'red'; foot?: string;
 }) {
   return (
-    <div className="sa-tile">
+    <div className="sa-tile enter">
       <div className="sa-tile-top">
         <span className={`sa-tile-ico sa-ico-${tone}`}><Icon size={15} /></span>
         <span className="sa-tile-lab">{label}</span>
       </div>
-      <div className="sa-tile-val" style={{ fontSize: 20 }}>{value}</div>
+      <div className="sa-tile-val" style={{ fontSize: 20 }}><CountUp value={value} /></div>
       {foot && <div className="sa-tile-foot"><span className="sa-faint">{foot}</span></div>}
     </div>
   );

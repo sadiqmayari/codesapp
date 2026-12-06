@@ -1,10 +1,11 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { CalendarDays, ChevronDown, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { AnimatedNumber } from '@/components/ui/animated-number';
 import { AnchoredPopover } from '@/components/ui/popover';
+import { ActiveMarker } from '@/components/motion/active-marker';
 import { PERIOD_OPTIONS, PeriodKey } from '@/lib/date-period';
 
 /* ─────────────────────────── Pipeline lanes ─────────────────────────── */
@@ -109,6 +110,7 @@ export function StatusChips<K extends string>({
   value: K;
   onChange: (key: K) => void;
 }) {
+  const pillId = `status-chips-${useId()}`;
   const chip = (c: StatusChip<K>, dashed: boolean) => {
     const on = c.key === value;
     return (
@@ -118,15 +120,16 @@ export function StatusChips<K extends string>({
         aria-pressed={on}
         onClick={() => onChange(c.key)}
         className={cn(
-          'inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-[13px] font-semibold transition-colors',
+          'relative isolate inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-[13px] font-semibold transition-colors',
           on
-            ? 'border-ink bg-ink text-surface'
+            ? 'border-ink text-surface'
             : cn(
                 'bg-surface text-ink hover:bg-sunken',
                 dashed ? 'border-dashed border-line text-muted' : 'border-line',
               ),
         )}
       >
+        {on && <ActiveMarker id={pillId} variant="pill" className="-inset-px -z-10 rounded-full bg-ink dark:bg-ink" />}
         {c.label}
         {c.count != null && (
           <span
@@ -374,7 +377,7 @@ export function ShortcutsHint() {
         <kbd className="rounded border border-b-2 border-line bg-surface px-1.5 font-mono text-xs">?</kbd>
       </button>
       {open && (
-        <div className="absolute right-0 top-full z-30 mt-1 w-60 rounded-xl border border-line bg-surface p-2 shadow-lg">
+        <div className="absolute right-0 top-full z-30 mt-1 w-60 rounded-xl border border-line bg-surface p-2 shadow-lg origin-top-right animate-pop-in">
           <p className="px-2 pb-1 text-xs font-bold uppercase tracking-wide text-muted">Keyboard</p>
           {SHORTCUTS.map(([k, label]) => (
             <div key={k} className="flex items-center justify-between rounded-lg px-2 py-1.5 text-[13px] text-ink">

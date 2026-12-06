@@ -41,6 +41,7 @@ import {
 import { previewStatus, setProductStatus } from '@/lib/inventory-products';
 import { ItemSheet } from '@/components/inventory/item-sheet';
 import { BundleBadge, inputCls, itemName, money, parseMoney, PushChip, setInventoryCurrency, StockBadge, Thumb } from '@/components/inventory/shared';
+import { CountUp } from '@/components/motion/count-up';
 
 interface StoreRow {
   id: number;
@@ -664,16 +665,16 @@ function Tile({
   const body = (
     <>
       <span className="text-xs font-semibold text-muted">{label}</span>
-      <span className={cn('text-xl font-extrabold tabular-nums', color)}>{value ?? '—'}</span>
+      <span className={cn('text-xl font-extrabold tabular-nums', color)}><CountUp value={value ?? '—'} /></span>
       {sub && <span className="text-xs text-muted">{sub}</span>}
     </>
   );
   const cls = cn(
-    'flex flex-col gap-1 rounded-2xl border bg-surface p-3 text-left',
+    'enter flex flex-col gap-1 rounded-2xl border bg-surface p-3 text-left',
     active ? 'border-brand-500 ring-2 ring-brand-500/20' : 'border-line',
   );
   return onClick ? (
-    <button type="button" onClick={onClick} className={cn(cls, 'hover:border-brand-300')}>
+    <button type="button" onClick={onClick} className={cn(cls, 'hover-lift hover:border-brand-300')}>
       {body}
     </button>
   ) : (

@@ -165,7 +165,7 @@ export function StatusSwitch({ n, canEdit }: { n: CampaignNode; canEdit: boolean
       title={staged ? 'Staged — publish to apply' : on ? 'On' : 'Off'}
       className={cn('relative inline-flex h-[18px] w-8 shrink-0 items-center rounded-full transition disabled:cursor-not-allowed disabled:opacity-50',
         on ? 'bg-emerald-500' : 'bg-gray-300 dark:bg-gray-600', staged && 'ring-2 ring-violet-400 ring-offset-1 ring-offset-surface')}>
-      <span className={cn('inline-block h-3.5 w-3.5 rounded-full bg-white shadow transition', on ? 'translate-x-[15px]' : 'translate-x-0.5')} />
+      <span className={cn('inline-block h-3.5 w-3.5 rounded-full bg-white shadow transition-transform duration-300 ease-[cubic-bezier(.3,1.5,.5,1)]', on ? 'translate-x-[15px]' : 'translate-x-0.5')} />
     </button>
   );
 }

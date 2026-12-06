@@ -18,6 +18,7 @@ import {
   type ContactOrder,
 } from '@/lib/contact-orders';
 import { CourierPaymentsBoard } from '@/components/orders/courier-payments-board';
+import { ActiveMarker } from '@/components/motion/active-marker';
 
 /**
  * Finance dashboard for the `finance` role. The finance role is locked to this
@@ -75,13 +76,14 @@ function FinanceInner() {
             onClick={() => setTab(t.key)}
             aria-current={tab === t.key ? 'page' : undefined}
             className={
-              '-mb-px shrink-0 border-b-2 px-4 py-2.5 text-sm font-semibold ' +
+              'relative -mb-px shrink-0 border-b-2 border-transparent px-4 py-2.5 text-sm font-semibold ' +
               (tab === t.key
-                ? 'border-brand-600 text-brand-700'
-                : 'border-transparent text-muted hover:text-ink')
+                ? 'text-brand-700'
+                : 'text-muted hover:text-ink')
             }
           >
             {t.label}
+            {tab === t.key && <ActiveMarker id="finance-tab" className="-bottom-0.5" />}
           </button>
         ))}
       </nav>

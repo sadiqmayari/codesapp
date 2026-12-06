@@ -1,6 +1,7 @@
 'use client';
 
 import type { LucideIcon } from 'lucide-react';
+import { CountUp } from '@/components/motion/count-up';
 
 /** Section card with a header and optional right-side label or action chip. */
 export function SaCard({
@@ -61,18 +62,18 @@ export function SaTile({
         </span>
         <span className="sa-tile-lab">{label}</span>
       </div>
-      <div className="sa-tile-val">{value}</div>
+      <div className="sa-tile-val"><CountUp value={value} /></div>
       {foot && <div className="sa-tile-foot">{foot}</div>}
     </>
   );
   if (href) {
     return (
-      <a className="sa-tile" href={href}>
+      <a className="sa-tile enter" href={href}>
         {inner}
       </a>
     );
   }
-  return <div className="sa-tile">{inner}</div>;
+  return <div className="sa-tile enter">{inner}</div>;
 }
 
 const STATUS_MAP: Record<string, { cls: string; label: string }> = {

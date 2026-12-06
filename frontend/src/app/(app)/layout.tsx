@@ -374,7 +374,7 @@ function Shell({ children }: { children: React.ReactNode }) {
             the side ("navbars/tabs out of page"). Every real horizontal scroll
             surface (tables, tab bars) uses its own inner overflow-x-auto. */}
         <main className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden">
-          <PageEnter section={pathname.split('/')[1] ?? ''}>
+          <PageEnter pathname={pathname}>
             {blocked ? <ModuleNotEnabled label={blocked.label} /> : children}
           </PageEnter>
         </main>
@@ -398,27 +398,36 @@ function Shell({ children }: { children: React.ReactNode }) {
  * `key` — so the page tree (inbox list, socket, drafts) is never remounted,
  * and switching chats / orders inside a section doesn't animate.
  */
-function PageEnter({ section, children }: { section: string; children: React.ReactNode }) {
+// Sections whose sub-routes are a "switch the open item" (chat threads),
+// not a new page — moving between them must never animate the content.
+const NO_SUB_ANIM = new Set(['inbox', 'team-chat']);
+
+function PageEnter({ pathname, children }: { pathname: string; children: React.ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
-  const first = useRef(true);
+  const prev = useRef<string | null>(null);
   useEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return;
-    }
+    const before = prev.current;
+    prev.current = pathname;
+    if (before === null || before === pathname) return;
+    const section = pathname.split('/')[1] ?? '';
+    const sameSection = (before.split('/')[1] ?? '') === section;
+    if (sameSection && NO_SUB_ANIM.has(section)) return;
     const el = ref.current;
     const level = resolveMotion();
     if (!el || level === 'off' || typeof el.animate !== 'function') return;
+    // New section = fade up; another page inside the same section (tabs,
+    // detail pages) = a plain fade so the section's own header + sliding tab
+    // marker don't jump.
     el.animate(
-      level === 'full'
+      level === 'full' && !sameSection
         ? [
             { opacity: 0, transform: 'translateY(8px)' },
             { opacity: 1, transform: 'none' },
           ]
-        : [{ opacity: 0 }, { opacity: 1 }],
-      { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' },
+        : [{ opacity: sameSection ? 0.35 : 0 }, { opacity: 1 }],
+      { duration: sameSection ? 180 : 220, easing: 'cubic-bezier(.2,.8,.2,1)' },
     );
-  }, [section]);
+  }, [pathname]);
   return (
     <div ref={ref} className="h-full">
       {children}

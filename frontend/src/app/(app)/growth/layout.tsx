@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils';
 import { EmptyState } from '@/components/ui/empty-state';
 import { GrowthControlBar, GrowthProvider, useGrowth } from '@/components/growth/growth-filters';
 import { AskPanel } from '@/components/growth/insights';
+import { ActiveMarker } from '@/components/motion/active-marker';
 
 const TABS: Array<[string, string]> = [
   ['/growth', 'Overview'],
@@ -85,9 +86,10 @@ export default function GrowthLayout({ children }: { children: React.ReactNode }
             const active = href === '/growth' ? pathname === '/growth' : pathname.startsWith(href);
             return (
               <a key={href} href={href} onClick={go(href)} aria-current={active ? 'page' : undefined}
-                className={cn('-mb-px whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-semibold transition',
-                  active ? 'border-brand-600 text-ink' : 'border-transparent text-muted hover:text-ink')}>
+                className={cn('relative -mb-px whitespace-nowrap border-b-2 border-transparent px-3 py-2.5 text-sm font-semibold transition-colors',
+                  active ? 'text-ink' : 'text-muted hover:text-ink')}>
                 {label}
+                {active && <ActiveMarker id="growth-tab" className="-bottom-0.5" />}
               </a>
             );
           })}

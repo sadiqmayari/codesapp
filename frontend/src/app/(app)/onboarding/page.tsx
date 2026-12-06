@@ -296,8 +296,8 @@ export default function OnboardingPage() {
       </div>
 
       {resetOpen && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl p-6 max-w-sm w-full">
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 animate-fade-in">
+          <div className="bg-white rounded-xl p-6 max-w-sm w-full animate-scale-in">
             <h3 className="font-semibold text-lg text-gray-900">
               Reset onboarding?
             </h3>

@@ -61,7 +61,7 @@ export default function ImageGallery({
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex flex-col bg-black/95"
+      className="fixed inset-0 z-[60] flex flex-col bg-black/95 animate-fade-in"
       role="dialog"
       aria-modal="true"
       aria-label="Image viewer"

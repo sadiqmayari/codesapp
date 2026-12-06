@@ -12,6 +12,7 @@ import { MyViewPanel } from '@/components/performance/my-view';
 import { ContestsPanel } from '@/components/performance/contests-panel';
 import { ShoutoutBanner } from '@/components/performance/shoutout-banner';
 import CommissionsTab from '@/components/team/attendance/commissions';
+import { ActiveMarker } from '@/components/motion/active-marker';
 
 type Tab = 'team' | 'mine' | 'contests' | 'commissions';
 
@@ -93,11 +94,12 @@ function PerformanceHub() {
               onClick={() => setTab(t.key)}
               aria-current={tab === t.key ? 'page' : undefined}
               className={cn(
-                'whitespace-nowrap border-b-2 px-3.5 py-2.5 text-sm font-semibold transition-colors',
-                tab === t.key ? 'border-brand-500 text-ink' : 'border-transparent text-muted hover:text-ink',
+                'relative whitespace-nowrap border-b-2 border-transparent px-3.5 py-2.5 text-sm font-semibold transition-colors',
+                tab === t.key ? 'text-ink' : 'text-muted hover:text-ink',
               )}
             >
               {t.label}
+              {tab === t.key && <ActiveMarker id="performance-tab" className="-bottom-0.5" />}
             </button>
           ))}
         </nav>

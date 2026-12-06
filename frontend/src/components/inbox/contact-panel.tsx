@@ -54,6 +54,7 @@ import { useSocket } from '@/context/socket-context';
 import { ConfirmDialog } from '@/components/ui/modal';
 import { Skeleton } from '@/components/ui/skeleton';
 import { LabelEditor } from '@/components/inbox/thread-header';
+import { ActiveMarker } from '@/components/motion/active-marker';
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 
@@ -236,7 +237,7 @@ export function ContactInfoPanel(props: ContactInfoPanelProps) {
       data-contact-panel
       role="complementary"
       aria-label={`Contact details: ${name}`}
-      className="fixed inset-0 z-50 flex h-full flex-col bg-surface md:static md:z-auto md:w-80 md:shrink-0 md:border-l md:border-line lg:w-[22rem]"
+      className="fixed inset-0 z-50 flex h-full flex-col bg-surface md:static md:z-auto md:w-80 md:shrink-0 md:border-l md:border-line lg:w-[22rem] animate-fade-in"
     >
       {/* Identity */}
       <div className="flex shrink-0 items-start gap-3 border-b border-line px-4 pb-3 pt-4">
@@ -387,14 +388,15 @@ export function ContactInfoPanel(props: ContactInfoPanelProps) {
               aria-selected={tab === k}
               onClick={() => onTabChange(k)}
               className={cn(
-                '-mb-px flex items-center gap-1 border-b-2 px-2 py-2 text-sm font-semibold',
-                tab === k ? 'border-brand-600 text-ink' : 'border-transparent text-muted hover:text-ink',
+                'relative -mb-px flex items-center gap-1 border-b-2 border-transparent px-2 py-2 text-sm font-semibold',
+                tab === k ? 'text-ink' : 'text-muted hover:text-ink',
               )}
             >
               {l}
               {n != null && n > 0 && (
                 <span className="rounded-full bg-sunken px-1.5 text-xs tabular-nums text-muted">{n}</span>
               )}
+              {tab === k && <ActiveMarker id="contact-panel-tab" className="-bottom-0.5" />}
             </button>
           ))}
         </div>

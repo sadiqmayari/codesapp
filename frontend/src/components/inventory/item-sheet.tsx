@@ -36,6 +36,8 @@ import {
 import { setProductStatus } from '@/lib/inventory-products';
 import { getWaitlist, markWaitlistNotified } from '@/lib/inventory';
 import { BundleBadge, inputCls, itemName, money, parseMoney, ProductStatusBadge, PushChip, StockBadge, Thumb } from './shared';
+import { ActiveMarker } from '@/components/motion/active-marker';
+import { CountUp } from '@/components/motion/count-up';
 
 type Tab = 'stock' | 'batches' | 'pricing' | 'ledger' | 'details';
 
@@ -147,11 +149,12 @@ export function ItemSheet({
                 aria-selected={tab === k}
                 onClick={() => setTab(k)}
                 className={cn(
-                  '-mb-px border-b-2 px-3 py-2 text-sm font-semibold',
-                  tab === k ? 'border-brand-600 text-ink' : 'border-transparent text-muted hover:text-ink',
+                  'relative -mb-px border-b-2 border-transparent px-3 py-2 text-sm font-semibold',
+                  tab === k ? 'text-ink' : 'text-muted hover:text-ink',
                 )}
               >
                 {l}
+                {tab === k && <ActiveMarker id="item-sheet-tab" className="-bottom-0.5" />}
               </button>
             ))}
           </div>
@@ -170,12 +173,12 @@ function Tile({ label, value, sub, tone }: { label: string; value: React.ReactNo
   return (
     <div
       className={cn(
-        'rounded-xl border p-3',
+        'enter rounded-xl border p-3',
         tone === 'brand' ? 'border-brand-500 bg-brand-50' : 'border-line bg-surface',
       )}
     >
       <div className={cn('text-xs font-semibold', tone === 'brand' ? 'text-brand-700' : 'text-muted')}>{label}</div>
-      <div className={cn('text-xl font-extrabold tabular-nums', tone === 'info' ? 'text-sky-700' : 'text-ink')}>{value}</div>
+      <div className={cn('text-xl font-extrabold tabular-nums', tone === 'info' ? 'text-sky-700' : 'text-ink')}><CountUp value={value} /></div>
       {sub && <div className="text-xs text-muted">{sub}</div>}
     </div>
   );

@@ -176,7 +176,7 @@ export default function AttachmentPicker({
       </button>
 
       {menuOpen && !disabled && (
-        <div className="absolute bottom-12 right-0 z-20 w-56 bg-white border border-gray-200 rounded-xl shadow-lg overflow-hidden py-1 max-h-[70vh] overflow-y-auto">
+        <div className="absolute bottom-12 right-0 z-20 origin-bottom-right animate-pop-up w-56 bg-white border border-gray-200 rounded-xl shadow-lg overflow-hidden py-1 max-h-[70vh] overflow-y-auto">
           <MenuItem
             icon={<ImageIcon size={18} className="text-purple-500" />}
             label="Photos & Videos"

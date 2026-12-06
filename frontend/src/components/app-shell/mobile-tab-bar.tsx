@@ -6,6 +6,7 @@ import { MoreHorizontal } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/context/auth-context';
 import { flatNav, isActivePath, type NavItem } from './nav-config';
+import { ActiveMarker } from '@/components/motion/active-marker';
 
 /** Preferred tab order; whatever the role can reach fills up to 3 tabs. */
 const PRIORITY = ['/inbox', '/orders', '/team-chat', '/dashboard', '/finance', '/content', '/pr'];
@@ -72,6 +73,7 @@ export function MobileTabBar({
               )}
             </span>
             {t.label}
+            {active && <ActiveMarker id="mobile-tab" className="inset-x-5 bottom-auto top-0 -mt-px" />}
           </Link>
         );
       })}

@@ -1,6 +1,8 @@
 'use client';
 
+import { useId } from 'react';
 import { CalendarDays, ChevronDown, X } from 'lucide-react';
+import { ActiveMarker } from '@/components/motion/active-marker';
 import { cn } from '@/lib/utils';
 import { PERIOD_OPTIONS, type PeriodKey } from '@/lib/date-period';
 
@@ -26,6 +28,7 @@ export function StatusChips<V extends string>({
   className?: string;
   'aria-label'?: string;
 }) {
+  const pillId = `chips-${useId()}`;
   return (
     <div className={cn('flex flex-wrap gap-1.5', className)} role="group" aria-label={ariaLabel}>
       {options.map((o) => {
@@ -37,12 +40,13 @@ export function StatusChips<V extends string>({
             aria-pressed={on}
             onClick={() => onChange(o.value)}
             className={cn(
-              'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] font-semibold transition-colors',
+              'relative isolate inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] font-semibold transition-colors',
               on
-                ? 'border-brand-600 bg-brand-600 text-white'
+                ? 'border-brand-600 text-white'
                 : 'border-line bg-surface text-ink hover:bg-sunken',
             )}
           >
+            {on && <ActiveMarker id={pillId} variant="pill" className="-inset-px -z-10 rounded-full bg-brand-600 dark:bg-brand-600" />}
             {o.label}
             {o.count != null && (
               <span className={cn('tabular-nums font-medium', on ? 'text-white/80' : 'text-muted')}>

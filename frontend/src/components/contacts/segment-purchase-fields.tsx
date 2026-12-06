@@ -114,7 +114,7 @@ function ProductPicker({
         className={inputCls}
       />
       {open && hits.length > 0 && (
-        <ul className="absolute z-10 mt-1 max-h-56 w-full overflow-auto rounded-lg border border-line bg-surface shadow-lg">
+        <ul className="absolute z-10 mt-1 max-h-56 w-full overflow-auto rounded-lg border border-line bg-surface shadow-lg origin-top animate-pop-in">
           {hits
             .filter((h) => !value.includes(h.key))
             .map((h) => (

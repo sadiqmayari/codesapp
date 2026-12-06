@@ -25,6 +25,7 @@ import {
   zonedMonthRange,
   zonedStartOfDay,
 } from '@/lib/utils';
+import { CountUp } from '@/components/motion/count-up';
 
 interface Kpi {
   value: number;
@@ -683,10 +684,10 @@ function KpiCard({
         ? 'text-red-600'
         : 'text-gray-900';
   return (
-    <div className="bg-white border border-gray-200 rounded-xl p-5" title={help}>
+    <div className="enter bg-white border border-gray-200 rounded-xl p-5" title={help}>
       <p className="text-sm text-gray-500">{label}</p>
       <p className={cn('text-2xl font-bold mt-2', valueColor)}>
-        {fmt(kpi.value)}
+        <CountUp value={fmt(kpi.value)} />
       </p>
       <Delta
         deltaPct={kpi.deltaPct}

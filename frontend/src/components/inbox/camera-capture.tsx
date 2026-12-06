@@ -92,7 +92,7 @@ export default function CameraCapture({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/90 flex flex-col">
+    <div className="fixed inset-0 z-50 bg-black/90 flex flex-col animate-fade-in">
       <div className="flex items-center justify-between p-3 text-white">
         <span className="text-sm font-medium">Camera</span>
         <div className="flex items-center gap-3">

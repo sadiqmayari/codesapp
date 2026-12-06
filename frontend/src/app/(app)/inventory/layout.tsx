@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/context/auth-context';
 import { WAREHOUSE_INVENTORY_PATHS } from '@/components/app-shell/nav-config';
+import { ActiveMarker } from '@/components/motion/active-marker';
 
 /**
  * Inventory module shell — one tab bar for every inventory screen. Hidden on
@@ -43,11 +44,12 @@ export default function InventoryLayout({ children }: { children: React.ReactNod
                 href={t.href}
                 aria-current={active(t.href) ? 'page' : undefined}
                 className={cn(
-                  'whitespace-nowrap border-b-2 px-3 py-3 text-sm font-semibold transition-colors',
-                  active(t.href) ? 'border-brand-600 text-ink' : 'border-transparent text-muted hover:text-ink',
+                  'relative whitespace-nowrap border-b-2 border-transparent px-3 py-3 text-sm font-semibold transition-colors',
+                  active(t.href) ? 'text-ink' : 'text-muted hover:text-ink',
                 )}
               >
                 {t.label}
+                {active(t.href) && <ActiveMarker id="inventory-tab" className="-bottom-0.5" />}
               </Link>
             ))}
           </div>

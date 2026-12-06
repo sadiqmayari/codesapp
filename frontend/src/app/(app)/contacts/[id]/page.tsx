@@ -66,6 +66,7 @@ import {
   orderStatusTone,
   summarizeContactOrders,
 } from '@/lib/contact-orders';
+import { ActiveMarker } from '@/components/motion/active-marker';
 
 type Tab = 'timeline' | 'conversations' | 'orders' | 'tickets' | 'calls' | 'notes';
 
@@ -542,12 +543,13 @@ export default function ContactDetailPage() {
                   aria-selected={tab === t.key}
                   onClick={() => setTab(t.key)}
                   className={cn(
-                    'whitespace-nowrap border-b-2 px-3 py-3 text-sm font-semibold',
-                    tab === t.key ? 'border-brand-600 text-brand-700' : 'border-transparent text-muted hover:text-ink',
+                    'relative whitespace-nowrap border-b-2 border-transparent px-3 py-3 text-sm font-semibold',
+                    tab === t.key ? 'text-brand-700' : 'text-muted hover:text-ink',
                   )}
                 >
                   {t.label}
                   {t.count ? <span className="ml-1.5 text-xs text-muted tabular-nums">{t.count}</span> : null}
+                  {tab === t.key && <ActiveMarker id="contact-tab" className="-bottom-0.5" />}
                 </button>
               ))}
             </div>

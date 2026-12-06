@@ -439,8 +439,8 @@ function PersonSheet({ phone, onClose, onErased }: { phone: string; onClose: () 
 
   return (
     <>
-      <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,.35)', zIndex: 84 }} />
-      <aside role="dialog" aria-modal="true" aria-label="Customer" style={{ position: 'fixed', top: 0, right: 0, bottom: 0, width: 'min(560px, 100vw)', background: 'var(--sa-surface)', borderLeft: '1px solid var(--sa-border)', zIndex: 85, overflowY: 'auto', boxShadow: '0 10px 40px rgba(0,0,0,.18)' }}>
+      <div onClick={onClose} className="animate-fade-in" style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,.35)', zIndex: 84 }} />
+      <aside role="dialog" aria-modal="true" aria-label="Customer" className="animate-slide-in-right" style={{ position: 'fixed', top: 0, right: 0, bottom: 0, width: 'min(560px, 100vw)', background: 'var(--sa-surface)', borderLeft: '1px solid var(--sa-border)', zIndex: 85, overflowY: 'auto', boxShadow: '0 10px 40px rgba(0,0,0,.18)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '16px 18px', borderBottom: '1px solid var(--sa-border)', position: 'sticky', top: 0, background: 'var(--sa-surface)' }}>
           <SaAvatar label={p?.name || phone} />
           <div style={{ flex: 1, minWidth: 0 }}>

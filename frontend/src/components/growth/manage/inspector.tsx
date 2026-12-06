@@ -188,8 +188,8 @@ export function Inspector({ node, breakEven, canEdit, onClose }: { node: Campaig
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex justify-end whitespace-normal text-left normal-case" aria-modal="true" role="dialog" aria-label={`${node.name} settings`}>
-      <button type="button" aria-label="Close" onClick={onClose} className="absolute inset-0 bg-black/30 backdrop-blur-[1px]" />
-      <aside className="relative flex h-full w-full max-w-[520px] flex-col border-l border-line bg-surface shadow-2xl">
+      <button type="button" aria-label="Close" onClick={onClose} className="absolute inset-0 bg-black/30 backdrop-blur-[1px] animate-fade-in" />
+      <aside className="relative flex h-full w-full max-w-[520px] flex-col border-l border-line bg-surface shadow-2xl animate-slide-in-right">
         <header className="border-b border-line px-5 pb-3 pt-4">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">

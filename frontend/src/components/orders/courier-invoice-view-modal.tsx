@@ -12,6 +12,7 @@ import {
   type CourierInvoiceAdjustment,
   type CourierInvoiceTotals,
 } from '@/lib/couriers';
+import { CountUp } from '@/components/motion/count-up';
 
 interface InvoiceView {
   courierName: string;
@@ -184,9 +185,9 @@ function Tile({ label, value, tone }: { label: string; value: string; tone: 'ink
   const color = tone === 'green' ? 'text-green-700' : tone === 'amber' ? 'text-amber-700' : 'text-gray-900';
   const bg = tone === 'green' ? 'bg-green-50' : 'bg-gray-50';
   return (
-    <div className={`rounded-lg ${bg} px-3 py-2.5`}>
+    <div className={`enter rounded-lg ${bg} px-3 py-2.5`}>
       <p className="text-xs text-gray-500">{label}</p>
-      <p className={`mt-0.5 text-base font-bold ${color}`}>{value}</p>
+      <p className={`mt-0.5 text-base font-bold ${color}`}><CountUp value={value} /></p>
     </div>
   );
 }

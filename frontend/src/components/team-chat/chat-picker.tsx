@@ -44,8 +44,8 @@ export default function ChatPicker({
 
   return (
     <div className="fixed inset-0 z-50 flex items-stretch sm:items-center sm:justify-center">
-      <div className="absolute inset-0 bg-black/40" onClick={onClose} aria-hidden />
-      <div className="relative flex max-h-full w-full flex-col bg-white shadow-xl sm:max-h-[80vh] sm:max-w-sm sm:rounded-2xl">
+      <div className="absolute inset-0 bg-black/40 animate-fade-in" onClick={onClose} aria-hidden />
+      <div className="relative flex max-h-full w-full flex-col bg-white shadow-xl sm:max-h-[80vh] sm:max-w-sm sm:rounded-2xl animate-scale-in">
         <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3">
           <h2 className="font-semibold text-gray-900">Share a chat</h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600" aria-label="Close">

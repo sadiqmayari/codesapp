@@ -2413,7 +2413,7 @@ export default function ThreadPage() {
               </div>
             )}
             {showSlash && (
-              <div className="absolute left-2 right-2 bottom-full mb-2 max-h-60 overflow-y-auto bg-white border border-gray-200 rounded-xl shadow-lg z-30">
+              <div className="absolute left-2 right-2 bottom-full mb-2 max-h-60 overflow-y-auto bg-white border border-gray-200 rounded-xl shadow-lg z-30 origin-bottom animate-pop-up">
                 <div className="px-3 py-1.5 text-xs font-medium text-gray-400 border-b border-gray-100 flex items-center gap-1">
                   <Zap size={12} className="text-green-600" /> Quick replies — ↑↓
                   to choose, Enter to insert

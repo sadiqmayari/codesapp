@@ -273,9 +273,9 @@ export default function SuperAdminBillingPage() {
       </div>
 
       {rewriteOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center px-4" style={{ background: 'rgba(0,0,0,.45)' }}
+        <div className="fixed inset-0 z-50 flex items-center justify-center px-4 animate-fade-in" style={{ background: 'rgba(0,0,0,.45)' }}
           onClick={() => !rewriteBusy && setRewriteOpen(false)}>
-          <div className="sa-card" style={{ maxWidth: 760, width: '100%', padding: 20, maxHeight: '85vh', display: 'flex', flexDirection: 'column' }}
+          <div className="sa-card animate-scale-in" style={{ maxWidth: 760, width: '100%', padding: 20, maxHeight: '85vh', display: 'flex', flexDirection: 'column' }}
             onClick={(e) => e.stopPropagation()}>
             <h3 style={{ fontSize: 17, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8 }}>
               <Wrench size={18} style={{ color: 'var(--sa-warn)' }} /> Rewrite legacy invoices

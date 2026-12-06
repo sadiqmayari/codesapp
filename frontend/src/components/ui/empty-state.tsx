@@ -23,7 +23,7 @@ export function EmptyState({
   return (
     <div
       className={cn(
-        'flex flex-col items-center justify-center text-center gap-2',
+        'animate-fade-up flex flex-col items-center justify-center text-center gap-2',
         compact ? 'py-8 px-4' : 'py-14 px-6',
         className,
       )}

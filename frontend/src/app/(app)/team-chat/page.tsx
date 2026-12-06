@@ -54,6 +54,7 @@ import {
 } from '@/lib/team-chat';
 import ChatPicker from '@/components/team-chat/chat-picker';
 import { Skeleton } from '@/components/ui/skeleton';
+import { ActiveMarker } from '@/components/motion/active-marker';
 
 const uid = () =>
   typeof crypto !== 'undefined' && crypto.randomUUID
@@ -549,13 +550,14 @@ export default function TeamChatPage() {
             aria-selected={view === v}
             onClick={() => setView(v)}
             className={cn(
-              'px-4 py-2.5 text-sm rounded-t-lg -mb-px border-b-2',
+              'relative px-4 py-2.5 text-sm rounded-t-lg -mb-px border-b-2 border-transparent',
               view === v
-                ? 'font-semibold text-green-700 border-green-600'
-                : 'font-medium text-gray-500 border-transparent hover:text-gray-700',
+                ? 'font-semibold text-green-700'
+                : 'font-medium text-gray-500 hover:text-gray-700',
             )}
           >
             {v === 'chat' ? 'Chat' : 'Attendance'}
+            {view === v && <ActiveMarker id="teamchat-tab" className="-bottom-0.5" />}
           </button>
         ))}
       </div>
@@ -818,7 +820,7 @@ export default function TeamChatPage() {
                       <Paperclip size={20} />
                     </button>
                     {attachOpen && (
-                      <div className="absolute bottom-full right-0 mb-2 w-44 overflow-hidden rounded-xl border border-gray-200 bg-white py-1 shadow-lg">
+                      <div className="absolute bottom-full right-0 mb-2 w-44 overflow-hidden rounded-xl border border-gray-200 bg-white py-1 shadow-lg origin-bottom-right animate-pop-up">
                         <button
                           onClick={() => {
                             setAttachOpen(false);
@@ -1192,8 +1194,8 @@ function RosterPicker({
   );
   return (
     <div className="fixed inset-0 z-50 flex items-stretch sm:items-center sm:justify-center">
-      <div className="absolute inset-0 bg-black/40" onClick={onClose} aria-hidden />
-      <div className="relative bg-white w-full sm:max-w-sm sm:rounded-2xl shadow-xl flex flex-col max-h-full sm:max-h-[80vh]">
+      <div className="absolute inset-0 bg-black/40 animate-fade-in" onClick={onClose} aria-hidden />
+      <div className="relative bg-white w-full sm:max-w-sm sm:rounded-2xl shadow-xl flex flex-col animate-scale-in max-h-full sm:max-h-[80vh]">
         <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200">
           <h2 className="font-semibold text-gray-900">New message</h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600" aria-label="Close">

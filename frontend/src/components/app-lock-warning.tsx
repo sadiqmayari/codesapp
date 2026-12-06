@@ -146,8 +146,8 @@ export default function AppLockWarning() {
       )}
 
       {final && (
-        <div className="fixed inset-0 z-[90] grid place-items-center bg-black/45 p-4" role="alertdialog" aria-modal="true" aria-label="Your shift is over">
-          <div className="w-full max-w-sm rounded-2xl bg-surface p-6 text-center shadow-xl">
+        <div className="fixed inset-0 z-[90] grid place-items-center bg-black/45 p-4 animate-fade-in" role="alertdialog" aria-modal="true" aria-label="Your shift is over">
+          <div className="w-full max-w-sm rounded-2xl bg-surface p-6 text-center shadow-xl animate-scale-in">
             <div className="text-base font-extrabold text-ink">Your shift is over</div>
             <div className="my-2 text-4xl font-extrabold tabular-nums text-red-600">{mmss(left)}</div>
             <p className="mb-4 text-sm text-muted">

@@ -138,7 +138,7 @@ function ScannerSheet({
   }, [onClose]);
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-black/90">
+    <div className="fixed inset-0 z-50 flex flex-col bg-black/90 animate-fade-in">
       <div className="flex items-center justify-between px-4 py-3 text-white">
         <span className="text-sm font-medium">Scan a courier label</span>
         <button onClick={onClose} aria-label="Close scanner" className="p-1">

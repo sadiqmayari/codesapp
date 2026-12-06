@@ -155,7 +155,7 @@ export default function AiCopilot({
       {open && (
         <div
           role="menu"
-          className="absolute right-0 bottom-full mb-2 w-56 bg-white border border-gray-200 rounded-lg shadow-lg py-1 text-sm z-30"
+          className="absolute right-0 bottom-full mb-2 w-56 bg-white border border-gray-200 rounded-lg shadow-lg py-1 text-sm z-30 origin-bottom-right animate-pop-up"
         >
           {(() => {
             // The AI is effectively answering this chat when it's explicitly

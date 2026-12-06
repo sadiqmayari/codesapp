@@ -40,6 +40,7 @@ import type {
 import { ModulesCard } from '@/components/super-admin/modules-card';
 import { formatMoney } from '@/lib/money';
 import type { Plan } from '@/lib/crm-types';
+import { CountUp } from '@/components/motion/count-up';
 
 export const dynamic = 'force-dynamic';
 
@@ -1519,11 +1520,11 @@ export default function SuperAdminClientProfilePage() {
       {/* Per-client limit-override editor (Phase 4) */}
       {overrideEdit && sub && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4 animate-fade-in"
           onClick={() => !overrideBusy && setOverrideEdit(null)}
         >
           <div
-            className="bg-white rounded-xl shadow-xl max-w-md w-full p-5"
+            className="bg-white rounded-xl shadow-xl max-w-md w-full p-5 animate-scale-in"
             onClick={(e) => e.stopPropagation()}
           >
             <h3 className="text-lg font-semibold text-gray-900 flex items-center gap-2">
@@ -1613,11 +1614,11 @@ export default function SuperAdminClientProfilePage() {
       {/* One-off invoice modal (Phase 3) */}
       {oneOffOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4 animate-fade-in"
           onClick={() => !oneOffBusy && setOneOffOpen(false)}
         >
           <div
-            className="bg-white rounded-xl shadow-xl max-w-md w-full p-5"
+            className="bg-white rounded-xl shadow-xl max-w-md w-full p-5 animate-scale-in"
             onClick={(e) => e.stopPropagation()}
           >
             <h3 className="text-lg font-semibold text-gray-900 flex items-center gap-2">
@@ -1697,11 +1698,11 @@ export default function SuperAdminClientProfilePage() {
       {/* Confirm: delete (type-the-name) */}
       {confirmDelete && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4 animate-fade-in"
           onClick={() => !actionBusy && setConfirmDelete(false)}
         >
           <div
-            className="bg-white rounded-xl shadow-xl max-w-md w-full p-5"
+            className="bg-white rounded-xl shadow-xl max-w-md w-full p-5 animate-scale-in"
             onClick={(e) => e.stopPropagation()}
           >
             <h3 className="text-lg font-semibold text-red-700 flex items-center gap-2">
@@ -1837,7 +1838,7 @@ function Tile({
   return (
     <div
       className={cn(
-        'rounded-xl border bg-gradient-to-br p-4 transition-transform hover:-translate-y-0.5',
+        'enter rounded-xl border bg-gradient-to-br p-4 transition-transform hover:-translate-y-0.5',
         t.bg,
       )}
     >
@@ -1854,7 +1855,7 @@ function Tile({
           <Icon size={12} />
         </span>
       </div>
-      <p className={cn('text-xl font-bold mt-1.5', t.text)}>{value}</p>
+      <p className={cn('text-xl font-bold mt-1.5', t.text)}><CountUp value={value} /></p>
       {sub && <p className="text-xs text-gray-500 mt-0.5">{sub}</p>}
     </div>
   );

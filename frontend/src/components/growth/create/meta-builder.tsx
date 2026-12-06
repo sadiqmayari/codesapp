@@ -487,7 +487,7 @@ export function MetaBuilder({ accounts: list, store }: BuilderProps) {
                   <div className="relative">
                     <input className={inputCls} value={cityQ} onChange={(e) => setCityQ(e.target.value)} placeholder="Search a city to exclude…" />
                     {cityHits.length > 0 && (
-                      <ul className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-xl border border-line bg-surface py-1 shadow-xl">
+                      <ul className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-xl border border-line bg-surface py-1 shadow-xl origin-top animate-pop-in">
                         {cityHits.map((c) => (
                           <li key={c.key}>
                             <button type="button" className="w-full px-3 py-1.5 text-left text-sm text-ink hover:bg-sunken"

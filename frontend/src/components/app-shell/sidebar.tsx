@@ -12,6 +12,7 @@ import {
   SETTINGS_ITEM,
   type NavItem,
 } from './nav-config';
+import { ActiveMarker } from '@/components/motion/active-marker';
 
 const COLLAPSE_KEY = 'ca_sidebar_collapsed';
 
@@ -76,15 +77,18 @@ export function Sidebar({
         aria-current={active ? 'page' : undefined}
         title={collapsed ? it.label : undefined}
         className={cn(
-          'relative flex items-center gap-3 rounded-lg text-sm transition-colors',
+          'relative isolate flex items-center gap-3 rounded-lg text-sm transition-colors',
           collapsed ? 'md:justify-center md:px-0 md:h-10 px-3 py-2' : 'px-3 py-2',
           active
-            ? 'bg-brand-50 text-brand-700 font-semibold'
+            ? 'text-brand-700 font-semibold'
             : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900',
         )}
       >
         {active && (
-          <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r bg-brand-600" />
+          <>
+            <ActiveMarker id="sidebar-pill" variant="pill" className="-z-10" />
+            <ActiveMarker id="sidebar-bar" className="inset-x-auto bottom-1.5 left-0 top-1.5 h-auto w-[3px] rounded-none rounded-r bg-brand-600" />
+          </>
         )}
         <Icon size={18} className="shrink-0" />
         <span className={cn('truncate', collapsed && 'md:hidden')}>

@@ -57,6 +57,7 @@ import OrderTrackingModal from '@/components/inbox/order-tracking-modal';
 import { SendPackageModal } from '@/components/pr/send-package-modal';
 import { InfluencersTab } from '@/components/pr/influencers-tab';
 import { VideoManager } from '@/components/pr/video-manager';
+import { CountUp } from '@/components/motion/count-up';
 
 type Tab = 'submissions' | 'orders' | 'campaigns' | 'influencers';
 const STATUS_FILTERS = ['all', 'new', 'approved', 'sent', 'declined'];
@@ -803,9 +804,9 @@ function StatTile({
   tone?: string;
 }) {
   return (
-    <div className="rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
+    <div className="enter rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
       <div className="text-xs uppercase tracking-wide text-gray-400">{label}</div>
-      <div className={cn('text-2xl font-semibold mt-0.5', tone)}>{value}</div>
+      <div className={cn('text-2xl font-semibold mt-0.5', tone)}><CountUp value={value} /></div>
     </div>
   );
 }

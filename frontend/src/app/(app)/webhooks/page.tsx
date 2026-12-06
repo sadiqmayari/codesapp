@@ -12,6 +12,7 @@ import type {
   WebhookLog,
   WebhookStatus,
 } from '@/lib/crm-types';
+import { ActiveMarker } from '@/components/motion/active-marker';
 
 // Events the dispatcher fires (ARCHITECTURE.md — Webhook delivery contract).
 const EVENTS = [
@@ -87,13 +88,14 @@ export default function WebhooksPage() {
             key={t}
             onClick={() => setTab(t)}
             className={cn(
-              'px-4 py-2 text-sm capitalize -mb-px border-b-2',
+              'relative px-4 py-2 text-sm capitalize -mb-px border-b-2 border-transparent',
               tab === t
-                ? 'border-green-600 text-green-700 font-medium'
-                : 'border-transparent text-gray-500 hover:text-gray-800',
+                ? 'text-green-700 font-medium'
+                : 'text-gray-500 hover:text-gray-800',
             )}
           >
             {t === 'endpoints' ? 'Endpoints' : 'Delivery logs'}
+            {tab === t && <ActiveMarker id="webhooks-tab" className="-bottom-0.5" />}
           </button>
         ))}
       </div>

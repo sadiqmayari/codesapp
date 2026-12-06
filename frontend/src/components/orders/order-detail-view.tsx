@@ -65,6 +65,7 @@ import {
 import { TagsTeamCard } from './drawer/tags-team-card';
 import { PaymentsTab, shortGateway } from './drawer/payments-tab';
 import { ActivityTab, buildActivity } from './drawer/activity-tab';
+import { ActiveMarker } from '@/components/motion/active-marker';
 
 /** True while the user is typing — drawer hotkeys must never fire then. */
 function isTyping(t: EventTarget | null): boolean {
@@ -897,14 +898,15 @@ export function OrderDetailContent({
             aria-selected={tab === k}
             onClick={() => setTab(k)}
             className={cn(
-              'border-b-2 px-3 py-2.5 text-[13px] font-bold',
-              tab === k ? 'border-brand-600 text-ink' : 'border-transparent text-muted hover:text-ink',
+              'relative border-b-2 border-transparent px-3 py-2.5 text-[13px] font-bold',
+              tab === k ? 'text-ink' : 'text-muted hover:text-ink',
             )}
           >
             {label}
             {n != null && (
               <span className="ml-1.5 rounded-full bg-sunken px-1.5 text-[11px] tabular-nums">{n}</span>
             )}
+            {tab === k && <ActiveMarker id="order-drawer-tab" className="-bottom-0.5" />}
           </button>
         ))}
         <button

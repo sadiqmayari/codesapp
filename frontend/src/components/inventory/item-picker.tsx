@@ -51,7 +51,7 @@ export function ItemPicker({
         aria-label="Find an item"
       />
       {open && dq.trim() && (
-        <div className="absolute z-20 mt-1 max-h-80 w-full overflow-auto rounded-xl border border-line bg-surface shadow-xl">
+        <div className="absolute z-20 mt-1 max-h-80 w-full overflow-auto rounded-xl border border-line bg-surface shadow-xl origin-top animate-pop-in">
           {rows.length === 0 ? (
             <p className="px-3 py-3 text-sm text-muted">{loading ? 'Searching…' : 'No items match.'}</p>
           ) : (

@@ -86,6 +86,7 @@ html[data-motion='reduced'] .animate-fade-up,
 html[data-motion='reduced'] .animate-scale-in,
 html[data-motion='reduced'] .animate-slide-in-right,
 html[data-motion='reduced'] .animate-pop-in,
+html[data-motion='reduced'] .animate-pop-up,
 html[data-motion='reduced'] .animate-rise { animation-name: fade-in; }
 html[data-motion='reduced'] .animate-pop,
 html[data-motion='reduced'] .animate-row-flash { animation: none; }
@@ -108,7 +109,7 @@ html[data-motion='off'] *::after {
   .hover-lift:hover { transform: translateY(-2px); box-shadow: 0 10px 24px rgb(15 23 42 / .08); }
 }
 /* Cards / tiles entering: fade-up, siblings one after another (first 8). */
-.enter { animation: fade-up .26s cubic-bezier(.2,.8,.2,1) both; }
+.enter { animation: fade-up .26s cubic-bezier(.2,.8,.2,1) backwards; }
 .enter:nth-child(2) { animation-delay: 45ms; }
 .enter:nth-child(3) { animation-delay: 90ms; }
 .enter:nth-child(4) { animation-delay: 135ms; }
@@ -124,6 +125,16 @@ html[data-motion='reduced'] .enter { animation-name: fade-in; }
   transition-timing-function: ease;
 }
 .press:active:not(:disabled) { transform: scale(.97); }
+/* Every button squashes a little on press (uses the independent `scale`
+   property so it never fights an element's own transform). Rows / menu
+   items / tabs are excluded — a whole row shrinking looks wrong. */
+:where(button, [role='button'], a.press) { transition: scale .12s ease; }
+button:active:not(:disabled):not([role='menuitem']):not([role='option']):not([role='tab']):not([role='switch']):not([data-no-press]),
+[role='button']:active:not([aria-disabled='true']):not([data-no-press]) { scale: .97; }
+button.w-full:active:not(:disabled):not([role='menuitem']):not([role='option']):not([role='tab']):not([role='switch']):not([data-no-press]),
+[role='button'].w-full:active:not([aria-disabled='true']):not([data-no-press]) { scale: .99; }
+html[data-motion='reduced'] button:active, html[data-motion='reduced'] [role='button']:active,
+html[data-motion='off'] button:active, html[data-motion='off'] [role='button']:active { scale: none !important; }
 
 /* Inbox-v2 outbound chat bubble: light tint + ink text (white on green-600 was
    ~3.3:1 and failed AA). Flips with the theme via the token above. */

@@ -203,7 +203,7 @@ export function Panel({
   className?: string;
 }) {
   return (
-    <section className={cn('min-w-0 rounded-xl border border-line bg-surface shadow-sm', className)}>
+    <section className={cn('enter min-w-0 rounded-xl border border-line bg-surface shadow-sm', className)}>
       <header className="flex flex-wrap items-start justify-between gap-2 px-4 pb-1 pt-3.5">
         <div className="min-w-0">
           <h3 className="text-sm font-bold text-ink">{title}</h3>
