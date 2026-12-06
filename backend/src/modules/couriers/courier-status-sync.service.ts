@@ -830,8 +830,14 @@ export class CourierStatusSyncService implements OnModuleInit, OnModuleDestroy {
     // without this guard it tripped the delivered branch and got pushed to
     // Shopify as DELIVERED (427 PostEx parcels were wrongly marked delivered).
     // It now falls through to the `waiting for delivery` → in_transit branch.
+    //
+    // Only the COMPLETED word "delivered" counts — never any "deliver…" text.
+    // "Scheduled for the next delivery cycle" (TCS SD, Nov-2026) and similar
+    // ("Delivery Rescheduled", "Ready for Delivery") used to pass the old
+    // /deliver/ test and were booked as DELIVERED (terminal: never re-checked).
+    // Unknown wording now falls through to null = leave the parcel as it is.
     if (
-      /deliver/.test(s) &&
+      /\bdelivered\b/.test(s) &&
       !/out for|unable|un-?success|unsuccess|un-?deliver|attempt|enroute|not deliver|under review|failed|waiting/.test(
         s,
       )

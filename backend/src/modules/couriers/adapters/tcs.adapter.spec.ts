@@ -19,6 +19,8 @@ describe('TcsAdapter', () => {
     expect(mapTcsStatus('Delivered', 'OK')).toBe('delivered');
     expect(mapTcsStatus('Shipment Delivered')).toBe('delivered');
     expect(mapTcsStatus('Awaiting Receiver Collection', 'SC')).toBe('attempted');
+    // Seen live Nov-2026; was guessed as delivered by the sync.
+    expect(mapTcsStatus('Scheduled for the next delivery cycle', 'SD')).toBe('in_transit');
     expect(mapTcsStatus('Out For Delivery')).toBe('out_for_delivery');
     expect(mapTcsStatus('Arrived at TCS Facility')).toBe('in_transit');
     expect(mapTcsStatus('Delay due to Flight Cancelled')).toBe('in_transit');

@@ -181,6 +181,7 @@ const CODE_MAP: Record<string, ShipmentStatus> = {
   BW: 'in_transit', // bad weather
   TD: 'in_transit',
   ND: 'in_transit', // scheduled for next delivery cycle
+  SD: 'in_transit', // "Scheduled for the next delivery cycle (SD)" — seen live Nov-2026, was guessed as delivered
   DR: 'attempted', // delivery rescheduled
   VHV: 'in_transit',
   VDI: 'in_transit',

@@ -378,7 +378,7 @@ export class RocketAdapter implements CourierAdapter {
         latest?.time,
         latest?.created_at,
       );
-      const parsed = when ? new Date(when.replace(' - ', ' ')) : null;
+      const parsed = when ? parseRocketTime(when) : null;
       const reason = firstString(latest?.reason, latest?.remarks);
       return {
         kind: 'status',
@@ -417,7 +417,7 @@ export class RocketAdapter implements CourierAdapter {
           const status = firstString(h?.status, h?.reason, h?.remarks, h?.message);
           if (!status) return null;
           const rawAt = firstString(h?.createdon, h?.datetime, h?.date, h?.created_at);
-          const parsed = rawAt ? new Date(rawAt.replace(' - ', ' ')) : null;
+          const parsed = rawAt ? parseRocketTime(rawAt) : null;
           const detail = firstString(h?.reason, h?.remarks, h?.location);
           return {
             status,
@@ -439,12 +439,14 @@ export class RocketAdapter implements CourierAdapter {
     // parcel can never be misread as a return (the bug where a delivered Rocket
     // parcel showed under Returned).
     if (k === 'delivered' || k === 'delivery successful') return 'delivered';
-    if (k.includes('out for delivery')) return 'out_for_delivery';
     // Completed hand-back → returned; "Return Initiated" / any other in-motion
     // return leg → 'failed' (the Failed tab; 'failed' is re-polled so it still
-    // auto-promotes to 'returned' once physically back).
+    // auto-promotes to 'returned' once physically back). Checked BEFORE
+    // 'out for delivery': "Return Out For Delivery" is the parcel going back
+    // to the shipper, not to the customer.
     if (isReturnedToShipper(rawStatus)) return 'returned';
     if (k.includes('return') || k.includes('rto')) return 'failed';
+    if (k.includes('out for delivery')) return 'out_for_delivery';
     // Failed-delivery reasons Rocket phrases WITHOUT the word "attempt"
     // ("Customer Not Available", "Address Closed") — a delivery was tried and
     // failed → 'attempted'. Per the tenant, "Refused Due to Order Cancellation"
@@ -453,6 +455,11 @@ export class RocketAdapter implements CourierAdapter {
     if (
       k.includes('undeliver') ||
       k.includes('unable to deliver') ||
+      k.includes('not deliver') ||
+      // "Delivery Failed" (#59901, Dec-2026) used to fall to the catch-all
+      // below and was booked as DELIVERED.
+      k.includes('fail') ||
+      k.includes('unsuccess') ||
       k.includes('attempt') ||
       k.includes('not available') ||
       k.includes('address closed') ||
@@ -478,7 +485,11 @@ export class RocketAdapter implements CourierAdapter {
     ) {
       return 'in_transit';
     }
-    if (k.includes('deliver')) return 'delivered'; // any remaining 'delivered' variant
+    // Only a COMPLETED delivery wording counts ("Delivered to Consignee"). Any
+    // other "delivery …" text ("Delivery Rescheduled", "Ready for Delivery")
+    // is unknown → throw, and the sync leaves the parcel where it is. The old
+    // `includes('deliver')` catch-all turned "Delivery Failed" into delivered.
+    if (/\bdelivered\b/.test(k) && !/\bnot delivered\b/.test(k)) return 'delivered';
     throw new UnmappedCourierStatusError('rocket', rawStatus);
   }
 
@@ -544,4 +555,16 @@ function firstString(...vals: unknown[]): string | undefined {
     if (v != null && String(v).trim()) return String(v).trim();
   }
   return undefined;
+}
+
+/** Rocket times ("30-Nov-2026 - 04:32 pm", or ISO-ish "2026-11-30 11:30:09")
+ *  carry no zone and are Pakistan time. Parsed bare, the UTC server read them
+ *  as UTC → every Rocket delivered_at was 5 h late (Dec-2026). A string that
+ *  already names a zone is left alone. */
+export function parseRocketTime(raw: string): Date {
+  const s = raw.replace(' - ', ' ').trim();
+  if (/(z|gmt|utc|[+-]\d{2}:?\d{2})$/i.test(s)) return new Date(s);
+  const iso = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}(?::\d{2})?)$/.exec(s);
+  if (iso) return new Date(`${iso[1]}T${iso[2]}+05:00`);
+  return new Date(`${s} GMT+0500`);
 }
