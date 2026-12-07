@@ -1,7 +1,8 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { CourierType, ShipmentStatus } from '@prisma/client';
 import * as crypto from 'crypto';
+import { PrismaService } from '../../../prisma/prisma.service';
 import {
   BookShipmentInput,
   BookShipmentResult,
@@ -22,13 +23,14 @@ import {
  * Lazada/Daraz logistics website — `linkSeller`). Field spec:
  * `Courier api Docs/DEX-EPIS-API-spec.txt`.
  *
- * Flow: book = `packages/consign` (creates the package AND returns the tracking
- * number) → generateLoadsheet = `packages/rts` per parcel (ready to ship → DEX
+ * Flow: book = `packages` (EpisPackageCreation — creates the package and returns
+ * the tracking number AND the packageCode; DEX IT, 2026-12-07: `consign` returns
+ * no packageCode) → generateLoadsheet = `packages/rts` per parcel (ready to ship → DEX
  * picks up); CodesApp prints its own manifest. Labels = `packages/awb` (PDF URL,
  * 5-min TTL, fetched straight away). Advice = `packages/reattempt`. Status =
  * the GLOBAL push webhook (/webhooks/couriers/dex) + `packages/history` pull.
- * Cancel / label / advice need the packageCode, which `history` returns for a
- * tracking number — so no schema change is needed to keep it.
+ * Cancel / label / advice need the packageCode: stored at booking in
+ * `shipments.courier_ref` (history is not open to our app — UNAUTHORIZED_ACCESS).
  */
 
 export interface DexCredentials {
@@ -159,7 +161,10 @@ export class DexAdapter implements CourierAdapter {
   /** trackingNumber → packageCode (also recoverable from `history`). */
   private readonly pkgCache = new Map<string, string>();
 
-  constructor(private readonly config: ConfigService) {}
+  constructor(
+    private readonly config: ConfigService,
+    @Optional() private readonly prisma?: PrismaService,
+  ) {}
 
   // ── Transport ───────────────────────────────────────────────────────────
 
@@ -332,7 +337,7 @@ export class DexAdapter implements CourierAdapter {
     // be re-used → book again with a -2/-3 suffix.
     for (let attempt = 1; attempt <= 5; attempt++) {
       const body = this.buildPackage(creds, input, attempt);
-      const j = await this.call('POST', '/logistics/epis/packages/consign', body);
+      const j = await this.call('POST', '/logistics/epis/packages', body);
       if (!dexOk(j)) {
         const text = dexErrorText(j);
         const retryable = j?.retryable === true || j?.retryable === 'true';
@@ -348,7 +353,7 @@ export class DexAdapter implements CourierAdapter {
         .then((h) => str(h?.status))
         .catch(() => '');
       if (/cancel/i.test(status) && attempt < 5) continue;
-      return { trackingNumber: tn, raw: j };
+      return { trackingNumber: tn, ...(pkg ? { courierRef: pkg } : {}), raw: j };
     }
     throw new Error('DEX booking failed: every order reference is already used by a cancelled package (do not retry)');
   }
@@ -390,7 +395,18 @@ export class DexAdapter implements CourierAdapter {
   async packageCode(trackingNumber: string): Promise<string> {
     const hit = this.pkgCache.get(trackingNumber);
     if (hit) return hit;
-    const h = await this.history(trackingNumber);
+    const row = await this.prisma?.shipment
+      .findFirst({
+        where: { courier_type: 'dex' as CourierType, courier_tracking_number: trackingNumber, courier_ref: { not: null } },
+        select: { courier_ref: true },
+        orderBy: { id: 'desc' },
+      })
+      .catch(() => null);
+    if (row?.courier_ref) {
+      this.pkgCache.set(trackingNumber, row.courier_ref);
+      return row.courier_ref;
+    }
+    const h = await this.history(trackingNumber).catch(() => null);
     const pkg = str(h?.packageCode);
     if (!pkg) throw new Error(`DEX has no package for tracking number ${trackingNumber}.`);
     return pkg;

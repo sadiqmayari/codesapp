@@ -68,6 +68,9 @@ export interface BookShipmentResult {
    * PostEx URLs are constructed from the tracking number).
    */
   trackingUrl?: string;
+  /** The courier's own package id when it differs from the tracking number
+   *  (DEX packageCode). Stored on shipments.courier_ref. */
+  courierRef?: string;
   raw: unknown;
 }
 

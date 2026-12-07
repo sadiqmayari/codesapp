@@ -527,6 +527,7 @@ export class ReplacementShipmentService {
 
     let trackingNumber: string;
     let bookRaw: unknown;
+    let courierRef: string | null = null;
     try {
       const result = await adapter.bookShipment(creds, {
         companyId,
@@ -559,6 +560,7 @@ export class ReplacementShipmentService {
           : undefined,
       });
       trackingNumber = result.trackingNumber;
+      courierRef = result.courierRef ?? null;
       bookRaw = result.raw;
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -585,6 +587,7 @@ export class ReplacementShipmentService {
         courier_type: dto.courierType,
         courier_credential_id: credentialId,
         courier_tracking_number: trackingNumber,
+        courier_ref: courierRef,
         courier_city_code: cityCode,
         destination_city: dto.city,
         destination_address: [dto.address1, dto.address2]

@@ -308,6 +308,7 @@ export interface BookShipmentParams {
  *  consignment (tracking, slip, loadsheet, advice) leaks into the new one. */
 const COURIER_LEG_RESET: Prisma.ShipmentUncheckedUpdateInput = {
   courier_tracking_number: null,
+  courier_ref: null,
   courier_credential_id: null,
   courier_city_code: null,
   courier_slip_link: null,
@@ -4927,6 +4928,7 @@ export class ShipmentService implements OnModuleInit {
           status: 'booked',
           courier_credential_id: credentialId,
           courier_tracking_number: trackingNumber,
+          courier_ref: result.courierRef ?? null,
           courier_city_code: cityCode,
           courier_slip_link: slipLink ?? undefined,
           booked_at: new Date(),

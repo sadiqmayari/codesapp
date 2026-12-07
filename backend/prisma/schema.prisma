@@ -3047,6 +3047,9 @@ model Shipment {
   courier_type                CourierType
   courier_credential_id       Int?
   courier_tracking_number     String?        @db.VarChar(128)
+  /// The courier's own package id when it differs from the tracking number
+  /// (DEX packageCode — needed for label / cancel / advice). Set at booking.
+  courier_ref                 String?        @db.VarChar(128)
   courier_city_code           String?        @db.VarChar(32)
   destination_city            String?        @db.VarChar(128)
   destination_address         String?        @db.Text
