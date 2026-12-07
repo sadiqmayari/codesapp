@@ -470,14 +470,18 @@ export class SettingsCouriersController {
       if (!dex.isConfigured()) {
         throw new BadRequestException('DEX is not switched on for CodesApp yet — contact CodesApp support.');
       }
-      // A seller code DEX issued (e.g. "SOIS") = the account is already set up
-      // on DEX's side, no OTP link needed. Blank → our own CA<companyId> + OTP.
+      // Seller code = a DEX-issued code (e.g. "SOIS") or our own CA<companyId>.
+      // Either way DEX only accepts bookings once the account is LINKED to
+      // CodesApp with the "Integration code" from the DEX portal (Account
+      // Profile → Integration code) — without it consign answers
+      // RELATIONSHIP_NOT_FOUND (Sois, 2026-12-07).
       for (const k of ['externalSellerId', 'warehouseCode', 'warehouseName']) {
         merged[k] = String(merged[k] ?? '').trim();
         if (!merged[k]) delete merged[k];
       }
-      const dexIssuedId = !!merged.externalSellerId && merged.externalSellerId !== `CA${user.companyId}`;
       if (!merged.externalSellerId) merged.externalSellerId = `CA${user.companyId}`;
+      // A link belongs to one seller code: changing the code needs a new link.
+      if ((base.externalSellerId || `CA${user.companyId}`) !== merged.externalSellerId) delete merged.linkedAt;
       const required: Array<[string, string]> = [
         ['pickupName', 'Pickup contact name'],
         ['pickupPhone', 'Pickup phone'],
@@ -495,8 +499,10 @@ export class SettingsCouriersController {
         }
         merged.linkedAt = new Date().toISOString();
       }
-      if (!merged.linkedAt && !dexIssuedId) {
-        throw new BadRequestException('DEX: enter the seller code DEX gave you, or the link code (OTP) from your DEX account.');
+      if (!merged.linkedAt) {
+        throw new BadRequestException(
+          'DEX: paste the Integration code from your DEX portal (Account Profile → Integration code) to link your account.',
+        );
       }
     }
     const credentialsEncrypted = this.encryption.encrypt(JSON.stringify(merged));
