@@ -36,7 +36,9 @@ const STATUS_MAP: Record<string, ShipmentStatus> = {
   RN1: 'attempted',
   RN2: 'attempted',
   NR: 'attempted',
-  RC: 'ready_for_pickup',
+  // "Consignment Booked (Shipment Scanned In LCS Facility)" — Leopards already
+  // has the parcel, so it is moving (owner decision 2026-12-07).
+  RC: 'in_transit',
   // A picked parcel is treated as in-transit (picked_up retired from the tab /
   // Shopify model).
   SP: 'in_transit',
