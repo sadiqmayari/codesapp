@@ -86,9 +86,11 @@ export function dexPhone(raw: string): string {
   return d;
 }
 
-/** Order name → DEX externalOrderId ("#1042" → "1042"), plus a re-book suffix. */
+/** Order name → DEX externalOrderId ("#1042" stays "#1042"), plus a re-book suffix. */
 export function dexExternalOrderId(orderName: string, attempt = 1): string {
-  const base = str(orderName).replace(/^#/, '') || 'order';
+  // The order number exactly as the store shows it, "#" included ("#61676") —
+  // that's the reference Sois/DEX look up in the DEX portal (owner, 2026-12-07).
+  const base = str(orderName) || 'order';
   return attempt > 1 ? `${base}-${attempt}` : base;
 }
 

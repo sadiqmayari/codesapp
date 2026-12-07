@@ -29,8 +29,9 @@ describe('DEX adapter (pure)', () => {
   });
 
   it('builds the external order id from the order name', () => {
-    expect(dexExternalOrderId('#1042')).toBe('1042');
-    expect(dexExternalOrderId('#1042', 2)).toBe('1042-2');
+    expect(dexExternalOrderId('#1042')).toBe('#1042');
+    expect(dexExternalOrderId('BRF-1042')).toBe('BRF-1042');
+    expect(dexExternalOrderId('#1042', 2)).toBe('#1042-2');
   });
 
   it('reads EPIS success + errors', () => {
