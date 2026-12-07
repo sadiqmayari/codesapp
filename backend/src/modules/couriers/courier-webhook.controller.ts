@@ -94,10 +94,8 @@ export class CourierWebhookController {
 
   /**
    * GLOBAL Daraz / DEX push receiver (ONE URL for every tenant — Daraz pushes
-   * per app, AppKey 506678). PLACEHOLDER: only ACKs + logs so the Daraz Open
-   * Platform push-URL check passes. Real handler (signature check with the app
-   * secret, route by seller_id → tenant, background processing) comes with the
-   * Daraz integration. Static routes declared before `:courier/:webhookKey`.
+   * per app, AppKey 506678). GET/HEAD = verify ping. POST = Daraz message
+   * service (signed with the app secret) or DEX package push (api-token). Static routes declared before `:courier/:webhookKey`.
    */
   @Get('dex')
   @Head('dex')
@@ -120,27 +118,59 @@ export class CourierWebhookController {
   @HttpCode(HttpStatus.OK)
   receiveDex(
     @Headers('api-token') apiToken: string | undefined,
+    @Headers('authorization') authorization: string | undefined,
     @Body() body: unknown,
-    @Req() req: Request,
+    @Req() req: Request & { rawBody?: Buffer },
   ) {
-    // Shared secret DEX sends in the `api-token` header (one token, all
-    // tenants). Fails CLOSED: with no token configured nobody can push
-    // statuses into every tenant's parcels.
-    const expected = (this.config.get<string>('DEX_WEBHOOK_TOKEN') || '').trim();
-    if (!expected) {
-      this.logger.warn('dex push rejected: DEX_WEBHOOK_TOKEN is not set');
-      throw new UnauthorizedException('Webhook not configured.');
+    // Two senders share this URL:
+    //  1. Daraz Open Platform message service (App Console → Webhooks): header
+    //     `Authorization` = hex HMAC-SHA256(appKey + rawBody, appSecret). Must
+    //     ACK 200 within 500 ms. Its Verify button sends a test message.
+    //  2. DEX's own package push: shared `api-token` header (DEX_WEBHOOK_TOKEN).
+    // Fails CLOSED when neither matches.
+    const darazSigned = this.darazSignatureOk(authorization, req.rawBody);
+    if (!darazSigned) {
+      const expected = (this.config.get<string>('DEX_WEBHOOK_TOKEN') || '').trim();
+      if (!expected || !this.tokenEq((apiToken || '').trim(), expected)) {
+        this.logger.warn(
+          `dex push rejected: no valid Daraz signature or api-token ua=${String(req.headers['user-agent'] ?? '').slice(0, 120)}`,
+        );
+        throw new UnauthorizedException('Invalid signature.');
+      }
     }
-    if (!this.tokenEq((apiToken || '').trim(), expected)) {
-      this.logger.warn(`dex push rejected: bad api-token ua=${String(req.headers['user-agent'] ?? '').slice(0, 120)}`);
-      throw new UnauthorizedException('Invalid api-token.');
+    const b = body as any;
+    // Daraz message-service envelope ({seller_id, message_type, data, site}) —
+    // marketplace order / fulfilment events. No Daraz marketplace integration
+    // yet: log so the shape is known, ACK.
+    if (darazSigned && b && typeof b === 'object' && !Array.isArray(b) && 'message_type' in b) {
+      this.logger.log(`daraz push type=${String(b.message_type)} seller=${String(b.seller_id ?? '-')} body=${JSON.stringify(b).slice(0, 800)}`);
+      if (!b.data?.trackingNumber) return { success: true };
     }
     // ACK at once (DEX wants `success:true`), process in the background.
-    const items = Array.isArray(body) ? body : Array.isArray((body as any)?.data) ? (body as any).data : [body];
+    const items = Array.isArray(body)
+      ? body
+      : Array.isArray(b?.data)
+        ? b.data
+        : b?.data?.trackingNumber
+          ? [b.data]
+          : [body];
     void this.processDex(items).catch((err) =>
       this.logger.error(`dex push processing failed: ${(err as Error)?.message ?? err}`),
     );
-    return { received: true };
+    return { success: true, received: true };
+  }
+
+  /** Daraz message-service signature: hex HMAC-SHA256(appKey + rawBody, appSecret). */
+  private darazSignatureOk(header: string | undefined, raw: Buffer | undefined): boolean {
+    const sig = String(header ?? '').trim().toLowerCase();
+    const key = (this.config.get<string>('DARAZ_APP_KEY') || '').trim();
+    const secret = (this.config.get<string>('DARAZ_APP_SECRET') || '').trim();
+    if (!sig || !raw || !key || !secret || !/^[0-9a-f]{64}$/.test(sig)) return false;
+    const want = crypto
+      .createHmac('sha256', secret)
+      .update(Buffer.concat([Buffer.from(key, 'utf8'), raw]))
+      .digest('hex');
+    return crypto.timingSafeEqual(Buffer.from(want), Buffer.from(sig));
   }
 
   /**
