@@ -331,11 +331,18 @@ export const COURIER_CREDENTIAL_FIELDS: Record<CourierType, CourierField[]> = {
   ],
   dex: [
     {
+      key: 'externalSellerId',
+      label: 'DEX seller code',
+      type: 'text',
+      optional: true,
+      hint: 'The seller code DEX gave you for CodesApp bookings (e.g. SOIS). If DEX gave you one, the link code below is not needed.',
+    },
+    {
       key: 'otp',
       label: 'DEX link code (OTP)',
       type: 'secret',
       optional: true,
-      hint: 'Generate it in your DEX (Daraz Express) logistics account and paste it here once — it links your DEX account to CodesApp. Needed only the first time.',
+      hint: 'Only if DEX did NOT give you a seller code: generate it in your DEX logistics account and paste it once.',
     },
     { key: 'pickupName', label: 'Pickup contact name', type: 'text', hint: 'Who DEX calls at pickup.' },
     { key: 'pickupPhone', label: 'Pickup phone', type: 'text', hint: '03XXXXXXXXX' },
@@ -346,7 +353,14 @@ export const COURIER_CREDENTIAL_FIELDS: Record<CourierType, CourierField[]> = {
       label: 'DEX warehouse code',
       type: 'text',
       optional: true,
-      hint: 'Only if DEX registered a pickup warehouse for you.',
+      hint: 'From DEX, e.g. SOIS01. Only if DEX registered a pickup warehouse for you.',
+    },
+    {
+      key: 'warehouseName',
+      label: 'DEX warehouse name',
+      type: 'text',
+      optional: true,
+      hint: 'From DEX, e.g. SOISWH.',
     },
     {
       key: 'deliveryOption',

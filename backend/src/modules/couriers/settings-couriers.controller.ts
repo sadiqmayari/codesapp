@@ -470,7 +470,14 @@ export class SettingsCouriersController {
       if (!dex.isConfigured()) {
         throw new BadRequestException('DEX is not switched on for CodesApp yet — contact CodesApp support.');
       }
-      if (!String(merged.externalSellerId ?? '').trim()) merged.externalSellerId = `CA${user.companyId}`;
+      // A seller code DEX issued (e.g. "SOIS") = the account is already set up
+      // on DEX's side, no OTP link needed. Blank → our own CA<companyId> + OTP.
+      for (const k of ['externalSellerId', 'warehouseCode', 'warehouseName']) {
+        merged[k] = String(merged[k] ?? '').trim();
+        if (!merged[k]) delete merged[k];
+      }
+      const dexIssuedId = !!merged.externalSellerId && merged.externalSellerId !== `CA${user.companyId}`;
+      if (!merged.externalSellerId) merged.externalSellerId = `CA${user.companyId}`;
       const required: Array<[string, string]> = [
         ['pickupName', 'Pickup contact name'],
         ['pickupPhone', 'Pickup phone'],
@@ -488,8 +495,8 @@ export class SettingsCouriersController {
         }
         merged.linkedAt = new Date().toISOString();
       }
-      if (!merged.linkedAt) {
-        throw new BadRequestException('DEX: enter the link code (OTP) from your DEX account to connect it.');
+      if (!merged.linkedAt && !dexIssuedId) {
+        throw new BadRequestException('DEX: enter the seller code DEX gave you, or the link code (OTP) from your DEX account.');
       }
     }
     const credentialsEncrypted = this.encryption.encrypt(JSON.stringify(merged));

@@ -652,7 +652,11 @@ function CourierSheet({
         <p className="rounded-lg bg-sunken p-3 text-sm text-muted">
           {row?.savedValues?.linkedAt
             ? `DEX account linked on ${new Date(row.savedValues.linkedAt).toLocaleDateString()}. `
-            : 'Not linked yet — paste the link code from DEX and save. '}
+            : row?.savedValues?.externalSellerId && !/^CA\d+$/.test(String(row.savedValues.externalSellerId))
+              ? `Booking as DEX seller ${row.savedValues.externalSellerId}${
+                  row.savedValues.warehouseCode ? ` · warehouse ${row.savedValues.warehouseCode}` : ''
+                }. `
+              : 'Not linked yet — enter the seller code DEX gave you (or a link code) and save. '}
           Delivery updates from DEX arrive automatically; there is no webhook to set up.
         </p>
       )}
