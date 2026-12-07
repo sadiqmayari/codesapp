@@ -39,7 +39,13 @@ import { runsBackground } from '../../../common/utils/process-role';
 import { classifySearch, likeContains } from '../../../common/utils/search';
 import { SharedStateService } from '../../../common/services/shared-state.service';
 import { matchShopifyHmac } from './webhook-hmac';
-import { advanceNoteLine, advanceTag, applyAdvanceToMirror, codToCollect } from '../../../common/utils/order-advance';
+import {
+  advanceNoteLine,
+  advanceTag,
+  applyAdvanceToMirror,
+  codToCollect,
+  legacyAdvanceTags,
+} from '../../../common/utils/order-advance';
 
 export interface ShopifyOrderPayload {
   id?: number | string;
@@ -12261,15 +12267,17 @@ export class ShopifyService implements OnModuleInit {
       this.afterOrderMutated(companyId, orderGid);
     }
     // Shopify tag: swap the old advance tag for the new one (best-effort).
-    if (!orderGid.startsWith('woo://') && Math.abs(prev - amt) > 0.004) {
+    // Also removes the pieces the old comma format split into
+    // ("💰 Advance Rs 3" + "500"), so re-saving the same amount repairs it.
+    const legacy = prev > 0 ? legacyAdvanceTags(prev, o.currency) : [];
+    if (!orderGid.startsWith('woo://') && (Math.abs(prev - amt) > 0.004 || legacy.length > 0)) {
       try {
         const api = await this.requireAdminApi(companyId, o.shopify_store_id ?? undefined);
-        await this.shopifyTagMutate(
-          api,
-          orderGid,
-          amt > 0 ? [advanceTag(amt, o.currency)] : [],
-          prev > 0 ? [advanceTag(prev, o.currency)] : [],
+        const add = amt > 0 ? [advanceTag(amt, o.currency)] : [];
+        const remove = [...(prev > 0 ? [advanceTag(prev, o.currency)] : []), ...legacy].filter(
+          (t) => !add.includes(t),
         );
+        await this.shopifyTagMutate(api, orderGid, add, remove);
       } catch (e) {
         this.logger.warn(
           `setOrderAdvance tag update failed (${orderGid}): ${e instanceof Error ? e.message : e}`,

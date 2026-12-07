@@ -36,11 +36,26 @@ export function hasAdvance(advance: unknown): boolean {
   return Number(advance ?? 0) > 0;
 }
 
-/** Shopify tag that marks an advance order ("💰 Advance Rs 2,000"). */
+/**
+ * Shopify tag that marks an advance order ("💰 Advance Rs 2000").
+ * NO thousands separator: Shopify splits tags on commas, so "Rs 3,500"
+ * became two tags ("💰 Advance Rs 3" + "500").
+ */
 export const ADVANCE_TAG_PREFIX = '💰 Advance';
 
 export function advanceTag(amount: number, currency?: string | null): string {
-  return `${ADVANCE_TAG_PREFIX} ${moneyText(amount, currency)}`;
+  return `${ADVANCE_TAG_PREFIX} ${moneyText(amount, currency, false)}`;
+}
+
+/**
+ * Tags the old comma format left in Shopify for this amount (≥ 1,000 only):
+ * the head ("💰 Advance Rs 3") and the tail pieces ("500"). Used to clean up
+ * when the advance is changed.
+ */
+export function legacyAdvanceTags(amount: number, currency?: string | null): string[] {
+  const old = `${ADVANCE_TAG_PREFIX} ${moneyText(amount, currency, true)}`;
+  if (!old.includes(',')) return [];
+  return old.split(',').map((s) => s.trim()).filter(Boolean);
 }
 
 /** Is this one of our advance tags (any amount)? */
@@ -86,12 +101,16 @@ function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
-function moneyText(amount: number, currency?: string | null): string {
+function moneyText(amount: number, currency?: string | null, grouping = true): string {
   const cur = (currency || 'PKR').toUpperCase();
   const sym = cur === 'PKR' ? 'Rs' : cur;
   const n = Number(amount);
   const s = Number.isInteger(n)
-    ? n.toLocaleString('en-US')
-    : n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    ? n.toLocaleString('en-US', { useGrouping: grouping })
+    : n.toLocaleString('en-US', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+        useGrouping: grouping,
+      });
   return `${sym} ${s}`;
 }

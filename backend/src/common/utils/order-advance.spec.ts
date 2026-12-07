@@ -1,4 +1,11 @@
-import { advanceNoteLine, advanceTag, codToCollect, hasAdvance, isAdvanceTag } from './order-advance';
+import {
+  advanceNoteLine,
+  advanceTag,
+  codToCollect,
+  hasAdvance,
+  isAdvanceTag,
+  legacyAdvanceTags,
+} from './order-advance';
 
 describe('codToCollect', () => {
   it('no advance → Shopify outstanding unchanged', () => {
@@ -36,7 +43,11 @@ describe('codToCollect', () => {
 
 describe('advance labels', () => {
   it('tag + detection', () => {
-    expect(advanceTag(2000, 'PKR')).toBe('💰 Advance Rs 2,000');
+    expect(advanceTag(2000, 'PKR')).toBe('💰 Advance Rs 2000');
+    expect(advanceTag(3500.5, 'PKR')).toBe('💰 Advance Rs 3500.50');
+    expect(advanceTag(1234567, 'PKR')).not.toContain(',');
+    expect(legacyAdvanceTags(3500, 'PKR')).toEqual(['💰 Advance Rs 3', '500']);
+    expect(legacyAdvanceTags(500, 'PKR')).toEqual([]);
     expect(isAdvanceTag('💰 Advance Rs 1,500')).toBe(true);
     expect(isAdvanceTag('Confirmed')).toBe(false);
     expect(hasAdvance('2000.00')).toBe(true);
