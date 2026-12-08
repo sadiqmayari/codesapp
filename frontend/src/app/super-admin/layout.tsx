@@ -22,6 +22,7 @@ import {
   Sparkles,
   Target,
   Megaphone,
+  Handshake,
 } from 'lucide-react';
 import { api, getAccessToken, setAccessToken } from '@/lib/api';
 import { SaThemeProvider, SaThemeToggle, useSaTheme } from './_components/sa-theme';
@@ -37,6 +38,7 @@ const NAV_GROUPS: {
       { href: '/super-admin/dashboard', label: 'Overview', icon: LayoutDashboard },
       { href: '/super-admin/commerce', label: 'Commerce', icon: ShoppingBag },
       { href: '/super-admin/clients', label: 'Clients', icon: Users },
+      { href: '/super-admin/agencies', label: 'Agencies', icon: Handshake },
       { href: '/super-admin/customers', label: 'Customers', icon: ContactIcon },
       { href: '/super-admin/usage', label: 'Usage', icon: Activity },
     ],

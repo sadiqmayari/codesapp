@@ -24,6 +24,7 @@ const BCRYPT_ROUNDS = 12;
 const RESET_TOKEN_TTL_MS = 60 * 60 * 1000; // 1 hour — matches the reset email copy
 const VERIFY_TOKEN_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours — matches the verify email copy
 
+import { normalizeRefCode } from '../agencies/agency-math';
 @Injectable()
 export class AuthService {
   private readonly mailer: nodemailer.Transporter;
@@ -110,8 +111,17 @@ export class AuthService {
       },
       referrer: clip(dto.referrer, 500),
       landingPage: clip(dto.landingPage, 500),
+      agencyRef: clip(dto.agencyRef, 32),
       at: new Date().toISOString(),
     };
+
+    // Agency partners: a referral code links the new client to an ACTIVE agency.
+    let agencyId: number | null = null;
+    const refCode = normalizeRefCode(dto.agencyRef);
+    if (refCode) {
+      const agency = await this.prisma.agency.findUnique({ where: { ref_code: refCode }, select: { id: true, status: true } });
+      if (agency?.status === 'active') agencyId = agency.id;
+    }
 
     const hash = await bcrypt.hash(dto.password, BCRYPT_ROUNDS);
     const verifyToken = uuidv4();
@@ -129,6 +139,7 @@ export class AuthService {
             activation_status: 'pending',
             onboarding_status: { completed: false },
             signup_meta: signupMeta,
+            ...(agencyId ? { agency_id: agencyId, agency_linked_at: new Date() } : {}),
           },
         });
         const user = await tx.user.create({

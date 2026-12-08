@@ -52,4 +52,6 @@ export class RegisterDto {
   @IsOptional() @IsString() @MaxLength(160) utmTerm?: string;
   @IsOptional() @IsString() @MaxLength(500) referrer?: string;
   @IsOptional() @IsString() @MaxLength(500) landingPage?: string;
+  /** Agency referral code from /register?agency=<code> (agency partners). */
+  @IsOptional() @IsString() @MaxLength(32) agencyRef?: string;
 }

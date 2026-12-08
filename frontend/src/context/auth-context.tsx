@@ -58,6 +58,8 @@ export interface AuthUser {
   company?: Company | null;
   /** Roles & access v2 — effective permissions from /auth/me (lib/access.ts). */
   access?: Access | null;
+  /** Agency partners: set when an agency opened this workspace from its portal. */
+  agencySession?: { agencyId: number; agencyUserId: number | null; agencyName: string | null } | null;
 }
 
 type User = AuthUser;
@@ -118,7 +120,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // block below; it is unaffected.)
     if (
       typeof window !== 'undefined' &&
-      window.location.pathname.startsWith('/super-admin')
+      (window.location.pathname.startsWith('/super-admin') ||
+        // Agency partner portal runs its own session (ag_refresh_token).
+        window.location.pathname === '/partner' ||
+        window.location.pathname.startsWith('/partner/'))
     ) {
       setState({ user: null, loading: false });
       return;
@@ -148,6 +153,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           role: string;
           company?: User['company'];
           access?: Access | null;
+          agencySession?: AuthUser['agencySession'];
         }>('/auth/me')
           .then((me) => {
             setState({
@@ -158,6 +164,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 role: me.role,
                 company: me.company ?? null,
                 access: me.access ?? null,
+                agencySession: me.agencySession ?? null,
               },
               loading: false,
             });

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Search, ChevronLeft, ChevronRight } from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
+import { adminAgencyOptions } from '@/lib/agency';
 import { useDebouncedValue } from '@/lib/use-list-query';
 import { ConfirmDialog } from '@/components/ui/modal';
 import { fmtDate } from '@/lib/utils';
@@ -44,10 +45,19 @@ export default function SuperAdminClientsPage() {
     name: string;
   } | null>(null);
   const [busy, setBusy] = useState(false);
+  // Agency partners: '' = all, 'none' = direct, '<id>' = that agency's clients.
+  const [agency, setAgency] = useState('');
+  const [agencies, setAgencies] = useState<{ id: number; name: string }[]>([]);
+  useEffect(() => {
+    adminAgencyOptions().then(setAgencies).catch(() => undefined);
+  }, []);
 
   useEffect(() => {
-    const s = new URLSearchParams(window.location.search).get('status');
+    const qs = new URLSearchParams(window.location.search);
+    const s = qs.get('status');
     if (s === 'pending' || s === 'active' || s === 'suspended') setFilter(s);
+    const ag = qs.get('agency');
+    if (ag) setAgency(ag);
   }, []);
 
   // Server-side status + search (search & filter conventions). It used to
@@ -58,7 +68,7 @@ export default function SuperAdminClientsPage() {
   const seqRef = useRef(0);
   useEffect(() => {
     setPage(1);
-  }, [debouncedSearch, filter]);
+  }, [debouncedSearch, filter, agency]);
   const load = useCallback(async () => {
     const my = ++seqRef.current;
     setLoading(true);
@@ -72,6 +82,7 @@ export default function SuperAdminClientsPage() {
           limit: LIMIT,
           q: debouncedSearch || undefined,
           status: filter === 'all' ? undefined : filter,
+          agency: agency || undefined,
         },
         noOnboardingRedirect: true,
       });
@@ -89,7 +100,7 @@ export default function SuperAdminClientsPage() {
       setLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, debouncedSearch, filter]);
+  }, [page, debouncedSearch, filter, agency]);
 
   useEffect(() => {
     load();
@@ -167,6 +178,19 @@ export default function SuperAdminClientsPage() {
             </button>
           );
         })}
+        {agencies.length > 0 && (
+          <select
+            className="sa-input"
+            style={{ width: 'auto', marginLeft: 'auto' }}
+            value={agency}
+            onChange={(e) => setAgency(e.target.value)}
+            aria-label="Filter by agency"
+          >
+            <option value="">Every source</option>
+            <option value="none">Direct (no agency)</option>
+            {agencies.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+          </select>
+        )}
       </div>
 
       {error && <div className="sa-alert-error">{error}</div>}
@@ -193,7 +217,7 @@ export default function SuperAdminClientsPage() {
                         <SaAvatar label={c.company_name} />
                         <span>
                           <span style={{ fontWeight: 600, display: 'block' }}>{c.company_name}</span>
-                          <span className="sub">#{c.id}</span>
+                          <span className="sub">#{c.id}{c.agency ? ` · via ${c.agency.name}` : ''}</span>
                         </span>
                       </div>
                     </td>

@@ -39,6 +39,7 @@ import type {
 } from '@/lib/crm-types';
 import { ModulesCard } from '@/components/super-admin/modules-card';
 import { formatMoney } from '@/lib/money';
+import { adminAgencyOptions, adminLinkClientAgency } from '@/lib/agency';
 import type { Plan } from '@/lib/crm-types';
 import { CountUp } from '@/components/motion/count-up';
 
@@ -70,6 +71,10 @@ interface ClientDetail {
     usage_limit_action: UsageLimitAction | null;
     effective_usage_limit_action: UsageLimitAction;
     tracking_ads_enabled?: boolean | null;
+    // Agency partners
+    agency?: { id: number; name: string; status: string } | null;
+    agency_linked_at?: string | null;
+    agency_access_enabled?: boolean;
     // Phase 4 — per-client limit overrides + the resolved effective caps
     contact_limit_override: number | null;
     template_limit_override: number | null;
@@ -1120,6 +1125,14 @@ export default function SuperAdminClientProfilePage() {
 
       {c.signup_meta && <SignupCard meta={c.signup_meta} />}
 
+      <AgencyCard
+        companyId={Number(id)}
+        agency={c.agency ?? null}
+        linkedAt={c.agency_linked_at ?? null}
+        accessEnabled={c.agency_access_enabled !== false}
+        onChanged={load}
+      />
+
       <ModulesCard companyId={Number(id)} />
 
       {/* Google AdSense on this client's public order-tracking pages (default on). */}
@@ -2102,6 +2115,73 @@ function SignupCard({ meta }: { meta: NonNullable<ClientDetail['company']['signu
           </div>
         ))}
       </dl>
+    </Card>
+  );
+}
+
+/** Agency partners: which agency brought this client (link / change / unlink). */
+function AgencyCard({
+  companyId,
+  agency,
+  linkedAt,
+  accessEnabled,
+  onChanged,
+}: {
+  companyId: number;
+  agency: { id: number; name: string; status: string } | null;
+  linkedAt: string | null;
+  accessEnabled: boolean;
+  onChanged: () => void;
+}) {
+  const toast = useToast();
+  const [options, setOptions] = useState<{ id: number; name: string; status: string }[]>([]);
+  const [pick, setPick] = useState<string>(agency ? String(agency.id) : '');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    adminAgencyOptions().then(setOptions).catch(() => undefined);
+  }, []);
+  useEffect(() => setPick(agency ? String(agency.id) : ''), [agency]);
+
+  const save = async () => {
+    setBusy(true);
+    try {
+      await adminLinkClientAgency(companyId, pick ? Number(pick) : null);
+      toast.success(pick ? 'Agency linked' : 'Agency removed — this is now a direct client');
+      onChanged();
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.userMessage : 'Could not change the agency');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const changed = pick !== (agency ? String(agency.id) : '');
+  return (
+    <Card title="Agency">
+      <p className="mb-3 text-xs text-gray-500">
+        {agency
+          ? `Brought by ${agency.name}${linkedAt ? ` (linked ${fmtDate(linkedAt)})` : ''}. The agency sees this client in its portal and earns commission on invoices paid from the link date on.${accessEnabled ? '' : ' The client has turned off agency access to their workspace.'}`
+          : 'Direct client — no agency. Link one to show this client in that agency’s portal.'}
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <select className="rounded-md border border-gray-300 px-2 py-1.5 text-sm" value={pick} onChange={(e) => setPick(e.target.value)}>
+          <option value="">No agency (direct)</option>
+          {options.map((o) => (
+            <option key={o.id} value={o.id}>
+              {o.name}
+              {o.status !== 'active' ? ' (suspended)' : ''}
+            </option>
+          ))}
+        </select>
+        <button
+          className="rounded-md bg-gray-900 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50"
+          disabled={!changed || busy}
+          onClick={save}
+        >
+          {busy ? 'Saving…' : 'Save'}
+        </button>
+      </div>
     </Card>
   );
 }

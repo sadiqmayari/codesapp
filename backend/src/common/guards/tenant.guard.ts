@@ -8,6 +8,7 @@ import { Reflector } from '@nestjs/core';
 import { CompanyStatusService } from '../services/company-status.service';
 import { CAN_KEY } from '../decorators/can.decorator';
 import { Access, Perm, VIEW_ONLY_WRITE_ALLOW } from '../auth/access';
+import { agencySessionBlock } from '../../modules/agencies/agency-math';
 
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
@@ -33,6 +34,13 @@ export class TenantGuard implements CanActivate {
     // companies pass.
     if (!(await this.companyStatus.isActive(user.companyId))) {
       throw new ForbiddenException('Company account is not active');
+    }
+
+    // Agency partners: an agency "Open workspace" session operates the
+    // workspace but never changes billing, the team or saved credentials.
+    if (user.agencySession) {
+      const why = agencySessionBlock(req.method, String(req.originalUrl || req.url || ''));
+      if (why) throw new ForbiddenException({ message: why, code: 'AGENCY_SESSION' });
     }
 
     const access: Access | undefined = user.access;

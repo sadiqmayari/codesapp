@@ -145,6 +145,8 @@ export interface ClientCompany {
   grace_until?: string | null;
   usage_limit_action?: UsageLimitAction | null;
   subscription: Subscription | null;
+  /** Agency partners: the agency that brought this client (null = direct). */
+  agency?: { id: number; name: string } | null;
   /** List endpoint: the owner only ({email, email_verified_at}). */
   users?: Array<{
     id?: number;

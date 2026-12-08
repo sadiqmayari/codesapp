@@ -84,8 +84,13 @@ export class AuthController {
 
   @Get('me')
   @UseGuards(AuthGuard('jwt'))
-  me(@CurrentUser() user: { userId: number }) {
-    return this.authService.getMe(user.userId);
+  async me(@CurrentUser() user: { userId: number; agencySession?: unknown; access?: unknown }) {
+    const me = await this.authService.getMe(user.userId);
+    // Agency partners: an agency "Open workspace" session sees the capped
+    // access + who it is (the app shows an "Agency session" strip).
+    return user.agencySession
+      ? { ...(me as object), access: user.access, agencySession: user.agencySession }
+      : me;
   }
 
   @Patch('profile')

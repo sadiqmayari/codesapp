@@ -3,6 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { AgencyHooksService } from '../../common/services/agency-hooks.service';
 import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -29,6 +30,7 @@ export class BillingService {
     private readonly companyStatus: CompanyStatusService,
     private readonly mail: MailService,
     private readonly config: ConfigService,
+    private readonly agencyHooks: AgencyHooksService,
   ) {}
 
   async listInvoices(companyId: number, dto: ListInvoicesDto) {
@@ -276,6 +278,8 @@ export class BillingService {
     if (wasUnpaid) {
       await this.maybeReactivate(inv.company_id);
     }
+    // Agency partners: commission on a paid client invoice (idempotent, never throws).
+    await this.agencyHooks.recordForInvoice(invoiceId);
     return numifyDecimals(updated);
   }
 
@@ -303,6 +307,7 @@ export class BillingService {
         where: { id: { in: rows.map((r) => r.id) } },
         data: { status: 'cancelled' },
       });
+      for (const r of rows) await this.agencyHooks.voidForInvoice(r.id);
       for (const c of suspended) await this.maybeReactivate(c.id);
     }
     return {

@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Trash2, Upload } from 'lucide-react';
 import { apiFetch, ApiError, postMultipart } from '@/lib/api';
 import { useAuth } from '@/context/auth-context';
@@ -12,6 +12,8 @@ import { SaveBar } from '@/components/ui/save-bar';
 import { FormField, SettingRow, SettingsCard, SettingsPage, inputCls } from './shared';
 import { setWorkspaceMotion, type MotionLevel } from '@/lib/motion';
 import { cn } from '@/lib/utils';
+import { Switch } from '@/components/ui/switch';
+import { getTenantAgency, setTenantAgencyAccess, type TenantAgencyInfo } from '@/lib/agency';
 
 const LOGO_MIMES = [
   'image/jpeg',
@@ -305,6 +307,51 @@ export function GeneralSection() {
       <CompanyBrandingCard />
       <CompanyTimezoneCard />
       <CompanyMotionCard />
+      <ManagedByAgencyCard />
     </SettingsPage>
+  );
+}
+
+/** Agency partners: "Managed by <Agency>" + may the agency open this workspace. */
+function ManagedByAgencyCard() {
+  const { user } = useAuth();
+  const toast = useToast();
+  const [info, setInfo] = useState<TenantAgencyInfo | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    getTenantAgency().then(setInfo).catch(() => setInfo(null));
+  }, []);
+
+  if (!info?.agency) return null;
+  const inAgencySession = !!user?.agencySession;
+
+  const toggle = async (on: boolean) => {
+    setBusy(true);
+    try {
+      setInfo(await setTenantAgencyAccess(on));
+      toast.success(on ? 'Your agency can open your workspace again' : 'Your agency can no longer open your workspace');
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.userMessage : 'Could not save');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const contact = [info.agency.email, info.agency.phone].filter(Boolean).join(' · ');
+  return (
+    <SettingsCard title={`Managed by ${info.agency.name}`} description={contact || 'Your agency partner on CodesApp.'}>
+      <SettingRow
+        title="Let your agency open this workspace"
+        description="They can then work in your inbox, orders and settings to help you. They can never change billing, your team, your password or saved credentials. Every visit is recorded in your audit log."
+      >
+        <Switch
+          checked={info.accessEnabled}
+          disabled={busy || inAgencySession}
+          onChange={toggle}
+          label="Let your agency open this workspace"
+        />
+      </SettingRow>
+    </SettingsCard>
   );
 }

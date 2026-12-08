@@ -502,9 +502,15 @@ model Company {
   // (+ buffer minutes, NULL = 30) until the next check-in window opens.
   attendance_lock_after_shift       Boolean           @default(false)
   attendance_lock_buffer_min        Int?
+  // Agency partners: the agency that brought this client (NULL = direct).
+  agency_id                         Int?
+  agency_linked_at                  DateTime?
+  // Client owner may stop the agency opening the workspace (list stays visible).
+  agency_access_enabled             Boolean           @default(true)
   created_at                        DateTime          @default(now())
 
   subscription         Subscription             @relation(fields: [subscription_id], references: [id])
+  agency               Agency?                  @relation(fields: [agency_id], references: [id], onDelete: SetNull)
   users                User[]
   contacts             Contact[]
   conversations        Conversation[]
@@ -4244,4 +4250,67 @@ model StudioVariant {
   @@unique([post_id, channel])
   @@index([status, published_at])
   @@map("studio_variants")
+}
+
+// ── Agency partners (platform-level, no company_id) ──────────────────────────
+// An agency brings clients; it sees only companies with agency_id = its id and
+// earns a commission on each PAID client invoice. Separate login (agency_users).
+model Agency {
+  id             Int      @id @default(autoincrement())
+  name           String   @db.VarChar(191)
+  slug           String   @unique @db.VarChar(64)
+  ref_code       String   @unique @db.VarChar(32)
+  commission_pct Decimal  @default(0) @db.Decimal(5, 2)
+  status         String   @default("active") @db.VarChar(16)
+  contact_email  String?  @db.VarChar(191)
+  contact_phone  String?  @db.VarChar(32)
+  notes          String?  @db.Text
+  created_at     DateTime @default(now())
+  updated_at     DateTime @updatedAt
+
+  companies   Company[]
+  users       AgencyUser[]
+  commissions AgencyCommission[]
+
+  @@map("agencies")
+}
+
+model AgencyUser {
+  id            Int       @id @default(autoincrement())
+  agency_id     Int
+  name          String    @db.VarChar(191)
+  email         String    @unique @db.VarChar(191)
+  password_hash String
+  role          String    @default("agency_member") @db.VarChar(16)
+  status        String    @default("active") @db.VarChar(16)
+  token_version Int       @default(0)
+  last_login_at DateTime?
+  created_at    DateTime  @default(now())
+
+  agency Agency @relation(fields: [agency_id], references: [id], onDelete: Cascade)
+
+  @@index([agency_id])
+  @@map("agency_users")
+}
+
+model AgencyCommission {
+  id             Int       @id @default(autoincrement())
+  agency_id      Int
+  company_id     Int
+  invoice_id     Int       @unique
+  invoice_number String?   @db.VarChar(32)
+  invoice_amount Decimal   @db.Decimal(12, 2)
+  currency       String    @default("PKR") @db.VarChar(8)
+  pct            Decimal   @db.Decimal(5, 2)
+  amount         Decimal   @db.Decimal(12, 2)
+  status         String    @default("earned") @db.VarChar(16)
+  paid_at        DateTime?
+  payout_ref     String?   @db.VarChar(191)
+  created_at     DateTime  @default(now())
+
+  agency Agency @relation(fields: [agency_id], references: [id], onDelete: Cascade)
+
+  @@index([agency_id, status])
+  @@index([company_id])
+  @@map("agency_commissions")
 }

@@ -9,7 +9,7 @@ export default function robots(): MetadataRoute.Robots {
       {
         userAgent: '*',
         allow: ['/$', '/privacy', '/terms', '/data-deletion'],
-        disallow: ['/api/', '/login', '/register', '/forgot-password', '/reset-password', '/verify-email', '/super-admin', '/track', '/pr-apply', '/storage/'],
+        disallow: ['/api/', '/login', '/register', '/forgot-password', '/reset-password', '/verify-email', '/super-admin', '/partner', '/track', '/pr-apply', '/storage/'],
       },
       // AdSense crawler must read tracking pages to serve relevant (paid) ads.
       // Pages stay out of search: they are noindex + disallowed for every other bot.

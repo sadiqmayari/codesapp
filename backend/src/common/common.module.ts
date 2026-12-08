@@ -22,6 +22,7 @@ import { AgentPerformanceService } from './services/agent-performance.service';
 import { WorkHoursLockService } from './services/work-hours-lock.service';
 import { AccessService } from './services/access.service';
 import { TicketHooksService } from './services/ticket-hooks.service';
+import { AgencyHooksService } from './services/agency-hooks.service';
 import { InventoryLedgerService } from '../modules/inventory/core/inventory-ledger.service';
 import { InventoryBatchService } from '../modules/inventory/core/inventory-batch.service';
 import { InventoryHoldsService } from '../modules/inventory/core/inventory-holds.service';
@@ -55,6 +56,7 @@ import { InventoryHoldsService } from '../modules/inventory/core/inventory-holds
     WorkHoursLockService,
     AccessService,
     TicketHooksService,
+    AgencyHooksService,
   ],
   exports: [
     EncryptionService,
@@ -83,6 +85,7 @@ import { InventoryHoldsService } from '../modules/inventory/core/inventory-holds
     WorkHoursLockService,
     AccessService,
     TicketHooksService,
+    AgencyHooksService,
   ],
 })
 export class CommonModule {}

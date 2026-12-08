@@ -825,7 +825,7 @@ export class SuperAdminService {
    * "Pending 3" meant "3 on this page". `statusCounts` are global (with the
    * search applied) so the tab counts are true totals.
    */
-  async getClients(page = 1, limit = 20, opts: { q?: string; status?: string } = {}) {
+  async getClients(page = 1, limit = 20, opts: { q?: string; status?: string; agencyId?: string } = {}) {
     const skip = (Math.max(1, page) - 1) * limit;
     const q = clampQuery(opts.q);
     const base: Prisma.CompanyWhereInput = q
@@ -840,7 +840,11 @@ export class SuperAdminService {
     const status = ['pending', 'active', 'suspended'].includes(opts.status ?? '')
       ? (opts.status as ActivationStatus)
       : undefined;
-    const where: Prisma.CompanyWhereInput = status ? { AND: [base, { activation_status: status }] } : base;
+    // Agency partners: 'none' = direct clients, a number = that agency's clients.
+    const agencyWhere: Prisma.CompanyWhereInput | null =
+      opts.agencyId === 'none' ? { agency_id: null } : Number(opts.agencyId) > 0 ? { agency_id: Number(opts.agencyId) } : null;
+    const scoped: Prisma.CompanyWhereInput = agencyWhere ? { AND: [base, agencyWhere] } : base;
+    const where: Prisma.CompanyWhereInput = status ? { AND: [scoped, { activation_status: status }] } : scoped;
     const [items, total, grouped] = await Promise.all([
       this.prisma.company.findMany({
         where,
@@ -850,11 +854,12 @@ export class SuperAdminService {
           subscription: true,
           // Owner email-confirmed state drives the Activate button.
           users: { where: { role: 'owner' }, select: { email: true, email_verified_at: true }, take: 1 },
+          agency: { select: { id: true, name: true } },
         },
         orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
       }),
       this.prisma.company.count({ where }),
-      this.prisma.company.groupBy({ by: ['activation_status'], where: base, _count: { _all: true } }),
+      this.prisma.company.groupBy({ by: ['activation_status'], where: scoped, _count: { _all: true } }),
     ]);
     const statusCounts: Record<string, number> = { all: 0, pending: 0, active: 0, suspended: 0 };
     for (const g of grouped) {
@@ -886,6 +891,7 @@ export class SuperAdminService {
       where: { id },
       include: {
         subscription: true,
+        agency: { select: { id: true, name: true, status: true } },
         users: {
           select: {
             id: true,
@@ -1025,6 +1031,10 @@ export class SuperAdminService {
         activated_at: company.activated_at,
         // What the signup came with (requested plan, UTM, referrer, phone).
         signup_meta: company.signup_meta,
+        // Agency partners: who brought this client (null = direct).
+        agency: company.agency,
+        agency_linked_at: company.agency_linked_at,
+        agency_access_enabled: company.agency_access_enabled,
         owner_email_verified: company.users.some((u) => u.role === 'owner' && !!u.email_verified_at),
         suspended_at: company.suspended_at,
         grace_until: company.grace_until,

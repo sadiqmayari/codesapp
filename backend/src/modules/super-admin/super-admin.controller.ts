@@ -102,8 +102,9 @@ export class SuperAdminController {
     @Query('limit', new ParseIntPipe({ optional: true })) limit = 20,
     @Query('q') q?: string,
     @Query('status') status?: string,
+    @Query('agency') agency?: string,
   ) {
-    return this.superAdminService.getClients(page, Math.min(100, limit), { q, status });
+    return this.superAdminService.getClients(page, Math.min(100, limit), { q, status, agencyId: agency });
   }
 
   @Get('clients/:id')

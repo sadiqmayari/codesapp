@@ -8,7 +8,7 @@ import Link from 'next/link';
 import { Eye, EyeOff, MailCheck } from 'lucide-react';
 import { api } from '@/lib/api';
 import { CodesAppLogo } from '@/components/brand/codesapp-logo';
-import { captureSignupSource, readSignupSource } from '@/lib/signup-source';
+import { captureSignupSource, readAgencyRef, readSignupSource } from '@/lib/signup-source';
 import { formatMoney, perPeriod } from '@/lib/money';
 
 const schema = z.object({
@@ -78,6 +78,7 @@ export default function RegisterPage() {
         utmTerm: src?.utmTerm,
         referrer: src?.referrer,
         landingPage: src?.landingPage,
+        agencyRef: readAgencyRef(),
       });
       setSentTo(data.email.trim().toLowerCase());
     } catch (err: unknown) {

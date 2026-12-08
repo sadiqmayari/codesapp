@@ -30,6 +30,7 @@ import { SocialCommentsModule } from './modules/social-comments/social-comments.
 import { SocialPublishModule } from './modules/social-publish/social-publish.module';
 import { PublicModule } from './modules/public/public.module';
 import { SalesAgentModule } from './modules/sales-agent/sales-agent.module';
+import { AgenciesModule } from './modules/agencies/agencies.module';
 import { CreativeStudioModule } from './modules/creative-studio/creative-studio.module';
 import { AiModule } from './modules/ai/ai.module';
 import { GamificationModule } from './modules/gamification/gamification.module';
@@ -83,6 +84,7 @@ import { AppController } from './app.controller';
     SocialPublishModule,
     PublicModule,
     SalesAgentModule,
+    AgenciesModule,
     CreativeStudioModule,
     AiModule,
     GamificationModule,

@@ -3,7 +3,7 @@
 //   npx jest -c jest.unit.config.js
 module.exports = {
   rootDir: 'src',
-  testRegex: '(team-v4|company.service|fifo|reorder-plan|stock-rules|webhook-hmac|memory|roles-modules|inventory-core|completed-entities|tcs.adapter|tcs-loadsheet|tcs-invoice.parser|dex.adapter|order-lines|external-bookings|tiktok.adapter|insight-merge|pnl-math|sales-by-ship|tiktok-comments.client|tiktok.writer|google-ads|youtube.client|dashboard-math|meta-social-parse|publish-plan|pin-clear|meta-send-error|send-media|template-components|ticket-rules|money|billing-math|plan-dto|module-precedence|registry-phone|sales-math|performance-math|access|member-settings|studio-math|studio-math-channels|sip-trunk|smart-segments|contacts-360|discount-limit|return-rules|status-rank|rocket.adapter|order-advance)\\.spec\\.ts$',
+  testRegex: '(team-v4|company.service|fifo|reorder-plan|stock-rules|webhook-hmac|memory|roles-modules|inventory-core|completed-entities|tcs.adapter|tcs-loadsheet|tcs-invoice.parser|dex.adapter|order-lines|external-bookings|tiktok.adapter|insight-merge|pnl-math|sales-by-ship|tiktok-comments.client|tiktok.writer|google-ads|youtube.client|dashboard-math|meta-social-parse|publish-plan|pin-clear|meta-send-error|send-media|template-components|ticket-rules|money|billing-math|plan-dto|module-precedence|registry-phone|sales-math|performance-math|access|member-settings|studio-math|studio-math-channels|sip-trunk|smart-segments|contacts-360|discount-limit|return-rules|status-rank|rocket.adapter|order-advance|agency-math)\\.spec\\.ts$',
   moduleFileExtensions: ['js', 'json', 'ts'],
   transform: { '^.+\\.ts$': ['ts-jest', { isolatedModules: true }] },
   testEnvironment: 'node',

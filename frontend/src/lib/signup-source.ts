@@ -26,6 +26,7 @@ function clip(v: string | null | undefined, n: number): string | undefined {
 
 export function captureSignupSource(): void {
   if (typeof window === 'undefined') return;
+  captureAgencyRef();
   try {
     const existing = readSignupSource();
     if (existing) return;
@@ -60,5 +61,43 @@ export function readSignupSource(): SignupSource | null {
     return v;
   } catch {
     return null;
+  }
+}
+
+// ── Agency partners: /register?agency=<code> (or any page with ?agency=). ──
+// Kept apart from the UTM first-touch (an earlier UTM visit must not block it).
+// First agency link wins for 30 days.
+const AGENCY_KEY = 'ca_signup_agency';
+
+export function captureAgencyRef(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const code = (new URLSearchParams(window.location.search).get('agency') ?? '')
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '')
+      .slice(0, 32);
+    if (code.length < 4) return;
+    const existing = readAgencyRef();
+    if (existing) return;
+    window.localStorage.setItem(AGENCY_KEY, JSON.stringify({ code, at: Date.now() }));
+  } catch {
+    /* storage blocked */
+  }
+}
+
+export function readAgencyRef(): string | undefined {
+  if (typeof window === 'undefined') return undefined;
+  try {
+    const raw = window.localStorage.getItem(AGENCY_KEY);
+    if (!raw) return undefined;
+    const v = JSON.parse(raw) as { code?: string; at?: number };
+    if (!v?.code || typeof v.at !== 'number' || Date.now() - v.at > TTL_MS) {
+      window.localStorage.removeItem(AGENCY_KEY);
+      return undefined;
+    }
+    return v.code;
+  } catch {
+    return undefined;
   }
 }

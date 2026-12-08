@@ -144,14 +144,30 @@ api.interceptors.response.use(
       // Super-admins use sa_refresh_token cookie + /super-admin/auth/refresh.
       // Calling the tenant /auth/refresh for a super-admin always 401s.
       let isSuperAdmin = false;
+      let isAgencyPortal = false;
+      let isAgencySession = false;
       try {
         const payload = JSON.parse(atob(currentToken.split('.')[1]));
         isSuperAdmin = payload?.role === 'super_admin';
+        // Agency partners: the portal has its own refresh cookie; an agency
+        // "Open workspace" token (agencyId) can't be refreshed — it must never
+        // fall through to a tenant refresh cookie that may sit in this browser.
+        isAgencyPortal = payload?.kind === 'agency';
+        isAgencySession = !!payload?.agencyId && !isAgencyPortal;
       } catch { /* treat as tenant on decode error */ }
+
+      if (isAgencySession) {
+        isRefreshing = false;
+        processQueue(error, null);
+        setAccessToken(null);
+        return Promise.reject(error);
+      }
 
       const refreshUrl = isSuperAdmin
         ? `${API_BASE}/super-admin/auth/refresh`
-        : `${API_BASE}/auth/refresh`;
+        : isAgencyPortal
+          ? `${API_BASE}/partner/auth/refresh`
+          : `${API_BASE}/auth/refresh`;
 
       try {
         const res = await axios.post<{ data: { accessToken: string } }>(

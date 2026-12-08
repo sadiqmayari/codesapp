@@ -356,6 +356,11 @@ function Shell({ children }: { children: React.ReactNode }) {
         <NotificationGate />
         <InstallAppBanner />
         <UsageWarningBanner onTopSeverityChange={setUsageSeverity} />
+        {user?.agencySession && (
+          <div className="bg-violet-600 px-4 py-1.5 text-center text-xs font-semibold text-white">
+            Agency session · {user.agencySession.agencyName ?? 'Your agency'} — billing, the team and saved credentials can’t be changed here.
+          </div>
+        )}
         {user?.access?.settings.viewOnly && (
           <div className="bg-violet-50 px-4 py-1.5 text-center text-xs font-semibold text-violet-800 dark:bg-violet-950/40 dark:text-violet-200">
             View only — you can see everything but your role can’t change, send or delete.

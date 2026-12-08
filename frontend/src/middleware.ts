@@ -80,6 +80,17 @@ export function middleware(req: NextRequest) {
     return NextResponse.next();
   }
 
+  // Agency partner portal: its own refresh cookie (login page stays open).
+  if ((pathname === '/partner' || pathname.startsWith('/partner/')) && pathname !== '/partner/login') {
+    if (!req.cookies.has('ag_refresh_token')) {
+      const url = req.nextUrl.clone();
+      url.pathname = '/partner/login';
+      url.search = '';
+      return NextResponse.redirect(url);
+    }
+    return NextResponse.next();
+  }
+
   const isProtected = PROTECTED_PREFIXES.some(
     (p) => pathname === p || pathname.startsWith(`${p}/`),
   );
