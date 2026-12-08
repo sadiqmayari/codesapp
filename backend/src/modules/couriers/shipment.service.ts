@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import { TicketHooksService } from '../../common/services/ticket-hooks.service';
 import { OrderAttributionService } from '../../common/services/order-attribution.service';
 import { localParts, localTimeToInstant } from '../attendance/schedule';
@@ -4623,7 +4624,11 @@ export class ShipmentService implements OnModuleInit {
       {
         maxAttempts: 1, // per-parcel outcomes captured in confirmReceived; no whole-batch retry
         // A double-clicked Confirm must not queue the same batch twice.
-        dedupKey: `rto-receive:${companyId}:${[...okIds].sort((a, b) => a - b).join(',').slice(0, 180)}`,
+        // Hashed: jobs.dedup_key is VARCHAR(128) — the raw id list overflowed it
+        // on big scan batches (Prisma "value too long" → "Something went wrong").
+        dedupKey: `rto-receive:${companyId}:${createHash('sha1')
+          .update([...okIds].sort((a, b) => a - b).join(','))
+          .digest('hex')}`,
       },
     );
     return { queued: okIds.size, refused, notFound };
