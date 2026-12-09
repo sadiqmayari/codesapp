@@ -13,10 +13,12 @@ import * as bcrypt from 'bcryptjs';
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AgencyHooksService } from '../../common/services/agency-hooks.service';
+import { MailService } from '../../common/services/mail.service';
+import { escapeHtml } from '../../common/utils/escape-html';
 import { numifyDecimals } from '../../common/utils/decimal';
 import { toCsv } from '../inventory/core/csv';
 import { AgencyCtx } from './agency-auth.service';
-import { cleanPct, normalizeRefCode, slugify, totalsByCurrency } from './agency-math';
+import { cleanPct, normalizeRefCode, slugify, totalsByCurrency, validateApplication } from './agency-math';
 
 const BCRYPT_ROUNDS = 12;
 const CLIENT_STATUSES = ['pending', 'active', 'suspended'];
@@ -55,7 +57,78 @@ export class AgencyService {
     private readonly hooks: AgencyHooksService,
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
+    private readonly mail: MailService,
   ) {}
+
+  private appUrl(): string {
+    return (this.config.get<string>('APP_URL') || 'https://apps.codentra.pk').replace(/\/+$/, '');
+  }
+
+  // ─────────────────────────── Public: apply ───────────────────────────
+
+  /**
+   * "Become a partner": creates a PENDING agency + its owner login (their own
+   * password). Nobody can sign in until the super-admin approves it.
+   */
+  async apply(raw: Record<string, unknown>, ip?: string) {
+    const v = validateApplication(raw ?? {});
+    if (!v.ok) throw new BadRequestException(v.problems.join(' · '));
+    const a = v.value;
+    if (await this.prisma.agencyUser.findUnique({ where: { email: a.email }, select: { id: true } })) {
+      throw new ConflictException('This email already has a partner account or application. Sign in, or contact us.');
+    }
+    let slug = slugify(a.agencyName);
+    if (await this.prisma.agency.findUnique({ where: { slug } })) slug = `${slug.slice(0, 56)}-${randomBytes(3).toString('hex')}`;
+    const notes = [
+      `Applied ${new Date().toISOString().slice(0, 10)} via /partner/apply`,
+      a.website ? `Website: ${a.website}` : null,
+      a.city ? `City: ${a.city}` : null,
+      a.expectedClients ? `Expected clients: ${a.expectedClients}` : null,
+      a.message ? `Message: ${a.message}` : null,
+      ip ? `IP: ${ip}` : null,
+    ].filter(Boolean).join('\n');
+    const hash = await bcrypt.hash(a.password, BCRYPT_ROUNDS);
+    let agencyId: number;
+    try {
+      agencyId = await this.prisma.$transaction(async (tx) => {
+        const ag = await tx.agency.create({
+          data: {
+            name: a.agencyName, slug, ref_code: randomRefCode(), status: 'pending',
+            commission_pct: new Prisma.Decimal(0), contact_email: a.email, contact_phone: a.phone, notes,
+          },
+        });
+        await tx.agencyUser.create({
+          data: { agency_id: ag.id, name: a.name, email: a.email, role: 'agency_owner', password_hash: hash },
+        });
+        return ag.id;
+      });
+    } catch (e) {
+      if ((e as { code?: string }).code === 'P2002') {
+        throw new ConflictException('This email already has a partner account or application. Sign in, or contact us.');
+      }
+      throw e;
+    }
+    const admin = this.config.get<string>('SUPER_ADMIN_EMAIL');
+    if (admin) {
+      void this.mail.send(
+        admin,
+        `New partner application: ${a.agencyName}`,
+        `<p><b>${escapeHtml(a.agencyName)}</b> applied to become a CodesApp partner.</p>
+         <p>${escapeHtml(a.name)} · ${escapeHtml(a.email)} · ${escapeHtml(a.phone)}</p>
+         <pre style="font-family:inherit;white-space:pre-wrap">${escapeHtml(notes)}</pre>
+         <p><a href="${this.appUrl()}/super-admin/agencies/${agencyId}">Review the application</a></p>`,
+      );
+    }
+    void this.mail.send(
+      a.email,
+      'We got your CodesApp partner application',
+      `<p>Hi ${escapeHtml(a.name)},</p>
+       <p>Thanks for applying to the CodesApp partner program for <b>${escapeHtml(a.agencyName)}</b>.
+       We review every application, usually within one working day, and will email you here when it’s done.</p>
+       <p>— The CodesApp team</p>`,
+    );
+    return { message: 'Thanks! We review every application, usually within one working day. We’ll email you when it’s approved.' };
+  }
 
   // ─────────────────────────── Portal ───────────────────────────
 
@@ -393,10 +466,13 @@ export class AgencyService {
   // ─────────────────────────── Super-admin ───────────────────────────
 
   async adminList() {
-    const agencies = await this.prisma.agency.findMany({
-      orderBy: [{ status: 'asc' }, { name: 'asc' }],
-      include: { _count: { select: { users: true } } },
-    });
+    const RANK: Record<string, number> = { pending: 0, active: 1, suspended: 2, rejected: 3 };
+    const agencies = (
+      await this.prisma.agency.findMany({
+        orderBy: [{ name: 'asc' }],
+        include: { _count: { select: { users: true } } },
+      })
+    ).sort((x, y) => (RANK[x.status] ?? 9) - (RANK[y.status] ?? 9));
     const ids = agencies.map((a) => a.id);
     const [byStatus, comm, mrrRows] = ids.length
       ? await Promise.all([
@@ -516,6 +592,7 @@ export class AgencyService {
     }
     if (dto.status !== undefined) {
       if (!['active', 'suspended'].includes(dto.status)) throw new BadRequestException('Status must be active or suspended.');
+      if (a.status === 'pending' || a.status === 'rejected') throw new BadRequestException('Use Approve or Reject for an application.');
       data.status = dto.status;
     }
     if (dto.contactEmail !== undefined) data.contact_email = dto.contactEmail ? cleanEmail(dto.contactEmail) : null;
@@ -538,6 +615,55 @@ export class AgencyService {
     }
     this.hooks.invalidate();
     await this.audit(actorId, 'super_admin.agency_updated', id, { fields: Object.keys(data) });
+    return this.adminGet(id);
+  }
+
+  /** Approve a pending application: set the commission % and switch it on. */
+  async adminApprove(id: number, dto: { commissionPct?: number | string }, actorId: number) {
+    const a = await this.prisma.agency.findUnique({ where: { id }, include: { users: { where: { role: 'agency_owner' }, take: 1 } } });
+    if (!a) throw new NotFoundException('Agency not found');
+    if (a.status !== 'pending' && a.status !== 'rejected') throw new BadRequestException('Only a pending or rejected application can be approved.');
+    const pct = cleanPct(dto.commissionPct);
+    if (pct === null) throw new BadRequestException('Set the commission % (0–100).');
+    await this.prisma.agency.update({ where: { id }, data: { status: 'active', commission_pct: new Prisma.Decimal(pct) } });
+    this.hooks.invalidate();
+    await this.audit(actorId, 'super_admin.agency_approved', id, { pct });
+    const owner = a.users[0];
+    if (owner) {
+      const url = this.appUrl();
+      void this.mail.send(
+        owner.email,
+        'You’re a CodesApp partner',
+        `<p>Hi ${escapeHtml(owner.name)},</p>
+         <p>Your partner application for <b>${escapeHtml(a.name)}</b> is approved. You earn <b>${pct}%</b> of every invoice your clients pay.</p>
+         <p><a href="${url}/partner/login">Sign in to your partner portal</a> with the email and password you chose.</p>
+         <p>Your client signup link: <a href="${url}/register?agency=${encodeURIComponent(a.ref_code)}">${url}/register?agency=${escapeHtml(a.ref_code)}</a></p>
+         <p>— The CodesApp team</p>`,
+      );
+    }
+    return this.adminGet(id);
+  }
+
+  /** Reject a pending application (optional reason, emailed). */
+  async adminReject(id: number, dto: { reason?: string }, actorId: number) {
+    const a = await this.prisma.agency.findUnique({ where: { id }, include: { users: { where: { role: 'agency_owner' }, take: 1 } } });
+    if (!a) throw new NotFoundException('Agency not found');
+    if (a.status !== 'pending') throw new BadRequestException('Only a pending application can be rejected.');
+    const reason = String(dto.reason ?? '').trim().slice(0, 1000);
+    await this.prisma.agency.update({ where: { id }, data: { status: 'rejected' } });
+    await this.audit(actorId, 'super_admin.agency_rejected', id, { reason: reason || null });
+    const owner = a.users[0];
+    if (owner) {
+      void this.mail.send(
+        owner.email,
+        'Your CodesApp partner application',
+        `<p>Hi ${escapeHtml(owner.name)},</p>
+         <p>Thanks for applying to the CodesApp partner program for <b>${escapeHtml(a.name)}</b>. We can’t approve it right now.</p>
+         ${reason ? `<p>${escapeHtml(reason)}</p>` : ''}
+         <p>Reply to this email if you’d like to talk about it.</p>
+         <p>— The CodesApp team</p>`,
+      );
+    }
     return this.adminGet(id);
   }
 

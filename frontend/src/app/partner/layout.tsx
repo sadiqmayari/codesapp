@@ -18,7 +18,8 @@ const NAV = [
 export default function PartnerLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const isLogin = pathname === '/partner/login';
+  // Public pages: sign-in + the partner application.
+  const isLogin = pathname === '/partner/login' || pathname === '/partner/apply';
   const [me, setMe] = useState<PartnerMe | null>(null);
 
   useEffect(() => {

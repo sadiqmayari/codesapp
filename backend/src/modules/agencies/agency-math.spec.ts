@@ -1,4 +1,5 @@
 import {
+  validateApplication,
   agencySessionBlock,
   cleanPct,
   commissionAmount,
@@ -71,5 +72,23 @@ describe('agency-math', () => {
     expect(normalizeRefCode('ab')).toBeNull();
     expect(slugify('Pixel & Co. Agency')).toBe('pixel-co-agency');
     expect(slugify('***')).toBe('agency');
+  });
+
+  it('validateApplication cleans and reports every problem', () => {
+    const ok = validateApplication({
+      agencyName: ' Pixel Co ', name: 'Ali', email: 'ALI@Pixel.PK', phone: '0300 1234567',
+      password: 'secret123', website: 'pixel.pk', expectedClients: '6-20', city: 'Lahore',
+    });
+    expect(ok.ok).toBe(true);
+    if (ok.ok) {
+      expect(ok.value.email).toBe('ali@pixel.pk');
+      expect(ok.value.website).toBe('https://pixel.pk');
+      expect(ok.value.agencyName).toBe('Pixel Co');
+    }
+    const bad = validateApplication({ agencyName: '', name: '', email: 'x', phone: '1', password: 'short', expectedClients: 'lots' });
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) expect(bad.problems.length).toBe(5);
+    const ec = validateApplication({ agencyName: 'AB', name: 'Al', email: 'a@b.co', phone: '1234567', password: '12345678', expectedClients: 'lots' });
+    expect(ec.ok && ec.value.expectedClients).toBe(null);
   });
 });

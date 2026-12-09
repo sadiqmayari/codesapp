@@ -282,6 +282,7 @@ export default async function LandingPage() {
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-8 gap-y-3 px-4 py-8 sm:px-6">
           <span>© {new Date().getFullYear()} Code Enterprise · CodesApp is a Codentra product</span>
           <nav aria-label="Legal" className="flex flex-wrap gap-x-5 gap-y-2">
+            <Link href="/partner/apply" className="hover:text-white">Partner program</Link>
             <Link href="/privacy" className="hover:text-white">Privacy</Link>
             <Link href="/terms" className="hover:text-white">Terms</Link>
             <Link href="/data-deletion" className="hover:text-white">Data deletion</Link>

@@ -27,6 +27,14 @@ export class PartnerController {
     return this.auth.login(dto.email, dto.password, res);
   }
 
+  /** Public "become a partner" application (super-admin approves it). */
+  @Post('apply')
+  @UseGuards(RateLimitGuard)
+  @RateLimit('agency-apply', 5, 3600)
+  apply(@Req() req: Request, @Body() body: Record<string, unknown>) {
+    return this.agencies.apply(body ?? {}, clientIp(req));
+  }
+
   @Post('auth/refresh')
   @UseGuards(RateLimitGuard)
   @RateLimit('agency-refresh', 60, 600)

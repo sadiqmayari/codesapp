@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Building2, Copy, ExternalLink, Link2 } from 'lucide-react';
 import { usePartner } from '@/components/partner/partner-context';
+import { GettingStarted, markLinkCopied } from '@/components/partner/getting-started';
 import { useToast } from '@/components/toast';
 import { Badge, type BadgeTone } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -63,6 +64,7 @@ export default function PartnerClientsPage() {
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(link);
+      if (me) markLinkCopied(me.agency.id);
       toast.success('Signup link copied');
     } catch {
       toast.error('Could not copy — select the link and copy it by hand.');
@@ -93,6 +95,15 @@ export default function PartnerClientsPage() {
           <p className="text-sm text-muted">Workspaces your agency brought to CodesApp. Only your clients are shown here.</p>
         </div>
       </div>
+
+      {me && data && (
+        <GettingStarted
+          agencyId={me.agency.id}
+          commissionPct={me.agency.commissionPct}
+          clients={totalAll}
+          activeClients={counts.active ?? 0}
+        />
+      )}
 
       <div className="grid gap-3 sm:grid-cols-3">
         {[

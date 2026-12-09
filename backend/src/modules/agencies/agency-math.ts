@@ -133,3 +133,56 @@ export function slugify(name: string): string {
     .slice(0, 64);
   return s || 'agency';
 }
+
+export interface PartnerApplication {
+  agencyName: string;
+  name: string;
+  email: string;
+  phone: string;
+  password: string;
+  website: string | null;
+  city: string | null;
+  expectedClients: string | null;
+  message: string | null;
+}
+
+export const EXPECTED_CLIENTS = ['1-5', '6-20', '21-50', '50+'] as const;
+
+/**
+ * Validate a public "become a partner" application. Returns the cleaned
+ * fields or a list of problems (shown to the applicant).
+ */
+export function validateApplication(raw: Record<string, unknown>): { ok: true; value: PartnerApplication } | { ok: false; problems: string[] } {
+  const str = (v: unknown, n: number) => String(v ?? '').trim().slice(0, n);
+  const problems: string[] = [];
+  const agencyName = str(raw.agencyName, 191);
+  const name = str(raw.name, 191);
+  const email = str(raw.email, 191).toLowerCase();
+  const phone = str(raw.phone, 32);
+  const password = String(raw.password ?? '');
+  let website: string | null = str(raw.website, 300) || null;
+  if (agencyName.length < 2) problems.push('Enter your agency name');
+  if (name.length < 2) problems.push('Enter your name');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) problems.push('Enter a valid email');
+  if (phone.replace(/\D/g, '').length < 7) problems.push('Enter a phone or WhatsApp number');
+  if (password.length < 8 || password.length > 128) problems.push('Password needs 8–128 characters');
+  if (website && !/^https?:\/\//i.test(website)) website = `https://${website}`;
+  if (website && !/^https?:\/\/[^\s/]+\.[^\s]+$/i.test(website)) problems.push('Website doesn’t look right');
+  const ec = str(raw.expectedClients, 8);
+  const expectedClients = (EXPECTED_CLIENTS as readonly string[]).includes(ec) ? ec : null;
+  if (problems.length) return { ok: false, problems };
+  return {
+    ok: true,
+    value: {
+      agencyName,
+      name,
+      email,
+      phone,
+      password,
+      website,
+      city: str(raw.city, 120) || null,
+      expectedClients,
+      message: str(raw.message, 2000) || null,
+    },
+  };
+}

@@ -14,6 +14,8 @@ import {
   adminAgencyCommissions,
   adminAgencyPayout,
   adminAgencyUserAction,
+  adminApproveAgency,
+  adminRejectAgency,
   adminUpdateAgency,
   type AdminAgencyDetail,
   type CommissionList,
@@ -38,6 +40,8 @@ export default function SuperAdminAgencyPage() {
   const [adding, setAdding] = useState(false);
   const [newUser, setNewUser] = useState({ name: '', email: '', role: 'agency_member' as 'agency_member' | 'agency_owner' });
   const [secret, setSecret] = useState<{ email: string; password: string } | null>(null);
+  const [approvePct, setApprovePct] = useState('10');
+  const [rejectReason, setRejectReason] = useState('');
 
   const fill = (d: AdminAgencyDetail) => {
     setA(d);
@@ -107,6 +111,11 @@ export default function SuperAdminAgencyPage() {
   const setStatus = (status: 'active' | 'suspended') =>
     run(async () => fill(await adminUpdateAgency(id, { status })), status === 'suspended' ? 'Agency suspended — its logins are signed out. Its clients keep working.' : 'Agency active again.');
 
+  const approve = () =>
+    run(async () => fill(await adminApproveAgency(id, Number(approvePct))), 'Approved — the agency was emailed and can sign in now.');
+  const reject = () =>
+    run(async () => fill(await adminRejectAgency(id, rejectReason.trim())), 'Rejected — the applicant was emailed.');
+
   const userAction = (userId: number, action: 'reset_password' | 'suspend' | 'activate' | 'delete', email: string) =>
     run(async () => {
       const res = await adminAgencyUserAction(id, userId, action);
@@ -145,7 +154,7 @@ export default function SuperAdminAgencyPage() {
         title={a.name}
         subtitle={`Signup link: ${origin}/register?agency=${a.ref_code} · Portal: ${origin}/partner/login`}
         actions={
-          a.status === 'active' ? (
+          a.status === 'pending' || a.status === 'rejected' ? undefined : a.status === 'active' ? (
             <button className="sa-btn" disabled={busy} onClick={() => setStatus('suspended')}>Suspend agency</button>
           ) : (
             <button className="sa-btn primary" disabled={busy} onClick={() => setStatus('active')}>Reactivate agency</button>
@@ -154,6 +163,27 @@ export default function SuperAdminAgencyPage() {
       />
       {error && <div className="sa-alert-error">{error}</div>}
       {note && <div className="sa-muted" style={{ fontSize: 13 }}>{note}</div>}
+
+      {(a.status === 'pending' || a.status === 'rejected') && (
+        <SaCard title={a.status === 'pending' ? 'Partner application — waiting for you' : 'Rejected application'}>
+          <pre style={{ margin: '0 0 12px', fontFamily: 'inherit', whiteSpace: 'pre-wrap', fontSize: 13 }}>
+            {[a.users[0] ? `${a.users[0].name} · ${a.users[0].email}` : null, a.contact_phone, a.notes].filter(Boolean).join('\n')}
+          </pre>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+            <label className="sa-muted" style={{ fontSize: 13 }}>
+              <span style={{ display: 'block', marginBottom: 4 }}>Commission %</span>
+              <input className="sa-input" style={{ width: 110 }} type="number" min={0} max={100} step={0.5} value={approvePct} onChange={(e) => setApprovePct(e.target.value)} />
+            </label>
+            <button className="sa-btn primary" disabled={busy || approvePct === ''} onClick={approve}>Approve</button>
+            {a.status === 'pending' && (
+              <>
+                <input className="sa-input" style={{ width: 280 }} placeholder="Reason (optional, emailed)" value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} />
+                <button className="sa-btn" disabled={busy} onClick={reject}>Reject</button>
+              </>
+            )}
+          </div>
+        </SaCard>
+      )}
 
       <SaCard title="Details">
         <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' }}>

@@ -38,6 +38,16 @@ export class AgenciesSuperAdminController {
     return this.agencies.adminUpdate(id, body ?? {}, u.userId);
   }
 
+  @Post('agencies/:id/approve')
+  approve(@Param('id', ParseIntPipe) id: number, @Body() body: { commissionPct?: number }, @CurrentUser() u: { userId: number }) {
+    return this.agencies.adminApprove(id, body ?? {}, u.userId);
+  }
+
+  @Post('agencies/:id/reject')
+  reject(@Param('id', ParseIntPipe) id: number, @Body() body: { reason?: string }, @CurrentUser() u: { userId: number }) {
+    return this.agencies.adminReject(id, body ?? {}, u.userId);
+  }
+
   @Post('agencies/:id/users')
   addUser(@Param('id', ParseIntPipe) id: number, @Body() body: any, @CurrentUser() u: { userId: number }) {
     return this.agencies.adminAddUser(id, body ?? {}, u.userId);

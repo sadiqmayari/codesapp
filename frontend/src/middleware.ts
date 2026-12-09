@@ -81,7 +81,7 @@ export function middleware(req: NextRequest) {
   }
 
   // Agency partner portal: its own refresh cookie (login page stays open).
-  if ((pathname === '/partner' || pathname.startsWith('/partner/')) && pathname !== '/partner/login') {
+  if ((pathname === '/partner' || pathname.startsWith('/partner/')) && pathname !== '/partner/login' && pathname !== '/partner/apply') {
     if (!req.cookies.has('ag_refresh_token')) {
       const url = req.nextUrl.clone();
       url.pathname = '/partner/login';

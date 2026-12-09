@@ -72,9 +72,23 @@ export class AgencyAuthService {
     });
     // Same message for every failure (no account enumeration).
     const ok = u ? await bcrypt.compare(password || '', u.password_hash) : false;
-    if (!u || !ok || u.status !== 'active' || u.agency.status !== 'active') {
+    if (!u || !ok || u.status !== 'active') {
       throw new UnauthorizedException('Invalid email or password');
     }
+    // Only AFTER a correct password do we say why an application can't sign in.
+    if (u.agency.status === 'pending') {
+      throw new UnauthorizedException({
+        message: 'Your partner application is being reviewed. We’ll email you as soon as it’s approved.',
+        code: 'AWAITING_APPROVAL',
+      });
+    }
+    if (u.agency.status === 'rejected') {
+      throw new UnauthorizedException({
+        message: 'Your partner application wasn’t approved. Reply to our email if you’d like to talk about it.',
+        code: 'APPLICATION_REJECTED',
+      });
+    }
+    if (u.agency.status !== 'active') throw new UnauthorizedException('Invalid email or password');
     await this.prisma.agencyUser.update({ where: { id: u.id }, data: { last_login_at: new Date() } });
     return this.issue(u, res);
   }

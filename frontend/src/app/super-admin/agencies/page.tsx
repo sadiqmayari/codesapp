@@ -68,7 +68,7 @@ export default function SuperAdminAgenciesPage() {
     <div className="sa-content">
       <SaPageHeader
         title="Agencies"
-        subtitle="Partners who bring clients. Each agency sees only its own clients and earns commission on paid invoices."
+        subtitle="Partners who bring clients. Each agency sees only its own clients and earns commission on paid invoices. Agencies apply at /partner/apply; new applications show at the top."
         actions={<button className="sa-btn primary" onClick={() => setCreating(true)}><Plus size={14} /> New agency</button>}
       />
 
@@ -101,7 +101,11 @@ export default function SuperAdminAgenciesPage() {
                     <td className="sa-muted">{moneyList(a.mrrByCurrency, formatMoney)}</td>
                     <td style={{ fontWeight: 600 }}>{moneyList(Object.fromEntries(Object.entries(a.commission).map(([c, t]) => [c, t.earned])), formatMoney)}</td>
                     <td className="sa-muted">{moneyList(Object.fromEntries(Object.entries(a.commission).map(([c, t]) => [c, t.paid])), formatMoney)}</td>
-                    <td><span className={`sa-pill ${a.status === 'active' ? 'good' : 'slate'}`} style={{ textTransform: 'capitalize' }}>{a.status}</span></td>
+                    <td>
+                      <span className={`sa-pill ${a.status === 'active' ? 'good' : a.status === 'pending' ? 'warn' : 'slate'}`} style={{ textTransform: 'capitalize' }}>
+                        {a.status === 'pending' ? 'Application — review' : a.status}
+                      </span>
+                    </td>
                   </tr>
                 ))}
               </tbody>

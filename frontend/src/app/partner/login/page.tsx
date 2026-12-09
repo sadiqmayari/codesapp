@@ -38,8 +38,10 @@ export default function PartnerLoginPage() {
       await partnerLogin(email.trim(), password);
       router.replace('/partner');
     } catch (err) {
-      const status = (err as { response?: { status?: number } })?.response?.status;
-      setError(status === 429 ? 'Too many tries. Wait a few minutes and try again.' : 'Wrong email or password.');
+      const r = (err as { response?: { status?: number; data?: { code?: string; message?: string } } })?.response;
+      if (r?.status === 429) setError('Too many tries. Wait a few minutes and try again.');
+      else if (r?.data?.code === 'AWAITING_APPROVAL' || r?.data?.code === 'APPLICATION_REJECTED') setError(r.data.message ?? 'Your application is being reviewed.');
+      else setError('Wrong email or password.');
     } finally {
       setBusy(false);
     }
@@ -96,9 +98,11 @@ export default function PartnerLoginPage() {
           <Button type="submit" loading={busy} className="w-full">
             Sign in
           </Button>
-          <p className="text-center text-xs text-muted">
-            Need an account? Ask the CodesApp team. Forgot your password? Your agency owner or CodesApp can reset it.
+          <p className="text-center text-sm text-muted">
+            New agency?{' '}
+            <a href="/partner/apply" className="font-semibold text-brand-700 hover:underline">Apply to become a partner</a>
           </p>
+          <p className="text-center text-xs text-muted">Forgot your password? Your agency owner or CodesApp can reset it.</p>
         </form>
       </div>
     </div>

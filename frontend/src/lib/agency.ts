@@ -103,6 +103,21 @@ export interface AgencyLogin {
   created_at: string;
 }
 
+// ── Public: become a partner ──
+export interface PartnerApplicationInput {
+  agencyName: string;
+  name: string;
+  email: string;
+  phone: string;
+  password: string;
+  website?: string;
+  city?: string;
+  expectedClients?: string;
+  message?: string;
+}
+export const partnerApply = (body: PartnerApplicationInput) =>
+  apiFetch<{ message: string }>('/partner/apply', { method: 'POST', body, noOnboardingRedirect: true });
+
 // ── Partner portal session ──
 
 export async function partnerLogin(email: string, password: string): Promise<void> {
@@ -187,7 +202,7 @@ export interface AdminAgencyRow {
   slug: string;
   refCode: string;
   commissionPct: number;
-  status: 'active' | 'suspended';
+  status: 'pending' | 'active' | 'suspended' | 'rejected';
   contactEmail: string | null;
   contactPhone: string | null;
   notes: string | null;
@@ -204,7 +219,7 @@ export interface AdminAgencyDetail {
   slug: string;
   ref_code: string;
   commission_pct: number;
-  status: 'active' | 'suspended';
+  status: 'pending' | 'active' | 'suspended' | 'rejected';
   contact_email: string | null;
   contact_phone: string | null;
   notes: string | null;
@@ -222,6 +237,10 @@ export const adminCreateAgency = (body: {
 export const adminUpdateAgency = (id: number, body: Partial<{
   name: string; commissionPct: number; status: 'active' | 'suspended'; contactEmail: string | null; contactPhone: string | null; notes: string | null; refCode: string;
 }>) => apiFetch<AdminAgencyDetail>(`/super-admin/agencies/${id}`, { method: 'PATCH', body, ...sa });
+export const adminApproveAgency = (id: number, commissionPct: number) =>
+  apiFetch<AdminAgencyDetail>(`/super-admin/agencies/${id}/approve`, { method: 'POST', body: { commissionPct }, ...sa });
+export const adminRejectAgency = (id: number, reason: string) =>
+  apiFetch<AdminAgencyDetail>(`/super-admin/agencies/${id}/reject`, { method: 'POST', body: { reason }, ...sa });
 export const adminAddAgencyUser = (id: number, body: { name: string; email: string; role: 'agency_owner' | 'agency_member' }) =>
   apiFetch<AgencyLogin & { tempPassword: string }>(`/super-admin/agencies/${id}/users`, { method: 'POST', body, ...sa });
 export const adminAgencyUserAction = (id: number, userId: number, action: 'reset_password' | 'suspend' | 'activate' | 'delete') =>
