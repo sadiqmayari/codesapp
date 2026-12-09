@@ -91,67 +91,42 @@ export function OfficeSitesEditor({
           No office locations yet.
         </p>
       ) : (
-        <div className="flex flex-col gap-3 lg:flex-row">
+        <div className="flex flex-col gap-3">
           {shown && validLatLng(shown) && (
-            <div className="shrink-0 overflow-hidden rounded-xl border border-line">
+            <div className="w-fit max-w-full overflow-hidden rounded-xl border border-line">
               <MiniMap lat={shown.lat} lng={shown.lng} />
               <p className="px-2 py-1 text-xs text-muted">{shown.label}</p>
             </div>
           )}
-          <ul className="min-w-0 flex-1 divide-y divide-line rounded-xl border border-line">
+          <ul className="min-w-0 divide-y divide-line rounded-xl border border-line">
             {value.map((s, i) => {
               const bad = !validLatLng(s);
+              const lbl = 'mb-1 block text-xs font-medium text-muted';
               return (
                 <li
                   key={s.id ?? `${i}-${value.length}`}
-                  className={cn('grid grid-cols-2 gap-2 p-2.5 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)_5.5rem_auto]', preview === i && 'bg-brand-50/40')}
+                  className={cn('space-y-2 p-3', preview === i && 'bg-brand-50/40')}
                   onFocus={() => setPreview(i)}
                 >
-                  <input
-                    aria-label={`Site ${i + 1} name`}
-                    className={cn(inputCls, 'col-span-2 sm:col-span-1')}
-                    value={s.label}
-                    maxLength={40}
-                    placeholder="Head office"
-                    onChange={(e) => setAt(i, { label: e.target.value })}
-                  />
-                  <input
-                    aria-label={`Site ${i + 1} latitude`}
-                    className={cn(inputCls, 'tabular-nums', bad && 'border-red-400')}
-                    inputMode="decimal"
-                    placeholder="Latitude"
-                    defaultValue={Number.isFinite(s.lat) ? String(s.lat) : ''}
-                    onChange={(e) => setAt(i, { lat: numOr(e.target.value) })}
-                  />
-                  <input
-                    aria-label={`Site ${i + 1} longitude`}
-                    className={cn(inputCls, 'tabular-nums', bad && 'border-red-400')}
-                    inputMode="decimal"
-                    placeholder="Longitude"
-                    defaultValue={Number.isFinite(s.lng) ? String(s.lng) : ''}
-                    onChange={(e) => setAt(i, { lng: numOr(e.target.value) })}
-                  />
-                  <label className="flex items-center gap-1 text-xs text-muted">
-                    <input
-                      aria-label={`Site ${i + 1} radius in metres`}
-                      type="number"
-                      min={25}
-                      max={2000}
-                      className={cn(inputCls, 'tabular-nums')}
-                      value={s.radiusM}
-                      onChange={(e) => setAt(i, { radiusM: Math.max(0, Number(e.target.value) || 0) })}
-                    />
-                    m
-                  </label>
-                  <div className="flex items-center justify-end gap-1">
+                  <div className="flex items-end gap-2">
+                    <label className="min-w-0 flex-1">
+                      <span className={lbl}>Name</span>
+                      <input
+                        className={inputCls}
+                        value={s.label}
+                        maxLength={40}
+                        placeholder="Head office"
+                        onChange={(e) => setAt(i, { label: e.target.value })}
+                      />
+                    </label>
                     {!bad && (
                       <a
-                        className="text-xs font-semibold text-brand-700 hover:underline"
+                        className="mb-2 text-xs font-semibold text-brand-700 hover:underline"
                         href={`https://www.google.com/maps?q=${s.lat},${s.lng}`}
                         target="_blank"
                         rel="noreferrer"
                       >
-                        Map
+                        Open map
                       </a>
                     )}
                     <Button
@@ -166,8 +141,41 @@ export function OfficeSitesEditor({
                       <Trash2 size={14} />
                     </Button>
                   </div>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_7rem]">
+                    <label className="min-w-0">
+                      <span className={lbl}>Latitude</span>
+                      <input
+                        className={cn(inputCls, 'tabular-nums', bad && 'border-red-400')}
+                        inputMode="decimal"
+                        placeholder="24.942114"
+                        defaultValue={Number.isFinite(s.lat) ? String(s.lat) : ''}
+                        onChange={(e) => setAt(i, { lat: numOr(e.target.value) })}
+                      />
+                    </label>
+                    <label className="min-w-0">
+                      <span className={lbl}>Longitude</span>
+                      <input
+                        className={cn(inputCls, 'tabular-nums', bad && 'border-red-400')}
+                        inputMode="decimal"
+                        placeholder="67.071186"
+                        defaultValue={Number.isFinite(s.lng) ? String(s.lng) : ''}
+                        onChange={(e) => setAt(i, { lng: numOr(e.target.value) })}
+                      />
+                    </label>
+                    <label className="col-span-2 min-w-0 sm:col-span-1">
+                      <span className={lbl}>Allowed within (m)</span>
+                      <input
+                        type="number"
+                        min={25}
+                        max={2000}
+                        className={cn(inputCls, 'tabular-nums')}
+                        value={s.radiusM}
+                        onChange={(e) => setAt(i, { radiusM: Math.max(0, Number(e.target.value) || 0) })}
+                      />
+                    </label>
+                  </div>
                   {s.id && (assigned?.get(s.id)?.length ?? 0) > 0 && (
-                    <p className="col-span-full text-xs text-muted">Only for: {assigned!.get(s.id)!.join(', ')}</p>
+                    <p className="text-xs text-muted">Only for: {assigned!.get(s.id)!.join(', ')}</p>
                   )}
                 </li>
               );
