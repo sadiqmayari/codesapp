@@ -5,6 +5,7 @@ import {
   IsNotEmpty,
   IsIn,
   IsInt,
+  IsNumber,
   IsObject,
   IsOptional,
   IsString,
@@ -28,6 +29,30 @@ export class OfficeNetworkDto {
   @IsNotEmpty()
   @MaxLength(64)
   ip!: string;
+}
+
+// GPS check-in site: a point + radius (metres). Range checks live in geo-fence.ts.
+export class OfficeSiteDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  label?: string;
+
+  @IsNumber()
+  @Min(-90)
+  @Max(90)
+  lat!: number;
+
+  @IsNumber()
+  @Min(-180)
+  @Max(180)
+  lng!: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(25)
+  @Max(2000)
+  radiusM?: number;
 }
 
 export class AutoCheckoutDto {
@@ -123,6 +148,14 @@ export class AttendanceSettingsDto {
   @ValidateNested({ each: true })
   @Type(() => OfficeNetworkDto)
   officeNetworks?: OfficeNetworkDto[];
+
+  // GPS check-in sites (geofences). Empty list clears them.
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @ValidateNested({ each: true })
+  @Type(() => OfficeSiteDto)
+  officeSites?: OfficeSiteDto[];
 
   // Lock the app for tracked staff after their shift end (+ buffer minutes).
   @IsOptional()

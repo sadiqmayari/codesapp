@@ -18,6 +18,7 @@ import {
   type TodayBoard,
   type TodayPerson,
 } from '@/lib/attendance';
+import { LocationPin, locationLabel } from './check-in-location';
 import { Avatar, errMsg } from './shared';
 
 const LANES: { key: BoardLane[]; label: string; tone: 'success' | 'warn' | 'info' | 'danger' | 'neutral' }[] = [
@@ -54,6 +55,9 @@ function PersonCard({ p }: { p: TodayPerson }) {
         </p>
         <p className="truncate text-xs text-muted tabular-nums">{sub}</p>
       </div>
+      {p.checkInLocation && (p.lane === 'in' || p.lane === 'late' || p.lane === 'out') && (
+        <LocationPin loc={p.checkInLocation} at={p.checkInAt} title={p.name} label={locationLabel(p.checkInLocation)} />
+      )}
       {p.autoClosedYesterday && (
         <span title="Yesterday's day was closed automatically" className="text-xs text-amber-700">
           auto

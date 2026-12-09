@@ -21,6 +21,7 @@ export function memberSettingsData(dto: UpdateMemberDto): Record<string, unknown
   if (dto.workEndTime !== undefined) data.attendance_work_end = dto.workEndTime || null;
   if (dto.graceMinutes !== undefined) data.attendance_grace_minutes = dto.graceMinutes ?? null;
   if (dto.requireOfficeIp !== undefined) data.attendance_require_office_ip = dto.requireOfficeIp;
+  if (dto.requireLocation !== undefined) data.attendance_require_location = dto.requireLocation;
   if (dto.exemptLate === true && dto.neverLate === true) {
     throw new BadRequestException('Pick one timing mode: Relaxed or Flexible hours.');
   }

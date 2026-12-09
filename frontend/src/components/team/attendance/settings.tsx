@@ -38,6 +38,7 @@ import {
   type StatutoryDeduction,
 } from '@/lib/attendance';
 import { ipMatchesEntry } from '@/lib/ip-match';
+import { OfficeSitesEditor, sitesValid } from './office-sites-editor';
 import { cn } from '@/lib/utils';
 import { Field, WeekdayPicker, errMsg, inputCls } from './shared';
 
@@ -234,6 +235,18 @@ export default function SettingsTab() {
   }, [toast]);
   useEffect(load, [load]);
 
+  const setLocationForAll = async (on: boolean) => {
+    if (!members) return;
+    setBulkBusy(true);
+    const todo = members.filter((m) => !!m.requireLocation !== on);
+    const res = await Promise.allSettled(todo.map((m) => updateMember(m.userId, { requireLocation: on })));
+    const failed = res.filter((r) => r.status === 'rejected').length;
+    if (failed) toast.error(`${failed} member(s) could not be updated`);
+    else toast.success(on ? 'Office location required for everyone' : 'Office location no longer required');
+    getMembers().then(setMembers).catch(() => undefined);
+    setBulkBusy(false);
+  };
+
   const setOfficeOnlyForAll = async (on: boolean) => {
     if (!members) return;
     setBulkBusy(true);
@@ -254,6 +267,10 @@ export default function SettingsTab() {
   const setStat = (i: number, x: Partial<StatutoryDeduction>) => setP({ statutory: p.statutory.map((s, j) => (j === i ? { ...s, ...x } : s)) });
 
   const save = async () => {
+    if (!sitesValid(draft.officeSites ?? [])) {
+      toast.error('An office location has a missing or wrong latitude/longitude.');
+      return;
+    }
     setSaving(true);
     try {
       const s = await setAttendanceSettings({
@@ -261,6 +278,7 @@ export default function SettingsTab() {
         workEndTime: draft.workEndTime ?? '',
         graceMinutes: draft.graceMinutes,
         officeNetworks: draft.officeNetworks.filter((n) => n.ip.trim()),
+        officeSites: (draft.officeSites ?? []).map((x) => ({ ...x, label: x.label.trim() })),
         lockAfterShift: draft.lockAfterShift,
         lockBufferMinutes: draft.lockBufferMinutes,
         checkinWindowMinutes: draft.checkinWindowMinutes,
@@ -309,6 +327,27 @@ export default function SettingsTab() {
           <Row title="Check-in window" hint={`Opens 30 min before the shift, closes this long after it starts (${fmtHours(draft.checkinWindowMinutes)}).`}>
             <input aria-label="Check-in window minutes" type="number" min="15" max="1440" className={`${inputCls} w-24`} value={draft.checkinWindowMinutes} onChange={(e) => setDraft({ ...draft, checkinWindowMinutes: num(e.target.value) })} />
           </Row>
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader title="Office location (GPS)" description="Optional: chosen members check in only at the office. Office WiFi also counts." />
+        <CardBody>
+          <OfficeSitesEditor value={draft.officeSites ?? []} onChange={(v) => setDraft({ ...draft, officeSites: v })} />
+          {members && members.length > 0 && (draft.officeSites ?? []).length > 0 && (
+            <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
+              <span className="text-xs text-muted">
+                {members.filter((m) => m.requireLocation).length} of {members.length} members must be at an office location.
+              </span>
+              <span className="flex-1" />
+              <Button variant="secondary" size="sm" loading={bulkBusy} onClick={() => setLocationForAll(true)}>
+                Turn on for all
+              </Button>
+              <Button variant="ghost" size="sm" loading={bulkBusy} onClick={() => setLocationForAll(false)}>
+                Turn off for all
+              </Button>
+            </div>
+          )}
         </CardBody>
       </Card>
 
@@ -517,7 +556,7 @@ export default function SettingsTab() {
                   { key: 'off', header: 'Off', render: (m) => m.effectiveWeeklyOff.map((d) => WEEKDAYS[d]).join(', ') || '—' },
                   { key: 'salary', header: 'Salary', align: 'right', sortValue: (m) => m.salaryAmount ?? 0, render: (m) => (m.payHidden ? <span className="text-muted">hidden</span> : m.salaryAmount ? fmtMoney(m.salaryAmount, p.currency) : <span className="text-amber-700">not set</span>) },
                   { key: 'allow', header: 'Allowances', align: 'right', render: (m) => (m.allowances.length ? fmtMoney(m.allowances.reduce((s, a) => s + a.amount, 0), p.currency) : '—') },
-                  { key: 'ip', header: 'Office only', render: (m) => (m.requireOfficeIp ? 'Yes' : '—') },
+                  { key: 'ip', header: 'Office only', render: (m) => [m.requireOfficeIp ? 'WiFi' : '', m.requireLocation ? 'GPS' : ''].filter(Boolean).join(' or ') || '—' },
                   { key: 'lock', header: 'App lock', render: (m) => (m.effectiveLockAfterShift ? 'After shift' : '—') },
                 ]}
               />

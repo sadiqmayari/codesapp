@@ -4,6 +4,12 @@
 
 ---
 
+## 2026-12-09 — Attendance GPS check-in (office location lock)
+- Tenant saves office sites (point + metres) in Team → Attendance → Settings → Office location (GPS); per-member switch "Must be at office location". Check-in passes on office WiFi OR GPS inside a site; check-out from anywhere.
+- Each GPS check-in stores lat/lng, accuracy, metres from the site, site name, plus code and (background, OpenStreetMap) street address; admins see it as a map card on the Today board + grid day edit, members on their chip / My attendance.
+- Permissions-Policy now allows geolocation for our own pages. Migration `20261223000000_attendance_gps` (auto-applies). Preview: https://claude.ai/artifact/8osA6vD8rzdqiVA6ox1XhW
+- Not built: storing refused attempts, selfie at check-in.
+
 ## 2026-12-01 — DEX (Daraz Express) as the 8th courier
 - Daraz Open Platform ERP app "CodesApp" (AppKey 506678) created; EPIS Logistics API wired: book (consign), ready-to-ship at loadsheet, AWB label, cancel, shipper advice (reattempt), tracking pull (history) + GLOBAL push webhook `/webhooks/couriers/dex` (api-token, routes by tracking number / eposSellerId).
 - Tenant connects with an OTP from DEX + pickup details (Settings → Couriers → DEX). Migration `20261212000000_courier_type_dex` (enum only, auto-applies).

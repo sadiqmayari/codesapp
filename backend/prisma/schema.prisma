@@ -473,6 +473,10 @@ model Company {
   // Grace minutes after shift start before a check-in counts as Late (default 0).
   attendance_grace_minutes          Int?
   attendance_office_ips             String?           @db.Text
+  // GPS check-in sites: [{label, lat, lng, radiusM}] (attendance/geo-fence.ts
+  // parseOfficeSites is the ONE reader). Enforced per user via
+  // users.attendance_require_location; office WiFi OR GPS passes.
+  attendance_office_sites           Json?
   // Payroll v3: tenant-configurable payroll policy (one JSON blob). Shape:
   // { lateMethod: none|n_lates_absent|fixed_per_late|per_minute|half_day,
   //   latesPerAbsent, lateFixedAmount, halfDayAfterMin,
@@ -568,6 +572,8 @@ model User {
   attendance_work_end          String?    @db.VarChar(5)
   attendance_grace_minutes     Int?
   attendance_require_office_ip Boolean    @default(false)
+  // Check-in must be inside an office GPS site (or on office WiFi).
+  attendance_require_location  Boolean    @default(false)
   // Payroll v3: "Flexible timing" staff — still check in/out and record hours,
   // but are NEVER marked late / early-leave and are excluded from every late or
   // absence-conversion penalty (relaxed by management).
@@ -652,6 +658,16 @@ model AttendanceRecord {
   checkout_source   String?          @db.VarChar(16)
   // Last app activity heartbeat while the row was open (auto-checkout credit).
   last_active_at    DateTime?        @db.DateTime(3)
+  // Where the self check-in happened (GPS fix + match). via = gps | wifi.
+  // Address (OpenStreetMap) is filled in the background after check-in.
+  check_in_lat        Decimal?       @db.Decimal(9, 6)
+  check_in_lng        Decimal?       @db.Decimal(9, 6)
+  check_in_accuracy_m Int?
+  check_in_distance_m Int?
+  check_in_site       String?        @db.VarChar(40)
+  check_in_via        String?        @db.VarChar(8)
+  check_in_address    String?        @db.VarChar(255)
+  check_in_plus_code  String?        @db.VarChar(16)
   note              String?          @db.VarChar(255)
   marked_by_user_id Int?
   created_at        DateTime         @default(now())

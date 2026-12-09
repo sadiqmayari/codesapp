@@ -37,6 +37,11 @@ export class UpdateMemberDto {
   @IsBoolean()
   requireOfficeIp?: boolean;
 
+  // Check-in must be inside an office GPS site (or on office WiFi).
+  @IsOptional()
+  @IsBoolean()
+  requireLocation?: boolean;
+
   // Payroll v3 ─────────────────────────────────────────────────────────────
   // "Flexible timing" — never mark this member late / early-leave.
   @IsOptional()

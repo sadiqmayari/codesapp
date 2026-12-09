@@ -178,6 +178,26 @@ export interface AttendanceCell {
   workedMinutes: number | null;
   note: string | null;
   overridden: boolean;
+  /** Where the self check-in happened (GPS and/or office WiFi). */
+  checkInLocation?: CheckInLocation | null;
+}
+
+export interface CheckInLocation {
+  lat: number | null;
+  lng: number | null;
+  accuracyM: number | null;
+  distanceM: number | null;
+  site: string | null;
+  via: 'gps' | 'wifi' | null;
+  address: string | null;
+  plusCode: string | null;
+}
+
+export interface OfficeSite {
+  label: string;
+  lat: number;
+  lng: number;
+  radiusM: number;
 }
 
 export interface MyToday {
@@ -199,6 +219,9 @@ export interface MyToday {
   requireOfficeNetwork?: boolean;
   /** Label of the office network the caller is on now, null = not on one. */
   onOfficeNetwork?: string | null;
+  /** Check-in must be inside an office GPS site (or on office WiFi). */
+  requireLocation?: boolean;
+  officeSites?: OfficeSite[];
   /** App locks after shift end for this member. */
   lockAfterShift?: boolean;
   /** ISO instant the app locks today (null = no lock ahead). */
@@ -219,6 +242,7 @@ export interface AttendanceMember {
   workEnd: string | null;
   graceMinutes: number | null;
   requireOfficeIp: boolean;
+  requireLocation?: boolean;
   effectiveStart: string;
   effectiveEnd: string | null;
   effectiveGrace: number;
@@ -256,6 +280,7 @@ export interface AttendanceSettings {
   graceMinutes: number;
   officeIps: string;
   officeNetworks: OfficeNetwork[];
+  officeSites: OfficeSite[];
   yourNetwork: string | null;
   lockAfterShift: boolean;
   lockBufferMinutes: number;
@@ -292,6 +317,7 @@ export interface TodayPerson {
   halfDay: boolean;
   lateByMin: number;
   autoClosedYesterday: boolean;
+  checkInLocation?: CheckInLocation | null;
 }
 export interface TodayBoard {
   date: string;
@@ -415,8 +441,45 @@ function qs(params: Record<string, string | undefined>): string {
 
 // ── self-service ──
 export const getMyToday = () => apiFetch<MyToday>('/attendance/me/today');
-export const checkIn = async () => {
-  const r = await apiFetch<AttendanceCell>('/attendance/check-in', { method: 'POST' });
+/** GPS / permission problem before a check-in (message is shown as-is). */
+export class GpsError extends Error {}
+
+export interface GpsFix {
+  lat: number;
+  lng: number;
+  accuracy: number;
+}
+
+/** One high-accuracy browser GPS reading (15 s). Throws GpsError with a clear message. */
+export function getGpsFix(): Promise<GpsFix> {
+  return new Promise((resolve, reject) => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      reject(new GpsError('This browser cannot share your location. Try Chrome or Safari, or connect to office WiFi.'));
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy }),
+      (e) =>
+        reject(
+          new GpsError(
+            e.code === e.PERMISSION_DENIED
+              ? 'Location is blocked. Tap the lock icon next to the web address → Location → Allow, then try again.'
+              : e.code === e.TIMEOUT
+                ? 'Could not get your location in time. Move near a window and try again.'
+                : 'Could not get your location. Turn on location (GPS) on your device and try again.',
+          ),
+        ),
+      { enableHighAccuracy: true, timeout: 15_000, maximumAge: 30_000 },
+    );
+  });
+}
+
+/** True when this check-in must carry a GPS fix (office WiFi already passes). */
+export const needsGps = (t: MyToday | null | undefined) => !!t?.requireLocation && !t.onOfficeNetwork;
+
+export const checkIn = async (opts?: { today?: MyToday | null }) => {
+  const fix = needsGps(opts?.today) ? await getGpsFix() : undefined;
+  const r = await apiFetch<AttendanceCell>('/attendance/check-in', { method: 'POST', body: fix });
   emitAttendanceChanged();
   return r;
 };
@@ -461,6 +524,7 @@ export const setAttendanceSettings = (body: {
   graceMinutes?: number;
   officeIps?: string;
   officeNetworks?: OfficeNetwork[];
+  officeSites?: OfficeSite[];
   lockAfterShift?: boolean;
   lockBufferMinutes?: number | null;
   checkinWindowMinutes?: number;
@@ -480,6 +544,7 @@ export interface MemberPatch {
   workEndTime?: string;
   graceMinutes?: number | null;
   requireOfficeIp?: boolean;
+  requireLocation?: boolean;
   exemptLate?: boolean;
   neverLate?: boolean;
   lockAfterShift?: boolean | null;

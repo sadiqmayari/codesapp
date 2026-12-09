@@ -11,6 +11,8 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { InboxGateway } from '../inbox/inbox.gateway';
 import { OfficeNetwork, isValidIpEntry, matchOfficeNetwork, parseOfficeNetworks } from '../../common/utils/ip-match';
 import { WorkHoursLockService } from '../../common/services/work-hours-lock.service';
+import { GpsFix, OfficeSite, firstInvalidSite, locationDecision, parseOfficeSites, plusCode, round6 } from './geo-fence';
+import { ReverseGeocodeService } from './reverse-geocode.service';
 import { CommissionsService } from '../commissions/commissions.service';
 import {
   AttendanceStatusValue,
@@ -77,6 +79,19 @@ export interface AttendanceCell {
   workedMinutes: number | null;
   note: string | null;
   overridden: boolean;
+  /** Where the self check-in happened (GPS and/or office WiFi); null = not recorded. */
+  checkInLocation: CheckInLocation | null;
+}
+
+export interface CheckInLocation {
+  lat: number | null;
+  lng: number | null;
+  accuracyM: number | null;
+  distanceM: number | null;
+  site: string | null;
+  via: string | null; // gps | wifi
+  address: string | null;
+  plusCode: string | null;
 }
 
 export interface DailyGridMember {
@@ -119,6 +134,14 @@ type DbRow = {
   system_marked: boolean;
   checkout_source: string | null;
   last_active_at?: Date | null;
+  check_in_lat?: unknown; // Prisma Decimal | null
+  check_in_lng?: unknown;
+  check_in_accuracy_m?: number | null;
+  check_in_distance_m?: number | null;
+  check_in_site?: string | null;
+  check_in_via?: string | null;
+  check_in_address?: string | null;
+  check_in_plus_code?: string | null;
   note: string | null;
   marked_by_user_id: number | null;
 };
@@ -133,6 +156,7 @@ type MemberRow = {
   attendance_work_end: string | null;
   attendance_grace_minutes: number | null;
   attendance_require_office_ip: boolean;
+  attendance_require_location: boolean;
   attendance_exempt_late: boolean;
   attendance_never_late: boolean;
   attendance_lock_after_shift: boolean | null;
@@ -157,6 +181,7 @@ const MEMBER_SELECT = {
   attendance_work_end: true,
   attendance_grace_minutes: true,
   attendance_require_office_ip: true,
+  attendance_require_location: true,
   attendance_exempt_late: true,
   attendance_never_late: true,
   attendance_lock_after_shift: true,
@@ -184,6 +209,7 @@ type CompanyDefaults = {
   end: string | null;
   grace: number;
   officeNetworks: OfficeNetwork[];
+  officeSites: OfficeSite[];
   lockAfterShift: boolean;
   lockBufferMin: number;
   policy: PayrollPolicy;
@@ -203,6 +229,7 @@ export class AttendanceService {
     private readonly commissions: CommissionsService,
     private readonly feature: FeatureService,
     private readonly workLock: WorkHoursLockService,
+    private readonly geocode: ReverseGeocodeService,
   ) {}
 
   // ── company defaults + per-user schedule ──────────────────────────────────
@@ -215,6 +242,7 @@ export class AttendanceService {
         work_end_time: true,
         attendance_grace_minutes: true,
         attendance_office_ips: true,
+        attendance_office_sites: true,
         attendance_payroll_policy: true,
         attendance_checkin_window_minutes: true,
         attendance_auto_checkout: true,
@@ -230,6 +258,7 @@ export class AttendanceService {
       end: c?.work_end_time || null,
       grace: c?.attendance_grace_minutes ?? 0,
       officeNetworks: parseOfficeNetworks(c?.attendance_office_ips),
+      officeSites: parseOfficeSites(c?.attendance_office_sites),
       lockAfterShift: c?.attendance_lock_after_shift ?? false,
       lockBufferMin: c?.attendance_lock_buffer_min ?? DEFAULT_LOCK_BUFFER_MIN,
       policy: resolvePolicy(c?.attendance_payroll_policy),
@@ -286,7 +315,9 @@ export class AttendanceService {
       role: u.role,
       name: u.name,
       requireOfficeIp: u.attendance_require_office_ip,
+      requireLocation: u.attendance_require_location,
       officeNetworks: co.officeNetworks,
+      officeSites: co.officeSites,
       lockBufferMin: co.lockBufferMin,
       policy: co.policy,
       checkinWindow: co.checkinWindow,
@@ -359,7 +390,70 @@ export class AttendanceService {
       workedMinutes: this.workedMinutes(row),
       note: row.note,
       overridden: row.marked_by_user_id != null && !row.system_marked,
+      checkInLocation: this.locationOf(row),
     };
+  }
+
+  private locationOf(row: DbRow): CheckInLocation | null {
+    if (row.check_in_lat == null && !row.check_in_via) return null;
+    const n = (v: unknown) => (v == null ? null : Number(v));
+    return {
+      lat: n(row.check_in_lat),
+      lng: n(row.check_in_lng),
+      accuracyM: row.check_in_accuracy_m ?? null,
+      distanceM: row.check_in_distance_m ?? null,
+      site: row.check_in_site ?? null,
+      via: row.check_in_via ?? null,
+      address: row.check_in_address ?? null,
+      plusCode: row.check_in_plus_code ?? null,
+    };
+  }
+
+  /**
+   * Check-in place rule (geo-fence.ts locationDecision): office WiFi OR GPS
+   * inside an office site, for whichever locks the member has. Returns the
+   * columns to store on the record.
+   */
+  private checkInPlace(
+    u: { requireOfficeIp: boolean; requireLocation: boolean; officeNetworks: OfficeNetwork[]; officeSites: OfficeSite[] },
+    ip: string,
+    fix: GpsFix | null,
+  ): Record<string, unknown> {
+    const d = locationDecision({
+      requireWifi: u.requireOfficeIp && u.officeNetworks.length > 0,
+      requireGps: u.requireLocation && u.officeSites.length > 0,
+      wifiMatch: ip ? matchOfficeNetwork(ip, u.officeNetworks) : null,
+      ip,
+      networkNames: u.officeNetworks.map((n) => n.label),
+      fix,
+      sites: u.officeSites,
+    });
+    if (!d.ok) throw new ForbiddenException({ message: d.message, code: d.code });
+    const data: Record<string, unknown> = { check_in_via: d.via };
+    if (fix) {
+      data.check_in_lat = round6(fix.lat);
+      data.check_in_lng = round6(fix.lng);
+      data.check_in_accuracy_m = Math.round(fix.accuracy);
+      data.check_in_plus_code = plusCode(fix.lat, fix.lng);
+      if (d.match) {
+        data.check_in_distance_m = d.match.distanceM;
+        data.check_in_site = d.match.site.label;
+      }
+    } else if (d.via === 'wifi') {
+      data.check_in_site = matchOfficeNetwork(ip, u.officeNetworks);
+    }
+    return data;
+  }
+
+  /** Fill the street address for a GPS check-in in the background (never blocks). */
+  private fillAddress(rowId: number, fix: GpsFix | null) {
+    if (!fix) return;
+    void this.geocode
+      .address(fix.lat, fix.lng)
+      .then((addr) =>
+        addr ? this.prisma.attendanceRecord.update({ where: { id: rowId }, data: { check_in_address: addr } }) : null,
+      )
+      .catch((e) => this.log.warn(`check-in address failed: ${(e as Error).message}`));
   }
 
   private assertTracked(role: string) {
@@ -425,6 +519,8 @@ export class AttendanceService {
       neverLate: u.neverLate,
       requireOfficeNetwork: u.requireOfficeIp && u.officeNetworks.length > 0,
       onOfficeNetwork: ip ? matchOfficeNetwork(ip, u.officeNetworks) : null,
+      requireLocation: u.requireLocation && u.officeSites.length > 0,
+      officeSites: u.requireLocation ? u.officeSites : [],
       lockAfterShift: u.lockAfterShift && !u.flexible,
       ...(await this.appLock(companyId, userId, u.role)),
       requiredMinutes: u.flexible ? u.requiredMinutes ?? DEFAULT_REQUIRED_MINUTES : null,
@@ -434,10 +530,10 @@ export class AttendanceService {
     };
   }
 
-  async checkIn(companyId: number, userId: number, ip: string) {
+  async checkIn(companyId: number, userId: number, ip: string, fix: GpsFix | null = null) {
     const u = await this.resolveUser(companyId, userId);
     this.assertTracked(u.role);
-    this.assertOnOfficeNetwork(u, ip);
+    const place = this.checkInPlace(u, ip, fix);
 
     const now = new Date();
     const open = await this.openRow(companyId, userId);
@@ -482,18 +578,19 @@ export class AttendanceService {
       }
       row = (await this.prisma.attendanceRecord.update({
         where: { id: existing.id },
-        data: { check_in_at: now, is_late: isLate, status, system_marked: false, marked_by_user_id: null },
+        data: { check_in_at: now, is_late: isLate, status, system_marked: false, marked_by_user_id: null, ...place },
       })) as DbRow;
     } else {
       try {
         row = (await this.prisma.attendanceRecord.create({
-          data: { ...where, status, check_in_at: now, is_late: isLate },
+          data: { ...where, status, check_in_at: now, is_late: isLate, ...place },
         })) as DbRow;
       } catch (e) {
         if (!isP2002(e)) throw e;
         row = (await this.prisma.attendanceRecord.findFirst({ where })) as DbRow; // double tap
       }
     }
+    this.fillAddress(row.id, fix);
 
     this.safeEmit(() => {
       this.gateway.emitToCompany(companyId, 'attendance.changed', { userId, at: now.toISOString() });
@@ -507,7 +604,9 @@ export class AttendanceService {
   async checkOut(companyId: number, userId: number, ip: string) {
     const u = await this.resolveUser(companyId, userId);
     this.assertTracked(u.role);
-    this.assertOnOfficeNetwork(u, ip);
+    // Office WiFi still guards check-out for WiFi-only members; a member with
+    // the GPS lock checks out from anywhere (check-in is the only GPS gate).
+    if (!(u.requireLocation && u.officeSites.length)) this.assertOnOfficeNetwork(u, ip);
 
     const now = new Date();
     const open = await this.openRow(companyId, userId);
@@ -633,6 +732,7 @@ export class AttendanceService {
         workEnd: m.attendance_work_end,
         graceMinutes: m.attendance_grace_minutes,
         requireOfficeIp: m.attendance_require_office_ip,
+        requireLocation: m.attendance_require_location,
         effectiveStart: s.start,
         effectiveEnd: s.end,
         effectiveGrace: s.grace,
@@ -824,6 +924,7 @@ export class AttendanceService {
         requiredMinutes: s.flexible ? s.requiredMinutes ?? DEFAULT_REQUIRED_MINUTES : null,
         lane,
         checkInAt: r?.check_in_at?.toISOString() ?? null,
+        checkInLocation: r ? this.locationOf(r as DbRow) : null,
         checkOutAt: r?.check_out_at?.toISOString() ?? null,
         status: r?.status ?? null,
         halfDay: r?.status === 'half_day',
@@ -1335,6 +1436,7 @@ export class AttendanceService {
       officeNetworks: co.officeNetworks,
       officeIps: co.officeNetworks.map((n) => n.ip).join(', '), // legacy readers
       yourNetwork: yourIp ? matchOfficeNetwork(yourIp, co.officeNetworks) : null,
+      officeSites: co.officeSites,
       lockAfterShift: co.lockAfterShift,
       lockBufferMinutes: co.lockBufferMin,
       checkinWindowMinutes: co.checkinWindow,
@@ -1360,6 +1462,12 @@ export class AttendanceService {
     } else if (dto.officeIps !== undefined) {
       const nets = parseOfficeNetworks(dto.officeIps);
       data.attendance_office_ips = nets.length ? JSON.stringify(nets) : null;
+    }
+    if (dto.officeSites !== undefined) {
+      const bad = firstInvalidSite(dto.officeSites);
+      if (bad >= 0) throw new BadRequestException(`Site ${bad + 1}: latitude/longitude is not valid.`);
+      const sites = parseOfficeSites(dto.officeSites);
+      data.attendance_office_sites = sites.length ? (sites as unknown as object) : Prisma.DbNull;
     }
     if (dto.lockAfterShift !== undefined) data.attendance_lock_after_shift = dto.lockAfterShift;
     if (dto.lockBufferMinutes !== undefined) data.attendance_lock_buffer_min = dto.lockBufferMinutes ?? null;

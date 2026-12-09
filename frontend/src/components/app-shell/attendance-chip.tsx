@@ -4,7 +4,8 @@ import { useRef, useState } from 'react';
 import Link from 'next/link';
 import { Clock, LogIn, LogOut } from 'lucide-react';
 import { ApiError } from '@/lib/api';
-import { checkIn, checkOut, fmtClock, fmtHours } from '@/lib/attendance';
+import { GpsError, checkIn, checkOut, fmtClock, fmtHours, needsGps } from '@/lib/attendance';
+import { LocationPin, PlaceHint } from '@/components/team/attendance/check-in-location';
 import { useToast } from '@/components/toast';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -39,6 +40,7 @@ export function AttendanceChip() {
   const toast = useToast();
   const [openPop, setOpenPop] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [locating, setLocating] = useState(false);
   const btnRef = useRef<HTMLButtonElement>(null);
 
   const [, force] = useState(0);
@@ -70,14 +72,16 @@ export function AttendanceChip() {
 
   const punch = async (kind: 'in' | 'out') => {
     setBusy(true);
+    if (kind === 'in' && needsGps(t)) setLocating(true);
     try {
-      await (kind === 'in' ? checkIn() : checkOut());
+      await (kind === 'in' ? checkIn({ today: t }) : checkOut());
       toast.success(kind === 'in' ? 'Checked in' : 'Checked out');
       setOpenPop(false);
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.userMessage : 'Could not save');
+      toast.error(e instanceof ApiError ? e.userMessage : e instanceof GpsError ? e.message : 'Could not save');
     } finally {
       setBusy(false);
+      setLocating(false);
     }
   };
 
@@ -157,11 +161,7 @@ export function AttendanceChip() {
               </Badge>
             )}
           </div>
-          {t.requireOfficeNetwork && (
-            <p className={cn('rounded-lg px-2.5 py-1.5 text-xs', t.onOfficeNetwork ? 'bg-brand-50 text-brand-700' : 'bg-red-50 text-red-700')}>
-              {t.onOfficeNetwork ? `On ${t.onOfficeNetwork}` : 'Not on office WiFi. Connect to an office network to check in or out.'}
-            </p>
-          )}
+          <PlaceHint t={t} checkedIn={a.checkedIn} open={a.open} />
           {a.locksInMin != null && a.locksInMin <= 60 && (
             <p className="rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs text-amber-800">
               App locks at {fmtClock(t.appLocksAt ?? null)}{a.locksInMin <= 10 ? ` (in ${a.locksInMin} min)` : ''}.
@@ -170,7 +170,10 @@ export function AttendanceChip() {
           {a.checkedIn ? (
             <>
               <div className="flex text-xs text-muted tabular-nums">
-                <span>In {fmtClock(a.rec?.checkInAt ?? null)}</span>
+                <span className="inline-flex items-center gap-1">
+                  In {fmtClock(a.rec?.checkInAt ?? null)}
+                  {a.rec?.checkInLocation && <LocationPin loc={a.rec.checkInLocation} at={a.rec.checkInAt} />}
+                </span>
                 <span className="flex-1" />
                 {a.rec?.checkOutAt ? <span>Out {fmtClock(a.rec.checkOutAt)}</span> : null}
                 <b className="ml-2 text-ink">{fmtHours(a.workedMin)}{target ? ` of ${fmtHours(target)}` : ''}</b>
@@ -210,7 +213,7 @@ export function AttendanceChip() {
             <span className="flex-1" />
             {!a.checkedIn && (
               <Button size="sm" loading={busy} onClick={() => punch('in')}>
-                <LogIn size={14} /> Check in
+                <LogIn size={14} /> {locating ? 'Getting location…' : 'Check in'}
               </Button>
             )}
             {a.open && (

@@ -958,3 +958,8 @@ Platform-level prospecting tables — CodesApp's own data, NO `company_id` (like
 - `inventory_alerts` — one row per (item, location, kind low|out|oversold|expiring): `state` open|snoozed|done, `detail` JSON, `snooze_until`, `last_fired_at`.
 - `inventory_daily_snapshots` — nightly `(day, item, location)` `qty`, `held`, `value`.
 - Columns: `inventory_items.counted_at`, `inventory_cost_history.effective_at`, `goods_receipt_lines.expiry_on/lot_code`, `stock_counts.mode`, `stock_count_lines.unit_cost/expiry_on/snapshot_at`, `purchase_orders.auto_drafted`, `shopify_stores.app_secret_encrypted`. `inventory_movements.variant_id` FK now SET NULL (history survives a deleted listing).
+
+## Attendance GPS check-in (Dec-2026, migration `20261223000000_attendance_gps`)
+- `companies.attendance_office_sites JSON NULL` — `[{label, lat, lng, radiusM}]`; read only via `attendance/geo-fence.ts parseOfficeSites`.
+- `users.attendance_require_location BOOLEAN NOT NULL DEFAULT false` — check-in must be inside a site (or on office WiFi).
+- `attendance_records`: `check_in_lat`, `check_in_lng` DECIMAL(9,6), `check_in_accuracy_m`, `check_in_distance_m` INT, `check_in_site` VARCHAR(40), `check_in_via` VARCHAR(8) (gps|wifi), `check_in_address` VARCHAR(255) (OpenStreetMap, filled after check-in), `check_in_plus_code` VARCHAR(16). All NULL for rows without a self check-in location.

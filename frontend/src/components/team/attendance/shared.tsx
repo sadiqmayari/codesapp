@@ -1,11 +1,11 @@
 'use client';
 
 import { ApiError } from '@/lib/api';
-import { STATUS_META, WEEKDAYS, type AttendanceCell, type AttendanceStatus } from '@/lib/attendance';
+import { GpsError, STATUS_META, WEEKDAYS, type AttendanceCell, type AttendanceStatus } from '@/lib/attendance';
 import { cn } from '@/lib/utils';
 
 export const errMsg = (e: unknown, fallback = 'Something went wrong') =>
-  e instanceof ApiError ? e.userMessage : fallback;
+  e instanceof ApiError ? e.userMessage : e instanceof GpsError ? e.message : fallback;
 
 export const inputCls =
   'h-9 w-full rounded-lg border border-line bg-surface px-3 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-brand-500/40';

@@ -20,11 +20,13 @@ import {
   type MyHistory,
   type Payslip,
   type PayrollRun,
+  needsGps,
 } from '@/lib/attendance';
 import { getMyEarnings, type MyEarnings, METRIC_LABELS } from '@/lib/commissions';
 import { zonedMonthString, cn } from '@/lib/utils';
 import { useMyToday } from './use-my-today';
 import { MonthInput, errMsg } from './shared';
+import { LocationPin, PlaceHint, locationLabel } from './check-in-location';
 import { CorrectionModal, LeaveModal } from './requests';
 import { PayslipSheet } from './payroll';
 
@@ -54,6 +56,7 @@ export default function MyAttendanceTab() {
   const [slips, setSlips] = useState<{ currency: string; payslips: { run: PayrollRun; slip: Payslip }[] } | null>(null);
   const [earn, setEarn] = useState<MyEarnings | null>(null);
   const [busy, setBusy] = useState(false);
+  const [locating, setLocating] = useState(false);
   const [fixDate, setFixDate] = useState<string | null>(null);
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [openSlip, setOpenSlip] = useState<Payslip | null>(null);
@@ -92,13 +95,15 @@ export default function MyAttendanceTab() {
 
   const punch = async (kind: 'in' | 'out') => {
     setBusy(true);
+    if (kind === 'in' && needsGps(a.today)) setLocating(true);
     try {
-      await (kind === 'in' ? checkIn() : checkOut());
+      await (kind === 'in' ? checkIn({ today: a.today }) : checkOut());
       toast.success(kind === 'in' ? 'Checked in' : 'Checked out');
     } catch (e) {
       toast.error(errMsg(e, 'Could not save'));
     } finally {
       setBusy(false);
+      setLocating(false);
     }
   };
 
@@ -147,18 +152,15 @@ export default function MyAttendanceTab() {
                   </div>
                 )}
               </div>
-              {t.requireOfficeNetwork && (!a.checkedIn || a.open) && (
-                <p
-                  className={
-                    t.onOfficeNetwork
-                      ? 'rounded-lg bg-brand-50 px-3 py-2 text-center text-xs text-brand-700'
-                      : 'rounded-lg bg-red-50 px-3 py-2 text-center text-xs text-red-700'
-                  }
-                >
-                  {t.onOfficeNetwork
-                    ? `On ${t.onOfficeNetwork}`
-                    : 'Not on office WiFi. Connect to an office network to check in or out.'}
-                </p>
+              <PlaceHint t={t} checkedIn={a.checkedIn} open={a.open} className="text-center" />
+              {a.rec?.checkInLocation && (
+                <div className="flex justify-center">
+                  <LocationPin
+                    loc={a.rec.checkInLocation}
+                    at={a.rec.checkInAt}
+                    label={`Checked in · ${locationLabel(a.rec.checkInLocation)}`}
+                  />
+                </div>
               )}
               <div className="flex gap-2">
                 {!a.checkedIn && (
@@ -169,7 +171,7 @@ export default function MyAttendanceTab() {
                     onClick={() => punch('in')}
                     title={t.dayKind === 'work' && !a.inWindow ? `Check-in is open ${t.checkinOpensAt}–${t.checkinCutoff}` : undefined}
                   >
-                    <LogIn size={16} /> {t.dayKind === 'work' ? 'Check in' : 'Check in (working today)'}
+                    <LogIn size={16} /> {locating ? 'Getting your location…' : t.dayKind === 'work' ? 'Check in' : 'Check in (working today)'}
                   </Button>
                 )}
                 {a.open && (

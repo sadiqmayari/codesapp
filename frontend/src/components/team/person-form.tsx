@@ -62,6 +62,7 @@ interface Hours {
   workEnd: string | null;
   graceMinutes: number | null;
   requireOfficeIp: boolean;
+  requireLocation: boolean;
   exemptLate: boolean;
   neverLate: boolean;
   lockAfterShift: boolean | null;
@@ -81,6 +82,7 @@ const BLANK_HOURS: Hours = {
   workEnd: null,
   graceMinutes: null,
   requireOfficeIp: false,
+  requireLocation: false,
   exemptLate: false,
   neverLate: false,
   lockAfterShift: null,
@@ -102,6 +104,7 @@ function hoursOf(m: AttendanceMember | undefined): Hours {
     workEnd: m.workEnd,
     graceMinutes: m.graceMinutes,
     requireOfficeIp: m.requireOfficeIp,
+    requireLocation: !!m.requireLocation,
     exemptLate: m.exemptLate,
     neverLate: !!m.neverLate,
     lockAfterShift: m.lockAfterShift ?? null,
@@ -124,6 +127,7 @@ function hoursPatch(h: Hours, base: Hours, withPay: boolean): MemberPatch {
   if (h.workEnd !== base.workEnd) p.workEndTime = h.workEnd ?? '';
   if (h.graceMinutes !== base.graceMinutes) p.graceMinutes = h.graceMinutes;
   if (h.requireOfficeIp !== base.requireOfficeIp) p.requireOfficeIp = h.requireOfficeIp;
+  if (h.requireLocation !== base.requireLocation) p.requireLocation = h.requireLocation;
   if (h.exemptLate !== base.exemptLate || h.neverLate !== base.neverLate) {
     p.exemptLate = h.exemptLate;
     p.neverLate = !h.exemptLate && h.neverLate;
@@ -723,6 +727,17 @@ export function PersonForm({
                     Check in only from office WiFi
                     <span className="text-muted">
                       {attSettings.officeNetworks.length ? ` (${attSettings.officeNetworks.map((n) => n.label).join(', ')})` : ' (add networks in Attendance settings first)'}
+                    </span>
+                  </span>
+                </label>
+                <label className="flex items-center gap-3">
+                  <Switch checked={hours.requireLocation} onChange={(v) => set({ requireLocation: v })} label="Must be at office location" size="sm" />
+                  <span className="text-sm text-ink">
+                    Check in only at the office (GPS)
+                    <span className="text-muted">
+                      {(attSettings.officeSites ?? []).length
+                        ? ` (${(attSettings.officeSites ?? []).map((x) => `${x.label} ${x.radiusM} m`).join(', ')}${hours.requireOfficeIp ? '; office WiFi also counts' : ''})`
+                        : ' (add office locations in Attendance settings first)'}
                     </span>
                   </span>
                 </label>

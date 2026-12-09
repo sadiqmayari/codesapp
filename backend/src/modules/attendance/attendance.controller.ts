@@ -23,6 +23,7 @@ import { AttendanceService } from './attendance.service';
 import { OverrideAttendanceDto } from './dto/override-attendance.dto';
 import { AttendanceSettingsDto } from './dto/attendance-settings.dto';
 import { UpdateMemberDto } from './dto/update-member.dto';
+import { CheckInDto } from './dto/check-in.dto';
 import { CorrectionRequestDto, LeaveRequestDto, ReviewLeaveDto } from './dto/leave.dto';
 import { AdjustmentDto, HolidayDto } from './dto/payroll.dto';
 import { ModuleGuard } from '../../common/guards/module.guard';
@@ -51,8 +52,12 @@ export class AttendanceController {
   }
 
   @Post('check-in')
-  checkIn(@CurrentUser() user: JwtUser, @Req() req: Request) {
-    return this.attendance.checkIn(user.companyId, user.userId, clientIp(req));
+  checkIn(@CurrentUser() user: JwtUser, @Req() req: Request, @Body() dto: CheckInDto = {}) {
+    const fix =
+      typeof dto?.lat === 'number' && typeof dto?.lng === 'number'
+        ? { lat: dto.lat, lng: dto.lng, accuracy: typeof dto.accuracy === 'number' ? dto.accuracy : 0 }
+        : null;
+    return this.attendance.checkIn(user.companyId, user.userId, clientIp(req), fix);
   }
 
   @Post('check-out')

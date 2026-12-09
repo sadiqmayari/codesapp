@@ -25,6 +25,7 @@ import {
 } from '@/lib/attendance';
 import { periodDays, type PeriodKey } from '@/lib/date-period';
 import { cn } from '@/lib/utils';
+import { LocationCard } from './check-in-location';
 import { Field, cellCode, errMsg, inputCls } from './shared';
 
 function EditDayModal({
@@ -85,6 +86,9 @@ function EditDayModal({
               : ''}
             . Set the real check-out time if you know it.
           </p>
+        )}
+        {target?.cell?.checkInLocation && (
+          <LocationCard loc={target.cell.checkInLocation} at={target.cell.checkInAt} title="Where they checked in" />
         )}
         <Field label="Status" htmlFor="ed-status">
           <select id="ed-status" className={inputCls} value={status} onChange={(e) => setStatus(e.target.value as AttendanceStatus)}>
