@@ -1,3 +1,4 @@
+import { FxService } from '../growth/services/fx.service';
 import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
@@ -22,7 +23,7 @@ import { SuperAdminBootstrap } from './super-admin.bootstrap';
     // of SuperAdminService"). See ERRORS.md.
     BillingModule,
   ],
-  providers: [SuperAdminService, SuperAdminBootstrap, CustomerAdminService],
+  providers: [SuperAdminService, SuperAdminBootstrap, CustomerAdminService, FxService],
   controllers: [SuperAdminController],
 })
 export class SuperAdminModule {}

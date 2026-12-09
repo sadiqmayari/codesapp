@@ -1,3 +1,4 @@
+import { FxService } from '../growth/services/fx.service';
 import { salesSelectSql } from '../../common/utils/sales';
 import {
   BadRequestException,
@@ -64,6 +65,7 @@ export class SuperAdminService {
     private readonly observability: ObservabilityService,
     private readonly feature: FeatureService,
     private readonly moduleRef: ModuleRef,
+    private readonly fx: FxService,
   ) {}
 
   /**
@@ -234,7 +236,7 @@ export class SuperAdminService {
     const period = monthStart.toISOString().slice(0, 7); // YYYY-MM
 
     type Counts = { active: bigint; pending: bigint; suspended: bigint };
-    type Money = { v: any };
+    type Money = { cur: string; v: any };
 
     // AI markup multiplier (raw micro-dollar cost x markup = what tenants pay).
     const aiMultiplier = await this.aiPriceMultiplier();
@@ -268,23 +270,30 @@ export class SuperAdminService {
       // MRR: sum of monthly_price for active companies (the only ones being
       // billed). Decimal returned as string — sanitized below.
       this.prisma.$queryRawUnsafe<Money[]>(
-        `SELECT COALESCE(SUM(s.monthly_price), 0) v
+        `SELECT UPPER(s.currency) cur, COALESCE(SUM(s.monthly_price), 0) v
          FROM companies c JOIN subscriptions s ON s.id = c.subscription_id
-         WHERE c.activation_status = 'active'`,
+         WHERE c.activation_status = 'active'
+         GROUP BY UPPER(s.currency)`,
       ),
       this.prisma.$queryRawUnsafe<Money[]>(
-        `SELECT COALESCE(SUM(amount), 0) v FROM invoices
-         WHERE created_at >= ?`,
+        `SELECT UPPER(COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(i.plan_snapshot, '$.currency')), 'null'), cs.currency, 'USD')) cur, COALESCE(SUM(i.amount), 0) v
+         FROM invoices i JOIN companies ic ON ic.id = i.company_id LEFT JOIN subscriptions cs ON cs.id = ic.subscription_id
+         WHERE i.created_at >= ? AND i.status <> 'cancelled'
+         GROUP BY cur`,
         monthStart,
       ),
       this.prisma.$queryRawUnsafe<Money[]>(
-        `SELECT COALESCE(SUM(amount), 0) v FROM invoices
-         WHERE paid_at IS NOT NULL AND paid_at >= ?`,
+        `SELECT UPPER(COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(i.plan_snapshot, '$.currency')), 'null'), cs.currency, 'USD')) cur, COALESCE(SUM(i.amount), 0) v
+         FROM invoices i JOIN companies ic ON ic.id = i.company_id LEFT JOIN subscriptions cs ON cs.id = ic.subscription_id
+         WHERE i.paid_at IS NOT NULL AND i.paid_at >= ?
+         GROUP BY cur`,
         monthStart,
       ),
       this.prisma.$queryRawUnsafe<Money[]>(
-        `SELECT COALESCE(SUM(amount), 0) v FROM invoices
-         WHERE status IN ('pending','overdue')`,
+        `SELECT UPPER(COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(i.plan_snapshot, '$.currency')), 'null'), cs.currency, 'USD')) cur, COALESCE(SUM(i.amount), 0) v
+         FROM invoices i JOIN companies ic ON ic.id = i.company_id LEFT JOIN subscriptions cs ON cs.id = ic.subscription_id
+         WHERE i.status IN ('pending','overdue')
+         GROUP BY cur`,
       ),
       this.prisma.company.count({
         where: { created_at: { gte: monthStart } },
@@ -326,14 +335,16 @@ export class SuperAdminService {
           company_id: number;
           company_name: string;
           amount: any;
+          currency: string;
           due_date: Date;
           days_overdue: number;
         }[]
       >(
         `SELECT i.id, i.invoice_number, i.company_id, c.company_name,
-                i.amount, i.due_date,
+                i.amount, UPPER(COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(i.plan_snapshot, '$.currency')), 'null'), cs.currency, 'USD')) currency, i.due_date,
                 GREATEST(0, DATEDIFF(NOW(), i.due_date)) days_overdue
          FROM invoices i JOIN companies c ON c.id = i.company_id
+         LEFT JOIN subscriptions cs ON cs.id = c.subscription_id
          WHERE i.status IN ('pending','overdue') AND i.due_date < NOW()
          ORDER BY i.due_date ASC
          LIMIT 5`,
@@ -356,13 +367,14 @@ export class SuperAdminService {
           grace_until: Date | null;
           plan: string | null;
           monthly_price: any;
+          currency: string | null;
           users: bigint;
           convos_today: bigint;
           outstanding: any;
         }[]
       >(
         `SELECT c.id, c.company_name name, c.activation_status status,
-                c.grace_until, s.plan_name plan, COALESCE(s.monthly_price, 0) monthly_price,
+                c.grace_until, s.plan_name plan, COALESCE(s.monthly_price, 0) monthly_price, UPPER(s.currency) currency,
                 (SELECT COUNT(*) FROM users u
                    WHERE u.company_id = c.id AND u.role <> 'super_admin') users,
                 (SELECT COUNT(*) FROM conversations cv
@@ -396,8 +408,41 @@ export class SuperAdminService {
       }),
     ]);
 
+    // Money is kept PER CURRENCY (plans can bill in USD, PKR, …) — never add
+    // dollars to rupees. `approx` converts every currency into PKR with the
+    // daily FX snapshot so there is still one rough total to glance at.
+    const byCur = (rows: Money[]): Record<string, number> => {
+      const out: Record<string, number> = {};
+      for (const r of rows ?? []) {
+        const v = Math.round(Number(r.v ?? 0) * 100) / 100;
+        if (v) out[r.cur || 'USD'] = (out[r.cur || 'USD'] ?? 0) + v;
+      }
+      return out;
+    };
     const dec = (rows: Money[]) =>
-      Math.round(Number(rows?.[0]?.v ?? 0) * 100) / 100;
+      Math.round((rows ?? []).reduce((a, r) => a + Number(r.v ?? 0), 0) * 100) / 100;
+    const money = {
+      mrr: byCur(mrr),
+      invoicedThisMonth: byCur(invoicedThisMonth),
+      paidThisMonth: byCur(paidThisMonth),
+      outstanding: byCur(outstanding),
+    };
+    const allCur = new Set(Object.values(money).flatMap((m) => Object.keys(m)));
+    let approx: Record<keyof typeof money, number> & { currency: string } | null = null;
+    if (allCur.size > 1) {
+      const day = new Date().toISOString().slice(0, 10);
+      const rates: Record<string, number> = {};
+      for (const c of Array.from(allCur)) rates[c] = await this.fx.rate(c, 'PKR', day).catch(() => 1);
+      const conv = (m: Record<string, number>) =>
+        Math.round(Object.entries(m).reduce((a, [c, v]) => a + v * (rates[c] ?? 1), 0));
+      approx = {
+        currency: 'PKR',
+        mrr: conv(money.mrr),
+        invoicedThisMonth: conv(money.invoicedThisMonth),
+        paidThisMonth: conv(money.paidThisMonth),
+        outstanding: conv(money.outstanding),
+      };
+    }
 
     // Money tiles sum plan prices — only meaningful when every active plan
     // bills in ONE currency. `currency` null = mixed (UI shows a note).
@@ -410,6 +455,8 @@ export class SuperAdminService {
 
     return numifyDecimals({
       currency,
+      money,
+      approx,
       kpis: {
         totalClients:
           n(counts[0]?.active) +
@@ -439,6 +486,7 @@ export class SuperAdminService {
         graceUntil: t.grace_until ? t.grace_until.toISOString() : null,
         plan: t.plan ?? null,
         monthlyPriceUsd: Math.round(Number(t.monthly_price ?? 0) * 100) / 100,
+        currency: t.currency ?? 'USD',
         users: n(t.users),
         convosToday: n(t.convos_today),
         outstandingUsd: Math.round(Number(t.outstanding ?? 0) * 100) / 100,
@@ -472,6 +520,7 @@ export class SuperAdminService {
         companyId: r.company_id,
         companyName: r.company_name,
         amount: Math.round(Number(r.amount) * 100) / 100,
+        currency: r.currency,
         dueDate: r.due_date.toISOString(),
         daysOverdue: Number(r.days_overdue),
       })),

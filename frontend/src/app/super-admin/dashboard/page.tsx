@@ -29,6 +29,10 @@ import {
 interface Dashboard {
   /** Shared plan currency, or null when plans bill in several currencies. */
   currency?: string | null;
+  /** Money per currency — plans may bill in USD and PKR at once. */
+  money?: Record<'mrr' | 'invoicedThisMonth' | 'paidThisMonth' | 'outstanding', Record<string, number>>;
+  /** Rough all-in-PKR totals (daily FX); null when everything is one currency. */
+  approx?: ({ currency: string } & Record<'mrr' | 'invoicedThisMonth' | 'paidThisMonth' | 'outstanding', number>) | null;
   kpis: {
     totalClients: number;
     activeClients: number;
@@ -53,6 +57,7 @@ interface Dashboard {
     graceUntil: string | null;
     plan: string | null;
     monthlyPriceUsd: number;
+    currency?: string;
     users: number;
     convosToday: number;
     outstandingUsd: number;
@@ -70,6 +75,7 @@ interface Dashboard {
     companyId: number;
     companyName: string;
     amount: number;
+    currency?: string;
     dueDate: string;
     daysOverdue: number;
   }>;
@@ -206,8 +212,19 @@ export default function SuperAdminDashboard() {
   const k = data.kpis;
   // Plan prices + invoices are in the plans' currency (one shared currency, or
   // "mixed" when plans bill in several). AI spend stays in US dollars.
-  const money = (v: number) =>
-    data.currency ? formatMoney(Math.round(v), data.currency) : `${Math.round(v).toLocaleString()} (mixed)`;
+  // Each currency is shown on its own ("Rs 15,000 · $90") — never summed.
+  const money = (v: number, cur?: string | null) =>
+    formatMoney(Math.round(v), cur ?? data.currency ?? 'USD');
+  const multi = (key: 'mrr' | 'invoicedThisMonth' | 'paidThisMonth' | 'outstanding', legacy: number) => {
+    const m = data.money?.[key];
+    if (!m) return money(legacy);
+    const parts = Object.entries(m)
+      .sort((a, b) => (a[0] === 'PKR' ? -1 : b[0] === 'PKR' ? 1 : a[0].localeCompare(b[0])))
+      .map(([c, v]) => formatMoney(Math.round(v), c));
+    return parts.length ? parts.join(' · ') : formatMoney(0, data.currency ?? 'PKR');
+  };
+  const approxFoot = (key: 'mrr' | 'outstanding') =>
+    data.approx ? `≈ ${formatMoney(data.approx[key], data.approx.currency)} total · ` : '';
   const attention = k.pendingClients + k.suspendedClients + data.overdueInvoices.length;
 
   return (
@@ -233,15 +250,15 @@ export default function SuperAdminDashboard() {
           tone="green"
           foot={<span className="sa-faint">{k.pendingClients} pending · {k.suspendedClients} suspended</span>}
         />
-        <SaTile label="MRR" value={money(k.mrrUsd)} icon={DollarSign} tone="green"
-          foot={<span className="sa-faint">{k.totalUsers} users across tenants</span>} />
+        <SaTile label="MRR" value={multi('mrr', k.mrrUsd)} icon={DollarSign} tone="green"
+          foot={<span className="sa-faint">{approxFoot('mrr')}{k.totalUsers} users across tenants</span>} />
         <SaTile
           label="Outstanding"
-          value={money(k.outstandingUsd)}
+          value={multi('outstanding', k.outstandingUsd)}
           icon={AlertCircle}
           tone={k.outstandingUsd > 0 ? 'red' : 'slate'}
           href="/super-admin/billing"
-          foot={<span className={k.outstandingUsd > 0 ? 'sa-delta-down' : 'sa-faint'}>{data.overdueInvoices.length} overdue</span>}
+          foot={<span className={k.outstandingUsd > 0 ? 'sa-delta-down' : 'sa-faint'}>{approxFoot('outstanding')}{data.overdueInvoices.length} overdue</span>}
         />
         <SaTile label="Conversations today" value={k.activeConversationsToday.toLocaleString()} icon={MessageSquare} tone="info"
           foot={<span className="sa-faint">platform-wide</span>} />
@@ -299,9 +316,9 @@ export default function SuperAdminDashboard() {
                       <td><SaStatusPill status={t.status} graceUntil={t.graceUntil} /></td>
                       <td className="n">{t.users}</td>
                       <td className="n">{t.convosToday.toLocaleString()}</td>
-                      <td className="n">{money(t.monthlyPriceUsd)}</td>
+                      <td className="n">{money(t.monthlyPriceUsd, t.currency)}</td>
                       <td className="n" style={{ color: t.outstandingUsd > 0 ? 'var(--sa-crit)' : 'var(--sa-fg-faint)', fontWeight: t.outstandingUsd > 0 ? 600 : 400 }}>
-                        {t.outstandingUsd > 0 ? money(t.outstandingUsd) : '—'}
+                        {t.outstandingUsd > 0 ? money(t.outstandingUsd, t.currency) : '—'}
                       </td>
                     </tr>
                   ))
@@ -379,7 +396,7 @@ export default function SuperAdminDashboard() {
           )}
         </SaCard>
 
-        <SaCard title="Overdue invoices" right={money(k.outstandingUsd)} bodyClassName="">
+        <SaCard title="Overdue invoices" right={multi('outstanding', k.outstandingUsd)} bodyClassName="">
           {data.overdueInvoices.length === 0 ? (
             <div className="sa-card-body sa-faint" style={{ textAlign: 'center', padding: 24 }}>Nothing overdue.</div>
           ) : (
@@ -391,7 +408,7 @@ export default function SuperAdminDashboard() {
                     <div className="t">{i.companyName}</div>
                     <div className="s">{i.invoiceNumber ?? `#${i.id}`} · due {fmtDate(i.dueDate)}</div>
                   </div>
-                  <span style={{ fontWeight: 600, color: 'var(--sa-crit)', fontVariantNumeric: 'tabular-nums' }}>{money(i.amount)}</span>
+                  <span style={{ fontWeight: 600, color: 'var(--sa-crit)', fontVariantNumeric: 'tabular-nums' }}>{money(i.amount, i.currency)}</span>
                 </div>
               ))}
             </div>
