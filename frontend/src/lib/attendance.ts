@@ -318,6 +318,8 @@ export interface TodayPerson {
   lateByMin: number;
   autoClosedYesterday: boolean;
   checkInLocation?: CheckInLocation | null;
+  /** Latest refused check-in today (+ how many). */
+  refused?: { at: string; code: string; message: string | null; count: number; location: CheckInLocation | null } | null;
 }
 export interface TodayBoard {
   date: string;
@@ -501,6 +503,19 @@ export const overrideAttendance = (userId: number, date: string, body: OverrideP
   apiFetch<AttendanceCell>(`/attendance/${userId}/${date}`, { method: 'PATCH', body });
 export const getTodaySummary = () => apiFetch<TodaySummary>('/attendance/today-summary');
 export const getTodayBoard = () => apiFetch<TodayBoard>('/attendance/today-board');
+
+export interface RefusedCheckin {
+  id: number;
+  userId: number;
+  name: string;
+  at: string;
+  code: string;
+  message: string | null;
+  location: CheckInLocation | null;
+}
+/** Refused check-ins (outside the office, no location, weak GPS, wrong network). */
+export const getRefusedCheckins = (params: { from?: string; to?: string } = {}) =>
+  apiFetch<RefusedCheckin[]>(`/attendance/refused-checkins${qs(params)}`);
 
 // ── payroll ──
 export const getPayroll = (month: string) => apiFetch<PayrollResult>(`/attendance/payroll${qs({ month })}`);

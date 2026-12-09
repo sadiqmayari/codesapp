@@ -13,13 +13,16 @@ import {
   downloadAttendanceCsv,
   fmtClock,
   fmtHours,
+  getRefusedCheckins,
   getTodayBoard,
   type BoardLane,
+  type RefusedCheckin,
   type TodayBoard,
   type TodayPerson,
 } from '@/lib/attendance';
-import { LocationPin, locationLabel } from './check-in-location';
+import { LocationPin, RefusedChip, locationLabel } from './check-in-location';
 import { Avatar, errMsg } from './shared';
+import { fmtDateTime } from '@/lib/utils';
 
 const LANES: { key: BoardLane[]; label: string; tone: 'success' | 'warn' | 'info' | 'danger' | 'neutral' }[] = [
   { key: ['in'], label: 'In', tone: 'success' },
@@ -54,6 +57,11 @@ function PersonCard({ p }: { p: TodayPerson }) {
           {p.flexible && <Badge tone="violet" className="ml-1.5 align-middle">Flex</Badge>}
         </p>
         <p className="truncate text-xs text-muted tabular-nums">{sub}</p>
+        {p.refused && (
+          <div className="mt-1">
+            <RefusedChip at={p.refused.at} message={p.refused.message} location={p.refused.location} name={p.name} count={p.refused.count} />
+          </div>
+        )}
       </div>
       {p.checkInLocation && (p.lane === 'in' || p.lane === 'late' || p.lane === 'out') && (
         <LocationPin loc={p.checkInLocation} at={p.checkInAt} title={p.name} label={locationLabel(p.checkInLocation)} />
@@ -71,6 +79,7 @@ export default function TodayBoardTab() {
   const { on } = useSocket();
   const toast = useToast();
   const [board, setBoard] = useState<TodayBoard | null>(null);
+  const [refused, setRefused] = useState<RefusedCheckin[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [, tick] = useState(0);
 
@@ -81,6 +90,9 @@ export default function TodayBoardTab() {
         setError(null);
       })
       .catch((e) => setError(errMsg(e, 'Could not load today')));
+    getRefusedCheckins()
+      .then(setRefused)
+      .catch(() => setRefused([]));
   }, []);
 
   useEffect(() => {
@@ -144,6 +156,22 @@ export default function TodayBoardTab() {
           );
         })}
       </div>
+      {refused && refused.length > 0 && (
+        <Card className="p-4">
+          <h3 className="text-sm font-semibold text-ink">Refused check-ins · last 7 days</h3>
+          <p className="mb-3 text-xs text-muted">Tries from outside the office, with location off, weak GPS or off the office WiFi.</p>
+          <ul className="divide-y divide-line">
+            {refused.map((r) => (
+              <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
+                <span className="font-semibold text-ink">{r.name}</span>
+                <span className="text-xs text-muted tabular-nums">{fmtDateTime(r.at)}</span>
+                <span className="min-w-0 flex-1 text-xs text-muted">{r.message}</span>
+                <RefusedChip at={r.at} message={r.message} location={r.location} name={r.name} />
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
     </div>
   );
 }

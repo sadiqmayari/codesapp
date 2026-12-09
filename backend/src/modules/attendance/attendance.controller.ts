@@ -199,6 +199,15 @@ export class AttendanceController {
     return this.attendance.todaySummary(user.companyId);
   }
 
+  // Refused check-ins (outside the office, no location, weak GPS) in a day range.
+  @Get('refused-checkins')
+  @UseGuards(RolesGuard)
+  @Roles(...HR_ADMIN)
+  async refusedCheckins(@CurrentUser() user: JwtUser, @Query('from') from?: string, @Query('to') to?: string) {
+    const [f, t] = await this.attendance.dayRange(user.companyId, from, to, 7);
+    return this.attendance.refusedAttempts(user.companyId, f, t);
+  }
+
   @Get('today-board')
   @UseGuards(RolesGuard)
   @Roles(...HR_ADMIN)

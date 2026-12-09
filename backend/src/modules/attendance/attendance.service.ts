@@ -414,11 +414,13 @@ export class AttendanceService {
    * inside an office site, for whichever locks the member has. Returns the
    * columns to store on the record.
    */
-  private checkInPlace(
+  private async checkInPlace(
+    companyId: number,
+    userId: number,
     u: { requireOfficeIp: boolean; requireLocation: boolean; officeNetworks: OfficeNetwork[]; officeSites: OfficeSite[] },
     ip: string,
     fix: GpsFix | null,
-  ): Record<string, unknown> {
+  ): Promise<Record<string, unknown>> {
     const d = locationDecision({
       requireWifi: u.requireOfficeIp && u.officeNetworks.length > 0,
       requireGps: u.requireLocation && u.officeSites.length > 0,
@@ -428,7 +430,10 @@ export class AttendanceService {
       fix,
       sites: u.officeSites,
     });
-    if (!d.ok) throw new ForbiddenException({ message: d.message, code: d.code });
+    if (!d.ok) {
+      await this.recordRefused(companyId, userId, ip, fix, d);
+      throw new ForbiddenException({ message: d.message, code: d.code });
+    }
     const data: Record<string, unknown> = { check_in_via: d.via };
     if (fix) {
       data.check_in_lat = round6(fix.lat);
@@ -443,6 +448,101 @@ export class AttendanceService {
       data.check_in_site = matchOfficeNetwork(ip, u.officeNetworks);
     }
     return data;
+  }
+
+  /**
+   * Keep a refused check-in so admins see who tried from where. Best-effort
+   * (never blocks the 403); repeats by the same person within 30 s update the
+   * last row instead of piling up.
+   */
+  private async recordRefused(
+    companyId: number,
+    userId: number,
+    ip: string,
+    fix: GpsFix | null,
+    d: ReturnType<typeof locationDecision>,
+  ) {
+    try {
+      const data = {
+        code: d.code ?? 'REFUSED',
+        message: d.message?.slice(0, 255) ?? null,
+        ip: ip ? ip.slice(0, 64) : null,
+        lat: fix ? round6(fix.lat) : null,
+        lng: fix ? round6(fix.lng) : null,
+        accuracy_m: fix ? Math.round(fix.accuracy) : null,
+        distance_m: d.match?.distanceM ?? null,
+        site: d.match?.site.label ?? null,
+        plus_code: fix ? plusCode(fix.lat, fix.lng) : null,
+        at: new Date(),
+      };
+      const recent = await this.prisma.attendanceCheckinAttempt.findFirst({
+        where: { company_id: companyId, user_id: userId, at: { gte: new Date(Date.now() - 30_000) } },
+        orderBy: { at: 'desc' },
+        select: { id: true },
+      });
+      const row = recent
+        ? await this.prisma.attendanceCheckinAttempt.update({ where: { id: recent.id }, data })
+        : await this.prisma.attendanceCheckinAttempt.create({ data: { company_id: companyId, user_id: userId, ...data } });
+      if (fix) {
+        void this.geocode
+          .address(fix.lat, fix.lng)
+          .then((addr) => (addr ? this.prisma.attendanceCheckinAttempt.update({ where: { id: row.id }, data: { address: addr } }) : null))
+          .catch(() => undefined);
+      }
+      this.safeEmit(() => this.gateway.emitToHrAdmins(companyId, 'attendance.changed', { userId, refused: true }));
+    } catch (e) {
+      this.log.warn(`record refused check-in failed: ${(e as Error).message}`);
+    }
+  }
+
+  private attemptLocation(a: {
+    lat: unknown;
+    lng: unknown;
+    accuracy_m: number | null;
+    distance_m: number | null;
+    site: string | null;
+    address: string | null;
+    plus_code: string | null;
+  }): CheckInLocation {
+    const n = (v: unknown) => (v == null ? null : Number(v));
+    return {
+      lat: n(a.lat),
+      lng: n(a.lng),
+      accuracyM: a.accuracy_m,
+      distanceM: a.distance_m,
+      site: a.site,
+      via: null,
+      address: a.address,
+      plusCode: a.plus_code,
+    };
+  }
+
+  /** Refused check-ins in a tenant-day range (admin view). */
+  async refusedAttempts(companyId: number, fromStr: string, toStr: string) {
+    const { tz } = await this.companyDefaults(companyId);
+    const from = localTimeToInstant(fromStr, '00:00', tz);
+    const to = new Date(localTimeToInstant(toStr, '00:00', tz).getTime() + 86_400_000);
+    const rows = await this.prisma.attendanceCheckinAttempt.findMany({
+      where: { company_id: companyId, at: { gte: from, lt: to } },
+      orderBy: { at: 'desc' },
+      take: 500,
+    });
+    const users = rows.length
+      ? await this.prisma.user.findMany({
+          where: { company_id: companyId, id: { in: [...new Set(rows.map((r) => r.user_id))] } },
+          select: { id: true, name: true },
+        })
+      : [];
+    const names = new Map(users.map((x) => [x.id, x.name]));
+    return rows.map((r) => ({
+      id: r.id,
+      userId: r.user_id,
+      name: names.get(r.user_id) ?? 'Unknown',
+      at: r.at.toISOString(),
+      code: r.code,
+      message: r.message,
+      location: r.lat != null ? this.attemptLocation(r) : null,
+    }));
   }
 
   /** Fill the street address for a GPS check-in in the background (never blocks). */
@@ -533,7 +633,7 @@ export class AttendanceService {
   async checkIn(companyId: number, userId: number, ip: string, fix: GpsFix | null = null) {
     const u = await this.resolveUser(companyId, userId);
     this.assertTracked(u.role);
-    const place = this.checkInPlace(u, ip, fix);
+    const place = await this.checkInPlace(companyId, userId, u, ip, fix);
 
     const now = new Date();
     const open = await this.openRow(companyId, userId);
@@ -894,6 +994,23 @@ export class AttendanceService {
       : null;
     const key = (uid: number, d: string) => `${uid}:${d}`;
     const byKey = new Map(rows.map((r) => [key(r.user_id, r.work_date.toISOString().slice(0, 10)), r]));
+    const refusedRows = await this.prisma.attendanceCheckinAttempt.findMany({
+      where: { company_id: companyId, at: { gte: localTimeToInstant(today, '00:00', co.tz) } },
+      orderBy: { at: 'desc' },
+    });
+    const refusedBy = new Map<number, { at: string; code: string; message: string | null; count: number; location: CheckInLocation | null }>();
+    for (const a of refusedRows) {
+      const cur = refusedBy.get(a.user_id);
+      if (cur) cur.count += 1;
+      else
+        refusedBy.set(a.user_id, {
+          at: a.at.toISOString(),
+          code: a.code,
+          message: a.message,
+          count: 1,
+          location: a.lat != null ? this.attemptLocation(a) : null,
+        });
+    }
 
     const people = members.map((m) => {
       const s = this.schedule(m, co);
@@ -933,6 +1050,7 @@ export class AttendanceService {
             ? Math.max(0, minutesSinceShiftStart(r.check_in_at, r.work_date.toISOString().slice(0, 10), s.start, co.tz) - s.grace)
             : 0,
         autoClosedYesterday: autoYesterday,
+        refused: refusedBy.get(m.id) ?? null,
       };
     });
     return { date: today, now: now.toISOString(), holidayName, checkinWindow: co.checkinWindow, people };

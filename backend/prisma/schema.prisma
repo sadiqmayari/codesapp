@@ -681,6 +681,29 @@ model AttendanceRecord {
   @@map("attendance_records")
 }
 
+// A refused self check-in (outside every office site, no location, weak GPS,
+// not on office WiFi). Written by AttendanceService.checkInPlace; admin-only read.
+model AttendanceCheckinAttempt {
+  id         Int      @id @default(autoincrement())
+  company_id Int
+  user_id    Int
+  at         DateTime @default(now()) @db.DateTime(3)
+  code       String   @db.VarChar(24)
+  message    String?  @db.VarChar(255)
+  ip         String?  @db.VarChar(64)
+  lat        Decimal? @db.Decimal(9, 6)
+  lng        Decimal? @db.Decimal(9, 6)
+  accuracy_m Int?
+  distance_m Int?
+  site       String?  @db.VarChar(40)
+  address    String?  @db.VarChar(255)
+  plus_code  String?  @db.VarChar(16)
+
+  @@index([company_id, at], map: "attendance_checkin_attempts_company_at_idx")
+  @@index([company_id, user_id, at], map: "attendance_checkin_attempts_user_at_idx")
+  @@map("attendance_checkin_attempts")
+}
+
 enum LeaveRequestStatus {
   pending
   approved

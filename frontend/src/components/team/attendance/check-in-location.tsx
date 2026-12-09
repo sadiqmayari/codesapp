@@ -4,7 +4,7 @@ import { useRef, useState } from 'react';
 import { MapPin, Wifi } from 'lucide-react';
 import { AnchoredPopover } from '@/components/ui/popover';
 import { cn, fmtDateTime } from '@/lib/utils';
-import type { CheckInLocation, MyToday } from '@/lib/attendance';
+import { fmtClock, type CheckInLocation, type MyToday } from '@/lib/attendance';
 
 const TILE = 256;
 const ZOOM = 17;
@@ -60,13 +60,14 @@ export function MiniMap({ lat, lng, accuracyM, className }: { lat: number; lng: 
 const fmtM = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${m} m`);
 
 /** The "GPS stamp" card: map, place, address, coordinates, plus code, time. */
-export function LocationCard({ loc, at, title }: { loc: CheckInLocation; at?: string | null; title?: string }) {
+export function LocationCard({ loc, at, title, refused }: { loc: CheckInLocation; at?: string | null; title?: string; refused?: string | null }) {
   const hasFix = loc.lat != null && loc.lng != null;
   return (
     <div className="overflow-hidden rounded-xl bg-navy text-white">
       {hasFix && <MiniMap lat={loc.lat!} lng={loc.lng!} accuracyM={loc.accuracyM} />}
       <div className="space-y-1 p-3 text-xs leading-relaxed">
         {title && <p className="text-sm font-bold">{title}</p>}
+        {refused && <p className="rounded-md bg-red-600/90 px-2 py-1 font-semibold">Refused · {refused}</p>}
         <p className="font-semibold">
           {loc.site ?? (hasFix ? 'Outside office sites' : 'Unknown place')}
           {loc.distanceM != null && loc.via !== 'wifi' ? ` · ${fmtM(loc.distanceM)} away` : ''}
@@ -83,11 +84,11 @@ export function LocationCard({ loc, at, title }: { loc: CheckInLocation; at?: st
           <span
             className={cn(
               'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold',
-              loc.via === 'wifi' ? 'bg-blue-600' : loc.via === 'gps' ? 'bg-brand-600' : 'bg-white/15',
+              refused ? 'bg-red-600' : loc.via === 'wifi' ? 'bg-blue-600' : loc.via === 'gps' ? 'bg-brand-600' : 'bg-white/15',
             )}
           >
             {loc.via === 'wifi' ? <Wifi size={10} /> : <MapPin size={10} />}
-            {loc.via === 'wifi' ? 'Via office WiFi' : loc.via === 'gps' ? 'Via GPS' : 'Location recorded'}
+            {refused ? 'Not checked in' : loc.via === 'wifi' ? 'Via office WiFi' : loc.via === 'gps' ? 'Via GPS' : 'Location recorded'}
           </span>
           <span className="flex-1" />
           {hasFix && (
@@ -107,7 +108,20 @@ export function LocationCard({ loc, at, title }: { loc: CheckInLocation; at?: st
 }
 
 /** Pin button that opens the LocationCard (grids, history, Today card). */
-export function LocationPin({ loc, at, title, label }: { loc: CheckInLocation; at?: string | null; title?: string; label?: string }) {
+export function LocationPin({
+  loc,
+  at,
+  title,
+  label,
+  refused,
+}: {
+  loc: CheckInLocation;
+  at?: string | null;
+  title?: string;
+  label?: string;
+  /** Refusal message: red chip + red card. */
+  refused?: string | null;
+}) {
   const ref = useRef<HTMLButtonElement | null>(null);
   const [open, setOpen] = useState(false);
   return (
@@ -123,14 +137,14 @@ export function LocationPin({ loc, at, title, label }: { loc: CheckInLocation; a
         }}
         className={cn(
           'inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-semibold',
-          loc.via === 'wifi' ? 'bg-blue-50 text-blue-700' : 'bg-brand-50 text-brand-700',
+          refused ? 'bg-red-50 text-red-700' : loc.via === 'wifi' ? 'bg-blue-50 text-blue-700' : 'bg-brand-50 text-brand-700',
         )}
       >
         {loc.via === 'wifi' ? <Wifi size={11} /> : <MapPin size={11} />}
         {label}
       </button>
       <AnchoredPopover open={open} onClose={() => setOpen(false)} anchorRef={ref} align="start" className="w-[288px] rounded-xl shadow-xl">
-        <LocationCard loc={loc} at={at} title={title} />
+        <LocationCard loc={loc} at={at} title={title} refused={refused} />
       </AnchoredPopover>
     </>
   );
@@ -169,5 +183,16 @@ export function PlaceHint({ t, checkedIn, open, className }: { t: MyToday; check
     <p className={cn('rounded-lg bg-red-50 px-2.5 py-1.5 text-xs text-red-700', className)}>
       Not on office WiFi. Connect to an office network to check in or out.
     </p>
+  );
+}
+
+/** Refused check-in chip: map popover when a GPS fix was sent, plain text otherwise. */
+export function RefusedChip({ at, message, location, name, count }: { at: string; message: string | null; location: CheckInLocation | null; name?: string; count?: number }) {
+  const label = `Refused ${fmtClock(at)}${location?.distanceM != null ? ` · ${fmtM(location.distanceM)}` : ''}${count && count > 1 ? ` (${count}×)` : ''}`;
+  if (location) return <LocationPin loc={location} at={at} title={name} label={label} refused={message ?? 'outside the office'} />;
+  return (
+    <span title={message ?? undefined} className="inline-flex items-center gap-1 rounded-full bg-red-50 px-1.5 py-0.5 text-[11px] font-semibold text-red-700">
+      <MapPin size={11} /> {label}
+    </span>
   );
 }
