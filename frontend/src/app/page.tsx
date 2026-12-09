@@ -13,6 +13,10 @@ import {
   MessagesSquare,
   Building2,
   Clock,
+  Handshake,
+  Link2,
+  LayoutDashboard,
+  Wallet,
 } from 'lucide-react';
 import { CodesAppLogo } from '@/components/brand/codesapp-logo';
 import { BrandMark, CourierLogo, type CourierBrand, type MarkBrand } from '@/components/icons/brand-logo';
@@ -83,6 +87,13 @@ const MARKS: { brand: MarkBrand; label: string }[] = [
 ];
 const COURIERS: CourierBrand[] = ['tcs', 'leopards', 'mnp', 'postex', 'trax', 'rocket', 'rapidxpk'];
 
+const PARTNER_STEPS = [
+  { icon: Handshake, title: 'Apply', desc: 'Tell us about your agency. We review it, usually within one working day, and agree your commission.' },
+  { icon: Link2, title: 'Share your link', desc: 'Clients sign up with your own link and land in your partner portal straight away.' },
+  { icon: LayoutDashboard, title: 'Manage every client', desc: 'See each client’s status, usage and invoices, and open their workspace to set things up for them.' },
+  { icon: Wallet, title: 'Earn on every invoice', desc: 'A share of every invoice your clients pay, for as long as they stay on CodesApp.' },
+];
+
 const FAQ: { q: string; a: string }[] = [
   {
     q: 'How fast is my workspace ready?',
@@ -91,6 +102,10 @@ const FAQ: { q: string; a: string }[] = [
   {
     q: 'Do I need the WhatsApp Business API?',
     a: 'Yes. CodesApp uses the official Meta WhatsApp Cloud API with your own number. The setup guide walks you through connecting it, and our team can do it with you.',
+  },
+  {
+    q: 'I run an agency. Can I bring my clients to CodesApp?',
+    a: 'Yes. Apply to the partner program. Once approved you get your own signup link and a partner portal that lists only your clients, with their status, usage and invoices, and you earn a commission on every invoice they pay. Your clients still sign up and pay CodesApp directly, and can switch off your access to their workspace at any time.',
   },
   {
     q: 'Which stores and couriers work with it?',
@@ -166,6 +181,7 @@ export default async function LandingPage() {
           <nav aria-label="Sections" className="order-3 flex w-full flex-wrap gap-x-5 gap-y-1 text-sm font-semibold text-gray-600 sm:order-none sm:w-auto sm:flex-1">
             <a href="#features" className="hover:text-gray-900">Features</a>
             <a href="#pricing" className="hover:text-gray-900">Pricing</a>
+            <a href="#partners" className="hover:text-gray-900">Partners</a>
             <a href="#faq" className="hover:text-gray-900">FAQ</a>
             <a href="#contact" className="hover:text-gray-900">Contact</a>
           </nav>
@@ -239,6 +255,49 @@ export default async function LandingPage() {
                   <p className="mt-1 text-[15px] leading-relaxed text-gray-600">{v.desc}</p>
                 </div>
               ))}
+            </div>
+          </div>
+        </section>
+
+        <section id="partners" aria-labelledby="partners-title" className="scroll-mt-20 border-t border-gray-100">
+          <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
+            <div className="overflow-hidden rounded-3xl border border-green-100 bg-gradient-to-br from-green-50 via-white to-cyan-50">
+              <div className="grid gap-10 p-6 sm:p-10 lg:grid-cols-[1fr_1.4fr] lg:items-center">
+                <div>
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-xs font-bold uppercase tracking-wide text-green-800 ring-1 ring-green-200">
+                    <Handshake size={14} aria-hidden /> Partner program
+                  </span>
+                  <h2 id="partners-title" className="mt-4 text-3xl font-bold tracking-tight sm:text-4xl" style={{ textWrap: 'balance' }}>
+                    Run CodesApp for your clients
+                  </h2>
+                  <p className="mt-3 text-lg leading-relaxed text-gray-600">
+                    For agencies that set up WhatsApp, stores and order handling for online sellers. Bring your clients, manage them from one portal and earn on every invoice they pay.
+                  </p>
+                  <div className="mt-6 flex flex-wrap gap-3">
+                    <Link href="/partner/apply" className="inline-flex min-h-[48px] items-center rounded-xl bg-green-600 px-6 font-bold text-white hover:bg-green-700">
+                      Apply to become a partner
+                    </Link>
+                    <Link href="/partner/login" className="inline-flex min-h-[48px] items-center rounded-xl border border-gray-300 bg-white px-6 font-semibold text-gray-800 hover:bg-gray-50">
+                      Partner sign in
+                    </Link>
+                  </div>
+                  <p className="mt-3 text-sm text-gray-500">Your clients sign up and pay CodesApp directly. You never handle their billing.</p>
+                </div>
+                <ol className="grid gap-4 sm:grid-cols-2">
+                  {PARTNER_STEPS.map((p, i) => (
+                    <li key={p.title} className="rounded-2xl border border-gray-200 bg-white p-5">
+                      <div className="flex items-center gap-3">
+                        <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-green-50 text-green-700">
+                          <p.icon size={20} aria-hidden />
+                        </span>
+                        <span className="text-xs font-bold uppercase tracking-wide text-gray-400">Step {i + 1}</span>
+                      </div>
+                      <h3 className="mt-3 text-lg font-bold">{p.title}</h3>
+                      <p className="mt-1 text-[15px] leading-relaxed text-gray-600">{p.desc}</p>
+                    </li>
+                  ))}
+                </ol>
+              </div>
             </div>
           </div>
         </section>
