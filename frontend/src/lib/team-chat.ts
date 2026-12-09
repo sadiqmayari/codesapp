@@ -32,7 +32,37 @@ export interface ChatMessage {
   mediaMime: string | null;
   mediaName: string | null;
   clientId: string | null;
+  /** Reply-to (quote): id + one-level-deep snapshot of the quoted message. */
+  replyToId?: number | null;
+  replyTo?: ReplyPreview | null;
   createdAt: string;
+}
+
+export interface ReplyPreview {
+  id: number;
+  senderId: number;
+  senderName: string;
+  type: ChatMessageType;
+  content: string | null;
+  mediaName: string | null;
+  mediaUrl: string | null;
+}
+
+/** One-line label of a quoted message (text, or a placeholder per type). */
+export function replyLabel(r: { type: ChatMessageType; content: string | null; mediaName: string | null }): string {
+  if (r.type === 'image') return r.content || '📷 Photo';
+  if (r.type === 'audio') return '🎤 Voice message';
+  if (r.type === 'file') return `📎 ${r.mediaName ?? 'File'}`;
+  if (r.type === 'order') {
+    const o = parseOrderCard(r.content);
+    return o ? `🧾 Order ${o.number.startsWith('#') ? o.number : `#${o.number}`}` : r.content || '🧾 Order';
+  }
+  if (r.type === 'chat') {
+    const c = parseChatCard(r.content);
+    return c ? `💬 Chat · ${c.contactName ?? c.phone ?? ''}` : r.content || '💬 Chat';
+  }
+  if (r.type === 'shoutout') return '🎉 Shout-out';
+  return r.content ?? '';
 }
 
 export interface BroadcastMember {
@@ -133,10 +163,10 @@ export const getThreadMessages = (threadId: number, cursor?: number) =>
     `/team-chat/threads/${threadId}/messages${cursor ? `?cursor=${cursor}` : ''}`,
   );
 
-export const sendTeamText = (threadId: number, text: string, clientId: string) =>
+export const sendTeamText = (threadId: number, text: string, clientId: string, replyToId?: number | null) =>
   apiFetch<ChatMessage>(`/team-chat/threads/${threadId}/messages`, {
     method: 'POST',
-    body: { text, clientId },
+    body: { text, clientId, ...(replyToId ? { replyToId } : {}) },
   });
 
 export function sendTeamMedia(
@@ -144,11 +174,13 @@ export function sendTeamMedia(
   file: File,
   kind: ChatMessageType,
   clientId: string,
+  replyToId?: number | null,
 ) {
   const fd = new FormData();
   fd.append('file', file);
   fd.append('kind', kind);
   fd.append('clientId', clientId);
+  if (replyToId) fd.append('replyToId', String(replyToId));
   return postMultipart<ChatMessage>(`/team-chat/threads/${threadId}/media`, fd);
 }
 
@@ -162,20 +194,22 @@ export const sendTeamOrder = (
   threadId: number,
   order: OrderShare,
   clientId: string,
+  replyToId?: number | null,
 ) =>
   apiFetch<ChatMessage>(`/team-chat/threads/${threadId}/order`, {
     method: 'POST',
-    body: { ...order, clientId },
+    body: { ...order, clientId, ...(replyToId ? { replyToId } : {}) },
   });
 
 export const sendTeamChat = (
   threadId: number,
   chat: ChatShare,
   clientId: string,
+  replyToId?: number | null,
 ) =>
   apiFetch<ChatMessage>(`/team-chat/threads/${threadId}/chat`, {
     method: 'POST',
-    body: { ...chat, clientId },
+    body: { ...chat, clientId, ...(replyToId ? { replyToId } : {}) },
   });
 
 /** Resolve a CodesApp order by its number (universal mirror lookup) to build a

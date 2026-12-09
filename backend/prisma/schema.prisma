@@ -796,6 +796,8 @@ model InternalMessage {
   media_mime     String?  @db.VarChar(120)
   media_name     String?  @db.VarChar(255)
   client_id      String?  @db.VarChar(64)
+  // Team-chat reply: the message this one quotes (same thread). NULL = not a reply.
+  reply_to_id    Int?
   created_at     DateTime @default(now())
 
   thread InternalThread @relation(fields: [thread_id], references: [id], onDelete: Cascade)

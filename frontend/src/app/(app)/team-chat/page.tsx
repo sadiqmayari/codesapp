@@ -19,6 +19,7 @@ import {
   Image as ImageIcon,
   Package,
   MessageSquare,
+  Reply,
 } from 'lucide-react';
 import { useAuth } from '@/context/auth-context';
 import { useSocket } from '@/context/socket-context';
@@ -38,6 +39,8 @@ import {
   type ChatMessageType,
   type OrderShare,
   type ChatShare,
+  type ReplyPreview,
+  replyLabel,
   getRoster,
   getThreads,
   openDm,
@@ -98,6 +101,8 @@ export default function TeamChatPage() {
   const [orderPickerOpen, setOrderPickerOpen] = useState(false);
   const [chatPickerOpen, setChatPickerOpen] = useState(false);
   const [dragOver, setDragOver] = useState(false);
+  // Reply-to (quote) for the next message sent from the composer.
+  const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
   // Broadcast "seen by N": userId → last_read_at ISO (OTHER members only).
   const [memberReads, setMemberReads] = useState<Record<number, string>>({});
   // DM read/delivered watermarks of the OTHER member (for the sender's ticks).
@@ -112,6 +117,11 @@ export default function TeamChatPage() {
   const activeIdRef = useRef<number | null>(null);
   activeIdRef.current = activeId;
   const dragDepthRef = useRef(0);
+
+  // A reply belongs to one thread — drop it when switching chats.
+  useEffect(() => {
+    setReplyTo(null);
+  }, [activeId]);
 
   const active = useMemo(
     () => threads.find((t) => t.id === activeId) ?? null,
@@ -361,10 +371,50 @@ export default function TeamChatPage() {
     });
   };
 
+  const nameOf = (id: number) =>
+    id === meId ? user?.name ?? 'You' : roster.find((u) => u.id === id)?.name ?? 'Teammate';
+  /** Take the pending reply (clears the strip) as the optimistic preview + id. */
+  const takeReply = (): { replyToId: number | null; replyTo: ReplyPreview | null } => {
+    const r = replyTo;
+    if (!r || r.id < 0) return { replyToId: null, replyTo: null };
+    setReplyTo(null);
+    return {
+      replyToId: r.id,
+      replyTo: {
+        id: r.id,
+        senderId: r.senderId,
+        senderName: nameOf(r.senderId),
+        type: r.type,
+        content: r.content,
+        mediaName: r.mediaName,
+        mediaUrl: r.type === 'image' ? r.mediaUrl : null,
+      },
+    };
+  };
+  const startReply = (m: ChatMessage) => {
+    if (m.id < 0 || m.type === 'shoutout') return;
+    setReplyTo(m);
+    requestAnimationFrame(() => composerRef.current?.focus());
+  };
+  /** Scroll to a quoted message and flash it (if it is loaded). */
+  const jumpTo = (id: number) => {
+    const el = scrollRef.current?.querySelector<HTMLElement>(`[data-mid="${id}"]`);
+    if (!el) {
+      toast.info('That message is further up — tap "Load older messages"');
+      return;
+    }
+    stickBottomRef.current = false;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.classList.remove('animate-row-flash');
+    void el.offsetWidth;
+    el.classList.add('animate-row-flash');
+  };
+
   const sendText = async () => {
     const body = text.trim();
     if (!body || !activeId) return;
     const clientId = uid();
+    const rep = takeReply();
     setText('');
     pushOptimistic({
       id: -Date.now(),
@@ -376,10 +426,11 @@ export default function TeamChatPage() {
       mediaMime: null,
       mediaName: null,
       clientId,
+      ...rep,
       createdAt: new Date().toISOString(),
     });
     try {
-      reconcile(clientId, await sendTeamText(activeId, body, clientId));
+      reconcile(clientId, await sendTeamText(activeId, body, clientId, rep.replyToId));
     } catch (e) {
       toast.error(e instanceof ApiError ? e.userMessage : 'Failed to send');
       setMessages((p) => p.filter((m) => m.clientId !== clientId));
@@ -389,6 +440,7 @@ export default function TeamChatPage() {
   const sendFile = async (file: File, kind: ChatMessageType) => {
     if (!activeId) return;
     const clientId = uid();
+    const rep = takeReply();
     const previewUrl = URL.createObjectURL(file);
     pushOptimistic({
       id: -Date.now(),
@@ -400,10 +452,11 @@ export default function TeamChatPage() {
       mediaMime: file.type,
       mediaName: file.name,
       clientId,
+      ...rep,
       createdAt: new Date().toISOString(),
     });
     try {
-      reconcile(clientId, await sendTeamMedia(activeId, file, kind, clientId));
+      reconcile(clientId, await sendTeamMedia(activeId, file, kind, clientId, rep.replyToId));
     } catch (e) {
       toast.error(e instanceof ApiError ? e.userMessage : 'Failed to send file');
       setMessages((p) => p.filter((m) => m.clientId !== clientId));
@@ -422,6 +475,7 @@ export default function TeamChatPage() {
     if (!activeId) return;
     setOrderPickerOpen(false);
     const clientId = uid();
+    const rep = takeReply();
     pushOptimistic({
       id: -Date.now(),
       threadId: activeId,
@@ -432,10 +486,11 @@ export default function TeamChatPage() {
       mediaMime: null,
       mediaName: null,
       clientId,
+      ...rep,
       createdAt: new Date().toISOString(),
     });
     try {
-      reconcile(clientId, await sendTeamOrder(activeId, order, clientId));
+      reconcile(clientId, await sendTeamOrder(activeId, order, clientId, rep.replyToId));
     } catch (e) {
       toast.error(e instanceof ApiError ? e.userMessage : 'Failed to share order');
       setMessages((p) => p.filter((m) => m.clientId !== clientId));
@@ -446,6 +501,7 @@ export default function TeamChatPage() {
     if (!activeId) return;
     setChatPickerOpen(false);
     const clientId = uid();
+    const rep = takeReply();
     pushOptimistic({
       id: -Date.now(),
       threadId: activeId,
@@ -456,10 +512,11 @@ export default function TeamChatPage() {
       mediaMime: null,
       mediaName: null,
       clientId,
+      ...rep,
       createdAt: new Date().toISOString(),
     });
     try {
-      reconcile(clientId, await sendTeamChat(activeId, chat, clientId));
+      reconcile(clientId, await sendTeamChat(activeId, chat, clientId, rep.replyToId));
     } catch (e) {
       toast.error(e instanceof ApiError ? e.userMessage : 'Failed to share chat');
       setMessages((p) => p.filter((m) => m.clientId !== clientId));
@@ -757,6 +814,10 @@ export default function TeamChatPage() {
                         otherDeliveredAt={otherDeliveredAt}
                         broadcast={active.kind === 'broadcast'}
                         broadcastReadAts={broadcastReadAts}
+                        meId={meId}
+                        canReply={canPost}
+                        onReply={startReply}
+                        onJump={jumpTo}
                       />
                     ))}
                   </div>
@@ -767,6 +828,33 @@ export default function TeamChatPage() {
             {/* composer */}
             {canPost ? (
               <div className="bg-white border-t border-gray-200 p-3">
+                {replyTo && (
+                  <div className="mb-2 flex items-center gap-2 rounded-xl border-l-4 border-green-600 bg-gray-50 px-3 py-1.5 animate-fade-up">
+                    <Reply size={15} className="shrink-0 text-green-700" />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-semibold text-green-700">
+                        Replying to {replyTo.senderId === meId ? 'yourself' : nameOf(replyTo.senderId)}
+                      </div>
+                      <div className="truncate text-xs text-gray-600">{replyLabel(replyTo)}</div>
+                    </div>
+                    {replyTo.type === 'image' && replyTo.mediaUrl && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={mediaUrl(replyTo.mediaUrl) ?? replyTo.mediaUrl}
+                        alt=""
+                        className="h-9 w-9 shrink-0 rounded object-cover"
+                      />
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setReplyTo(null)}
+                      className="shrink-0 rounded-full p-1 text-gray-500 hover:bg-gray-200"
+                      aria-label="Cancel reply"
+                    >
+                      <X size={15} />
+                    </button>
+                  </div>
+                )}
                 <div className="relative flex items-end gap-2 bg-gray-100 rounded-2xl px-2 py-1.5">
                   <div className="relative">
                     <button
@@ -797,6 +885,11 @@ export default function TeamChatPage() {
                       el.style.height = `${Math.min(el.scrollHeight, 128)}px`;
                     }}
                     onKeyDown={(e) => {
+                      if (e.key === 'Escape' && replyTo) {
+                        e.preventDefault();
+                        setReplyTo(null);
+                        return;
+                      }
                       // Phones: Enter = new line (the send button sends).
                       // Keyboards: Enter sends, Shift+Enter = new line.
                       const touch = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
@@ -987,6 +1080,10 @@ function Bubble({
   otherDeliveredAt,
   broadcast,
   broadcastReadAts,
+  meId,
+  canReply,
+  onReply,
+  onJump,
 }: {
   m: ChatMessage;
   mine: boolean;
@@ -998,7 +1095,16 @@ function Bubble({
   otherDeliveredAt: string | null;
   broadcast?: boolean;
   broadcastReadAts?: string[];
+  meId: number;
+  canReply: boolean;
+  onReply: (m: ChatMessage) => void;
+  onJump: (id: number) => void;
 }) {
+  // Touch swipe-right to reply (horizontal-dominant, ≥56px). Desktop uses the
+  // hover button, so mouse users are unaffected.
+  const [dx, setDx] = useState(0);
+  const touch = useRef<{ x: number; y: number; horiz: boolean | null } | null>(null);
+  const replyable = canReply && m.id > 0;
   // Daily shout-out from the performance worker: a centred card, not a
   // message "from" the person it celebrates.
   const shout = m.type === 'shoutout' ? parseShoutoutCard(m.content) : null;
@@ -1055,11 +1161,75 @@ function Bubble({
   );
   const order = m.type === 'order' ? parseOrderCard(m.content) : null;
   const chat = m.type === 'chat' ? parseChatCard(m.content) : null;
+  const q = m.replyTo;
+  const replyBtn = replyable ? (
+    <button
+      type="button"
+      onClick={() => onReply(m)}
+      className="hidden shrink-0 self-center rounded-full p-1.5 text-gray-400 opacity-0 transition-opacity hover:bg-gray-200 hover:text-gray-700 focus:opacity-100 group-hover:opacity-100 md:block"
+      aria-label="Reply"
+      title="Reply"
+    >
+      <Reply size={15} />
+    </button>
+  ) : null;
   return (
-    <div className={cn('flex my-0.5', mine ? 'justify-end' : 'justify-start')}>
-      <div className={bubble}>
+    <div
+      data-mid={m.id}
+      className={cn('group relative flex items-center gap-1 my-0.5 rounded-xl', mine ? 'justify-end' : 'justify-start')}
+      onTouchStart={(e) => {
+        if (!replyable) return;
+        const t = e.touches[0];
+        touch.current = { x: t.clientX, y: t.clientY, horiz: null };
+      }}
+      onTouchMove={(e) => {
+        const s = touch.current;
+        if (!s) return;
+        const t = e.touches[0];
+        const mx = t.clientX - s.x;
+        const my = t.clientY - s.y;
+        if (s.horiz === null && (Math.abs(mx) > 8 || Math.abs(my) > 8)) s.horiz = Math.abs(mx) > Math.abs(my);
+        if (s.horiz) setDx(Math.max(0, Math.min(80, mx)));
+      }}
+      onTouchEnd={() => {
+        if (dx >= 56) onReply(m);
+        touch.current = null;
+        setDx(0);
+      }}
+    >
+      {dx > 0 && (
+        <Reply
+          size={18}
+          className={cn('absolute left-1 text-green-600 transition-opacity', dx >= 56 ? 'opacity-100' : 'opacity-40')}
+        />
+      )}
+      {mine && replyBtn}
+      <div className={bubble} style={dx ? { transform: `translateX(${dx}px)` } : undefined}>
         {showSender && senderName && (
           <div className="text-xs font-semibold text-emerald-600 mb-0.5">{senderName}</div>
+        )}
+        {q && (
+          <button
+            type="button"
+            onClick={() => onJump(q.id)}
+            className={cn(
+              'mb-1 flex w-full items-center gap-2 rounded-lg border-l-4 px-2 py-1 text-left',
+              mine ? 'border-white/70 bg-white/15 hover:bg-white/25' : 'border-green-600 bg-gray-100 hover:bg-gray-200',
+            )}
+          >
+            <span className="min-w-0 flex-1">
+              <span className={cn('block text-xs font-semibold', mine ? 'text-white' : 'text-green-700')}>
+                {q.senderId === meId ? 'You' : q.senderName}
+              </span>
+              <span className={cn('block truncate text-xs', mine ? 'text-green-50/90' : 'text-gray-600')}>
+                {replyLabel(q)}
+              </span>
+            </span>
+            {q.type === 'image' && q.mediaUrl && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={mediaUrl(q.mediaUrl) ?? q.mediaUrl} alt="" className="h-9 w-9 shrink-0 rounded object-cover" />
+            )}
+          </button>
         )}
         {m.type === 'audio' && m.mediaUrl ? (
           <AudioMessage
@@ -1175,6 +1345,7 @@ function Bubble({
           </span>
         )}
       </div>
+      {!mine && replyBtn}
     </div>
   );
 }

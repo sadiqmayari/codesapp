@@ -53,10 +53,22 @@ type MsgRow = {
   media_mime: string | null;
   media_name: string | null;
   client_id: string | null;
+  reply_to_id?: number | null;
   created_at: Date;
 };
 
-function mapMsg(m: MsgRow) {
+/** One-level-deep snapshot of the message a reply quotes (never recursive). */
+export interface ReplyPreview {
+  id: number;
+  senderId: number;
+  senderName: string;
+  type: string;
+  content: string | null;
+  mediaName: string | null;
+  mediaUrl: string | null;
+}
+
+function mapMsg(m: MsgRow, replyTo: ReplyPreview | null = null) {
   return {
     id: m.id,
     threadId: m.thread_id,
@@ -67,8 +79,25 @@ function mapMsg(m: MsgRow) {
     mediaMime: m.media_mime,
     mediaName: m.media_name,
     clientId: m.client_id,
+    replyToId: m.reply_to_id ?? null,
+    replyTo,
     createdAt: m.created_at,
   };
+}
+
+/** Short text of a quoted message (order/chat cards are JSON in `content`). */
+function quoteText(m: MsgRow): string | null {
+  if (m.message_type === 'order' || m.message_type === 'chat' || m.message_type === 'shoutout') {
+    try {
+      const j = JSON.parse(m.content ?? '{}') as Record<string, unknown>;
+      if (m.message_type === 'order') return `Order ${String(j.number ?? '')}`;
+      if (m.message_type === 'chat') return `Chat · ${String(j.contactName ?? j.phone ?? '')}`;
+      return 'Shout-out';
+    } catch {
+      return null;
+    }
+  }
+  return m.content ? m.content.slice(0, 300) : null;
 }
 
 /**
@@ -305,6 +334,58 @@ export class InternalChatService {
     };
   }
 
+  // ── Replies ──
+  /** Validate a reply target: must be a message of the SAME thread + company. */
+  private async resolveReplyTo(
+    companyId: number,
+    threadId: number,
+    replyToId?: number | string | null,
+  ): Promise<number | null> {
+    const id = Number(replyToId);
+    if (!replyToId || !Number.isInteger(id) || id <= 0) return null;
+    const row = await this.prisma.internalMessage.findFirst({
+      where: { id, thread_id: threadId, company_id: companyId },
+      select: { id: true },
+    });
+    if (!row) throw new BadRequestException('The message you replied to is not in this conversation');
+    return row.id;
+  }
+
+  /** Load the quoted messages for a page of rows (one query + one name lookup). */
+  private async replyPreviews(
+    companyId: number,
+    rows: MsgRow[],
+  ): Promise<Map<number, ReplyPreview>> {
+    const ids = [...new Set(rows.map((r) => r.reply_to_id).filter((x): x is number => !!x))];
+    const out = new Map<number, ReplyPreview>();
+    if (!ids.length) return out;
+    const quoted = (await this.prisma.internalMessage.findMany({
+      where: { id: { in: ids }, company_id: companyId },
+    })) as MsgRow[];
+    const users = await this.prisma.user.findMany({
+      where: { id: { in: [...new Set(quoted.map((q) => q.sender_user_id))] }, company_id: companyId },
+      select: { id: true, name: true },
+    });
+    const nameById = new Map(users.map((u) => [u.id, u.name]));
+    for (const q of quoted) {
+      out.set(q.id, {
+        id: q.id,
+        senderId: q.sender_user_id,
+        senderName: nameById.get(q.sender_user_id) ?? 'Teammate',
+        type: q.message_type,
+        content: quoteText(q),
+        mediaName: q.media_name,
+        mediaUrl: q.message_type === 'image' ? q.media_url : null,
+      });
+    }
+    return out;
+  }
+
+  private async mapWithReply(companyId: number, msg: MsgRow) {
+    const previews = await this.replyPreviews(companyId, [msg]);
+    return mapMsg(msg, msg.reply_to_id ? previews.get(msg.reply_to_id) ?? null : null);
+  }
+
   // ── Messages ──
   async getMessages(
     companyId: number,
@@ -357,8 +438,11 @@ export class InternalChatService {
         lastReadAt: m.last_read_at ?? null,
       }));
     }
+    const previews = await this.replyPreviews(companyId, rows);
     return {
-      messages: rows.reverse().map(mapMsg),
+      messages: rows
+        .reverse()
+        .map((m) => mapMsg(m, m.reply_to_id ? previews.get(m.reply_to_id) ?? null : null)),
       nextCursor,
       otherReadAt,
       otherDeliveredAt,
@@ -371,10 +455,12 @@ export class InternalChatService {
     threadId: number,
     text: string,
     clientId?: string,
+    replyToId?: number | null,
   ) {
     const thread = await this.requireThread(actor.companyId, actor.userId, threadId);
     const body = (text ?? '').trim();
     if (!body) throw new BadRequestException('Message is empty');
+    const replyTo = await this.resolveReplyTo(actor.companyId, threadId, replyToId);
     const msg = (await this.prisma.internalMessage.create({
       data: {
         thread_id: threadId,
@@ -383,10 +469,12 @@ export class InternalChatService {
         message_type: 'text',
         content: body.slice(0, 8000),
         client_id: clientId ?? null,
+        reply_to_id: replyTo,
       },
     })) as MsgRow;
-    await this.afterSend(actor.companyId, thread, msg, actor, body);
-    return mapMsg(msg);
+    const out = await this.mapWithReply(actor.companyId, msg);
+    await this.afterSend(actor.companyId, thread, msg, actor, body, out);
+    return out;
   }
 
   async sendMedia(
@@ -395,9 +483,11 @@ export class InternalChatService {
     file: { buffer: Buffer; mimetype: string; originalname?: string } | undefined,
     kind: string | undefined,
     clientId?: string,
+    replyToId?: number | null,
   ) {
     const thread = await this.requireThread(actor.companyId, actor.userId, threadId);
     if (!file || !file.buffer?.length) throw new BadRequestException('No file uploaded');
+    const replyTo = await this.resolveReplyTo(actor.companyId, threadId, replyToId);
     const mime = file.mimetype || 'application/octet-stream';
     const messageType =
       kind === 'audio' || mime.startsWith('audio/')
@@ -418,6 +508,7 @@ export class InternalChatService {
         media_mime: mime,
         media_name: file.originalname ?? null,
         client_id: clientId ?? null,
+        reply_to_id: replyTo,
       },
     })) as MsgRow;
     const preview =
@@ -426,8 +517,9 @@ export class InternalChatService {
         : messageType === 'image'
           ? '📷 Photo'
           : `📎 ${file.originalname ?? 'File'}`;
-    await this.afterSend(actor.companyId, thread, msg, actor, preview);
-    return mapMsg(msg);
+    const out = await this.mapWithReply(actor.companyId, msg);
+    await this.afterSend(actor.companyId, thread, msg, actor, preview, out);
+    return out;
   }
 
   /** Share a CodesApp order into a thread as a tappable card. The payload is a
@@ -438,8 +530,10 @@ export class InternalChatService {
     threadId: number,
     payload: OrderShare,
     clientId?: string,
+    replyToId?: number | null,
   ) {
     const thread = await this.requireThread(actor.companyId, actor.userId, threadId);
+    const replyTo = await this.resolveReplyTo(actor.companyId, threadId, replyToId);
     const number = String(payload?.number ?? '').trim();
     if (!number) throw new BadRequestException('Missing order number');
     const card: OrderShare = {
@@ -461,6 +555,7 @@ export class InternalChatService {
         message_type: 'order',
         content: JSON.stringify(card),
         client_id: clientId ?? null,
+        reply_to_id: replyTo,
       },
     })) as MsgRow;
     await this.afterSend(
@@ -469,8 +564,9 @@ export class InternalChatService {
       msg,
       actor,
       `🧾 Order ${number.startsWith('#') ? number : `#${number}`}`,
+      await this.mapWithReply(actor.companyId, msg),
     );
-    return mapMsg(msg);
+    return this.mapWithReply(actor.companyId, msg);
   }
 
   /** Share a WhatsApp customer conversation into a thread as a tappable card
@@ -480,8 +576,10 @@ export class InternalChatService {
     threadId: number,
     payload: ChatShare,
     clientId?: string,
+    replyToId?: number | null,
   ) {
     const thread = await this.requireThread(actor.companyId, actor.userId, threadId);
+    const replyTo = await this.resolveReplyTo(actor.companyId, threadId, replyToId);
     const conversationId = Number(payload?.conversationId);
     if (!conversationId) throw new BadRequestException('Missing conversation');
     // Verify the shared conversation belongs to the caller's company.
@@ -504,6 +602,7 @@ export class InternalChatService {
         message_type: 'chat',
         content: JSON.stringify(card),
         client_id: clientId ?? null,
+        reply_to_id: replyTo,
       },
     })) as MsgRow;
     await this.afterSend(
@@ -512,8 +611,9 @@ export class InternalChatService {
       msg,
       actor,
       `💬 Chat${card.contactName ? ` · ${card.contactName}` : ''}`,
+      await this.mapWithReply(actor.companyId, msg),
     );
-    return mapMsg(msg);
+    return this.mapWithReply(actor.companyId, msg);
   }
 
   private readFanoutAt = new Map<string, number>();
@@ -637,6 +737,7 @@ export class InternalChatService {
     msg: MsgRow,
     actor: Actor,
     preview: string,
+    mapped?: ReturnType<typeof mapMsg>,
   ) {
     const senderId = actor.userId;
     await this.prisma.internalThread.update({
@@ -660,7 +761,7 @@ export class InternalChatService {
       threadKind: thread.kind,
       senderName: sender?.name ?? null,
       senderRole: actor.role,
-      message: mapMsg(msg),
+      message: mapped ?? mapMsg(msg),
     });
   }
 }

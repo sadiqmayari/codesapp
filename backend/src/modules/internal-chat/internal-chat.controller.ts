@@ -70,9 +70,9 @@ export class InternalChatController {
   send(
     @CurrentUser() user: Actor,
     @Param('id', ParseIntPipe) id: number,
-    @Body() body: { text?: string; clientId?: string },
+    @Body() body: { text?: string; clientId?: string; replyToId?: number },
   ) {
-    return this.chat.sendText(user, id, body?.text ?? '', body?.clientId);
+    return this.chat.sendText(user, id, body?.text ?? '', body?.clientId, body?.replyToId);
   }
 
   @Post('threads/:id/media')
@@ -85,27 +85,27 @@ export class InternalChatController {
     @CurrentUser() user: Actor,
     @Param('id', ParseIntPipe) id: number,
     @UploadedFile() file: { buffer: Buffer; mimetype: string; originalname?: string },
-    @Body() body: { kind?: string; clientId?: string },
+    @Body() body: { kind?: string; clientId?: string; replyToId?: string },
   ) {
-    return this.chat.sendMedia(user, id, file, body?.kind, body?.clientId);
+    return this.chat.sendMedia(user, id, file, body?.kind, body?.clientId, body?.replyToId ? Number(body.replyToId) : null);
   }
 
   @Post('threads/:id/order')
   sendOrder(
     @CurrentUser() user: Actor,
     @Param('id', ParseIntPipe) id: number,
-    @Body() body: OrderShare & { clientId?: string },
+    @Body() body: OrderShare & { clientId?: string; replyToId?: number },
   ) {
-    return this.chat.sendOrder(user, id, body, body?.clientId);
+    return this.chat.sendOrder(user, id, body, body?.clientId, body?.replyToId);
   }
 
   @Post('threads/:id/chat')
   sendChat(
     @CurrentUser() user: Actor,
     @Param('id', ParseIntPipe) id: number,
-    @Body() body: ChatShare & { clientId?: string },
+    @Body() body: ChatShare & { clientId?: string; replyToId?: number },
   ) {
-    return this.chat.sendChat(user, id, body, body?.clientId);
+    return this.chat.sendChat(user, id, body, body?.clientId, body?.replyToId);
   }
 
   @Post('threads/:id/read')
