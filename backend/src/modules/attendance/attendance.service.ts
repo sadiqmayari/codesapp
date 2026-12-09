@@ -11,7 +11,18 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { InboxGateway } from '../inbox/inbox.gateway';
 import { OfficeNetwork, isValidIpEntry, matchOfficeNetwork, parseOfficeNetworks } from '../../common/utils/ip-match';
 import { WorkHoursLockService } from '../../common/services/work-hours-lock.service';
-import { GpsFix, OfficeSite, firstInvalidSite, locationDecision, parseOfficeSites, plusCode, round6 } from './geo-fence';
+import {
+  GpsFix,
+  OfficeSite,
+  firstInvalidSite,
+  locationDecision,
+  newSiteId,
+  parseOfficeSites,
+  parseSiteIds,
+  plusCode,
+  round6,
+  sitesForMember,
+} from './geo-fence';
 import { ReverseGeocodeService } from './reverse-geocode.service';
 import { CommissionsService } from '../commissions/commissions.service';
 import {
@@ -157,6 +168,7 @@ type MemberRow = {
   attendance_grace_minutes: number | null;
   attendance_require_office_ip: boolean;
   attendance_require_location: boolean;
+  attendance_site_ids: unknown;
   attendance_exempt_late: boolean;
   attendance_never_late: boolean;
   attendance_lock_after_shift: boolean | null;
@@ -182,6 +194,7 @@ const MEMBER_SELECT = {
   attendance_grace_minutes: true,
   attendance_require_office_ip: true,
   attendance_require_location: true,
+  attendance_site_ids: true,
   attendance_exempt_late: true,
   attendance_never_late: true,
   attendance_lock_after_shift: true,
@@ -317,7 +330,8 @@ export class AttendanceService {
       requireOfficeIp: u.attendance_require_office_ip,
       requireLocation: u.attendance_require_location,
       officeNetworks: co.officeNetworks,
-      officeSites: co.officeSites,
+      // Only this member's own office locations count (none assigned = all).
+      officeSites: sitesForMember(co.officeSites, u.attendance_site_ids),
       lockBufferMin: co.lockBufferMin,
       policy: co.policy,
       checkinWindow: co.checkinWindow,
@@ -833,6 +847,7 @@ export class AttendanceService {
         graceMinutes: m.attendance_grace_minutes,
         requireOfficeIp: m.attendance_require_office_ip,
         requireLocation: m.attendance_require_location,
+        siteIds: parseSiteIds(m.attendance_site_ids),
         effectiveStart: s.start,
         effectiveEnd: s.end,
         effectiveGrace: s.grace,
@@ -1584,7 +1599,8 @@ export class AttendanceService {
     if (dto.officeSites !== undefined) {
       const bad = firstInvalidSite(dto.officeSites);
       if (bad >= 0) throw new BadRequestException(`Site ${bad + 1}: latitude/longitude is not valid.`);
-      const sites = parseOfficeSites(dto.officeSites);
+      // New sites get a stable random id; existing ones keep theirs.
+      const sites = parseOfficeSites(dto.officeSites.map((x) => ({ ...x, id: x.id || newSiteId() })));
       data.attendance_office_sites = sites.length ? (sites as unknown as object) : Prisma.DbNull;
     }
     if (dto.lockAfterShift !== undefined) data.attendance_lock_after_shift = dto.lockAfterShift;

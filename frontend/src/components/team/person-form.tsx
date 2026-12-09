@@ -63,6 +63,7 @@ interface Hours {
   graceMinutes: number | null;
   requireOfficeIp: boolean;
   requireLocation: boolean;
+  siteIds: string[];
   exemptLate: boolean;
   neverLate: boolean;
   lockAfterShift: boolean | null;
@@ -83,6 +84,7 @@ const BLANK_HOURS: Hours = {
   graceMinutes: null,
   requireOfficeIp: false,
   requireLocation: false,
+  siteIds: [],
   exemptLate: false,
   neverLate: false,
   lockAfterShift: null,
@@ -105,6 +107,7 @@ function hoursOf(m: AttendanceMember | undefined): Hours {
     graceMinutes: m.graceMinutes,
     requireOfficeIp: m.requireOfficeIp,
     requireLocation: !!m.requireLocation,
+    siteIds: m.siteIds ?? [],
     exemptLate: m.exemptLate,
     neverLate: !!m.neverLate,
     lockAfterShift: m.lockAfterShift ?? null,
@@ -128,6 +131,7 @@ function hoursPatch(h: Hours, base: Hours, withPay: boolean): MemberPatch {
   if (h.graceMinutes !== base.graceMinutes) p.graceMinutes = h.graceMinutes;
   if (h.requireOfficeIp !== base.requireOfficeIp) p.requireOfficeIp = h.requireOfficeIp;
   if (h.requireLocation !== base.requireLocation) p.requireLocation = h.requireLocation;
+  if (JSON.stringify([...h.siteIds].sort()) !== JSON.stringify([...base.siteIds].sort())) p.siteIds = h.siteIds.length ? h.siteIds : null;
   if (h.exemptLate !== base.exemptLate || h.neverLate !== base.neverLate) {
     p.exemptLate = h.exemptLate;
     p.neverLate = !h.exemptLate && h.neverLate;
@@ -741,6 +745,46 @@ export function PersonForm({
                     </span>
                   </span>
                 </label>
+                {hours.requireLocation && (attSettings.officeSites ?? []).length > 1 && (
+                  <fieldset className="ml-12 space-y-1.5">
+                    <legend className="text-xs font-semibold text-muted">Allowed locations</legend>
+                    <label className="flex items-center gap-2 text-sm text-ink">
+                      <input type="radio" name="pf-sites" checked={hours.siteIds.length === 0} onChange={() => set({ siteIds: [] })} />
+                      All locations
+                    </label>
+                    <label className="flex items-center gap-2 text-sm text-ink">
+                      <input
+                        type="radio"
+                        name="pf-sites"
+                        checked={hours.siteIds.length > 0}
+                        onChange={() => {
+                          const first = (attSettings.officeSites ?? []).find((x) => x.id)?.id;
+                          if (first) set({ siteIds: [first] });
+                        }}
+                      />
+                      Only these
+                    </label>
+                    {hours.siteIds.length > 0 && (
+                      <div className="ml-6 flex flex-wrap gap-x-4 gap-y-1">
+                        {(attSettings.officeSites ?? [])
+                          .filter((x) => x.id)
+                          .map((x) => (
+                            <label key={x.id} className="flex items-center gap-1.5 text-sm text-ink">
+                              <input
+                                type="checkbox"
+                                checked={hours.siteIds.includes(x.id!)}
+                                onChange={(e) => {
+                                  const next = e.target.checked ? [...hours.siteIds, x.id!] : hours.siteIds.filter((id) => id !== x.id);
+                                  set({ siteIds: next });
+                                }}
+                              />
+                              {x.label} <span className="text-xs text-muted">({x.radiusM} m)</span>
+                            </label>
+                          ))}
+                      </div>
+                    )}
+                  </fieldset>
+                )}
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <Field label="Joined on" htmlFor="pf-join" hint="First month is prorated">
                     <input id="pf-join" type="date" className={inputCls} value={hours.joinedOn ?? ''} onChange={(e) => set({ joinedOn: e.target.value || null })} />

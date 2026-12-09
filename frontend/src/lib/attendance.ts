@@ -194,6 +194,8 @@ export interface CheckInLocation {
 }
 
 export interface OfficeSite {
+  /** Stable id; members are tied to sites by it. Missing on a brand-new row. */
+  id?: string;
   label: string;
   lat: number;
   lng: number;
@@ -243,6 +245,8 @@ export interface AttendanceMember {
   graceMinutes: number | null;
   requireOfficeIp: boolean;
   requireLocation?: boolean;
+  /** Office locations this member may check in at; [] = all. */
+  siteIds?: string[];
   effectiveStart: string;
   effectiveEnd: string | null;
   effectiveGrace: number;
@@ -560,6 +564,7 @@ export interface MemberPatch {
   graceMinutes?: number | null;
   requireOfficeIp?: boolean;
   requireLocation?: boolean;
+  siteIds?: string[] | null;
   exemptLate?: boolean;
   neverLate?: boolean;
   lockAfterShift?: boolean | null;

@@ -5,9 +5,10 @@ import {
   parseOfficeSites,
   plusCode,
   shortPlusCode,
+  sitesForMember,
 } from './geo-fence';
 
-const office = { label: 'Head office', lat: 24.942114, lng: 67.071186, radiusM: 100 };
+const office = { id: 'head', label: 'Head office', lat: 24.942114, lng: 67.071186, radiusM: 100 };
 
 describe('geo-fence', () => {
   it('parses sites, clamps radius, drops bad rows', () => {
@@ -19,10 +20,13 @@ describe('geo-fence', () => {
         { lat: 0, lng: 0 },
       ]),
     );
-    expect(s).toEqual([
+    expect(s.map(({ id: _id, ...x }) => x)).toEqual([
       { label: 'Head office', lat: 24.942114, lng: 67.071186, radiusM: 25 },
       { label: 'Site 2', lat: 24.95, lng: 67.05, radiusM: 2000 },
     ]);
+    // Old rows (no id) get a stable id from their coordinates.
+    expect(parseOfficeSites(JSON.stringify([{ lat: 24.95, lng: 67.05 }]))[0].id).toBe(s[1].id);
+    expect(parseOfficeSites([{ id: 'head-office', lat: 24.95, lng: 67.05 }])[0].id).toBe('head-office');
     expect(parseOfficeSites(null)).toEqual([]);
     expect(parseOfficeSites('nope')).toEqual([]);
   });
@@ -42,7 +46,7 @@ describe('geo-fence', () => {
   });
 
   it('prefers the site you are inside', () => {
-    const wh = { label: 'Warehouse', lat: 24.950402, lng: 67.05887, radiusM: 150 };
+    const wh = { id: 'wh01', label: 'Warehouse', lat: 24.950402, lng: 67.05887, radiusM: 150 };
     const m = matchSite({ lat: 24.9504, lng: 67.0589, accuracy: 10 }, [office, wh]);
     expect(m!.site.label).toBe('Warehouse');
     expect(m!.inside).toBe(true);
@@ -87,6 +91,24 @@ describe('geo-fence', () => {
 
   it('no lock always passes', () => {
     expect(locationDecision({ ...base, requireGps: false }).ok).toBe(true);
+  });
+
+  it('limits a member to their own sites', () => {
+    const wh = { id: 'wh01', label: 'Warehouse', lat: 24.950402, lng: 67.05887, radiusM: 150 };
+    expect(sitesForMember([office, wh], null)).toHaveLength(2);
+    expect(sitesForMember([office, wh], ['wh01']).map((x) => x.label)).toEqual(['Warehouse']);
+    // All assigned sites deleted → every site (never locked out).
+    expect(sitesForMember([office, wh], ['gone'])).toHaveLength(2);
+    // At the warehouse but tied to Head office → refused, distance to Head office.
+    const d = locationDecision({
+      requireWifi: false,
+      requireGps: true,
+      wifiMatch: null,
+      fix: { lat: 24.950402, lng: 67.05887, accuracy: 10 },
+      sites: sitesForMember([office, wh], ['head']),
+    });
+    expect(d.ok).toBe(false);
+    expect(d.message).toMatch(/from Head office/);
   });
 
   it('plus code matches Google', () => {

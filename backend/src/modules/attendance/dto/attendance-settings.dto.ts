@@ -35,6 +35,11 @@ export class OfficeNetworkDto {
 export class OfficeSiteDto {
   @IsOptional()
   @IsString()
+  @MaxLength(24)
+  id?: string;
+
+  @IsOptional()
+  @IsString()
   @MaxLength(40)
   label?: string;
 

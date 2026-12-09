@@ -42,6 +42,13 @@ export class UpdateMemberDto {
   @IsBoolean()
   requireLocation?: boolean;
 
+  // Office location ids this member may check in at. null / [] = every location.
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsString({ each: true })
+  siteIds?: string[] | null;
+
   // Payroll v3 ─────────────────────────────────────────────────────────────
   // "Flexible timing" — never mark this member late / early-leave.
   @IsOptional()

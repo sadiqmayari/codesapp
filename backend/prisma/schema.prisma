@@ -574,6 +574,9 @@ model User {
   attendance_require_office_ip Boolean    @default(false)
   // Check-in must be inside an office GPS site (or on office WiFi).
   attendance_require_location  Boolean    @default(false)
+  // Office location ids (companies.attendance_office_sites[].id) this member may
+  // check in at. NULL / empty = every location.
+  attendance_site_ids          Json?
   // Payroll v3: "Flexible timing" staff — still check in/out and record hours,
   // but are NEVER marked late / early-leave and are excluded from every late or
   // absence-conversion penalty (relaxed by management).

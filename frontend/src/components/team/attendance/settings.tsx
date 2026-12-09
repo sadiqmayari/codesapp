@@ -260,6 +260,11 @@ export default function SettingsTab() {
   };
 
   const dirty = useMemo(() => JSON.stringify(saved) !== JSON.stringify(draft), [saved, draft]);
+  const siteAssigned = useMemo(() => {
+    const m = new Map<string, string[]>();
+    for (const x of members ?? []) for (const id of x.siteIds ?? []) m.set(id, [...(m.get(id) ?? []), x.name]);
+    return m;
+  }, [members]);
   if (!draft || !saved) return <SkeletonRows rows={8} />;
   const p = draft.payrollPolicy;
   const setP = (x: Partial<typeof p>) => setDraft({ ...draft, payrollPolicy: { ...p, ...x } });
@@ -333,7 +338,11 @@ export default function SettingsTab() {
       <Card>
         <CardHeader title="Office location (GPS)" description="Optional: chosen members check in only at the office. Office WiFi also counts." />
         <CardBody>
-          <OfficeSitesEditor value={draft.officeSites ?? []} onChange={(v) => setDraft({ ...draft, officeSites: v })} />
+          <OfficeSitesEditor
+            value={draft.officeSites ?? []}
+            onChange={(v) => setDraft({ ...draft, officeSites: v })}
+            assigned={siteAssigned}
+          />
           {members && members.length > 0 && (draft.officeSites ?? []).length > 0 && (
             <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
               <span className="text-xs text-muted">
@@ -556,7 +565,19 @@ export default function SettingsTab() {
                   { key: 'off', header: 'Off', render: (m) => m.effectiveWeeklyOff.map((d) => WEEKDAYS[d]).join(', ') || '—' },
                   { key: 'salary', header: 'Salary', align: 'right', sortValue: (m) => m.salaryAmount ?? 0, render: (m) => (m.payHidden ? <span className="text-muted">hidden</span> : m.salaryAmount ? fmtMoney(m.salaryAmount, p.currency) : <span className="text-amber-700">not set</span>) },
                   { key: 'allow', header: 'Allowances', align: 'right', render: (m) => (m.allowances.length ? fmtMoney(m.allowances.reduce((s, a) => s + a.amount, 0), p.currency) : '—') },
-                  { key: 'ip', header: 'Office only', render: (m) => [m.requireOfficeIp ? 'WiFi' : '', m.requireLocation ? 'GPS' : ''].filter(Boolean).join(' or ') || '—' },
+                  { key: 'ip', header: 'Office only', render: (m) =>
+                      [
+                        m.requireOfficeIp ? 'WiFi' : '',
+                        m.requireLocation
+                          ? `GPS: ${
+                              (m.siteIds ?? []).length
+                                ? (saved.officeSites ?? []).filter((x) => x.id && m.siteIds!.includes(x.id)).map((x) => x.label).join(', ') || 'all'
+                                : 'all'
+                            }`
+                          : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' or ') || '—' },
                   { key: 'lock', header: 'App lock', render: (m) => (m.effectiveLockAfterShift ? 'After shift' : '—') },
                 ]}
               />

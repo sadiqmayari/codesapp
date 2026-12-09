@@ -9,12 +9,24 @@ import { getGpsFix, type OfficeSite } from '@/lib/attendance';
 import { MiniMap } from './check-in-location';
 import { inputCls } from './shared';
 
+/** Same shape the server accepts (`^[a-z0-9-]{4,24}$`). */
+const newId = () => `s${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-4)}`;
+
 const numOr = (v: string) => (v.trim() === '' ? NaN : Number(v));
 const validLatLng = (s: OfficeSite) =>
   Number.isFinite(s.lat) && Number.isFinite(s.lng) && Math.abs(s.lat) <= 90 && Math.abs(s.lng) <= 180 && !(s.lat === 0 && s.lng === 0);
 
 /** Office GPS sites (point + radius). "Use my current location" adds one. */
-export function OfficeSitesEditor({ value, onChange }: { value: OfficeSite[]; onChange: (v: OfficeSite[]) => void }) {
+export function OfficeSitesEditor({
+  value,
+  onChange,
+  assigned,
+}: {
+  value: OfficeSite[];
+  onChange: (v: OfficeSite[]) => void;
+  /** site id → names of members tied to it. */
+  assigned?: Map<string, string[]>;
+}) {
   const toast = useToast();
   const [locating, setLocating] = useState(false);
   const [preview, setPreview] = useState<number | null>(value.length ? 0 : null);
@@ -28,6 +40,7 @@ export function OfficeSitesEditor({ value, onChange }: { value: OfficeSite[]; on
       const next = [
         ...value,
         {
+          id: newId(),
           label: value.length ? `Office ${value.length + 1}` : 'Head office',
           lat: Math.round(fix.lat * 1e6) / 1e6,
           lng: Math.round(fix.lng * 1e6) / 1e6,
@@ -63,7 +76,7 @@ export function OfficeSitesEditor({ value, onChange }: { value: OfficeSite[]; on
               size="sm"
               variant="secondary"
               onClick={() => {
-                onChange([...value, { label: `Office ${value.length + 1}`, lat: NaN, lng: NaN, radiusM: 100 }]);
+                onChange([...value, { id: newId(), label: `Office ${value.length + 1}`, lat: NaN, lng: NaN, radiusM: 100 }]);
                 setPreview(value.length);
               }}
             >
@@ -90,7 +103,7 @@ export function OfficeSitesEditor({ value, onChange }: { value: OfficeSite[]; on
               const bad = !validLatLng(s);
               return (
                 <li
-                  key={`${i}-${value.length}`}
+                  key={s.id ?? `${i}-${value.length}`}
                   className={cn('grid grid-cols-2 gap-2 p-2.5 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)_5.5rem_auto]', preview === i && 'bg-brand-50/40')}
                   onFocus={() => setPreview(i)}
                 >
@@ -153,6 +166,9 @@ export function OfficeSitesEditor({ value, onChange }: { value: OfficeSite[]; on
                       <Trash2 size={14} />
                     </Button>
                   </div>
+                  {s.id && (assigned?.get(s.id)?.length ?? 0) > 0 && (
+                    <p className="col-span-full text-xs text-muted">Only for: {assigned!.get(s.id)!.join(', ')}</p>
+                  )}
                 </li>
               );
             })}
@@ -160,7 +176,8 @@ export function OfficeSitesEditor({ value, onChange }: { value: OfficeSite[]; on
         </div>
       )}
       <p className="text-xs text-muted">
-        Allowed distance: 25–2000 m. 100 m suits most offices; weak indoor GPS is forgiven up to 100 m more.
+        Allowed distance: 25–2000 m. 100 m suits most offices; weak indoor GPS is forgiven up to 100 m more. Pick each
+        person&apos;s locations in their profile (default: all). If you remove someone&apos;s only location, they can check in at all of them.
       </p>
     </div>
   );

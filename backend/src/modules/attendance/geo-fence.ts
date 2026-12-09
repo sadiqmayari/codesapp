@@ -8,6 +8,8 @@
  */
 
 export interface OfficeSite {
+  /** Stable id (members are tied to sites by id, so renames are safe). */
+  id: string;
   label: string;
   lat: number;
   lng: number;
@@ -68,7 +70,11 @@ export function parseOfficeSites(raw: unknown): OfficeSite[] {
     const o = e as Record<string, unknown>;
     if (!isValidLatLng(o.lat, o.lng)) continue;
     const label = String(o.label ?? '').trim().slice(0, 40) || `Site ${out.length + 1}`;
+    const rawId = typeof o.id === 'string' ? o.id.trim() : '';
+    let id = SITE_ID_RE.test(rawId) ? rawId : legacySiteId(o);
+    while (out.some((x) => x.id === id)) id = `${id.slice(0, 20)}x`;
     out.push({
+      id,
       label,
       lat: round6(num(o.lat)!),
       lng: round6(num(o.lng)!),
@@ -77,6 +83,38 @@ export function parseOfficeSites(raw: unknown): OfficeSite[] {
     if (out.length >= MAX_SITES) break;
   }
   return out;
+}
+
+const SITE_ID_RE = /^[a-z0-9-]{4,24}$/;
+
+/** Deterministic id for a site saved before ids existed (from its coordinates). */
+function legacySiteId(o: Record<string, unknown>): string {
+  const a = Math.round((num(o.lat) ?? 0) * 1e5);
+  const b = Math.round((num(o.lng) ?? 0) * 1e5);
+  return `s${Math.abs(a).toString(36)}${Math.abs(b).toString(36)}`.slice(0, 24);
+}
+
+/** A fresh random site id. */
+export function newSiteId(): string {
+  return `s${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-4)}`;
+}
+
+/** The ONE reader of `users.attendance_site_ids` (string ids, max 10). */
+export function parseSiteIds(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return [...new Set(raw.filter((x): x is string => typeof x === 'string' && SITE_ID_RE.test(x)))].slice(0, MAX_SITES);
+}
+
+/**
+ * The sites a member may check in at. No assignment = every site. An
+ * assignment whose sites were all deleted also falls back to every site
+ * (never lock someone out because an office was removed).
+ */
+export function sitesForMember(sites: OfficeSite[], siteIds: unknown): OfficeSite[] {
+  const ids = parseSiteIds(siteIds);
+  if (!ids.length) return sites;
+  const mine = sites.filter((s) => ids.includes(s.id));
+  return mine.length ? mine : sites;
 }
 
 /** Returns the bad entry's index when any site is invalid (for a 400), else -1. */
