@@ -5,7 +5,7 @@ import { useAuth } from '@/context/auth-context';
 import { useSocket } from '@/context/socket-context';
 import { apiFetch } from '@/lib/api';
 import { SalesBasisToggle, useSalesBasis } from '@/lib/sales-basis';
-import { zonedMonthRange, zonedPresetRange, zonedTodayRange, zonedYesterdayRange } from '@/lib/utils';
+import { zonedDayRange, zonedMonthRange, zonedPresetRange, zonedTodayRange, zonedYesterdayRange, zonedYMDString } from '@/lib/utils';
 import { fulfillmentLaneCounts, getCourierPerformance, type CourierPerfRow, type LaneCounts } from '@/lib/couriers';
 import { getAgentsReport, type AgentReportRow } from '@/lib/agents-report';
 import { getTodaySummary, type TodaySummary } from '@/lib/attendance';
@@ -27,9 +27,10 @@ import { CodesAppNotice, CustomisePanel, PlanAccessPanel } from './plan-access';
 import { SetupChecklist, setupSteps } from './setup-checklist';
 import { SectionTitle } from './kit';
 
-export type PeriodKey = 'today' | '7d' | '30d' | 'mtd';
+export type PeriodKey = 'today' | 'yesterday' | '7d' | '30d' | 'mtd';
 export const PERIODS: { key: PeriodKey; label: string; long: string }[] = [
   { key: 'today', label: 'Today', long: 'today' },
+  { key: 'yesterday', label: 'Yesterday', long: 'yesterday' },
   { key: '7d', label: '7D', long: 'last 7 days' },
   { key: '30d', label: '30D', long: 'last 30 days' },
   { key: 'mtd', label: 'Month', long: 'this month' },
@@ -37,6 +38,7 @@ export const PERIODS: { key: PeriodKey; label: string; long: string }[] = [
 
 function rangeFor(p: PeriodKey) {
   if (p === 'today') return zonedTodayRange();
+  if (p === 'yesterday') return zonedYesterdayRange();
   if (p === '7d') return zonedPresetRange(7);
   if (p === '30d') return zonedPresetRange(30);
   return zonedMonthRange(0);
@@ -54,6 +56,12 @@ function compareRangeFor(p: PeriodKey, r: { from: string; to: string }) {
     const y = new Date(zonedYesterdayRange().from).getTime();
     return { prevFrom: new Date(y).toISOString(), prevTo: new Date(y + elapsed).toISOString() };
   }
+  if (p === 'yesterday') {
+    // The whole day before yesterday, on the tenant clock.
+    const ymd = zonedYMDString(new Date(from - 1));
+    const d = zonedDayRange(ymd, ymd);
+    return { prevFrom: d.from!, prevTo: d.to! };
+  }
   if (p === 'mtd') {
     const last = zonedMonthRange(-1);
     const lf = new Date(last.from).getTime();
@@ -67,6 +75,7 @@ function compareRangeFor(p: PeriodKey, r: { from: string; to: string }) {
 /** Short words for the compare chip + chart legend. */
 export const COMPARE_LABEL: Record<PeriodKey, { chip: string; legend: string }> = {
   today: { chip: 'vs yesterday by this time', legend: 'Yesterday' },
+  yesterday: { chip: 'vs the day before', legend: 'Day before' },
   '7d': { chip: 'vs previous 7 days', legend: 'Previous 7 days' },
   '30d': { chip: 'vs previous 30 days', legend: 'Previous 30 days' },
   mtd: { chip: 'vs same days last month', legend: 'Last month' },
@@ -131,7 +140,7 @@ export function ManagerHome({
       };
       const tasks: Promise<unknown>[] = [
         apiFetch<OrdersAnalytics>('/analytics/orders', {
-          params: { ...range, ...cmpRange, compare: 'true', basis, ...(period === 'today' ? { granularity: 'hour' } : {}) },
+          params: { ...range, ...cmpRange, compare: 'true', basis, ...(period === 'today' || period === 'yesterday' ? { granularity: 'hour' } : {}) },
         })
           .then((o) => fresh() && setOrders(o))
           .catch(() => undefined)
@@ -153,6 +162,8 @@ export function ManagerHome({
           params:
             period === 'today'
               ? { ...zonedYesterdayRange(), compare: 'false', granularity: 'hour', basis }
+              : period === 'yesterday'
+              ? { from: cmpRange.prevFrom, to: cmpRange.prevTo, compare: 'false', granularity: 'hour', basis }
               : { from: cmpRange.prevFrom, to: cmpRange.prevTo, compare: 'false', granularity: 'day', basis },
         })
           .then((y) => fresh() && setYesterday(y.trend))

@@ -158,13 +158,13 @@ export function Hero({
   const aov = sales && sales.kept > 0 ? sales.net / sales.kept : null;
 
   const chart = useMemo(() => {
-    if (periodKey === 'today') {
+    if (periodKey === 'today' || periodKey === 'yesterday') {
       const nowH = Number(
         new Intl.DateTimeFormat('en-US', { hour: 'numeric', hourCycle: 'h23', timeZone: getActiveTimeZone() ?? undefined }).format(new Date()),
       );
       const hourLabel = (h: number) => (h === 0 ? '12a' : h < 12 ? `${h}a` : h === 12 ? '12p' : `${h - 12}p`);
       const lastBucket = trend.length ? Number(trend[trend.length - 1].bucket.slice(11, 13)) : nowH;
-      const until = Math.max(lastBucket, Math.min(23, nowH));
+      const until = periodKey === 'yesterday' ? 23 : Math.max(lastBucket, Math.min(23, nowH));
       return {
         title: 'Net sales by hour, cumulative',
         series: cumulativeByHour(trend, until),
@@ -262,7 +262,7 @@ export function Hero({
             <span>{chart.title}</span>
             <span className="flex gap-3">
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-emerald-500" /> {periodKey === 'today' ? 'Today' : 'Net'}
+                <span className="h-2 w-2 rounded-full bg-emerald-500" /> {periodKey === 'today' ? 'Today' : periodKey === 'yesterday' ? 'Yesterday' : 'Net'}
               </span>
               {chart.legendCompare && (
                 <span className="inline-flex items-center gap-1.5">
