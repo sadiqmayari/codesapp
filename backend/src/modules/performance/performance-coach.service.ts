@@ -304,12 +304,13 @@ export class PerformanceCoachService {
       await this.metering.assertAllowed(companyId);
       const res = await this.llm.complete({
         tier: 'fast',
+        task: 'performance',
         system: [{ text: COACH_SYSTEM }],
         userText: JSON.stringify(tips.map((t) => ({ title: t.title, body: t.body }))),
         maxTokens: 700,
         temperature: 0.2,
       });
-      await this.metering.recordUsage(companyId, null, 'performance', res.provider, 'fast', res.usage);
+      await this.metering.recordUsage(companyId, null, 'performance', res.provider, 'fast', res.usage, { modelId: res.modelId, latencyMs: res.latencyMs });
       const m = res.text.match(/\[[\s\S]*\]/);
       const arr = m ? (JSON.parse(m[0]) as Array<{ title?: string; body?: string }>) : null;
       if (!arr || arr.length !== tips.length) return { tips, source: 'rules' };

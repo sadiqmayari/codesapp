@@ -44,6 +44,25 @@ export class SuperAdminAiController {
     return this.svc.updatePlatform(u?.userId ?? null, body as Parameters<SuperAdminAiService['updatePlatform']>[1]);
   }
 
+  @Get('models')
+  taskModels() {
+    return this.svc.taskModels();
+  }
+
+  @Patch('models/:task')
+  setTaskModel(
+    @CurrentUser() u: Actor,
+    @Param('task') task: string,
+    @Body() body: { model?: string | null; effort?: string | null; backup?: string | null },
+  ) {
+    return this.svc.setTaskModel(u?.userId ?? null, task, body ?? {});
+  }
+
+  @Post('models/:task/try')
+  tryTaskModel(@Param('task') task: string, @Body() body: { model?: string; effort?: string | null }) {
+    return this.svc.tryTaskModel(task, String(body?.model ?? ''), body?.effort ?? null);
+  }
+
   @Get('tenants')
   tenants() {
     return this.svc.tenants();

@@ -542,6 +542,7 @@ export class AgentRuntimeService implements OnModuleInit {
         if (opts.meter) await this.metering.assertAllowed(st.companyId);
         const res = await this.llm.completeWithTools({
           tier: opts.tier,
+          task: 'agent',
           system,
           messages,
           tools,

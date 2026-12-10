@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { taskForFeature } from './ai-tasks';
 import * as fs from 'fs';
 import * as path from 'path';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -630,6 +631,7 @@ export class AiService {
     ];
     const result = await this.llm.complete({
       tier: 'fast',
+      task: 'agent',
       system,
       userText: `Conversation so far:\n${transcript}`,
       maxTokens: 120,
@@ -728,6 +730,7 @@ export class AiService {
       await this.metering.assertAllowed(companyId);
       const result = await this.llm.completeWithTools({
         tier,
+        task: taskForFeature(feature),
         system: opts.system,
         messages,
         tools: opts.tools,
@@ -807,6 +810,7 @@ export class AiService {
     try {
       const result = await this.llm.complete({
         tier,
+        task: taskForFeature(feature),
         system: opts.system,
         userText: opts.userText,
         images: opts.images,

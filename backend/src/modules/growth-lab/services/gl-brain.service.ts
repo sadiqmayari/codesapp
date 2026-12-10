@@ -67,6 +67,7 @@ export class GlBrainService {
       .join('\n\n');
     const r = await this.llm.complete({
       tier: c.tier,
+      task: c.tier === 'smart' ? 'growth_lab_plan' : 'growth_lab_draft',
       system: [{ text: system, cache: true }],
       userText,
       images: c.images,

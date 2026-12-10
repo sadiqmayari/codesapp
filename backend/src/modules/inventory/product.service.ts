@@ -271,6 +271,7 @@ export class ProductService {
     await this.metering.assertAllowed(companyId);
     const res = await this.llm.complete({
       tier: 'fast',
+      task: 'inventory',
       system: [
         {
           text:
@@ -283,7 +284,7 @@ export class ProductService {
       maxTokens: 500,
       temperature: 0.4,
     });
-    await this.metering.recordUsage(companyId, userId, 'inventory', res.provider, 'fast', res.usage);
+    await this.metering.recordUsage(companyId, userId, 'inventory', res.provider, 'fast', res.usage, { modelId: res.modelId, latencyMs: res.latencyMs });
     return { html: res.text.replace(/^```(?:html)?|```$/gm, '').trim() };
   }
 }

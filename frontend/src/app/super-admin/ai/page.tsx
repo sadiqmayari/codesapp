@@ -4,12 +4,14 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { apiFetch, ApiError } from '@/lib/api';
 import { SaCard, SaPageHeader, SaSpinner } from '../_components/sa-ui';
+import { AiModelsTab } from '@/components/super-admin/ai-models-tab';
 
 export const dynamic = 'force-dynamic';
 
-type Tab = 'platform' | 'tenants' | 'costs' | 'quality' | 'prompts' | 'evals';
+type Tab = 'platform' | 'models' | 'tenants' | 'costs' | 'quality' | 'prompts' | 'evals';
 const TABS: Array<[Tab, string]> = [
   ['platform', 'Platform'],
+  ['models', 'Models'],
   ['tenants', 'Tenants'],
   ['costs', 'Costs'],
   ['quality', 'Quality'],
@@ -109,6 +111,7 @@ export default function SuperAdminAiPage() {
       />
       {error && <div className="sa-alert-error">{error}</div>}
       {tab === 'platform' && <PlatformTab call={call} />}
+      {tab === 'models' && <AiModelsTab call={call} />}
       {tab === 'tenants' && <TenantsTab call={call} />}
       {tab === 'costs' && <CostsTab call={call} />}
       {tab === 'quality' && <QualityTab call={call} />}
@@ -213,7 +216,7 @@ function PlatformTab({ call }: { call: Call }) {
           </p>
         </SaCard>
       </div>
-      <SaCard title="Models per tier">
+      <SaCard title="Default models per tier (used by tasks set to “Default” in the Models tab)">
         <div className="sa-table-wrap">
           <table className="sa-table">
             <thead>

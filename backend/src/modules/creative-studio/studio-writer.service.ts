@@ -225,6 +225,7 @@ export class StudioWriterService {
     const call = async (userText: string) => {
       const r = await this.llm.complete({
         tier: 'smart',
+        task: 'creative',
         system: [{ text: system, cache: true }],
         userText,
         maxTokens: 2600,
@@ -296,6 +297,7 @@ export class StudioWriterService {
     ].join('\n');
     const r = await this.llm.complete({
       tier: 'smart',
+      task: 'creative',
       system: [{ text: system, cache: true }],
       userText: `<facts>\n${facts.map((f) => f.text).join('\n') || '(none)'}\n</facts>\n\nPost:\n${text}\n\nInstruction: ${instruction || 'Make it sharper and more engaging.'}`,
       maxTokens: 1200,

@@ -98,6 +98,7 @@ export class GrowthAiService {
       await this.metering.assertAllowed(companyId);
       const res = await this.llm.complete({
         tier: 'fast',
+        task: 'growth_brief',
         system: [{ text: SYSTEM }],
         userText:
           `Facts for ${f.range.from} → ${f.range.to} (kpis have value and previous-period value):\n${JSON.stringify(f)}\n\n` +
@@ -107,7 +108,7 @@ export class GrowthAiService {
         maxTokens: 400,
         temperature: 0.2,
       });
-      await this.metering.recordUsage(companyId, null, 'growth', res.provider, 'fast', res.usage);
+      await this.metering.recordUsage(companyId, null, 'growth', res.provider, 'fast', res.usage, { modelId: res.modelId, latencyMs: res.latencyMs });
       const parsed = JSON.parse(res.text.replace(/^```(?:json)?|```$/gm, '').trim()) as Partial<Brief>;
       if (parsed.headline && parsed.body) {
         brief = {
@@ -236,8 +237,8 @@ export class GrowthAiService {
     ];
     let text = '';
     for (let round = 0; round < 5; round++) {
-      const res = await this.llm.completeWithTools({ tier: 'smart', system, messages, tools: this.tools(), maxTokens: 900, temperature: 0.1 });
-      await this.metering.recordUsage(companyId, userId, 'growth', res.provider, 'smart', res.usage);
+      const res = await this.llm.completeWithTools({ tier: 'smart', task: 'growth_ask', system, messages, tools: this.tools(), maxTokens: 900, temperature: 0.1 });
+      await this.metering.recordUsage(companyId, userId, 'growth', res.provider, 'smart', res.usage, { modelId: res.modelId, latencyMs: res.latencyMs });
       if (res.stop !== 'tool_use' || !res.toolCalls.length) {
         text = res.text ?? '';
         break;

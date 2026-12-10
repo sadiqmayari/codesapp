@@ -16,6 +16,17 @@ import {
   ModelTier,
 } from '../ai/ai.constants';
 import { LlmService } from '../ai/llm.service';
+import {
+  AI_TASK_KEY,
+  AI_TASKS,
+  AiTask,
+  FIXED_AI_JOBS,
+  parseTaskSetting,
+  serializeTaskSetting,
+  TASK_KEYS,
+  TaskEffort,
+  validateTaskSetting,
+} from '../ai/ai-tasks';
 import { AiMeteringService } from '../ai/ai-metering.service';
 import { AiProfileService } from '../ai/ai-profile.service';
 import { PromptRegistryService, PROMPT_KEYS } from '../ai/prompt-registry.service';
@@ -97,6 +108,119 @@ export class SuperAdminAiService {
       configured: this.llm.configuredProviders(),
       promptVersion: PROMPT_VERSION,
     };
+  }
+
+  // ── Models per task (AI Control Center → Models) ──────────────────────────
+
+  /** Every AI task with its override, the default it falls back to and 30-day usage. */
+  async taskModels() {
+    const provider = (await this.settings.get(AI_PROVIDER_KEY, 'anthropic')) === 'openai' ? 'openai' : 'anthropic';
+    const tierModel = {
+      fast: (await this.llm.modelFor(provider, 'fast')).id,
+      smart: (await this.llm.modelFor(provider, 'smart')).id,
+    };
+    const since = new Date(Date.now() - 30 * 86_400_000);
+    const rows = await this.prisma.$queryRaw<Array<{ feature: string; model: string; calls: bigint; cost: bigint | null }>>`
+      SELECT feature, model, COUNT(*) AS calls, SUM(cost_micros) AS cost
+      FROM ai_usage_log WHERE created_at >= ${since}
+      GROUP BY feature, model`;
+    const statsFor = (features: string[]) => {
+      const mine = rows.filter((r) => features.includes(r.feature));
+      const byModel = new Map<string, { calls: number; costUsd: number }>();
+      for (const r of mine) {
+        const cur = byModel.get(r.model) ?? { calls: 0, costUsd: 0 };
+        cur.calls += Number(r.calls);
+        cur.costUsd += Number(r.cost ?? 0) / 1e6;
+        byModel.set(r.model, cur);
+      }
+      const models = [...byModel.entries()].map(([model, v]) => ({ model, ...v })).sort((a, b) => b.costUsd - a.costUsd);
+      return {
+        calls: models.reduce((n, m) => n + m.calls, 0),
+        costUsd: Math.round(models.reduce((n, m) => n + m.costUsd, 0) * 100) / 100,
+        models: models.map((m) => ({ ...m, costUsd: Math.round(m.costUsd * 100) / 100 })),
+      };
+    };
+    const tasks = [];
+    for (const t of AI_TASKS) {
+      const setting = parseTaskSetting(await this.settings.get(AI_TASK_KEY(t.key), ''));
+      tasks.push({
+        key: t.key,
+        label: t.label,
+        group: t.group,
+        note: t.note ?? null,
+        providers: t.providers ?? null,
+        defaultTier: t.defaultTier,
+        defaultModel: t.defaultTier === 'tenant' ? null : tierModel[t.defaultTier],
+        setting,
+        usage30d: statsFor(t.features),
+      });
+    }
+    return {
+      provider,
+      tierModels: tierModel,
+      configured: this.llm.configuredProviders(),
+      catalog: MODEL_CATALOG.map((m) => ({
+        id: m.id,
+        provider: m.provider,
+        label: m.label,
+        inUsdPerMTok: m.inMicros,
+        outUsdPerMTok: m.outMicros,
+        effort: m.effort,
+      })),
+      tasks,
+      fixed: FIXED_AI_JOBS.map((f) => ({ ...f, usage30d: statsFor(f.features) })),
+    };
+  }
+
+  /** Save (or clear with model=null) one task's model. */
+  async setTaskModel(
+    actorId: number | null,
+    task: string,
+    b: { model?: string | null; effort?: string | null; backup?: string | null },
+  ) {
+    if (!TASK_KEYS.has(task)) throw new BadRequestException('Unknown task');
+    const key = task as AiTask;
+    const next = {
+      model: b.model || null,
+      effort: (b.effort || null) as TaskEffort | null,
+      backup: b.backup || null,
+    };
+    const errs = validateTaskSetting(key, next);
+    if (errs.length) throw new BadRequestException(errs.join(' · '));
+    const before = parseTaskSetting(await this.settings.get(AI_TASK_KEY(key), ''));
+    await this.settings.set(AI_TASK_KEY(key), serializeTaskSetting(next));
+    await this.audit(actorId, 'super_admin.ai.task_model', null, { task: key, before, after: next });
+    return this.taskModels();
+  }
+
+  /** Run the task's sample on a model and report answer, time and cost. */
+  async tryTaskModel(task: string, model: string, effort?: string | null) {
+    if (!TASK_KEYS.has(task)) throw new BadRequestException('Unknown task');
+    const def = AI_TASKS.find((t) => t.key === task)!;
+    const errs = validateTaskSetting(def.key, { model, effort: (effort || null) as TaskEffort | null });
+    if (errs.length) throw new BadRequestException(errs.join(' · '));
+    const eff = effort === 'low' || effort === 'medium' || effort === 'high' ? effort : undefined;
+    try {
+      const r = await this.llm.tryModel(model, eff, {
+        system: [{ text: def.sample.system }],
+        userText: def.sample.user,
+        maxTokens: 500,
+        thinking: 'off',
+      });
+      const costMicros = this.metering.computeCostMicros(r.provider, 'fast', r.usage, r.modelId);
+      return {
+        ok: !r.refused,
+        text: r.refused ? '(the model declined to answer)' : r.text,
+        model: r.modelId,
+        latencyMs: r.latencyMs,
+        inputTokens: r.usage.inputTokens + r.usage.cacheReadTokens + r.usage.cacheWriteTokens,
+        outputTokens: r.usage.outputTokens,
+        costUsd: Math.round(costMicros) / 1e6,
+        sample: def.sample.user,
+      };
+    } catch (e) {
+      return { ok: false, text: e instanceof Error ? e.message : String(e), model, latencyMs: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, sample: def.sample.user };
+    }
   }
 
   async updatePlatform(

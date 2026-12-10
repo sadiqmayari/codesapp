@@ -1,4 +1,5 @@
 import { AiProviderName, ModelSpec, ModelTier } from '../ai.constants';
+import type { AiTask } from '../ai-tasks';
 
 /** A system-prompt block; `cache: true` marks it for prompt caching (Anthropic). */
 export interface SystemBlock {
@@ -32,6 +33,8 @@ export interface CallTuning {
   thinking?: 'auto' | 'off';
   /** Per-request timeout in ms (default LLM_CALL_TIMEOUT_MS). */
   timeoutMs?: number;
+  /** Which job this is — a super-admin per-task model override applies (ai-tasks.ts). */
+  task?: AiTask;
 }
 
 /** An inline image attached to the user turn (vision). Base64-encoded bytes. */

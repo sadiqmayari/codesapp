@@ -285,6 +285,7 @@ export class AiKnowledgeService {
     } else if (file.mimetype === 'application/pdf' || /\.pdf$/i.test(name)) {
       const res = await this.llm.complete({
         tier: 'fast',
+        task: 'knowledge',
         thinking: 'off',
         system: [
           {

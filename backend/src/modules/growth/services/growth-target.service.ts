@@ -254,6 +254,7 @@ export class GrowthTargetService {
       await this.metering.assertAllowed(companyId);
       const res = await this.llm.complete({
         tier: 'fast',
+        task: 'growth_brief',
         system: [{ text: COACH_SYSTEM }],
         userText:
           `Currency: ${cur ?? ''}. Month ${month}. Pacing (net sales; open orders counted at their usual delivery share): ${JSON.stringify(p)}.\n` +
@@ -262,7 +263,7 @@ export class GrowthTargetService {
         maxTokens: 220,
         temperature: 0.2,
       });
-      await this.metering.recordUsage(companyId, null, 'growth', res.provider, 'fast', res.usage);
+      await this.metering.recordUsage(companyId, null, 'growth', res.provider, 'fast', res.usage, { modelId: res.modelId, latencyMs: res.latencyMs });
       const text = res.text.trim();
       if (text) plan = { source: 'ai', text: text.slice(0, 700) };
     } catch (e) {

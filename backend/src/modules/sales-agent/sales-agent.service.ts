@@ -469,6 +469,7 @@ export class SalesAgentService implements OnModuleInit, OnModuleDestroy {
 
     const r = await this.llm.complete({
       tier: 'fast',
+      task: 'sales',
       system: [{ text: system, cache: true }],
       userText: facts,
       maxTokens: 700,

@@ -120,6 +120,7 @@ export class AddressQualityService {
     try {
       const result = await this.llm.complete({
         tier: 'fast',
+        task: 'address_check',
         system: [
           {
             text:
@@ -141,6 +142,7 @@ export class AddressQualityService {
         result.provider,
         'fast',
         result.usage,
+        { modelId: result.modelId, latencyMs: result.latencyMs },
       );
       const parsed = this.parseJson(result.text);
       if (!parsed) return { ok: true, reason: null };
