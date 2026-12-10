@@ -416,6 +416,8 @@ model Company {
   // tenant's own ai_monthly_cap_cents can only lower (NULL = platform default).
   ai_admin_disabled                 Boolean           @default(false)
   ai_admin_cap_cents                Int?
+  // Growth Lab creative generation monthly ceiling (cents, USD); null = platform default.
+  gl_gen_cap_cents                  Int?
   // ── Feature Governance Framework (2026-06) ────────────────────────────────
   // Super-admin per-tenant force-on/off map { "<feature>": "on" | "off" },
   // resolved by FeatureService ABOVE the tenant flag (the authority layer).
@@ -644,37 +646,37 @@ enum AttendanceStatus {
 }
 
 model AttendanceRecord {
-  id                Int              @id @default(autoincrement())
-  company_id        Int
-  user_id           Int
-  work_date         DateTime         @db.Date
-  status            AttendanceStatus @default(present)
-  check_in_at       DateTime?
-  check_out_at      DateTime?
-  is_late           Boolean          @default(false)
+  id                  Int              @id @default(autoincrement())
+  company_id          Int
+  user_id             Int
+  work_date           DateTime         @db.Date
+  status              AttendanceStatus @default(present)
+  check_in_at         DateTime?
+  check_out_at        DateTime?
+  is_late             Boolean          @default(false)
   // Nightly sweep flags: a check-in with no check-out, and a row the system
   // created (auto-absent) or set (approved leave) rather than a self check-in.
-  missed_checkout   Boolean          @default(false)
-  system_marked     Boolean          @default(false)
+  missed_checkout     Boolean          @default(false)
+  system_marked       Boolean          @default(false)
   // How the day was closed: self | auto (auto-checkout, credited by schedule) |
   // auto_activity (auto-checkout credited at the last app activity) | admin.
-  checkout_source   String?          @db.VarChar(16)
+  checkout_source     String?          @db.VarChar(16)
   // Last app activity heartbeat while the row was open (auto-checkout credit).
-  last_active_at    DateTime?        @db.DateTime(3)
+  last_active_at      DateTime?        @db.DateTime(3)
   // Where the self check-in happened (GPS fix + match). via = gps | wifi.
   // Address (OpenStreetMap) is filled in the background after check-in.
-  check_in_lat        Decimal?       @db.Decimal(9, 6)
-  check_in_lng        Decimal?       @db.Decimal(9, 6)
+  check_in_lat        Decimal?         @db.Decimal(9, 6)
+  check_in_lng        Decimal?         @db.Decimal(9, 6)
   check_in_accuracy_m Int?
   check_in_distance_m Int?
-  check_in_site       String?        @db.VarChar(40)
-  check_in_via        String?        @db.VarChar(8)
-  check_in_address    String?        @db.VarChar(255)
-  check_in_plus_code  String?        @db.VarChar(16)
-  note              String?          @db.VarChar(255)
-  marked_by_user_id Int?
-  created_at        DateTime         @default(now())
-  updated_at        DateTime         @updatedAt
+  check_in_site       String?          @db.VarChar(40)
+  check_in_via        String?          @db.VarChar(8)
+  check_in_address    String?          @db.VarChar(255)
+  check_in_plus_code  String?          @db.VarChar(16)
+  note                String?          @db.VarChar(255)
+  marked_by_user_id   Int?
+  created_at          DateTime         @default(now())
+  updated_at          DateTime         @updatedAt
 
   company Company @relation(fields: [company_id], references: [id])
   user    User    @relation("AttendanceUser", fields: [user_id], references: [id])
@@ -4357,4 +4359,242 @@ model AgencyCommission {
   @@index([agency_id, status])
   @@index([company_id])
   @@map("agency_commissions")
+}
+
+// ── Growth Lab (AI marketing team) — modules/growth-lab ─────────────────────
+// One row per company: brand kit, settings (autonomy/guardrails), launch,
+// sprint and wallet state. JSON read only via the pure resolvers.
+model GlProfile {
+  id             Int       @id @default(autoincrement())
+  company_id     Int       @unique
+  brand          Json?
+  settings       Json?
+  launch         Json?
+  sprint         Json?
+  wallet         Json?
+  last_run_at    DateTime?
+  last_plan_week String?   @db.VarChar(10)
+  created_at     DateTime  @default(now())
+  updated_at     DateTime  @updatedAt
+
+  @@map("gl_profiles")
+}
+
+model GlSnapshot {
+  id         Int      @id @default(autoincrement())
+  company_id Int
+  week       String   @db.VarChar(10)
+  facts      Json
+  created_at DateTime @default(now())
+  updated_at DateTime @updatedAt
+
+  @@unique([company_id, week], map: "gl_snapshots_company_week_key")
+  @@map("gl_snapshots")
+}
+
+model GlPlan {
+  id                  Int       @id @default(autoincrement())
+  company_id          Int
+  week                String    @db.VarChar(10)
+  status              String    @default("proposed") @db.VarChar(16)
+  summary             String?   @db.Text
+  goals               Json?
+  source              String    @default("ai") @db.VarChar(8)
+  approved_by_user_id Int?
+  approved_at         DateTime?
+  created_at          DateTime  @default(now())
+  updated_at          DateTime  @updatedAt
+
+  @@unique([company_id, week], map: "gl_plans_company_week_key")
+  @@map("gl_plans")
+}
+
+model GlTask {
+  id         Int      @id @default(autoincrement())
+  company_id Int
+  plan_id    Int
+  role       String   @db.VarChar(16)
+  kind       String   @db.VarChar(32)
+  title      String   @db.VarChar(255)
+  brief      Json?
+  status     String   @default("todo") @db.VarChar(16)
+  action_id  Int?
+  error      String?  @db.VarChar(500)
+  created_at DateTime @default(now())
+  updated_at DateTime @updatedAt
+
+  @@index([company_id, status], map: "gl_tasks_company_status_idx")
+  @@index([plan_id], map: "gl_tasks_plan_idx")
+  @@map("gl_tasks")
+}
+
+model GlAction {
+  id                 Int       @id @default(autoincrement())
+  company_id         Int
+  task_id            Int?
+  role               String    @db.VarChar(16)
+  kind               String    @db.VarChar(32)
+  fingerprint        String    @db.VarChar(191)
+  title              String    @db.VarChar(255)
+  payload            Json?
+  checks             Json?
+  facts_used         Json?
+  status             String    @default("proposed") @db.VarChar(16)
+  autonomy           String    @default("approve") @db.VarChar(8)
+  ask_reason         String?   @db.VarChar(255)
+  links              Json?
+  outcome            Json?
+  measured_at        DateTime?
+  error              String?   @db.VarChar(500)
+  decided_by_user_id Int?
+  decided_at         DateTime?
+  executed_at        DateTime?
+  created_at         DateTime  @default(now())
+  updated_at         DateTime  @updatedAt
+
+  @@index([company_id, status], map: "gl_actions_company_status_idx")
+  @@index([company_id, kind, created_at], map: "gl_actions_company_kind_created_idx")
+  @@index([company_id, fingerprint], map: "gl_actions_company_fingerprint_idx")
+  @@map("gl_actions")
+}
+
+model GlLearning {
+  id         Int       @id @default(autoincrement())
+  company_id Int
+  kind       String    @default("lesson") @db.VarChar(16)
+  text       String    @db.VarChar(500)
+  evidence   Json?
+  confidence Int       @default(50)
+  pinned     Boolean   @default(false)
+  source     String    @default("ai") @db.VarChar(8)
+  expires_at DateTime?
+  created_at DateTime  @default(now())
+  updated_at DateTime  @updatedAt
+
+  @@index([company_id, kind], map: "gl_learnings_company_kind_idx")
+  @@map("gl_learnings")
+}
+
+model GlAsset {
+  id          Int      @id @default(autoincrement())
+  company_id  Int
+  action_id   Int?
+  kind        String   @db.VarChar(16)
+  concept     String?  @db.VarChar(191)
+  status      String   @default("queued") @db.VarChar(16)
+  spec        Json?
+  steps       Json?
+  outputs     Json?
+  qa          Json?
+  cost_micros BigInt   @default(0)
+  error       String?  @db.VarChar(500)
+  created_at  DateTime @default(now())
+  updated_at  DateTime @updatedAt
+
+  @@index([company_id, status], map: "gl_assets_company_status_idx")
+  @@map("gl_assets")
+}
+
+model GlGenUsage {
+  id          Int      @id @default(autoincrement())
+  company_id  Int
+  period      String   @db.VarChar(7)
+  provider    String   @db.VarChar(16)
+  kind        String   @db.VarChar(32)
+  units       Decimal  @default(0) @db.Decimal(12, 3)
+  cost_micros BigInt   @default(0)
+  asset_id    Int?
+  created_at  DateTime @default(now())
+
+  @@index([company_id, created_at], map: "gl_gen_usage_company_created_idx")
+  @@index([company_id, period], map: "gl_gen_usage_company_period_idx")
+  @@map("gl_gen_usage")
+}
+
+model GlCreativeAnalysis {
+  id          Int       @id @default(autoincrement())
+  company_id  Int
+  source      String    @db.VarChar(12)
+  ref_id      String    @db.VarChar(191)
+  name        String?   @db.VarChar(255)
+  thumb       String?   @db.Text
+  metrics     Json?
+  tags        Json?
+  score       Float?
+  verdict     String?   @db.VarChar(16)
+  analyzed_at DateTime?
+  created_at  DateTime  @default(now())
+  updated_at  DateTime  @updatedAt
+
+  @@unique([company_id, source, ref_id], map: "gl_creative_analysis_ref_key")
+  @@map("gl_creative_analysis")
+}
+
+model GlCompetitor {
+  id              Int       @id @default(autoincrement())
+  company_id      Int
+  name            String    @db.VarChar(191)
+  fb_page         String?   @db.VarChar(255)
+  ig_handle       String?   @db.VarChar(64)
+  tiktok_handle   String?   @db.VarChar(64)
+  website         String?   @db.VarChar(255)
+  shopify_domain  String?   @db.VarChar(191)
+  notes           String?   @db.VarChar(500)
+  active          Boolean   @default(true)
+  last_checked_at DateTime?
+  last_error      String?   @db.VarChar(500)
+  created_at      DateTime  @default(now())
+  updated_at      DateTime  @updatedAt
+
+  @@index([company_id], map: "gl_competitors_company_idx")
+  @@map("gl_competitors")
+}
+
+model GlCompetitorAd {
+  id             Int       @id @default(autoincrement())
+  company_id     Int
+  competitor_id  Int
+  provider_ad_id String    @db.VarChar(191)
+  platform       String    @default("meta") @db.VarChar(16)
+  body           String?   @db.Text
+  title          String?   @db.VarChar(255)
+  cta            String?   @db.VarChar(64)
+  link           String?   @db.VarChar(500)
+  media          Json?
+  started_at     DateTime?
+  first_seen     DateTime  @default(now())
+  last_seen      DateTime  @default(now())
+  active         Boolean   @default(true)
+  created_at     DateTime  @default(now())
+  updated_at     DateTime  @updatedAt
+
+  @@unique([company_id, provider_ad_id], map: "gl_competitor_ads_ref_key")
+  @@index([company_id, competitor_id], map: "gl_competitor_ads_competitor_idx")
+  @@map("gl_competitor_ads")
+}
+
+model GlCompetitorSnapshot {
+  id            Int      @id @default(autoincrement())
+  company_id    Int
+  competitor_id Int
+  day           String   @db.VarChar(10)
+  products      Json?
+  stats         Json?
+  created_at    DateTime @default(now())
+
+  @@unique([company_id, competitor_id, day], map: "gl_competitor_snapshots_day_key")
+  @@map("gl_competitor_snapshots")
+}
+
+model GlWalletEntry {
+  id         Int      @id @default(autoincrement())
+  company_id Int
+  kind       String   @db.VarChar(16)
+  amount     Decimal  @default(0) @db.Decimal(14, 2)
+  note       String?  @db.VarChar(500)
+  data       Json?
+  created_at DateTime @default(now())
+
+  @@index([company_id, created_at], map: "gl_wallet_entries_company_created_idx")
+  @@map("gl_wallet_entries")
 }

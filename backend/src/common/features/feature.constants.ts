@@ -123,6 +123,7 @@ export type ModuleGrantKey =
   | 'social_comments'
   | 'meta_inbox'
   | 'social_publish'
+  | 'growth_lab'
   | 'pnl';
 
 export type ModuleKey = ModuleGrantKey | 'content' | 'pr' | 'inventory';
@@ -147,6 +148,7 @@ export const MODULE_REGISTRY: ModuleDef[] = [
   { key: 'growth', group: 'Growth', label: 'Growth', description: 'Ad sync, attribution, forecast, Growth AI' },
   { key: 'growth_publish', group: 'Growth', parent: 'growth', label: 'Allow publishing ads', description: 'Off = Growth is read-only (no budget edits, no new ads)' },
   { key: 'social_publish', group: 'Growth', label: 'Facebook & Instagram posts', description: 'Publish and schedule posts to Pages and Instagram (own Meta app)' },
+  { key: 'growth_lab', group: 'Growth', label: 'Growth Lab', description: 'AI marketing team: plans, makes videos and posts, studies competitors, tests and scales ads (generation billed on the invoice)' },
   { key: 'content', group: 'Growth', label: 'Content', description: 'Content planning, Drive media, approvals', legacyColumn: 'content_enabled' },
   { key: 'pr', group: 'Growth', label: 'PR', description: 'Influencer forms and PR orders', legacyColumn: 'pr_enabled' },
   { key: 'attendance', group: 'Team', label: 'Attendance', description: 'Check-in, leave, auto-checkout, daily sweep' },

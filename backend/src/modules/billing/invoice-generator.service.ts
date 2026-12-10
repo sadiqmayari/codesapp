@@ -101,6 +101,8 @@ export class InvoiceGeneratorService {
       // failure must not block plan invoicing.
       let aiBilledCents = 0;
       let aiCostMicros = 0;
+      let genBilledCents = 0;
+      let genCostMicros = 0;
       if (index > 0) {
         try {
           const prevStart = InvoiceGeneratorService.cycleStart(
@@ -113,6 +115,15 @@ export class InvoiceGeneratorService {
             cycleStart,
           );
           aiBilledCents = await this.aiMetering.billedCentsFor(aiCostMicros);
+          // Growth Lab creative generation (HeyGen / Higgsfield / ElevenLabs /
+          // AI images / ad-library data) - CodesApp's keys, resold with the
+          // same markup as AI usage.
+          const gen = await this.prisma.glGenUsage.aggregate({
+            where: { company_id: company.id, created_at: { gte: prevStart, lt: cycleStart } },
+            _sum: { cost_micros: true },
+          });
+          genCostMicros = Number(gen._sum.cost_micros ?? 0);
+          genBilledCents = genCostMicros > 0 ? await this.aiMetering.billedCentsFor(genCostMicros) : 0;
         } catch (e) {
           this.logger.warn(
             `AI arrears calc failed for company ${company.id}: ${
@@ -158,7 +169,7 @@ export class InvoiceGeneratorService {
       // USD cents → converted at today's rate (snapshotted below).
       const currency = (sub.currency || 'PKR').toUpperCase();
       let fxRate = 1;
-      if (aiBilledCents > 0 && currency !== 'USD') {
+      if ((aiBilledCents > 0 || genBilledCents > 0) && currency !== 'USD') {
         try {
           fxRate = await this.fx.rate('USD', currency, now.toISOString().slice(0, 10));
         } catch {
@@ -166,12 +177,14 @@ export class InvoiceGeneratorService {
         }
       }
       const aiAmount = aiChargeInPlanCurrency(aiBilledCents, fxRate);
+      const genAmount = aiChargeInPlanCurrency(genBilledCents, fxRate);
       // One-time setup fee goes on the first (cycle 0) invoice — it was
       // advertised on pricing cards but never charged.
       const setupFee = index === 0 ? round2(Number(sub.setup_fee ?? 0)) : 0;
 
       let amount = new Prisma.Decimal(sub.monthly_price);
       if (aiAmount > 0) amount = amount.plus(aiAmount);
+      if (genAmount > 0) amount = amount.plus(genAmount);
       if (setupFee > 0) amount = amount.plus(setupFee);
       if (overageAmount.greaterThan(0)) amount = amount.plus(overageAmount);
 
@@ -183,6 +196,7 @@ export class InvoiceGeneratorService {
       }
 
       const aiDescr = aiAmount > 0 ? ` + AI usage ${formatMoney(aiAmount, currency)}` : '';
+      const genDescr = genAmount > 0 ? ` + creative generation ${formatMoney(genAmount, currency)}` : '';
       const setupDescr = setupFee > 0 ? ` + setup fee ${formatMoney(setupFee, currency)}` : '';
       const overageParts: string[] = [];
       if (extraStores > 0)
@@ -208,7 +222,7 @@ export class InvoiceGeneratorService {
             period,
             description: `${sub.plan_name} plan — cycle starting ${cycleStart
               .toISOString()
-              .slice(0, 10)}${setupDescr}${aiDescr}${overageDescr}`,
+              .slice(0, 10)}${setupDescr}${aiDescr}${genDescr}${overageDescr}`,
             plan_snapshot: {
               plan_name: sub.plan_name,
               currency,
@@ -244,6 +258,9 @@ export class InvoiceGeneratorService {
                     window_end: cycleStart.toISOString(),
                   }
                 : null,
+              creative_usage: genBilledCents
+                ? { cost_micros: genCostMicros, billed_cents: genBilledCents, amount: genAmount.toFixed(2), currency, fx_rate: fxRate }
+                : undefined,
             } as Prisma.InputJsonValue,
           },
         });

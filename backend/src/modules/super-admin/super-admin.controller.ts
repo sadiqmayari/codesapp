@@ -286,6 +286,28 @@ export class SuperAdminController {
     return this.superAdminService.setTrackingAds(id, enabled, actor?.userId);
   }
 
+  @Patch('clients/:id/growth-lab-cap')
+  @UseGuards(AuthGuard('jwt'), SuperAdminIpGuard, RolesGuard)
+  @Roles('super_admin')
+  setGrowthLabCap(@Param('id', ParseIntPipe) id: number, @Body() body: { capCents?: number | null }, @CurrentUser() actor: { userId: number }) {
+    const v = typeof body?.capCents === 'number' ? body.capCents : null;
+    return this.superAdminService.setGrowthLabCap(id, v, actor?.userId);
+  }
+
+  @Get('growth-lab')
+  @UseGuards(AuthGuard('jwt'), SuperAdminIpGuard, RolesGuard)
+  @Roles('super_admin')
+  growthLab() {
+    return this.superAdminService.growthLabOverview();
+  }
+
+  @Patch('growth-lab')
+  @UseGuards(AuthGuard('jwt'), SuperAdminIpGuard, RolesGuard)
+  @Roles('super_admin')
+  setGrowthLab(@Body() body: { providers?: Record<string, string>; defaultCapCents?: number }, @CurrentUser() actor: { userId: number }) {
+    return this.superAdminService.setGrowthLabPlatform(body ?? {}, actor?.userId);
+  }
+
   @Patch('clients/:id/module-access')
   @UseGuards(AuthGuard('jwt'), SuperAdminIpGuard, RolesGuard)
   @Roles('super_admin')

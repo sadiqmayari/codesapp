@@ -1496,6 +1496,59 @@ export class SuperAdminService {
   }
 
   /** AdSense on this tenant's public tracking pages. null = default (on), false = off. */
+  // Growth Lab (creative generation resold on CodesApp's keys).
+  private static readonly GL_PROVIDERS = ['heygen', 'higgsfield', 'elevenlabs', 'openai', 'adlibrary'] as const;
+
+  /** Provider switches, default monthly cap and this month's cost per tenant. */
+  async growthLabOverview() {
+    const period = new Date().toISOString().slice(0, 7);
+    const providers: Record<string, string> = {};
+    for (const p of SuperAdminService.GL_PROVIDERS) providers[p] = await this.platformSetting.get(`gl_provider_${p}`, 'on');
+    const defaultCapCents = Number(await this.platformSetting.get('gl_default_gen_cap_cents', '15000')) || 15000;
+    const rows = await this.prisma.glGenUsage.groupBy({ by: ['company_id', 'provider'], where: { period }, _sum: { cost_micros: true } });
+    const granted = await this.feature.companiesWith('growth_lab').catch(() => new Set<number>());
+    const ids = [...new Set([...rows.map((r) => r.company_id), ...granted])];
+    const cos = ids.length
+      ? await this.prisma.company.findMany({ where: { id: { in: ids } }, select: { id: true, company_name: true, gl_gen_cap_cents: true } })
+      : [];
+    const tenants = cos.map((c) => {
+      const mine = rows.filter((r) => r.company_id === c.id);
+      return {
+        companyId: c.id,
+        name: c.company_name,
+        capCents: c.gl_gen_cap_cents,
+        costMicros: mine.reduce((a, r) => a + Number(r._sum.cost_micros ?? 0), 0),
+        byProvider: Object.fromEntries(mine.map((r) => [r.provider, Number(r._sum.cost_micros ?? 0)])),
+      };
+    });
+    return { period, providers, defaultCapCents, tenants: tenants.sort((a, b) => b.costMicros - a.costMicros) };
+  }
+
+  async setGrowthLabPlatform(body: { providers?: Record<string, string>; defaultCapCents?: number }, actorId?: number) {
+    for (const p of SuperAdminService.GL_PROVIDERS) {
+      const v = body.providers?.[p];
+      if (v === 'on' || v === 'off') await this.platformSetting.set(`gl_provider_${p}`, v);
+    }
+    if (typeof body.defaultCapCents === 'number' && body.defaultCapCents >= 0 && body.defaultCapCents <= 10_000_000) {
+      await this.platformSetting.set('gl_default_gen_cap_cents', String(Math.round(body.defaultCapCents)));
+    }
+    await this.prisma.auditLog
+      .create({ data: { user_id: actorId ?? null, company_id: null, action: 'super_admin.growth_lab_platform', entity: 'platform', entity_id: 0, metadata: JSON.parse(JSON.stringify(body)) } })
+      .catch(() => undefined);
+    return this.growthLabOverview();
+  }
+
+  async setGrowthLabCap(id: number, capCents: number | null, actorId?: number) {
+    const company = await this.prisma.company.findUnique({ where: { id }, select: { id: true } });
+    if (!company) throw new NotFoundException('Company not found');
+    const v = capCents == null ? null : Math.max(0, Math.min(10_000_000, Math.round(capCents)));
+    await this.prisma.company.update({ where: { id }, data: { gl_gen_cap_cents: v } });
+    await this.prisma.auditLog
+      .create({ data: { user_id: actorId ?? null, company_id: null, action: 'super_admin.growth_lab_cap', entity: 'company', entity_id: id, metadata: { capCents: v } } })
+      .catch(() => undefined);
+    return { ok: true, gl_gen_cap_cents: v };
+  }
+
   async setTrackingAds(id: number, enabled: boolean | null, actorId?: number) {
     const company = await this.prisma.company.findUnique({ where: { id }, select: { id: true } });
     if (!company) throw new NotFoundException('Company not found');

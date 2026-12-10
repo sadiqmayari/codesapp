@@ -10,5 +10,6 @@ import { SocialPublishService } from './social-publish.service';
   imports: [AuthModule, InboxModule, ContentModule],
   controllers: [SocialPublishController],
   providers: [SocialPublishService],
+  exports: [SocialPublishService],
 })
 export class SocialPublishModule {}

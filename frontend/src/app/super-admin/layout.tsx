@@ -22,6 +22,7 @@ import {
   Sparkles,
   Target,
   Megaphone,
+  FlaskConical,
   Handshake,
 } from 'lucide-react';
 import { api, getAccessToken, setAccessToken } from '@/lib/api';
@@ -51,6 +52,7 @@ const NAV_GROUPS: {
       { href: '/super-admin/plan-requests', label: 'Upgrades', icon: ArrowUpCircle },
       { href: '/super-admin/sales', label: 'Sales autopilot', icon: Target },
       { href: '/super-admin/creative', label: 'Creative studio', icon: Megaphone },
+      { href: '/super-admin/growth-lab', label: 'Growth Lab', icon: FlaskConical },
     ],
   },
   {

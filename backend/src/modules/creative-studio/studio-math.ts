@@ -4,6 +4,11 @@
  * counting, schedule slots, content-mix and saying rotation, status roll-up.
  */
 
+import {
+  pickFromMix, pickSaying, factFamily, freshFacts, factShareable, FACT_MIN_TENANTS, FACT_MIN_SAMPLE,
+  type SayingLite,
+} from '../../common/utils/content-variety';
+
 export const CHANNELS = ['linkedin_page', 'linkedin_profile', 'facebook', 'instagram', 'x', 'tiktok'] as const;
 export type Channel = (typeof CHANNELS)[number];
 export const isChannel = (v: unknown): v is Channel => typeof v === 'string' && (CHANNELS as readonly string[]).includes(v);
@@ -231,45 +236,11 @@ export const DEFAULT_MIX: Mix = { market: 45, data: 30, product: 15, story: 10 }
  * `rand` in [0,1) — injectable for tests.
  */
 export function pickKind(mix: Mix, recent: Kind[], rand: number): Kind {
-  const last2 = recent.slice(0, 2);
-  const blocked = last2.length === 2 && last2[0] === last2[1] ? last2[0] : null;
-  const total = KINDS.reduce((a, k) => a + Math.max(0, mix[k] ?? 0), 0) || 1;
-  const recentN = recent.slice(0, 10);
-  const weights = KINDS.map((k) => {
-    if (k === blocked) return 0;
-    const share = Math.max(0, mix[k] ?? 0) / total;
-    const seen = recentN.length ? recentN.filter((r) => r === k).length / recentN.length : 0;
-    // Under its share → boosted, over → damped.
-    return share * Math.max(0.2, 1 + (share - seen) * 2);
-  });
-  const sum = weights.reduce((a, b) => a + b, 0);
-  if (sum <= 0) return KINDS.find((k) => k !== blocked) ?? 'market';
-  let r = rand * sum;
-  for (let i = 0; i < KINDS.length; i += 1) {
-    r -= weights[i];
-    if (r < 0) return KINDS[i];
-  }
-  return KINDS[KINDS.length - 1];
+  return pickFromMix(KINDS, mix, recent, rand);
 }
 
-export interface SayingLite {
-  id: number;
-  used_count: number;
-  last_used_at: Date | null;
-}
-
-/** Least-used saying, oldest use first, skipping the ones used in the last few posts. */
-export function pickSaying<T extends SayingLite>(sayings: T[], recentIds: number[]): T | null {
-  if (!sayings.length) return null;
-  const pool = sayings.filter((s) => !recentIds.includes(s.id));
-  const list = pool.length ? pool : sayings;
-  return [...list].sort((a, b) => {
-    if (a.used_count !== b.used_count) return a.used_count - b.used_count;
-    const at = a.last_used_at?.getTime() ?? 0;
-    const bt = b.last_used_at?.getTime() ?? 0;
-    return at - bt || a.id - b.id;
-  })[0];
-}
+export type { SayingLite };
+export { pickSaying };
 
 // ── images ──────────────────────────────────────────────────────────────
 
@@ -286,13 +257,7 @@ export function chooseImageSource(kind: Kind, mode: ImageMode, aiAvailable: bool
 
 // ── privacy ─────────────────────────────────────────────────────────────
 
-export const FACT_MIN_TENANTS = 3;
-export const FACT_MIN_SAMPLE = 200;
-
-/** A platform number is shareable only when enough stores and parcels sit behind it. */
-export function factShareable(tenants: number, sample: number): boolean {
-  return tenants >= FACT_MIN_TENANTS && sample >= FACT_MIN_SAMPLE;
-}
+export { FACT_MIN_TENANTS, FACT_MIN_SAMPLE, factShareable };
 
 /** Round a percentage for public use (whole points). */
 export const roundPct = (v: number) => Math.round(v);
@@ -339,35 +304,4 @@ export function isLinkedinVersionError(status: number, message: string): boolean
   return (status === 426 || status === 400) && /version/i.test(message) && /not active|nonexistent|deprecated|sunset|not found/i.test(message);
 }
 
-/** Theme of a fact key: "chats_peak_hour" → "chats", "city_rto:lahore" → "city". */
-export function factFamily(key: string): string {
-  return key.split(/[:_]/)[0] ?? key;
-}
-
-/**
- * Facts offered to the writer for the next post, so two posts in a row don't
- * tell the same story. `recentUsed` = fact keys of earlier posts, newest first.
- * Drops any fact used in the last `keyWindow` posts and any fact whose theme
- * (factFamily) was used in the last `familyWindow` posts. If that leaves fewer
- * than `min`, the least recently used facts come back.
- */
-export function freshFacts<T extends { key: string }>(
-  facts: T[],
-  recentUsed: string[][],
-  opts: { keyWindow?: number; familyWindow?: number; min?: number } = {},
-): T[] {
-  const keyWindow = opts.keyWindow ?? 6;
-  const familyWindow = opts.familyWindow ?? 2;
-  const min = opts.min ?? 3;
-  const usedKeys = new Set(recentUsed.slice(0, keyWindow).flat());
-  const usedFamilies = new Set(recentUsed.slice(0, familyWindow).flat().map(factFamily));
-  const fresh = facts.filter((f) => !usedKeys.has(f.key) && !usedFamilies.has(factFamily(f.key)));
-  if (fresh.length >= min) return fresh;
-  // Not enough: add back the facts used longest ago (never-used first).
-  const lastUse = (key: string) => {
-    const i = recentUsed.findIndex((keys) => keys.includes(key));
-    return i < 0 ? Number.POSITIVE_INFINITY : i;
-  };
-  const rest = facts.filter((f) => !fresh.includes(f)).sort((a, b) => lastUse(b.key) - lastUse(a.key));
-  return [...fresh, ...rest.slice(0, min - fresh.length)];
-}
+export { factFamily, freshFacts };

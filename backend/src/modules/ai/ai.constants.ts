@@ -151,7 +151,8 @@ export type AiFeature =
   | 'eval'
   | 'knowledge'
   | 'inventory'
-  | 'creative';
+  | 'creative'
+  | 'growth_lab';
 
 /**
  * RAG embeddings (OpenAI). Used independently of the active TEXT provider
