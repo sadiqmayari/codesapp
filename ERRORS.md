@@ -19,6 +19,12 @@
 
 ## Entries
 
+### [Calls] WhatsApp Calling dead for every tenant since 2026-12-04 — FIXED 2026-12-12
+- **Symptom:** call button / softphone dead for Sois and Bin Ali; agents never registered; Asterisk log every ~33 s `res_odbc: Unknown server host 'invalidIP'` + `No database handle available with the name of 'asterisk'`.
+- **Cause:** after the 2026-12-04 VPS reboot, `odbc-ip-heal.sh` ran while `codesapp-mysql` was still booting, read an empty/invalid bridge IP and wrote `Server = invalidIP` into `odbc.ini`. A later run fixed the host file with `sed -i`, which REPLACES the inode — `odbc.ini` is a single-file bind mount, so the container kept the old file with `invalidIP`. No ODBC = no PJSIP realtime endpoints = no agent could register.
+- **Fix:** `deploy/asterisk/odbc-ip-heal.sh` now (1) refuses anything that isn't an IPv4, (2) rewrites the file IN PLACE (`cat tmp > odbc.ini`, same inode), (3) compares the Server the CONTAINER sees and `docker restart codesapp-asterisk` when it differs. Ran it → restart → ODBC 2 connections, agents registered.
+- **Lesson:** never `sed -i` a single-file bind mount; always check the value inside the container, not just on the host.
+
 ### [Shopify] Inventory/product webhooks never processed for any tenant — FIXED Dec-2026
 - **Symptom:** zero `levelWebhook`/`productWebhook` jobs ever; store stock changes only seen by the hourly reconcile; product edits never re-synced.
 - **Cause:** `handleTenantOrderWebhook` verified the HMAC with ONE secret (the store's webhook secret = admin-notifications secret), but subscriptions CodesApp creates via the Admin API are signed with the app's API secret. Every such webhook got a 401, which the global filter doesn't log.
