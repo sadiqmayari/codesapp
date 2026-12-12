@@ -1,0 +1,92 @@
+CodesApp — Meta app setup (Tech Provider)
+Last updated: 2026-12-12
+
+No secrets in this file. Config IDs and the App ID are public values
+(they are sent to the browser by the Facebook JS SDK). The App Secret
+and access tokens are NEVER written here.
+
+------------------------------------------------------------
+APP
+------------------------------------------------------------
+App name ........... CodesApp (was "Codentra - CAS")
+App ID ............. 1899296380732173
+Business portfolio . Code Enterprise (business_id 2898084300399188)
+Status ............. Published (Live) on 2026-12-12
+Tech Provider ...... Access Verification = Verified (2026-05-29)
+                     -> can onboard 200 new client accounts per 7 days
+Dashboard .......... https://developers.facebook.com/apps/1899296380732173/dashboard/?business_id=2898084300399188
+
+App Review (approved 2026-12-12, submitted 2026-12-11):
+  - whatsapp_business_messaging
+  - whatsapp_business_management
+  - public_profile
+  - email
+
+------------------------------------------------------------
+USE CASES ON THE APP
+------------------------------------------------------------
+1. Connect with customers through WhatsApp ... APPROVED (live)
+2. Engage with customers on Messenger ........ added 2026-12-12, not reviewed
+3. Manage messaging & content on Instagram ... added 2026-12-12, not reviewed
+   (setup = "API setup with Facebook login"; Meta calls it legacy but it
+    still works and matches how CodesApp reads Page-linked Instagram)
+4. Manage everything on your Page ............ added 2026-12-12, not reviewed
+
+Until a permission is approved it only works for people with a role on
+the app (your own Page / Instagram) — enough to build, test and record
+the review videos.
+
+------------------------------------------------------------
+FACEBOOK LOGIN FOR BUSINESS — CONFIGURATIONS
+------------------------------------------------------------
+Page: https://developers.facebook.com/apps/1899296380732173/business-login/configurations/?business_id=2898084300399188
+
+1) CodesApp WhatsApp Signup
+   Configuration ID ... 1887359479278872
+   Login variation .... WhatsApp Embedded Signup
+   Product ............ WhatsApp Cloud API (Marketing Messages NOT ticked)
+   Token .............. System-user access token, expiry: Never
+   Assets ............. WhatsApp accounts (required)
+   Permissions ........ whatsapp_business_management,
+                        whatsapp_business_messaging
+   Used for ........... the "Connect WhatsApp" button (Embedded Signup v4)
+
+2) CodesApp Page + Instagram
+   Configuration ID ... 1423536282959478
+   Login variation .... General
+   Product ............ none
+   Token .............. System-user access token, expiry: Never
+   Assets ............. Pages, Instagram accounts (neither marked required)
+   Permissions (11) ... pages_show_list, pages_messaging,
+                        pages_manage_metadata, pages_read_engagement,
+                        pages_read_user_content, pages_manage_engagement,
+                        pages_manage_posts, instagram_basic,
+                        instagram_manage_messages, instagram_manage_comments,
+                        instagram_content_publish
+   Used for ........... the "Connect Facebook & Instagram" button
+                        (Messenger, IG DMs, FB/IG comments, FB/IG posts)
+
+Note: product, token type, expiry and login variation can't be changed
+after creation — make a new configuration instead.
+
+------------------------------------------------------------
+DEMO WORKSPACE (used for the WhatsApp review videos)
+------------------------------------------------------------
+CodesApp company 8 ("CodesApp") on Meta's test number +1 555-632-2449
+phone_number_id 1096526706886183, WABA 874173599046650
+App webhook: https://apps.codentra.pk/webhooks/meta/codesapp-d397
+TODO: change the demo account password (reviewers had it).
+
+------------------------------------------------------------
+NEXT STEPS
+------------------------------------------------------------
+[ ] Build one "Connect with Facebook" flow in CodesApp
+    (Embedded Signup v4 with config 1887359479278872 +
+     Page/Instagram grant with config 1423536282959478).
+    Existing clients keep their own Meta apps (Option B) — untouched.
+[ ] Test on Code Enterprise's own Page + Instagram.
+[ ] Record review videos: connect -> Messenger reply -> Instagram DM ->
+    comment reply/hide -> publish a post.
+[ ] Submit Messenger + Instagram + Pages permissions for App Review.
+[ ] Later, separate round: Marketing API (ads_read, ads_management,
+    business_management) — strictest review, do last.
