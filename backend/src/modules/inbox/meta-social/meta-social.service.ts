@@ -512,7 +512,12 @@ export class MetaSocialService implements OnModuleInit, OnModuleDestroy {
         throw new ConflictException('This Instagram account is connected to another workspace');
       }
     }
-    const viaPlatform = await this.isPlatformToken(token);
+    // Only a workspace that used "Connect with Facebook" can have Pages on
+    // CodesApp's own app (the env app id alone is not proof).
+    const mc = (
+      await this.prisma.company.findUnique({ where: { id: companyId }, select: { meta_connect: true } })
+    )?.meta_connect as { social?: unknown } | null;
+    const viaPlatform = !!mc?.social && (await this.isPlatformToken(token));
     const data = {
       name: p.name,
       picture_url: p.pictureUrl,

@@ -189,6 +189,7 @@ export function MetaSocialSection() {
         action={st.tokenSet ? <Badge tone="success">Connected</Badge> : <Badge tone="neutral">Not connected</Badge>}
       >
         <QuickConnect
+          hasOwnSetup={st.tokenSet}
           onConnected={async (r) => {
             setMissing(r.missingScopes);
             setAvailable(null);
@@ -494,12 +495,16 @@ function SetupChecklist() {
 /** Connect with Facebook (CodesApp's own Meta app) — no token to paste. */
 function QuickConnect({
   onConnected,
+  hasOwnSetup,
 }: {
   onConnected: (r: { account: string | null; missingScopes: string[] }) => void | Promise<void>;
+  /** Already connected through the workspace's own Meta app → don't offer a second route. */
+  hasOwnSetup: boolean;
 }) {
   const { cfg } = useMetaConnectConfig();
   if (!cfg?.social.available) return null;
   const done = cfg.connected.social;
+  if (hasOwnSetup && !done) return null;
   return (
     <div className="mb-4 flex flex-col gap-3 rounded-xl border border-brand-200 bg-brand-50/60 p-4 sm:flex-row sm:items-center">
       <div className="min-w-0 flex-1 text-sm">

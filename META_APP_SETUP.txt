@@ -87,6 +87,12 @@ SWITCHING ON "CONNECT WITH FACEBOOK" (code is built, 2026-12-12)
      META_WA_CONFIG_ID=1887359479278872
      META_SOCIAL_CONFIG_ID=1423536282959478
    Until these are set the Connect buttons stay hidden.
+   Checked 2026-12-12: today META_APP_ID / META_APP_SECRET hold SOIS's own
+   Meta app (2144854779699221, also named "codesapp"). Replacing them is
+   safe: Sois's app sends WhatsApp + Page + Instagram webhooks to its own
+   address /webhooks/meta/sois-life-sciences-c2f2 (checked with its own
+   stored secret); Bin Ali and the demo workspace also have their own
+   stored secrets. Nothing uses the plain /webhooks/meta address today.
 
 2) Meta app -> WhatsApp -> Configuration -> Webhook:
      Callback URL ... https://apps.codentra.pk/webhooks/meta
