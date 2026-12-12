@@ -12,6 +12,7 @@ import { ConfirmDialog } from '@/components/ui/modal';
 import { SideSheet } from '@/components/ui/side-sheet';
 import { BrandMark } from '@/components/icons/brand-logo';
 import type { OnboardingStatusView } from '@/lib/crm-types';
+import { ConnectWhatsappCard } from '@/components/meta-connect/connect-with-facebook';
 import {
   Callout,
   CopyField,
@@ -124,6 +125,12 @@ export function WhatsAppSection() {
           <b>Setup isn’t finished</b> (step {st.currentStep} of 5). You can’t send messages until it is.
         </Callout>
       )}
+
+      <ConnectWhatsappCard
+        title={count === 0 && !setupNumber ? 'Connect with Facebook — the quick way' : 'Connected with Facebook'}
+        hasOwnNumber={count > 0 || !!setupNumber}
+        onConnected={() => window.location.reload()}
+      />
 
       <SettingsCard
         title="Numbers"

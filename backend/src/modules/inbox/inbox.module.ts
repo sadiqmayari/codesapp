@@ -1,3 +1,4 @@
+import { CoexistenceService } from './coexistence/coexistence.service';
 import { Module, forwardRef } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
 import { UsageMeteringModule } from '../usage-metering/usage-metering.module';
@@ -43,6 +44,7 @@ import { MetaSocialController } from './meta-social/meta-social.controller';
     MetaWebhookService,
     WsJwtGuard,
     MetaSocialService,
+    CoexistenceService,
   ],
   exports: [InboxService, InboxGateway, MetaClientService, MetaSocialService],
 })

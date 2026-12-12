@@ -1,5 +1,6 @@
 'use client';
 
+import { ConnectSocialButton, useMetaConnectConfig } from '@/components/meta-connect/connect-with-facebook';
 import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, RefreshCw } from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
@@ -187,6 +188,13 @@ export function MetaSocialSection() {
         description="One token for WhatsApp, Facebook and Instagram: CodesApp uses the WhatsApp token you already saved. Give that system-user token the Page and Instagram permissions too."
         action={st.tokenSet ? <Badge tone="success">Connected</Badge> : <Badge tone="neutral">Not connected</Badge>}
       >
+        <QuickConnect
+          onConnected={async (r) => {
+            setMissing(r.missingScopes);
+            setAvailable(null);
+            await load();
+          }}
+        />
         {st.tokenSet && !editToken ? (
           <div className="flex flex-wrap items-center gap-3">
             <code className="min-w-0 flex-1 rounded-lg border border-line bg-sunken px-3 py-2 font-mono text-[12.5px] text-muted">
@@ -480,5 +488,30 @@ function SetupChecklist() {
         ))}
       </div>
     </SettingsCard>
+  );
+}
+
+/** Connect with Facebook (CodesApp's own Meta app) — no token to paste. */
+function QuickConnect({
+  onConnected,
+}: {
+  onConnected: (r: { account: string | null; missingScopes: string[] }) => void | Promise<void>;
+}) {
+  const { cfg } = useMetaConnectConfig();
+  if (!cfg?.social.available) return null;
+  const done = cfg.connected.social;
+  return (
+    <div className="mb-4 flex flex-col gap-3 rounded-xl border border-brand-200 bg-brand-50/60 p-4 sm:flex-row sm:items-center">
+      <div className="min-w-0 flex-1 text-sm">
+        <div className="font-medium text-ink">
+          {done ? `Connected with Facebook${done.account ? ` as ${done.account}` : ''}` : 'Quick way: Connect with Facebook'}
+        </div>
+        <p className="mt-0.5 text-muted">
+          Log in with Facebook and tick the Pages and Instagram accounts to use. No token or webhook to set up.
+          {done ? ' Connect again to add more Pages.' : ''}
+        </p>
+      </div>
+      <ConnectSocialButton label={done ? 'Connect again' : 'Connect with Facebook'} onConnected={onConnected} />
+    </div>
   );
 }

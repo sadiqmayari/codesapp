@@ -81,6 +81,7 @@ type MetaPageRow = {
   ig_user_id: string | null;
   ig_username: string | null;
   status: string;
+  via_platform?: boolean;
 };
 
 export class MetaGraphError extends Error {
@@ -511,9 +512,11 @@ export class MetaSocialService implements OnModuleInit, OnModuleDestroy {
         throw new ConflictException('This Instagram account is connected to another workspace');
       }
     }
+    const viaPlatform = await this.isPlatformToken(token);
     const data = {
       name: p.name,
       picture_url: p.pictureUrl,
+      via_platform: viaPlatform,
       page_token_encrypted: this.encryption.encrypt(p.token),
       ig_user_id: p.igUserId,
       ig_username: p.igUsername,
@@ -524,6 +527,37 @@ export class MetaSocialService implements OnModuleInit, OnModuleDestroy {
     const subscribed = await this.subscribe(row.id);
     void this.backfillComments(companyId).catch(() => undefined);
     return subscribed;
+  }
+
+  /**
+   * True when the token was issued by CodesApp's own Meta app (Connect with
+   * Facebook). Then the Page subscribes to OUR app and its events arrive on the
+   * platform webhook route. `GET /app` answers with the token's app.
+   */
+  private async isPlatformToken(token: string): Promise<boolean> {
+    const platformAppId = (this.config.get<string>('META_APP_ID') ?? '').trim();
+    if (!platformAppId) return false;
+    try {
+      const app = await this.graph<{ id?: string }>('GET', 'app', token);
+      return String(app.id ?? '') === platformAppId;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Connect with Facebook: store the token CodesApp's own app got from the
+   * tenant's Facebook Login (Page + Instagram configuration) and list Pages.
+   */
+  async connectViaPlatform(companyId: number, token: string) {
+    const res = await this.connect(companyId, token);
+    const c = await this.prisma.company.findUnique({ where: { id: companyId }, select: { meta_connect: true } });
+    const mc = (c?.meta_connect ?? {}) as Record<string, unknown>;
+    await this.prisma.company.update({
+      where: { id: companyId },
+      data: { meta_connect: { ...mc, social: { at: new Date().toISOString(), account: res.account } } as object },
+    });
+    return res;
   }
 
   /** (Re)subscribe the Page to the tenant's app for DMs + feed. Records status. */
@@ -589,7 +623,9 @@ export class MetaSocialService implements OnModuleInit, OnModuleDestroy {
       });
       let ok: MetaPageRow | null = page;
       if (page && page.status === 'disconnected') ok = null;
-      if (page && keyCompanyId == null) ok = null;
+      // Platform route (CodesApp's own app, signed with its secret): only Pages
+      // the tenant connected through "Connect with Facebook".
+      if (page && keyCompanyId == null && !page.via_platform) ok = null;
       if (page && keyCompanyId != null && page.company_id !== keyCompanyId) {
         this.logger.warn(
           `meta-social: ${channel} ${accountId} belongs to company ${page.company_id}, webhook signed for ${keyCompanyId} — ignored`,

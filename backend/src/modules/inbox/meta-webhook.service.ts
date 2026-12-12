@@ -30,6 +30,8 @@ import { WebhookDispatcherService } from '../webhooks/webhook-dispatcher.service
 import { ShopifyService } from '../integrations/shopify/shopify.service';
 import { canonContactPhone, phoneVariants } from '../../common/utils/contact-phone';
 import { MetaSocialService } from './meta-social/meta-social.service';
+import { CoexistenceService } from './coexistence/coexistence.service';
+import { isCoexistField, parseCoexistChange } from './coexistence/coexist-parse';
 
 /** Exact (case-insensitive) consent keywords — WhatsApp marketing opt-out. */
 const OPT_OUT_WORDS = new Set(['STOP', 'UNSUBSCRIBE', 'STOP ALL', 'OPT OUT', 'OPTOUT', 'STOP PROMOTIONS']);
@@ -187,6 +189,7 @@ export class MetaWebhookService implements OnModuleInit {
     private readonly moduleRef: ModuleRef,
     private readonly metaSocial: MetaSocialService,
     private readonly ticketHooks: TicketHooksService,
+    private readonly coexistence: CoexistenceService,
   ) {}
 
   onModuleInit(): void {
@@ -374,6 +377,14 @@ export class MetaWebhookService implements OnModuleInit {
           this.logger.warn(
             `meta-webhook: phone_number_id=${value.metadata.phone_number_id} belongs to company ${resolved.companyId}, webhook signed for ${keyCompanyId} — dropped`,
           );
+          continue;
+        }
+
+        // WhatsApp Coexistence (number also used in the Business app):
+        // phone-app sends, past-chat history and contact names.
+        if (isCoexistField(change.field)) {
+          const ev = parseCoexistChange(change);
+          if (ev) await this.coexistence.handle(resolved.companyId, resolved.numberId, ev);
           continue;
         }
 

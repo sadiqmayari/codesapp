@@ -78,12 +78,50 @@ App webhook: https://apps.codentra.pk/webhooks/meta/codesapp-d397
 TODO: change the demo account password (reviewers had it).
 
 ------------------------------------------------------------
+SWITCHING ON "CONNECT WITH FACEBOOK" (code is built, 2026-12-12)
+------------------------------------------------------------
+1) Server env (VPS .env, then recreate app + worker containers):
+     META_APP_ID=1899296380732173
+     META_APP_SECRET=<CodesApp app secret — App settings -> Basic>
+     META_VERIFY_TOKEN=<any long random text you choose>
+     META_WA_CONFIG_ID=1887359479278872
+     META_SOCIAL_CONFIG_ID=1423536282959478
+   Until these are set the Connect buttons stay hidden.
+
+2) Meta app -> WhatsApp -> Configuration -> Webhook:
+     Callback URL ... https://apps.codentra.pk/webhooks/meta
+     Verify token ... same value as META_VERIFY_TOKEN
+     Fields ......... messages, account_update, history,
+                      smb_app_state_sync, smb_message_echoes
+   (It points at the demo workspace's own URL today — moving it to the
+    platform URL keeps the demo working and is required for clients.)
+
+3) Meta app -> Messenger and Instagram use cases -> Webhooks:
+     same Callback URL + verify token
+     Page fields .... messages, messaging_postbacks, message_echoes,
+                      message_reads, message_reactions, feed
+     Instagram ...... messages, comments
+
+4) Facebook Login for Business -> Settings:
+     Login with the JavaScript SDK = Yes
+     Allowed domains for the JavaScript SDK = https://apps.codentra.pk
+
+Where the buttons are:
+  - /onboarding (new workspace) — "Connect with Facebook" above the 5 steps
+  - Settings -> WhatsApp
+  - Settings -> Facebook & Instagram
+
+WhatsApp coexistence (number also used in the WhatsApp Business app):
+  supported — no PIN registration for those numbers; messages sent from
+  the phone, up to 180 days of chat history and contact names are copied
+  into CodesApp. The business must accept history sharing on the phone.
+
+------------------------------------------------------------
 NEXT STEPS
 ------------------------------------------------------------
-[ ] Build one "Connect with Facebook" flow in CodesApp
-    (Embedded Signup v4 with config 1887359479278872 +
-     Page/Instagram grant with config 1423536282959478).
-    Existing clients keep their own Meta apps (Option B) — untouched.
+[x] Build one "Connect with Facebook" flow in CodesApp (done 2026-12-12,
+    Embedded Signup v5 + Page/Instagram login + coexistence).
+[ ] Switch it on (env + webhook URL, see above).
 [ ] Test on Code Enterprise's own Page + Instagram.
 [ ] Record review videos: connect -> Messenger reply -> Instagram DM ->
     comment reply/hide -> publish a post.

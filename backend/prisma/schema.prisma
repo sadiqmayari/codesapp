@@ -303,6 +303,10 @@ model Company {
   // Facebook & Instagram (Meta social): the tenant's system-user token from
   // their OWN Meta app (same app as WhatsApp), AES-GCM. Used to (re)list Pages.
   meta_social_token_encrypted       String?           @db.Text
+  // Connect with Facebook (platform Meta app, Embedded Signup): how the
+  // workspace connected — {whatsapp:{at,wabaId,phoneNumberId,businessId,coexistence,syncRequestIds}, social:{at}}.
+  // NULL = never used the platform flow (Option B own app).
+  meta_connect                      Json?
   // Per-tenant Shopify webhook (client's own custom Shopify app): unique
   // callback URL /webhooks/shopify/{shopify_webhook_key}; the client's
   // Shopify webhook signing secret is stored encrypted for HMAC verify.
@@ -3838,6 +3842,9 @@ model MetaPage {
   subscribed_fields    Json?
   last_error           String?   @db.VarChar(500)
   last_event_at        DateTime?
+  // True when the Page was connected through CodesApp's own Meta app
+  // (Connect with Facebook) — its events arrive on the platform webhook route.
+  via_platform         Boolean   @default(false)
   created_at           DateTime  @default(now())
   updated_at           DateTime  @updatedAt
 

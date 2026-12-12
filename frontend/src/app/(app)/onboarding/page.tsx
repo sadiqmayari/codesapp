@@ -10,6 +10,7 @@ import { apiFetch, ApiError } from '@/lib/api';
 import { useAuth } from '@/context/auth-context';
 import { useToast } from '@/components/toast';
 import { cn } from '@/lib/utils';
+import { ConnectWhatsappCard } from '@/components/meta-connect/connect-with-facebook';
 
 // Resolve the public origin at RUNTIME from the browser. NEXT_PUBLIC_* is
 // inlined at build time and the build is produced off-host, so a build-time
@@ -133,6 +134,15 @@ export default function OnboardingPage() {
           Connect your Meta WhatsApp Business account to start messaging.
         </p>
       </div>
+
+      {!status?.completed && (
+        <div className="mb-8">
+          <ConnectWhatsappCard onConnected={advance} />
+          <p className="mt-4 text-center text-xs text-gray-400">
+            Prefer your own Meta developer app? Use the 5 steps below instead.
+          </p>
+        </div>
+      )}
 
       {/* Mobile progress bar */}
       <div className="md:hidden mb-6">

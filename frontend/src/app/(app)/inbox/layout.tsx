@@ -742,6 +742,8 @@ export default function InboxLayout({
       },
     );
     const offReassigned = on('conversations.reassigned', () => scheduleLoad());
+    // WhatsApp Coexistence: past chats imported from the Business app.
+    const offHistory = on('conversations.changed', () => scheduleLoad());
     const offContact = on<{ contactId: number }>('contact.updated', (p) => {
       if (rowsRef.current.some((r) => r.contact?.id === p.contactId)) scheduleLoad();
     });
@@ -778,6 +780,7 @@ export default function InboxLayout({
       offAssigned();
       offUpdated();
       offReassigned();
+      offHistory();
       offContact();
       offTypeStart();
       offTypeStop();

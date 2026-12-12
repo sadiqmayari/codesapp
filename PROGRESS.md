@@ -4,6 +4,12 @@
 
 ---
 
+## 2026-12-12 — Meta app live + Connect with Facebook + WhatsApp coexistence
+- Meta app "CodesApp" (1899296380732173): WhatsApp App Review approved, app published; Messenger / Instagram / Pages use cases added (not reviewed); two Facebook Login configurations created (WhatsApp 1887359479278872, Page+Instagram 1423536282959478). Details: `META_APP_SETUP.txt`.
+- Built "Connect with Facebook": WhatsApp Embedded Signup v5 (onboarding page + Settings → WhatsApp) and Page/Instagram login (Settings → Facebook & Instagram). Old own-app setup unchanged.
+- Built WhatsApp coexistence: messages sent from the Business app phone, past-chat history (180 days) and contact names come into CodesApp. Migration `20261227000000_meta_connect`.
+- TO SWITCH ON: VPS env `META_APP_ID`, `META_APP_SECRET` (CodesApp app secret), `META_VERIFY_TOKEN`, `META_WA_CONFIG_ID`, `META_SOCIAL_CONFIG_ID`; then in the Meta app set the WhatsApp (and Page/Instagram) webhook callback to `https://apps.codentra.pk/webhooks/meta` with the verify token and subscribe the fields listed in CLAUDE.md. Then test on our own number/Page and record the Messenger/Instagram review videos.
+
 ## 2026-12-09 — Attendance GPS check-in (office location lock)
 - Tenant saves office sites (point + metres) in Team → Attendance → Settings → Office location (GPS); per-member switch "Must be at office location". Check-in passes on office WiFi OR GPS inside a site; check-out from anywhere.
 - Each GPS check-in stores lat/lng, accuracy, metres from the site, site name, plus code and (background, OpenStreetMap) street address; admins see it as a map card on the Today board + grid day edit, members on their chip / My attendance.
