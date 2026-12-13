@@ -120,14 +120,17 @@ export interface SignupSession {
  * WhatsApp Embedded Signup. Resolves with the code + what the person picked.
  * Throws with a readable message on cancel / error.
  */
-export async function runWhatsappSignup(cfg: MetaConnectConfig): Promise<{ code: string; session: SignupSession }> {
+export async function runWhatsappSignup(
+  cfg: MetaConnectConfig,
+  opts: { appNumber?: boolean } = {},
+): Promise<{ code: string; session: SignupSession }> {
   if (!cfg.appId || !cfg.whatsapp.configId) throw new Error('Connect with Facebook is not switched on yet');
   const fb = await loadFacebookSdk(cfg.appId, cfg.sdkVersion);
   const session: SignupSession = {
     wabaId: null,
     phoneNumberId: null,
     businessId: null,
-    coexistence: false,
+    coexistence: !!opts.appNumber,
     cancelledAt: null,
     error: null,
   };
@@ -173,7 +176,11 @@ export async function runWhatsappSignup(cfg: MetaConnectConfig): Promise<{ code:
   try {
     const code = await fbLogin(fb, {
       config_id: cfg.whatsapp.configId,
-      extras: { version: cfg.esVersion, setup: {} },
+      // featureType switches Embedded Signup to the "WhatsApp Business app number"
+      // (coexistence) flow — the standard flow never offers an existing app number.
+      extras: opts.appNumber
+        ? { version: cfg.esVersion, setup: {}, featureType: 'whatsapp_business_app_onboarding' }
+        : { version: cfg.esVersion, setup: {} },
     });
     // The session message can land a moment after the login callback.
     await new Promise((r) => setTimeout(r, 600));
@@ -189,8 +196,11 @@ export async function runWhatsappSignup(cfg: MetaConnectConfig): Promise<{ code:
   }
 }
 
-export async function connectWhatsapp(cfg: MetaConnectConfig): Promise<WhatsappConnectResult> {
-  const { code, session } = await runWhatsappSignup(cfg);
+export async function connectWhatsapp(
+  cfg: MetaConnectConfig,
+  opts: { appNumber?: boolean } = {},
+): Promise<WhatsappConnectResult> {
+  const { code, session } = await runWhatsappSignup(cfg, opts);
   return apiFetch<WhatsappConnectResult>('/meta-connect/whatsapp', {
     method: 'POST',
     noOnboardingRedirect: true,

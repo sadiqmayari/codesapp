@@ -57,17 +57,17 @@ export function ConnectWhatsappCard({
 }) {
   const toast = useToast();
   const { cfg, reload } = useMetaConnectConfig();
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<'new' | 'app' | null>(null);
   const [result, setResult] = useState<WhatsappConnectResult | null>(null);
 
   if (!cfg?.whatsapp.available) return null;
   const done = cfg.connected.whatsapp;
   if (hasOwnNumber && !done && !result) return null;
 
-  const run = async () => {
-    setBusy(true);
+  const run = async (mode: 'new' | 'app') => {
+    setBusy(mode);
     try {
-      const r = await connectWhatsapp(cfg);
+      const r = await connectWhatsapp(cfg, { appNumber: mode === 'app' });
       setResult(r);
       toast.success(
         `WhatsApp connected${r.displayPhoneNumber ? `: ${r.displayPhoneNumber}` : ''}`,
@@ -77,7 +77,7 @@ export function ConnectWhatsappCard({
     } catch (e) {
       toast.error(errText(e, 'Could not connect WhatsApp'));
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   };
 
@@ -143,9 +143,13 @@ export function ConnectWhatsappCard({
             </div>
           )}
           <div className="mt-4 flex flex-wrap items-center gap-3">
-            <Button onClick={() => void run()} loading={busy}>
+            <Button onClick={() => void run('new')} loading={busy === 'new'} disabled={!!busy}>
               <BrandMark brand="facebook" size="sm" className="!h-5 !w-5 !rounded-md" />
               {done || reconnect ? 'Connect again with Facebook' : 'Connect with Facebook'}
+            </Button>
+            <Button variant="secondary" onClick={() => void run('app')} loading={busy === 'app'} disabled={!!busy}>
+              <Smartphone size={16} />
+              Use my WhatsApp Business app number
             </Button>
             <span className="text-xs text-muted">Opens a Facebook window. Allow pop-ups for this site.</span>
           </div>
