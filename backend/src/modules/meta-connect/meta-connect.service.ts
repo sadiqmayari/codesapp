@@ -12,6 +12,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { EncryptionService } from '../../common/services/encryption.service';
 import { SipTrunkAuthService } from '../../common/services/sip-trunk-auth.service';
 import { WabaSubscriptionService } from '../../common/services/waba-subscription.service';
+import { CacheService } from '../../common/services/cache.service';
 import { MetaClientService } from '../inbox/meta-client.service';
 import { MetaSocialService } from '../inbox/meta-social/meta-social.service';
 
@@ -53,6 +54,7 @@ export class MetaConnectService {
     private readonly metaSocial: MetaSocialService,
     private readonly sipTrunkAuth: SipTrunkAuthService,
     private readonly wabaSubscription: WabaSubscriptionService,
+    private readonly cache: CacheService,
   ) {}
 
   private env(k: string): string {
@@ -317,6 +319,8 @@ export class MetaConnectService {
     });
 
     this.metaClient.invalidateSendCache(companyId);
+    // Navbar number chip caches a miss for 5 min — drop it so the number shows now.
+    this.cache.del(`whatsapp-number:${companyId}`);
     void this.sipTrunkAuth.syncTrunkAuth(companyId);
     this.wabaSubscription.kick(companyId);
 
