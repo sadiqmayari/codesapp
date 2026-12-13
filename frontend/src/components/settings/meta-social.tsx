@@ -9,6 +9,7 @@ import { useToast } from '@/components/toast';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
+import { ConfirmDialog } from '@/components/ui/modal';
 import { BrandMark } from '@/components/icons/brand-logo';
 import { fmtDateTime } from '@/lib/utils';
 import {
@@ -200,6 +201,12 @@ export function MetaSocialSection() {
           hasOwnSetup={st.tokenSet}
           onConnected={async (r) => {
             setMissing(r.missingScopes);
+            setAvailable(null);
+            await load();
+            await reloadMetaCfg();
+          }}
+          onDisconnected={async () => {
+            setMissing([]);
             setAvailable(null);
             await load();
             await reloadMetaCfg();
@@ -506,15 +513,33 @@ function SetupChecklist() {
 /** Connect with Facebook (CodesApp's own Meta app) — no token to paste. */
 function QuickConnect({
   onConnected,
+  onDisconnected,
   hasOwnSetup,
 }: {
   onConnected: (r: { account: string | null; missingScopes: string[] }) => void | Promise<void>;
+  onDisconnected: () => void | Promise<void>;
   /** Already connected through the workspace's own Meta app → don't offer a second route. */
   hasOwnSetup: boolean;
 }) {
   const { cfg } = useMetaConnectConfig();
+  const toast = useToast();
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
   if (!cfg?.social.available) return null;
   const done = cfg.connected.social;
+  const disconnect = async () => {
+    setBusy(true);
+    try {
+      await apiFetch(`${BASE}/disconnect`, { method: 'POST' });
+      toast.success('Facebook & Instagram disconnected');
+      setConfirm(false);
+      await onDisconnected();
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.userMessage : 'Could not disconnect');
+    } finally {
+      setBusy(false);
+    }
+  };
   // A token that only comes from a WhatsApp number connected WITH FACEBOOK is the
   // platform app's — it isn't an own-app setup, so keep offering the button.
   if (hasOwnSetup && !done && !cfg.connected.whatsapp) return null;
@@ -529,7 +554,24 @@ function QuickConnect({
           {done ? ' Connect again to add more Pages.' : ''}
         </p>
       </div>
-      <ConnectSocialButton label={done ? 'Connect again' : 'Connect with Facebook'} onConnected={onConnected} />
+      <div className="flex flex-wrap items-center gap-2">
+        <ConnectSocialButton label={done ? 'Connect again' : 'Connect with Facebook'} onConnected={onConnected} />
+        {done && (
+          <Button variant="secondary" onClick={() => setConfirm(true)}>
+            Disconnect
+          </Button>
+        )}
+      </div>
+      <ConfirmDialog
+        open={confirm}
+        title="Disconnect Facebook & Instagram?"
+        message="All Pages and Instagram accounts stop sending messages and comments to CodesApp. Chats, comments and posts already here are kept. You can connect again any time."
+        confirmLabel="Disconnect"
+        danger
+        busy={busy}
+        onConfirm={() => void disconnect()}
+        onCancel={() => setConfirm(false)}
+      />
     </div>
   );
 }

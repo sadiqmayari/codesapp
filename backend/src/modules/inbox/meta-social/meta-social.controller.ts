@@ -69,6 +69,11 @@ export class MetaSocialController {
     return this.svc.resubscribe(u.companyId, id);
   }
 
+  @Post('disconnect')
+  disconnect(@CurrentUser() u: U) {
+    return this.svc.disconnectAll(u.companyId);
+  }
+
   @Delete('pages/:id')
   disable(@CurrentUser() u: U, @Param('id', ParseIntPipe) id: number) {
     return this.svc.disablePage(u.companyId, id);

@@ -608,6 +608,27 @@ export class MetaSocialService implements OnModuleInit, OnModuleDestroy {
     return this.pagePublic(row);
   }
 
+  /**
+   * Disconnect Facebook & Instagram entirely: unsubscribe + switch off every Page,
+   * forget the separate social token and the "connected with Facebook" record.
+   * Chats, comments and posts already in CodesApp are kept.
+   */
+  async disconnectAll(companyId: number) {
+    const pages = await this.prisma.metaPage.findMany({
+      where: { company_id: companyId, status: { not: 'disconnected' } },
+      select: { id: true },
+    });
+    for (const p of pages) await this.disablePage(companyId, p.id);
+    const c = await this.prisma.company.findUnique({ where: { id: companyId }, select: { meta_connect: true } });
+    const mc = { ...((c?.meta_connect ?? {}) as Record<string, unknown>) };
+    delete mc.social;
+    await this.prisma.company.update({
+      where: { id: companyId },
+      data: { meta_social_token_encrypted: null, meta_connect: mc as Prisma.InputJsonValue },
+    });
+    return { pages: pages.length };
+  }
+
   // -------------------------------------------------------------- Inbound
 
   /**
