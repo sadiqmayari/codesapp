@@ -1,0 +1,193 @@
+CodesApp — App Review round 2: Messenger, Instagram, Pages
+Prepared 2026-12-13. App ID 1899296380732173 (CodesApp, Code Enterprise).
+
+Everything below is tested and working in test mode (2026-12-13, demo
+workspace, Page "Codentra", Instagram @codentra.co): Messenger in/out,
+Instagram DM in/out, Facebook + Instagram comments in, reply, hide.
+Posting to Facebook/Instagram: run the check in "Before recording" first.
+
+============================================================
+WHAT TO REQUEST (11 permissions — same list as the login configuration
+"CodesApp Page + Instagram", 1423536282959478)
+============================================================
+  pages_show_list            -> Video 1
+  pages_manage_metadata      -> Video 1
+  instagram_basic            -> Video 1, 3
+  pages_messaging            -> Video 2
+  instagram_manage_messages  -> Video 3
+  pages_read_engagement      -> Video 4
+  pages_read_user_content    -> Video 4
+  pages_manage_engagement    -> Video 4
+  instagram_manage_comments  -> Video 4
+  pages_manage_posts         -> Video 5
+  instagram_content_publish  -> Video 5
+
+Request ADVANCED access for each. One video can be uploaded under
+several permissions. If publishing is not ready, leave the two Video 5
+permissions out and request them in a later round.
+
+============================================================
+BEFORE RECORDING
+============================================================
+1. Use the demo workspace (company 8). Set a NEW password for it first
+   (the old one was given to reviewers in round 1).
+2. Interface in English, browser zoom 100%, window at least 1280 wide,
+   address bar visible (reviewers check the URL is apps.codentra.pk).
+3. Have a second device/account ready as "the customer":
+   Sadiq Muhammad (Facebook) + its linked Instagram account.
+4. Posting check: Content -> Posts -> publish one test photo to the
+   Codentra Page and @codentra.co. Only record Video 5 if it works.
+5. Record at 1080p, 1–3 minutes each, no music. Add short on-screen
+   captions (or narrate) naming the permission being shown. Show the
+   result on Facebook/Instagram itself, not only inside CodesApp.
+
+============================================================
+VIDEO SCRIPTS
+============================================================
+VIDEO 1 — Connect a Page and Instagram account
+  1. Log in to https://apps.codentra.pk as the demo workspace owner.
+  2. Settings -> Facebook & Instagram. (If already connected, first
+     switch the Page off so the connect step can be shown again.)
+  3. Click "Connect with Facebook". In the Meta dialog, pause on the
+     screen that lists the permissions, select the Codentra Page and
+     @codentra.co, confirm.
+  4. Back in CodesApp: the Page and Instagram account are listed;
+     switch the Page on; status shows connected.
+  Caption: "The business connects its Page + Instagram. CodesApp lists
+  the Pages it manages (pages_show_list), subscribes the Page to
+  webhooks (pages_manage_metadata), and reads the linked Instagram
+  account (instagram_basic)."
+
+VIDEO 2 — Messenger conversation
+  1. On the customer device, open Messenger and send the Codentra Page:
+     "Hi, is this available in black?"
+  2. In CodesApp -> Inbox, filter Messenger: the chat appears with the
+     customer's name and message.
+  3. Type a reply and send it.
+  4. Show the reply arriving in Messenger on the customer device.
+  Caption: "pages_messaging: customer messages to the Page arrive in
+  the CodesApp inbox and the business replies within 24 hours."
+
+VIDEO 3 — Instagram Direct conversation
+  1. On the customer device, send @codentra.co a DM.
+  2. CodesApp -> Inbox, filter Instagram: the chat appears.
+  3. Reply from CodesApp; show it arriving in the Instagram app.
+  Caption: "instagram_manage_messages + instagram_basic: Instagram DMs
+  are read and answered from the CodesApp inbox."
+
+VIDEO 4 — Comments (Facebook and Instagram)
+  1. Customer comments on a Codentra Facebook post.
+  2. CodesApp -> Comments, Facebook chip: the comment shows with the
+     commenter's name and text.
+  3. Click Reply, send a reply; show it under the post on Facebook.
+  4. Click Hide on the comment; show it hidden on Facebook.
+  5. Customer comments on an @codentra.co Instagram post; in CodesApp
+     (Instagram chip) reply and hide; show both on Instagram.
+  6. (Optional) "Reply privately" on a Facebook comment -> the
+     customer receives it in Messenger.
+  Caption: "pages_read_engagement + pages_read_user_content read Page
+  posts and comments; pages_manage_engagement replies to and hides
+  them; instagram_manage_comments does the same on Instagram."
+
+VIDEO 5 — Publish a post (only if the posting check passed)
+  1. CodesApp -> Content -> Posts -> New post.
+  2. Write a caption, add a photo, tick the Codentra Page and
+     @codentra.co, click Publish now.
+  3. Status turns Published; open the Facebook Page and the Instagram
+     profile and show the new post.
+  Caption: "pages_manage_posts and instagram_content_publish publish
+  the business's own content to its Page and Instagram account."
+
+============================================================
+TEXT TO PASTE — "How will your app use this permission?"
+============================================================
+pages_show_list
+  CodesApp is a customer-messaging platform for businesses. When a
+  business connects with Facebook Login for Business, we use
+  pages_show_list to list the Pages that person manages so they can
+  choose which Pages to connect to their CodesApp inbox. Video 1.
+
+pages_manage_metadata
+  After the business picks a Page, CodesApp subscribes our app to that
+  Page's webhooks (messages, message echoes, reads, reactions, feed) so
+  new Messenger messages and comments reach the business's inbox in
+  real time. We also unsubscribe when they disconnect. Video 1.
+
+instagram_basic
+  We read the Instagram professional account linked to the connected
+  Page (id, username, profile picture) to show which account is
+  connected and to label Instagram conversations and comments in the
+  inbox. Videos 1 and 3.
+
+pages_messaging
+  Customers message the business's Page on Messenger. CodesApp shows
+  these conversations in a shared team inbox, and the business's staff
+  reply from CodesApp within Meta's 24-hour messaging window. We do not
+  send promotional or unsolicited messages; every message is a reply
+  typed by a person at the business. Video 2.
+
+instagram_manage_messages
+  Customers send Instagram Direct messages to the business. CodesApp
+  shows them in the same team inbox and staff reply from CodesApp
+  within the 24-hour window. Replies are written by the business's
+  staff. Video 3.
+
+pages_read_engagement
+  We read the connected Page's posts and their comments so the
+  business can see all comments in one Comments screen and respond to
+  customer questions. Video 4.
+
+pages_read_user_content
+  We read comments that people leave on the business's Page posts
+  (comment text and the commenter's name) to display them in the
+  Comments screen so the business can reply. Video 4.
+
+pages_manage_engagement
+  The business replies to comments on its Page posts and hides spam or
+  abusive comments from the CodesApp Comments screen. It can also send
+  a private reply to a commenter, which opens a Messenger conversation.
+  Video 4.
+
+instagram_manage_comments
+  We read comments on the business's Instagram posts and let the
+  business reply to them and hide unwanted comments from the CodesApp
+  Comments screen. Video 4.
+
+pages_manage_posts
+  The business writes and schedules posts in CodesApp and publishes
+  them to its own Facebook Page (text, photos, video). We only publish
+  content the business created and chose to publish. Video 5.
+
+instagram_content_publish
+  The same post can be published to the business's own Instagram
+  professional account (photo, carousel or video) at the time it
+  chooses. We only publish content the business created. Video 5.
+
+============================================================
+REVIEWER INSTRUCTIONS (App Review -> "Notes for reviewer")
+============================================================
+  CodesApp (https://apps.codentra.pk) is a team inbox for businesses:
+  WhatsApp, Messenger and Instagram conversations plus Facebook and
+  Instagram comments in one place, answered by the business's staff.
+
+  Test login: <demo owner email> / <new demo password>
+  1. Log in. Settings -> Facebook & Instagram shows the connected Page
+     "Codentra" and Instagram @codentra.co.
+  2. Message the Codentra Facebook Page or @codentra.co on Instagram.
+     The conversation appears under Inbox (filter Messenger or
+     Instagram); reply from there.
+  3. Comment on a Codentra post. It appears under Comments, where you
+     can Reply, Hide or Reply privately.
+  4. Content -> Posts publishes a post to the Page and Instagram.
+  All replies are sent by people at the business; CodesApp does not
+  send automated or promotional messages on Messenger or Instagram.
+
+============================================================
+AFTER SUBMITTING
+============================================================
+- Review usually takes 1–10 working days. Watch App Review -> Requests
+  and the developer email for questions.
+- Once approved, nothing changes in code: messages from any customer
+  (not only test accounts) start working on connected Pages.
+- If a permission is rejected, Meta says which step it could not see;
+  re-record only that video.
