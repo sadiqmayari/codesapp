@@ -444,6 +444,20 @@ export class ContactsService {
       if (phone !== canonContactPhone(before.phone)) {
         const clash = await this.findByPhone(companyId, phone);
         if (clash && clash.id !== id) {
+          // Facebook/Instagram-only contact getting the number of an existing
+          // (WhatsApp) contact = the same person: LINK them — fold this contact
+          // into the existing one (chats, tickets, ids move; one profile).
+          // Refused only when the existing contact is already a DIFFERENT
+          // Facebook/Instagram person.
+          const linkable =
+            !before.phone &&
+            (!before.fb_psid || !clash.fb_psid || clash.fb_psid === before.fb_psid) &&
+            (!before.ig_sid || !clash.ig_sid || clash.ig_sid === before.ig_sid);
+          if (linkable) {
+            await this.merge(companyId, { primaryId: clash.id, mergeIds: [id] }, actor);
+            const linked = await this.get(companyId, clash.id);
+            return Object.assign(linked, { linkedFrom: id });
+          }
           throw new ConflictException({
             message: 'Another contact already uses this number — merge them instead',
             contactId: clash.id,
