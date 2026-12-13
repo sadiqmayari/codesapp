@@ -74,6 +74,10 @@ export function MetaSocialSection() {
   const [origin, setOrigin] = useState('');
 
   useEffect(() => setOrigin(window.location.origin), []);
+  // Connected through CodesApp's own Meta app (Connect with Facebook): no token
+  // box and no do-it-yourself webhook steps — CodesApp handles both.
+  const { cfg: metaCfg, reload: reloadMetaCfg } = useMetaConnectConfig();
+  const viaFacebook = !!metaCfg?.connected.social;
 
   const load = useCallback(async () => {
     try {
@@ -185,7 +189,11 @@ export function MetaSocialSection() {
       {st.tokenSet && <SetupChecklist />}
       <SettingsCard
         title="Meta connection"
-        description="One token for WhatsApp, Facebook and Instagram: CodesApp uses the WhatsApp token you already saved. Give that system-user token the Page and Instagram permissions too."
+        description={
+          viaFacebook
+            ? 'Connected with Facebook through CodesApp. Connect again any time to add more Pages.'
+            : 'One token for WhatsApp, Facebook and Instagram: CodesApp uses the WhatsApp token you already saved. Give that system-user token the Page and Instagram permissions too.'
+        }
         action={st.tokenSet ? <Badge tone="success">Connected</Badge> : <Badge tone="neutral">Not connected</Badge>}
       >
         <QuickConnect
@@ -194,9 +202,10 @@ export function MetaSocialSection() {
             setMissing(r.missingScopes);
             setAvailable(null);
             await load();
+            await reloadMetaCfg();
           }}
         />
-        {st.tokenSet && !editToken ? (
+        {viaFacebook ? null : st.tokenSet && !editToken ? (
           <div className="flex flex-wrap items-center gap-3">
             <code className="min-w-0 flex-1 rounded-lg border border-line bg-sunken px-3 py-2 font-mono text-[12.5px] text-muted">
               {st.tokenSource === 'own' ? 'Separate Facebook & Instagram token (stored encrypted)' : 'Using your WhatsApp token'}
@@ -326,6 +335,7 @@ export function MetaSocialSection() {
         </SettingsCard>
       )}
 
+      {!viaFacebook && (
       <SettingsCard
         icon={<BrandMark brand="meta" />}
         title="Finish in your Meta app"
@@ -355,6 +365,7 @@ export function MetaSocialSection() {
           You can reply within 24 hours of the customer&apos;s last message, the Messenger and Instagram rule. Templates and calls are WhatsApp-only.
         </p>
       </SettingsCard>
+      )}
     </SettingsPage>
   );
 }
