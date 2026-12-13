@@ -504,7 +504,9 @@ function QuickConnect({
   const { cfg } = useMetaConnectConfig();
   if (!cfg?.social.available) return null;
   const done = cfg.connected.social;
-  if (hasOwnSetup && !done) return null;
+  // A token that only comes from a WhatsApp number connected WITH FACEBOOK is the
+  // platform app's — it isn't an own-app setup, so keep offering the button.
+  if (hasOwnSetup && !done && !cfg.connected.whatsapp) return null;
   return (
     <div className="mb-4 flex flex-col gap-3 rounded-xl border border-brand-200 bg-brand-50/60 p-4 sm:flex-row sm:items-center">
       <div className="min-w-0 flex-1 text-sm">
