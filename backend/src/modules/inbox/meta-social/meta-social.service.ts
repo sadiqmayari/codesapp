@@ -1039,6 +1039,18 @@ export class MetaSocialService implements OnModuleInit, OnModuleDestroy {
       this.logger.debug(`meta-social: social_comments off for company ${companyId}, comment dropped`);
       return false;
     }
+    // Meta's Page feed webhook sometimes leaves out `message` (seen on a published app
+    // without advanced access) — read the comment itself with the Page token.
+    if (c.platform === 'facebook' && !c.text && (c.verb === 'add' || c.verb === 'edited')) {
+      try {
+        const got = await this.graph<{ message?: string }>('GET', c.commentId, this.pageToken(page), {
+          query: { fields: 'message' },
+        });
+        if (got.message) c = { ...c, text: got.message };
+      } catch (err) {
+        this.logger.debug(`meta-social: comment ${c.commentId} text fetch failed: ${(err as Error).message}`);
+      }
+    }
     const where = {
       company_id_platform_external_id: {
         company_id: companyId,
