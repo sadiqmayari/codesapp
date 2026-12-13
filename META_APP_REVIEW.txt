@@ -183,6 +183,24 @@ REVIEWER INSTRUCTIONS (App Review -> "Notes for reviewer")
   send automated or promotional messages on Messenger or Instagram.
 
 ============================================================
+STATUS 2026-12-14 (draft submission 2072210733440736)
+============================================================
+- All 11 permissions have their description + screencast saved
+  (6 videos in repo folder videos/, not committed; Connection.mp4 was
+  re-encoded to 3.5 MB in videos/upload/ for the 10 MB upload limit).
+- business_management was removed from this round (it is for ad
+  accounts — belongs to the later Marketing API round).
+- Reviewer instructions rewritten for round 2; "Facebook Login
+  integrated" switched to Yes.
+- Still open (owner): tick the "I agree … allowed usage" box in each
+  of the 11 permission forms; put the NEW demo login in the
+  "test credentials" field; confirm the Data handling step; wait for
+  the "API test calls" counters (0 of 1 on 9 permissions — Meta shows
+  calls up to 24 h late); then Submit for review.
+- pages_messaging: Meta asks reviewers to message the Page from a real
+  Facebook account with the Tester role on the app.
+
+============================================================
 AFTER SUBMITTING
 ============================================================
 - Review usually takes 1–10 working days. Watch App Review -> Requests
