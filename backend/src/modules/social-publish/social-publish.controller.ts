@@ -40,6 +40,8 @@ class MediaDto {
   @IsString() @MaxLength(500) webPath!: string;
   @IsIn(['image', 'video']) type!: 'image' | 'video';
   @IsOptional() @IsString() @MaxLength(100) mime?: string;
+  /** Preview-only absolute URL the composer keeps; ignored by the server. */
+  @IsOptional() @IsString() @MaxLength(1000) url?: string;
 }
 class TargetDto {
   @Type(() => Number) @IsInt() metaPageId!: number;

@@ -183,7 +183,7 @@ export class SocialPublishService implements OnModuleInit {
     const caption = (input.caption ?? '').slice(0, 63206);
     const media = (input.media ?? []).slice(0, 10).map((m) => {
       if (!/^\/storage\/media\//.test(m.webPath)) throw new BadRequestException('Upload the media first');
-      return { ...m, type: m.type === 'video' ? 'video' : 'image' } as PostMediaInput;
+      return { webPath: m.webPath, type: m.type === 'video' ? 'video' : 'image', ...(m.mime ? { mime: m.mime } : {}) } as PostMediaInput;
     });
     const targets = input.targets ?? [];
     if (!targets.length) throw new BadRequestException('Pick at least one Page or Instagram account');
