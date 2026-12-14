@@ -192,13 +192,18 @@ STATUS 2026-12-14 (draft submission 2072210733440736)
   accounts — belongs to the later Marketing API round).
 - Reviewer instructions rewritten for round 2; "Facebook Login
   integrated" switched to Yes.
-- Still open (owner): tick the "I agree … allowed usage" box in each
-  of the 11 permission forms; put the NEW demo login in the
-  "test credentials" field; confirm the Data handling step; wait for
-  the "API test calls" counters (0 of 1 on 9 permissions — Meta shows
-  calls up to 24 h late); then Submit for review.
-- pages_messaging: Meta asks reviewers to message the Page from a real
-  Facebook account with the Tester role on the app.
+- All 11 "I agree … allowed usage" boxes ticked (owner).
+- Review Facebook account "Codentra Review" (profile id 61597732612018,
+  login email admin@codentra.pk — password kept by the owner, never in
+  the repo) created and accepted as Tester on the app. Tested: a message
+  it sent to the Codentra Page arrived in the CodesApp inbox (Messenger).
+  Reviewer instructions + pages_messaging test steps tell reviewers to
+  message/comment from this account (login B) and to reply from CodesApp
+  (login A).
+- Still open (owner): put login A (CodesApp demo) + login B (Codentra
+  Review) in the "test credentials" field; confirm the Data handling
+  step; wait for the "API test calls" counters (0 of 1 on 9 permissions
+  — Meta shows calls up to 24 h late); then Submit for review.
 
 ============================================================
 AFTER SUBMITTING
