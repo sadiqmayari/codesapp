@@ -21,8 +21,12 @@ import {
   DispatchListRow,
   DispatchPayment,
   PicklistRow,
+  mergePdfsAsIs,
 } from './pdf.util';
-import { httpFetch } from './adapters/http.util';
+import { httpFetch, isPdf } from './adapters/http.util';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 import { RapidxpkCredentials } from './adapters/rapidxpk.adapter';
 import { loadRapidxpkParcels, ymdInTz } from './rapidxpk-docs';
 import { buildRapidxpkLoadsheetPdf, toRapidxpkLoadsheets } from './rapidxpk-loadsheet.util';
@@ -59,12 +63,20 @@ const LOADSHEET_PDF_MAX_ATTEMPTS = 5;
 // Leopards 502s on big sheets every time (214 parcels, 2026-12-14), so waiting
 // longer never helps.
 const LOADSHEET_PDF_FALLBACK_FROM_ATTEMPT = 2;
+// After a drawn Leopards sheet, its airway bills (one PDF link per parcel,
+// ~1 s each at 10 parallel) are fetched in chunks — one job per chunk so each
+// stays well inside the 300 s lease — then merged ahead of the summary, like
+// Leopards' own loadsheet PDF.
+const SLIP_CHUNK = 50;
+const SLIP_PARALLEL = 10;
+const SLIP_TIMEOUT_MS = 40_000;
 
 interface LoadsheetJobPayload {
   batchId: number;
   // undefined = legacy one-shot (create + download in one; Rocket/PostEx).
   // 'download' = the delayed PDF-fetch phase for a two-phase courier.
-  phase?: 'download';
+  phase?: 'download' | 'slips';
+  chunk?: number; // 'slips' phase: which chunk of airway bills to fetch (0-based)
   attempt?: number; // download retry counter (1-based)
   manual?: boolean; // "Fetch PDF" pressed — allow the drawn fallback at once
 }
@@ -1058,6 +1070,10 @@ export class LoadsheetService implements OnModuleInit {
       await this.runDownloadPhase(batch, payload.attempt ?? 1, !!payload.manual);
       return;
     }
+    if (payload.phase === 'slips') {
+      await this.runSlipsPhase(batch, payload.chunk ?? 0);
+      return;
+    }
 
     // Phase A — create. For couriers whose PDF isn't ready immediately on a big
     // batch (they implement createLoadsheet + downloadLoadsheet) we do ONLY the
@@ -1337,6 +1353,13 @@ export class LoadsheetService implements OnModuleInit {
             },
           });
           this.logger.log(`Loadsheet ${batch.id} drawn from courier data (attempt ${attempt}).`);
+          if (batch.courier_type === 'leopards') {
+            await this.jobQueue.enqueue(
+              COURIER_LOADSHEET_QUEUE,
+              { batchId: batch.id, phase: 'slips', chunk: 0 } satisfies LoadsheetJobPayload,
+              { delayMs: 0, maxAttempts: 1 },
+            );
+          }
           return;
         }
       } catch (err) {
@@ -1365,6 +1388,113 @@ export class LoadsheetService implements OnModuleInit {
       });
       this.logger.warn(
         `Loadsheet ${batch.id} PDF still not ready after ${attempt} attempts; left awaiting_pdf for manual re-pull.`,
+      );
+    }
+  }
+
+  private slipChunkFile(batchId: number, chunk: number): string {
+    return path.join(os.tmpdir(), 'ca-loadsheet-slips', `${batchId}-${chunk}.pdf`);
+  }
+
+  /** Fetch + merge one chunk of Leopards airway bills (slip links captured at booking). */
+  private async fetchSlipChunk(links: string[]): Promise<{ pdf?: Buffer; missing: number }> {
+    const bufs: Array<Buffer | undefined> = new Array(links.length);
+    let next = 0;
+    const worker = async () => {
+      while (next < links.length) {
+        const i = next++;
+        for (let tryNo = 0; tryNo < 2 && !bufs[i]; tryNo++) {
+          try {
+            const r = await httpFetch(links[i], undefined, SLIP_TIMEOUT_MS);
+            const b = Buffer.from(await r.arrayBuffer());
+            if (r.ok && isPdf(b)) bufs[i] = b;
+          } catch {
+            /* retry once, then count as missing */
+          }
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(SLIP_PARALLEL, links.length) }, worker));
+    const ok = bufs.filter((b): b is Buffer => !!b);
+    const missing = links.length - ok.length;
+    if (!ok.length) return { missing };
+    try {
+      return { pdf: await mergePdfsAsIs(ok), missing };
+    } catch {
+      return { missing: links.length };
+    }
+  }
+
+  /**
+   * After a DRAWN Leopards loadsheet: add every parcel's Leopards airway bill in
+   * front of the summary, so the file matches Leopards' own loadsheet PDF (bills
+   * + summary). One chunk per job; the last one merges and swaps the PDF. Never
+   * throws — on any failure the drawn summary stays as it is.
+   */
+  private async runSlipsPhase(
+    batch: { id: number; company_id: number; courier_type: CourierType; courier_loadsheet_id: string | null },
+    chunk: number,
+  ): Promise<void> {
+    try {
+      const ships = await this.prisma.shipment.findMany({
+        where: { company_id: batch.company_id, loadsheet_batch_id: batch.id },
+        select: { id: true, courier_slip_link: true },
+        orderBy: { id: 'asc' },
+      });
+      const links = ships.map((s) => s.courier_slip_link).filter((l): l is string => !!l);
+      const chunks = Math.ceil(links.length / SLIP_CHUNK);
+      if (!chunks) return;
+      fs.mkdirSync(path.dirname(this.slipChunkFile(batch.id, 0)), { recursive: true });
+
+      const r = await this.fetchSlipChunk(links.slice(chunk * SLIP_CHUNK, (chunk + 1) * SLIP_CHUNK));
+      if (r.pdf) fs.writeFileSync(this.slipChunkFile(batch.id, chunk), r.pdf);
+      const missingKey = path.join(path.dirname(this.slipChunkFile(batch.id, 0)), `${batch.id}-missing`);
+      const prevMissing = chunk === 0 ? 0 : Number(fs.existsSync(missingKey) ? fs.readFileSync(missingKey, 'utf8') : 0) || 0;
+      const missing = prevMissing + (r.pdf ? r.missing : Math.min(SLIP_CHUNK, links.length - chunk * SLIP_CHUNK));
+      fs.writeFileSync(missingKey, String(missing));
+
+      if (chunk + 1 < chunks) {
+        await this.jobQueue.enqueue(
+          COURIER_LOADSHEET_QUEUE,
+          { batchId: batch.id, phase: 'slips', chunk: chunk + 1 } satisfies LoadsheetJobPayload,
+          { delayMs: 0, maxAttempts: 1 },
+        );
+        return;
+      }
+
+      // Last chunk → bills (in order) + a fresh drawn summary → swap the PDF.
+      const parts: Buffer[] = [];
+      for (let n = 0; n < chunks; n++) {
+        const f = this.slipChunkFile(batch.id, n);
+        if (fs.existsSync(f)) parts.push(fs.readFileSync(f));
+      }
+      const adapter = this.registry.getAdapter(batch.courier_type);
+      const { creds } = await this.registry.requireCredentials(batch.company_id, batch.courier_type);
+      const summary =
+        batch.courier_loadsheet_id && typeof adapter.renderLoadsheetFromData === 'function'
+          ? await adapter.renderLoadsheetFromData(creds, batch.courier_loadsheet_id)
+          : undefined;
+      if (parts.length && summary) {
+        const merged = await mergePdfsAsIs([...parts, summary]);
+        const url = this.savePdf(merged, batch.company_id);
+        if (url) {
+          await this.prisma.loadsheetBatch.update({
+            where: { id: batch.id },
+            data: {
+              pdf_media_url: url,
+              error:
+                `The courier's server could not produce this sheet's PDF — CodesApp built loadsheet ${batch.courier_loadsheet_id} from the courier's own data and airway bills` +
+                (missing ? ` (${missing} airway bill${missing === 1 ? '' : 's'} could not be fetched — print those from Labels on the board).` : '.'),
+            },
+          });
+        }
+        this.logger.log(`Loadsheet ${batch.id} airway bills added (${links.length - missing}/${links.length}).`);
+      }
+      for (let n = 0; n < chunks; n++) fs.rmSync(this.slipChunkFile(batch.id, n), { force: true });
+      fs.rmSync(missingKey, { force: true });
+    } catch (err) {
+      this.logger.warn(
+        `Loadsheet ${batch.id} airway-bill chunk ${chunk} failed: ${err instanceof Error ? err.message : err}`,
       );
     }
   }
