@@ -1380,6 +1380,18 @@ export class LoadsheetService implements OnModuleInit {
         'This loadsheet has no courier number yet — regenerate it.',
       );
     }
+    // One fetch chain per sheet: every press used to start ANOTHER 5-try chain,
+    // so a slow courier PDF had several chains hammering it at once (batch 696,
+    // 2026-12-14). If a fetch for this sheet is already queued or running, the
+    // press is a no-op — that chain will deliver the PDF.
+    const inFlight = await this.prisma.job.count({
+      where: {
+        queue_name: COURIER_LOADSHEET_QUEUE,
+        status: { in: ['pending', 'processing'] },
+        payload: { path: '$.batchId', equals: batchId },
+      },
+    });
+    if (inFlight > 0) return { queued: false };
     await this.jobQueue.enqueue(
       COURIER_LOADSHEET_QUEUE,
       { batchId, phase: 'download', attempt: 1 } satisfies LoadsheetJobPayload,

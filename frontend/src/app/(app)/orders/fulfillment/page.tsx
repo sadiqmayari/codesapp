@@ -1379,8 +1379,12 @@ function ManifestsPanel({
   const fetchPdf = async (id: number) => {
     setBusy(`${id}:fetchpdf`);
     try {
-      await loadsheetFetchPdf(id);
-      toast.success('Fetching the courier PDF — it will appear here shortly.');
+      const res = await loadsheetFetchPdf(id);
+      if (res && res.queued === false) {
+        toast.info('Already fetching this PDF from the courier — please wait, no need to press again.');
+      } else {
+        toast.success('Fetching the courier PDF — it will appear here shortly.');
+      }
       load();
     } catch (e) {
       toast.error(e instanceof ApiError ? e.userMessage : 'Could not fetch the PDF');
