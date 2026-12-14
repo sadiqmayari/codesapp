@@ -22,6 +22,7 @@ import {
   DispatchPayment,
   PicklistRow,
   mergePdfsAsIs,
+  compose2Up,
 } from './pdf.util';
 import { httpFetch, isPdf } from './adapters/http.util';
 import * as fs from 'fs';
@@ -1419,7 +1420,10 @@ export class LoadsheetService implements OnModuleInit {
     const missing = links.length - ok.length;
     if (!ok.length) return { missing };
     try {
-      return { pdf: await mergePdfsAsIs(ok), missing };
+      // Two bills per A4 like Leopards' own loadsheet PDF (each slip link is a
+      // full A4 with the bill in the top ~45%). Chunks are even-sized (50), so
+      // pairs never straddle two chunks.
+      return { pdf: await compose2Up(ok, { cropTopFraction: 0.47 }), missing };
     } catch {
       return { missing: links.length };
     }
