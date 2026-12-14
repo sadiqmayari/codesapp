@@ -54,11 +54,6 @@ const LOADSHEET_PDF_RETRY_MS = 3 * 60_000; // gap between subsequent retries
 // Paired with COURIER_LOADSHEET_PDF_TIMEOUT_MS (90s) so each attempt waits long
 // enough for the render instead of aborting at 30s.
 const LOADSHEET_PDF_MAX_ATTEMPTS = 5;
-// From this attempt on (or on a manual "Fetch PDF"), a courier that can draw the
-// sheet from its own data (Leopards) does so when its PDF still won't come —
-// Leopards 502s on big sheets every time (214 parcels, 2026-12-14), so waiting
-// longer never helps.
-const LOADSHEET_PDF_FALLBACK_FROM_ATTEMPT = 2;
 
 interface LoadsheetJobPayload {
   batchId: number;
@@ -66,7 +61,6 @@ interface LoadsheetJobPayload {
   // 'download' = the delayed PDF-fetch phase for a two-phase courier.
   phase?: 'download';
   attempt?: number; // download retry counter (1-based)
-  manual?: boolean; // "Fetch PDF" pressed — allow the drawn fallback at once
 }
 
 @Injectable()
@@ -1055,7 +1049,7 @@ export class LoadsheetService implements OnModuleInit {
 
     // Phase B — the delayed PDF fetch for a two-phase courier (Leopards/Trax).
     if (payload.phase === 'download') {
-      await this.runDownloadPhase(batch, payload.attempt ?? 1, !!payload.manual);
+      await this.runDownloadPhase(batch, payload.attempt ?? 1);
       return;
     }
 
@@ -1281,7 +1275,6 @@ export class LoadsheetService implements OnModuleInit {
   private async runDownloadPhase(
     batch: { id: number; company_id: number; courier_type: CourierType; courier_loadsheet_id: string | null },
     attempt: number,
-    manual = false,
   ): Promise<void> {
     const adapter = this.registry.getAdapter(batch.courier_type);
     const id = batch.courier_loadsheet_id;
@@ -1293,11 +1286,11 @@ export class LoadsheetService implements OnModuleInit {
     }
 
     let pdfBuffer: Buffer | undefined;
-    let creds: unknown;
     try {
-      creds = (
-        await this.registry.requireCredentials(batch.company_id, batch.courier_type)
-      ).creds;
+      const { creds } = await this.registry.requireCredentials(
+        batch.company_id,
+        batch.courier_type,
+      );
       const r = await adapter.downloadLoadsheet(creds, id);
       pdfBuffer = r.pdfBuffer;
     } catch (err) {
@@ -1314,36 +1307,6 @@ export class LoadsheetService implements OnModuleInit {
       });
       this.logger.log(`Loadsheet ${batch.id} PDF ready (attempt ${attempt}).`);
       return;
-    }
-
-    // Courier PDF still missing → draw the sheet from the courier's own data
-    // for this sheet number (same number, same parcels). READY + an amber note.
-    if (
-      creds !== undefined &&
-      typeof adapter.renderLoadsheetFromData === 'function' &&
-      (manual || attempt >= LOADSHEET_PDF_FALLBACK_FROM_ATTEMPT)
-    ) {
-      try {
-        const drawn = await adapter.renderLoadsheetFromData(creds, id);
-        if (drawn) {
-          const url = this.savePdf(drawn, batch.company_id);
-          await this.prisma.loadsheetBatch.update({
-            where: { id: batch.id },
-            data: {
-              status: 'ready',
-              pdf_media_url: url,
-              error: `The courier's server could not produce this sheet's PDF — CodesApp printed loadsheet ${id} from the courier's own data.`,
-              completed_at: new Date(),
-            },
-          });
-          this.logger.log(`Loadsheet ${batch.id} drawn from courier data (attempt ${attempt}).`);
-          return;
-        }
-      } catch (err) {
-        this.logger.warn(
-          `Loadsheet ${batch.id} drawn fallback failed: ${err instanceof Error ? err.message : err}`,
-        );
-      }
     }
 
     if (attempt < LOADSHEET_PDF_MAX_ATTEMPTS) {
@@ -1391,7 +1354,7 @@ export class LoadsheetService implements OnModuleInit {
     }
     await this.jobQueue.enqueue(
       COURIER_LOADSHEET_QUEUE,
-      { batchId, phase: 'download', attempt: 1, manual: true } satisfies LoadsheetJobPayload,
+      { batchId, phase: 'download', attempt: 1 } satisfies LoadsheetJobPayload,
       { delayMs: 0, maxAttempts: 1 },
     );
     return { queued: true };

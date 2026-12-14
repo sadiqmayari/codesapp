@@ -248,16 +248,6 @@ export interface CourierAdapter {
   ): Promise<{ pdfBuffer?: Buffer }>;
 
   /**
-   * Fallback for a created loadsheet whose courier PDF never renders (Leopards'
-   * server 502s on big sheets): draw the loadsheet ourselves from the courier's
-   * OWN data for that sheet number. Returns undefined when the data can't be read.
-   */
-  renderLoadsheetFromData?(
-    creds: unknown,
-    loadsheetId: string,
-  ): Promise<Buffer | undefined>;
-
-  /**
    * Pull the CURRENT status for a tracking number from the courier's own API
    * (used by the status-sync job to catch parcels whose status never synced
    * through Shopify). Returns the latest raw status string + when it happened,
