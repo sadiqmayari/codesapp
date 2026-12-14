@@ -12,6 +12,7 @@ import {
 } from './courier-adapter.interface';
 import { httpFetch, isPdf, COURIER_LOADSHEET_PDF_TIMEOUT_MS } from './http.util';
 import { isReturnedToShipper } from './return-status.util';
+import { buildLeopardsLoadsheetPdf, leopardsRowsFromJson } from '../leopards-loadsheet.util';
 
 export interface LeopardsCredentials {
   apiKey: string;
@@ -204,6 +205,42 @@ export class LeopardsAdapter implements CourierAdapter {
     if (!dl.ok) return {};
     const buf = Buffer.from(await dl.arrayBuffer());
     return { pdfBuffer: isPdf(buf) ? buf : undefined };
+  }
+
+  /**
+   * Leopards' PDF for a big sheet (airway bill per parcel + summary) times out
+   * at their 90 s gateway (502) — the JSON for the same sheet answers in ~3 s.
+   * Draw the "Booked Packets Summary Report" (the loadsheet) from that JSON.
+   */
+  async renderLoadsheetFromData(
+    creds: LeopardsCredentials,
+    loadsheetId: string,
+  ): Promise<Buffer | undefined> {
+    const res = await httpFetch(`${BASE_URL}/downloadLoadSheet/format/json`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        api_key: creds.apiKey,
+        api_password: creds.apiPassword,
+        load_sheet_id: Number(loadsheetId) || loadsheetId,
+        response_type: 'JSON',
+      }),
+    });
+    const raw = (await res.json().catch(() => null)) as any;
+    const rows = leopardsRowsFromJson(raw?.data);
+    if (!rows.length) return undefined;
+    const pickup = String(raw.data[0]?.booking_date ?? '').slice(0, 10);
+    const now = new Date();
+    const printedOn = `${String(now.getUTCDate()).padStart(2, '0')}/${String(now.getUTCMonth() + 1).padStart(2, '0')}/${now.getUTCFullYear()}`;
+    return buildLeopardsLoadsheetPdf({
+      challan: String(loadsheetId),
+      companyName: rows[0].shipper,
+      pickupDate: pickup,
+      printedOn,
+      handedOverCode: creds.courierName ?? '',
+      handedOverName: creds.courierCode ?? '',
+      rows,
+    });
   }
 
   /**
