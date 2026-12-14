@@ -200,10 +200,9 @@ STATUS 2026-12-14 (draft submission 2072210733440736)
   Reviewer instructions + pages_messaging test steps tell reviewers to
   message/comment from this account (login B) and to reply from CodesApp
   (login A).
-- Still open (owner): put login A (CodesApp demo) + login B (Codentra
-  Review) in the "test credentials" field; confirm the Data handling
-  step; wait for the "API test calls" counters (0 of 1 on 9 permissions
-  — Meta shows calls up to 24 h late); then Submit for review.
+- SUBMITTED 2026-12-14 by the owner. Test credentials field = A) CodesApp
+  demo login + B) Codentra Review Facebook login; every allowed-usage step
+  (incl. API test calls) was green; Data handling = round-1 answers.
 
 ============================================================
 AFTER SUBMITTING
