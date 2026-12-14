@@ -453,8 +453,24 @@ export class LoadsheetService implements OnModuleInit {
         courier_loadsheet_id: String(loadsheetId),
         status: { not: 'failed' },
       },
-      select: { id: true },
+      select: { id: true, shipment_count: true },
     });
+    // Already in CodesApp + the courier makes its own PDF (Leopards/Trax): don't
+    // refuse — download the courier's PDF again onto THAT row (no twin batch).
+    if (dup && typeof adapter.downloadLoadsheet === 'function') {
+      await this.rebuildManifest(companyId, dup.id); // 400s with a clear reason if the courier times out
+      return {
+        batchId: dup.id,
+        loadsheetId: String(loadsheetId),
+        onLoadsheet: dup.shipment_count,
+        matched: dup.shipment_count,
+        unmatched: 0,
+        skipped: 0,
+        pinnedElsewhere: 0,
+        pdf: true,
+        existing: true,
+      };
+    }
     if (dup) {
       throw new BadRequestException(
         `${COURIER_DISPLAY_NAME[courierType]} loadsheet ${loadsheetId} is already in CodesApp (batch ${dup.id}) — use Rebuild on that row to download it again from ${COURIER_DISPLAY_NAME[courierType]}.`,

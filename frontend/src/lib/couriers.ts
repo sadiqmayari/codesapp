@@ -1643,6 +1643,8 @@ export function importLoadsheet(courierType: CourierType, loadsheetId: string) {
     matched: number;
     unmatched: number;
     pdf: boolean;
+    /** true = the number was already a row; its PDF was downloaded again onto it */
+    existing?: boolean;
   }>('/shipments/loadsheets/import', {
     method: 'POST',
     body: { courierType, loadsheetId },

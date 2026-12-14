@@ -36,7 +36,11 @@ export function ImportLoadsheet({ onImported }: { onImported?: () => void }) {
     setBusy(true);
     try {
       const r = await importLoadsheet(courier, id.trim());
-      toast.success(
+      if (r.existing) {
+        toast.success(
+          `${COURIER_LABELS[courier]} loadsheet ${r.loadsheetId} was already in Manifests — its PDF was downloaded again from ${COURIER_LABELS[courier]}.`,
+        );
+      } else toast.success(
         `Imported ${COURIER_LABELS[courier]} loadsheet ${r.loadsheetId} — ` +
           `${r.matched}/${r.onLoadsheet} parcels matched` +
           (r.unmatched ? ` (${r.unmatched} not in CodesApp)` : '') +
