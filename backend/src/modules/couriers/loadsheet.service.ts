@@ -21,7 +21,14 @@ import {
   DispatchListRow,
   DispatchPayment,
   PicklistRow,
+  mergePdfsAsIs,
 } from './pdf.util';
+import {
+  chunkTrackingNumbers,
+  joinLoadsheetIds,
+  loadsheetIdMatchers,
+  splitLoadsheetIds,
+} from './loadsheet-chunks';
 import { httpFetch } from './adapters/http.util';
 import { RapidxpkCredentials } from './adapters/rapidxpk.adapter';
 import { loadRapidxpkParcels, ymdInTz } from './rapidxpk-docs';
@@ -54,6 +61,12 @@ const LOADSHEET_PDF_RETRY_MS = 3 * 60_000; // gap between subsequent retries
 // Paired with COURIER_LOADSHEET_PDF_TIMEOUT_MS (90s) so each attempt waits long
 // enough for the render instead of aborting at 30s.
 const LOADSHEET_PDF_MAX_ATTEMPTS = 5;
+// Chunked sheets (Leopards, ≤40 parcels each) render in well under a minute,
+// so their first fetch can come sooner.
+const LOADSHEET_CHUNKED_PDF_DELAY_MS = 2 * 60_000;
+// Chunk PDFs downloaded per download-job run (each ≤90s) — keeps a run inside
+// the 300s lease; the next run is queued straight away.
+const LOADSHEET_CHUNKS_PER_RUN = 2;
 
 interface LoadsheetJobPayload {
   batchId: number;
@@ -93,6 +106,10 @@ export class LoadsheetService implements OnModuleInit {
       setInterval(() => void this.reapStuckGenerating(), 10 * 60 * 1000).unref?.();
     }
   }
+
+  /** Chunk PDFs already downloaded for a chunked batch (worker memory; lost on
+   *  restart = simply downloaded again). batchId → loadsheet id → PDF. */
+  private readonly chunkPdfs = new Map<number, Map<string, Buffer>>();
 
   /** Per-batch create attempts seen by this worker (the create job retries). */
   private readonly createAttempts = new Map<number, number>();
@@ -450,7 +467,7 @@ export class LoadsheetService implements OnModuleInit {
       where: {
         company_id: companyId,
         courier_type: courierType,
-        courier_loadsheet_id: String(loadsheetId),
+        OR: loadsheetIdMatchers(String(loadsheetId).trim()),
         status: { not: 'failed' },
       },
       select: { id: true, shipment_count: true },
@@ -458,8 +475,9 @@ export class LoadsheetService implements OnModuleInit {
     // Already in CodesApp + the courier makes its own PDF (Leopards/Trax): don't
     // refuse — download the courier's PDF again onto THAT row (no twin batch).
     if (dup && typeof adapter.downloadLoadsheet === 'function') {
-      await this.rebuildManifest(companyId, dup.id); // 400s with a clear reason if the courier times out
+      const rb = await this.rebuildManifest(companyId, dup.id); // 400s with a clear reason if the courier times out
       return {
+        queued: !!rb.queued,
         batchId: dup.id,
         loadsheetId: String(loadsheetId),
         onLoadsheet: dup.shipment_count,
@@ -879,7 +897,7 @@ export class LoadsheetService implements OnModuleInit {
   async rebuildManifest(
     companyId: number,
     batchId: number,
-  ): Promise<{ url: string; parcels: number }> {
+  ): Promise<{ url: string; parcels: number; queued?: boolean }> {
     const batch = await this.prisma.loadsheetBatch.findFirst({
       where: { id: batchId, company_id: companyId },
       include: { shipments: true },
@@ -894,6 +912,20 @@ export class LoadsheetService implements OnModuleInit {
     // download THEIR PDF again by the loadsheet number they gave us. Never a
     // CodesApp-built copy (owner's rule, 2026-12-14).
     const adapter = this.registry.getAdapter(batch.courier_type);
+    if (
+      splitLoadsheetIds(batch.courier_loadsheet_id).length > 1 &&
+      typeof adapter.downloadLoadsheet === 'function'
+    ) {
+      // Several courier sheets (chunked Leopards manifest): downloading them all
+      // takes minutes — too long for one request. Queue the download; the row
+      // turns Ready (one merged PDF) when every sheet is in.
+      await this.prisma.loadsheetBatch.update({
+        where: { id: batch.id },
+        data: { status: 'awaiting_pdf', error: null },
+      });
+      await this.retryLoadsheetPdf(companyId, batch.id);
+      return { url: batch.pdf_media_url ?? '', parcels: withTn.length, queued: true };
+    }
     if (batch.courier_loadsheet_id && typeof adapter.downloadLoadsheet === 'function') {
       const name = COURIER_DISPLAY_NAME[batch.courier_type];
       const { creds } = await this.registry.requireCredentials(companyId, batch.courier_type);
@@ -1133,23 +1165,40 @@ export class LoadsheetService implements OnModuleInit {
 
       if (twoPhase) {
         // Create only — this is the fast part that allots the loadsheet number.
-        const { loadsheetId } = await adapter.createLoadsheet!(creds, trackingNumbers);
+        // A courier with a chunk size (Leopards) gets one courier loadsheet per
+        // chunk; ids are stored in chunk order after EACH create, so a retry
+        // skips the chunks already on a courier sheet (the split is sorted =
+        // identical on every attempt).
+        const chunks = chunkTrackingNumbers(trackingNumbers, adapter.loadsheetChunkSize ?? 0);
+        const ids =
+          chunks.length > 1 ? splitLoadsheetIds(batch.courier_loadsheet_id) : [];
+        for (let i = ids.length; i < chunks.length; i++) {
+          const { loadsheetId } = await adapter.createLoadsheet!(creds, chunks[i]);
+          ids.push(loadsheetId);
+          if (chunks.length > 1) {
+            await this.prisma.loadsheetBatch.update({
+              where: { id: batch.id },
+              data: { courier_loadsheet_id: joinLoadsheetIds(ids) },
+            });
+          }
+        }
         await this.prisma.loadsheetBatch.update({
           where: { id: batch.id },
           data: {
             status: 'awaiting_pdf',
-            courier_loadsheet_id: loadsheetId,
+            courier_loadsheet_id: joinLoadsheetIds(ids),
             error: null,
           },
         });
         await this.tagDispatched(batch);
+        const delayMs = ids.length > 1 ? LOADSHEET_CHUNKED_PDF_DELAY_MS : LOADSHEET_PDF_DELAY_MS;
         await this.jobQueue.enqueue(
           COURIER_LOADSHEET_QUEUE,
           { batchId: batch.id, phase: 'download', attempt: 1 } satisfies LoadsheetJobPayload,
-          { delayMs: LOADSHEET_PDF_DELAY_MS, maxAttempts: 1 },
+          { delayMs, maxAttempts: 1 },
         );
         this.logger.log(
-          `Loadsheet ${batch.id} (${batch.courier_type}) created id=${loadsheetId}; PDF fetch scheduled in ${LOADSHEET_PDF_DELAY_MS / 60000}m`,
+          `Loadsheet ${batch.id} (${batch.courier_type}) created id=${joinLoadsheetIds(ids)}; PDF fetch scheduled in ${delayMs / 60000}m`,
         );
         return;
       }
@@ -1330,17 +1379,67 @@ export class LoadsheetService implements OnModuleInit {
     }
 
     let pdfBuffer: Buffer | undefined;
-    try {
-      const { creds } = await this.registry.requireCredentials(
-        batch.company_id,
-        batch.courier_type,
-      );
-      const r = await adapter.downloadLoadsheet(creds, id);
-      pdfBuffer = r.pdfBuffer;
-    } catch (err) {
-      this.logger.warn(
-        `Loadsheet ${batch.id} PDF fetch attempt ${attempt} errored: ${err instanceof Error ? err.message : err}`,
-      );
+    const ids = splitLoadsheetIds(id);
+    if (ids.length > 1) {
+      // Chunked sheet: download the missing chunk PDFs a few per run, merge when
+      // all are in. Progress re-queues at once (same attempt); a failed chunk
+      // counts as a failed attempt.
+      const got = this.chunkPdfs.get(batch.id) ?? new Map<string, Buffer>();
+      this.chunkPdfs.set(batch.id, got);
+      let failed = false;
+      let fetched = 0;
+      try {
+        const { creds } = await this.registry.requireCredentials(
+          batch.company_id,
+          batch.courier_type,
+        );
+        for (const cid of ids) {
+          if (got.has(cid)) continue;
+          if (fetched >= LOADSHEET_CHUNKS_PER_RUN) break;
+          fetched++;
+          const r = await adapter.downloadLoadsheet(creds, cid).catch(() => ({}) as { pdfBuffer?: Buffer });
+          if (r.pdfBuffer) got.set(cid, r.pdfBuffer);
+          else {
+            failed = true;
+            break;
+          }
+        }
+      } catch (err) {
+        failed = true;
+        this.logger.warn(
+          `Loadsheet ${batch.id} chunk fetch attempt ${attempt} errored: ${err instanceof Error ? err.message : err}`,
+        );
+      }
+      if (ids.every((cid) => got.has(cid))) {
+        pdfBuffer = await mergePdfsAsIs(ids.map((cid) => got.get(cid)!));
+        this.chunkPdfs.delete(batch.id);
+      } else if (!failed) {
+        await this.prisma.loadsheetBatch
+          .update({
+            where: { id: batch.id },
+            data: { error: `Downloading PDF from courier — ${got.size} of ${ids.length} sheets in.` },
+          })
+          .catch(() => undefined);
+        await this.jobQueue.enqueue(
+          COURIER_LOADSHEET_QUEUE,
+          { batchId: batch.id, phase: 'download', attempt } satisfies LoadsheetJobPayload,
+          { delayMs: 0, maxAttempts: 1 },
+        );
+        return;
+      }
+    } else {
+      try {
+        const { creds } = await this.registry.requireCredentials(
+          batch.company_id,
+          batch.courier_type,
+        );
+        const r = await adapter.downloadLoadsheet(creds, id);
+        pdfBuffer = r.pdfBuffer;
+      } catch (err) {
+        this.logger.warn(
+          `Loadsheet ${batch.id} PDF fetch attempt ${attempt} errored: ${err instanceof Error ? err.message : err}`,
+        );
+      }
     }
 
     if (pdfBuffer) {

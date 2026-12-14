@@ -1319,13 +1319,19 @@ function ManifestsPanel({
   const run = async (
     id: number,
     kind: 'labels' | 'picklist' | 'alist' | 'rebuild',
-    fn: () => Promise<{ url: string }>,
+    fn: () => Promise<{ url: string; queued?: boolean }>,
     filename: string,
     okMsg: string,
   ) => {
     setBusy(`${id}:${kind}`);
     try {
       const res = await fn();
+      if (res.queued) {
+        // Several courier sheets (big Leopards manifest) — downloading in the
+        // background; the row turns Ready with one merged PDF.
+        toast.info('Downloading every Leopards sheet of this manifest — the row turns Ready in a few minutes.');
+        return;
+      }
       openPdf(res.url, filename);
       toast.success(okMsg);
     } catch (e) {

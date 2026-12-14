@@ -1645,6 +1645,8 @@ export function importLoadsheet(courierType: CourierType, loadsheetId: string) {
     pdf: boolean;
     /** true = the number was already a row; its PDF was downloaded again onto it */
     existing?: boolean;
+    /** true = several courier sheets; their PDFs download in the background */
+    queued?: boolean;
   }>('/shipments/loadsheets/import', {
     method: 'POST',
     body: { courierType, loadsheetId },
@@ -1690,7 +1692,7 @@ export function loadsheetFetchPdf(batchId: number) {
  *  split a >259-parcel request across sheets and gave back only one sheet's PDF).
  *  Replaces the batch's manifest with a complete CodesApp one. */
 export function rebuildManifest(batchId: number) {
-  return apiFetch<{ url: string; parcels: number }>(
+  return apiFetch<{ url: string; parcels: number; queued?: boolean }>(
     `/shipments/loadsheets/${batchId}/rebuild-manifest`,
     { method: 'POST' },
   );

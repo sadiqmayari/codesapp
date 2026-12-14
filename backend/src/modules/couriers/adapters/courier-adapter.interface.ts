@@ -232,6 +232,11 @@ export interface CourierAdapter {
    * (allot the number, no PDF). When an adapter implements BOTH of these,
    * LoadsheetService splits the two and delays the PDF fetch.
    */
+  /** Max parcels per courier loadsheet. A bigger manifest is split into
+   *  several courier loadsheets whose PDFs are merged (Leopards: its API can't
+   *  return a PDF for a big sheet in time — see loadsheet-chunks.ts). */
+  readonly loadsheetChunkSize?: number;
+
   createLoadsheet?(
     creds: unknown,
     trackingNumbers: string[],

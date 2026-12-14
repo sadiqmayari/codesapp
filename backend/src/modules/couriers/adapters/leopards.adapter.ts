@@ -155,6 +155,10 @@ export class LeopardsAdapter implements CourierAdapter {
     return { loadsheetId: String(loadsheetId), pdfBuffer, raw };
   }
 
+  /** Leopards renders the loadsheet PDF at ~1 s/parcel and its gateway cuts
+   *  the request at 60–90 s, so a manifest is split into sheets of 40. */
+  readonly loadsheetChunkSize = 40;
+
   /** Two-phase: create the loadsheet only (allot the number), no PDF fetch. */
   async createLoadsheet(
     creds: LeopardsCredentials,
