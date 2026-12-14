@@ -1632,7 +1632,9 @@ function ManifestsPanel({
                 label: 'A-List',
                 tone: 'amber',
               })}
-              {/* Rebuild the manifest from our own data (all pinned parcels) —
+              {/* Leopards/Trax: Rebuild = download the courier's own PDF again by
+                  its loadsheet number (never a CodesApp copy). Others: rebuild
+                  the manifest from our own data (all pinned parcels) —
                   recovery when the courier returned an incomplete loadsheet PDF
                   (e.g. PostEx splits a >259-parcel request across sheets and
                   hands back only one). Only meaningful on a ready batch. */}
@@ -1644,7 +1646,9 @@ function ManifestsPanel({
                       'rebuild',
                       () => rebuildManifest(b.id),
                       `loadsheet-${b.courier_type}-${b.id}.pdf`,
-                      'Manifest rebuilt from all parcels',
+                      b.courier_type === 'leopards' || b.courier_type === 'trax'
+                        ? `Loadsheet downloaded again from ${b.courier_type === 'leopards' ? 'Leopards' : 'Trax'}`
+                        : 'Manifest rebuilt from all parcels',
                     ).then(() => load()),
                   loading: busy === `${b.id}:rebuild`,
                   icon: <RefreshCw className="h-3 w-3" />,

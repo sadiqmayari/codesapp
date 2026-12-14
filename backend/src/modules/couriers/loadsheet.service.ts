@@ -457,7 +457,7 @@ export class LoadsheetService implements OnModuleInit {
     });
     if (dup) {
       throw new BadRequestException(
-        `${COURIER_DISPLAY_NAME[courierType]} loadsheet ${loadsheetId} is already in CodesApp (batch ${dup.id}).`,
+        `${COURIER_DISPLAY_NAME[courierType]} loadsheet ${loadsheetId} is already in CodesApp (batch ${dup.id}) — use Rebuild on that row to download it again from ${COURIER_DISPLAY_NAME[courierType]}.`,
       );
     }
     const { creds } = await this.registry.requireCredentials(companyId, courierType);
@@ -873,6 +873,34 @@ export class LoadsheetService implements OnModuleInit {
     if (!withTn.length) {
       throw new BadRequestException('This loadsheet has no parcels with a tracking number.');
     }
+
+    // Couriers that make the loadsheet PDF themselves (Leopards/Trax): Rebuild =
+    // download THEIR PDF again by the loadsheet number they gave us. Never a
+    // CodesApp-built copy (owner's rule, 2026-12-14).
+    const adapter = this.registry.getAdapter(batch.courier_type);
+    if (batch.courier_loadsheet_id && typeof adapter.downloadLoadsheet === 'function') {
+      const name = COURIER_DISPLAY_NAME[batch.courier_type];
+      const { creds } = await this.registry.requireCredentials(companyId, batch.courier_type);
+      let courierPdf: Buffer | undefined;
+      try {
+        courierPdf = (await adapter.downloadLoadsheet(creds, batch.courier_loadsheet_id)).pdfBuffer;
+      } catch {
+        courierPdf = undefined;
+      }
+      if (!courierPdf) {
+        throw new BadRequestException(
+          `${name} did not return loadsheet ${batch.courier_loadsheet_id} — their server timed out (big sheets take ${name} a long time to produce). Try Rebuild again in a while.`,
+        );
+      }
+      const courierUrl = this.savePdf(courierPdf, companyId);
+      if (!courierUrl) throw new BadRequestException('Failed to save the loadsheet PDF.');
+      await this.prisma.loadsheetBatch.update({
+        where: { id: batch.id },
+        data: { pdf_media_url: courierUrl, status: 'ready', error: null, completed_at: batch.completed_at ?? new Date() },
+      });
+      return { url: courierUrl, parcels: withTn.length };
+    }
+
     const pdf = await this.buildManifestPdfFor(batch);
     const url = pdf ? this.savePdf(pdf, companyId) : undefined;
     if (!url) throw new BadRequestException('Failed to build the manifest.');
