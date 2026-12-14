@@ -31,6 +31,8 @@ import {
   GrowthRangeDto,
   GrowthStoreDto,
   TikTokConnectDto,
+  MetaAdsExchangeDto,
+  MetaAdsConnectDto,
   TikTokExchangeDto,
   UpdateAdAccountDto,
   YoutubeConnectDto,
@@ -39,6 +41,7 @@ import {
 import { GoogleOAuthService } from './platforms/google/google-oauth.service';
 import { YoutubeService } from './services/youtube.service';
 import { TikTokOAuthService } from './platforms/tiktok/tiktok-oauth.service';
+import { MetaAdsOAuthService } from './platforms/meta/meta-oauth.service';
 import { ModuleGuard } from '../../common/guards/module.guard';
 import { RequireModule } from '../../common/decorators/require-module.decorator';
 import { PRIVILEGED } from '../../common/auth/roles';
@@ -61,6 +64,7 @@ export class GrowthController {
     private readonly creator: AdCreateService,
     private readonly targets: GrowthTargetService,
     private readonly tiktok: TikTokOAuthService,
+    private readonly metaOAuth: MetaAdsOAuthService,
     private readonly google: GoogleOAuthService,
     private readonly youtube: YoutubeService,
   ) {}
@@ -145,6 +149,22 @@ export class GrowthController {
   @Post('accounts')
   connect(@CurrentUser() u: U, @Body() dto: ConnectAdAccountDto) {
     return this.growth.connect(u.companyId, dto);
+  }
+
+  // ── Meta "Connect with Facebook" (ad accounts, CodesApp's own Meta app) ────
+  @Get('meta/oauth/config')
+  metaOAuthConfig() {
+    return this.metaOAuth.publicConfig();
+  }
+
+  @Post('meta/oauth/exchange')
+  metaExchange(@CurrentUser() u: U, @Body() dto: MetaAdsExchangeDto) {
+    return this.metaOAuth.exchange(u.companyId, dto.code);
+  }
+
+  @Post('meta/oauth/connect')
+  metaConnect(@CurrentUser() u: U, @Body() dto: MetaAdsConnectDto) {
+    return this.growth.connectMeta(u.companyId, dto);
   }
 
   // ── TikTok "Connect with TikTok" (advertiser authorisation) ────────────────

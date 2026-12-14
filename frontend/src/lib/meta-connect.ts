@@ -225,3 +225,12 @@ export async function connectSocial(cfg: MetaConnectConfig) {
     { method: 'POST', noOnboardingRedirect: true, body: { code } },
   );
 }
+
+/** Facebook Login for Business with the ADS configuration → the login code (Growth → Connections). */
+export async function facebookAdsLogin(cfg: { appId: string | null; configId: string | null; sdkVersion: string }): Promise<string> {
+  if (!cfg.appId || !cfg.configId) throw new Error('Connect with Facebook is not switched on yet');
+  const fb = await loadFacebookSdk(cfg.appId, cfg.sdkVersion);
+  const code = await fbLogin(fb, { config_id: cfg.configId });
+  if (!code) throw new Error('Facebook login was cancelled');
+  return code;
+}

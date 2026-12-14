@@ -1,4 +1,5 @@
 import { TikTokOAuthService } from './platforms/tiktok/tiktok-oauth.service';
+import { MetaAdsOAuthService } from './platforms/meta/meta-oauth.service';
 import { GoogleOAuthService } from './platforms/google/google-oauth.service';
 import { serializeGoogleToken } from './platforms/google/google-ads.client';
 import { Injectable } from '@nestjs/common';
@@ -35,6 +36,7 @@ export class GrowthService {
     readonly opportunities: GrowthOpportunityService,
     readonly ai: GrowthAiService,
     private readonly tiktokOAuth: TikTokOAuthService,
+    private readonly metaOAuth: MetaAdsOAuthService,
     private readonly googleOAuth: GoogleOAuthService,
   ) {}
 
@@ -85,6 +87,28 @@ export class GrowthService {
         connected.push(acc.id);
       } catch (e) {
         failed.push({ advertiserId: id, error: (e as Error).message });
+      }
+    }
+    return { connected: connected.length, failed };
+  }
+
+  /** Connect the Meta ad accounts picked after "Connect with Facebook" (token parked server-side by MetaAdsOAuthService). */
+  async connectMeta(companyId: number, dto: { pickId: string; accountIds: string[]; storeId?: number | null }) {
+    const pick = await this.metaOAuth.takePick(companyId, dto.pickId);
+    const allowed = new Set(pick.accounts.map((a) => a.id));
+    const connected: number[] = [];
+    const failed: Array<{ accountId: string; error: string }> = [];
+    for (const raw of [...new Set(dto.accountIds)]) {
+      const id = raw.replace(/^act_/, '');
+      if (!allowed.has(id)) {
+        failed.push({ accountId: raw, error: 'Not part of this Facebook sign-in.' });
+        continue;
+      }
+      try {
+        const acc = await this.connect(companyId, { platform: 'meta', externalId: id, token: pick.token, storeId: dto.storeId ?? null });
+        connected.push(acc.id);
+      } catch (e) {
+        failed.push({ accountId: raw, error: (e as Error).message });
       }
     }
     return { connected: connected.length, failed };

@@ -416,6 +416,12 @@ export const growthApi = {
   updateAccount: (id: number, body: Partial<{ syncIntervalMin: number | null; storeId: number | null; token: string | null; capiEnabled: boolean; capiDatasetId: string | null }>) =>
     apiFetch('/growth/accounts/' + id, { method: 'PATCH', body }),
   disconnect: (id: number) => apiFetch('/growth/accounts/' + id, { method: 'DELETE' }),
+  metaOAuthConfig: () =>
+    apiFetch<{ available: boolean; appId: string | null; configId: string | null; sdkVersion: string }>('/growth/meta/oauth/config'),
+  metaExchange: (code: string) =>
+    apiFetch<{ pickId: string; accounts: MetaAdAccountChoice[]; canManage: boolean; missing: string[] }>('/growth/meta/oauth/exchange', { method: 'POST', body: { code } }),
+  metaConnect: (body: { pickId: string; accountIds: string[]; storeId?: number | null }) =>
+    apiFetch<{ connected: number; failed: Array<{ accountId: string; error: string }> }>('/growth/meta/oauth/connect', { method: 'POST', body }),
   tiktokAuthUrl: () => apiFetch<{ url: string; redirectUri: string }>('/growth/tiktok/oauth/url', { method: 'POST' }),
   tiktokExchange: (authCode: string, state: string) =>
     apiFetch<{ pickId: string; advertisers: Array<{ id: string; name: string | null }> }>('/growth/tiktok/oauth/exchange', { method: 'POST', body: { authCode, state } }),
@@ -459,3 +465,14 @@ export const SYNC_INTERVALS: Array<[number | null, string]> = [
   [720, 'Every 12 hours'],
   [1440, 'Once a day'],
 ];
+
+/** One ad account offered after "Connect with Facebook". */
+export interface MetaAdAccountChoice {
+  id: string;
+  name: string | null;
+  currency: string | null;
+  timezone: string | null;
+  business: string | null;
+  status: string | null;
+  active: boolean;
+}

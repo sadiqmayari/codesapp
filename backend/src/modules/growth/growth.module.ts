@@ -9,6 +9,7 @@ import { GrowthService } from './growth.service';
 import { MetaAdapter } from './platforms/meta/meta.adapter';
 import { GoogleAdsAdapter } from './platforms/google/google.adapter';
 import { TikTokOAuthService } from './platforms/tiktok/tiktok-oauth.service';
+import { MetaAdsOAuthService } from './platforms/meta/meta-oauth.service';
 import { TikTokWriter } from './platforms/tiktok/tiktok.writer';
 import { GoogleAdsWriter } from './platforms/google/google.writer';
 import { GoogleOAuthService } from './platforms/google/google-oauth.service';
@@ -48,6 +49,7 @@ import { GrowthTargetService } from './services/growth-target.service';
     GoogleAdsAdapter,
     TikTokAdsAdapter,
     TikTokOAuthService,
+    MetaAdsOAuthService,
     TikTokWriter,
     GoogleAdsWriter,
     GoogleOAuthService,

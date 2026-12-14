@@ -218,3 +218,29 @@ export class TikTokConnectDto {
   @Min(1)
   storeId?: number | null;
 }
+
+/** "Connect with Facebook" (ads): the Facebook Login code from the browser. */
+export class MetaAdsExchangeDto {
+  @IsString()
+  @MinLength(10)
+  @MaxLength(2000)
+  code!: string;
+}
+
+export class MetaAdsConnectDto {
+  @IsString()
+  @MinLength(8)
+  @MaxLength(64)
+  pickId!: string;
+
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(50)
+  @IsString({ each: true })
+  accountIds!: string[];
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  storeId?: number | null;
+}

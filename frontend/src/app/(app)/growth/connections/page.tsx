@@ -12,6 +12,7 @@ import { BrandMark } from '@/components/icons/brand-logo';
 import { GoogleG } from '@/components/growth/google-g';
 import { Panel } from '@/components/growth/ui';
 import { WriteAccessPanel } from '@/components/growth/manage/write-access';
+import { MetaAdsConnect } from '@/components/growth/meta-ads-connect';
 
 const LOGO: Record<string, [string, string]> = { meta: ['M', '#1877f2'], google: ['G', '#ea4335'], tiktok: ['T', '#111827'], snap: ['S', '#eab308'] };
 const ID_HELP: Record<string, string> = {
@@ -263,6 +264,12 @@ export default function GrowthConnectionsPage() {
               </button>
             </div>
           ) : (<>
+          {form.platform === 'meta' && (
+            <MetaAdsConnect
+              connectedIds={(acc?.accounts ?? []).filter((a) => a.platform === 'meta').map((a) => a.externalId.replace(/^act_/, ''))}
+              onConnected={() => void load()}
+            />
+          )}
           <label htmlFor="cn-id" className="text-sm font-semibold text-ink sm:pt-2">Ad account id</label>
           <div>
             <input id="cn-id" required value={form.externalId} onChange={(e) => setForm({ ...form, externalId: e.target.value })} className="w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink" placeholder={form.platform === 'meta' ? '1234567890' : ''} />
