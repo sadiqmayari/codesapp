@@ -499,7 +499,11 @@ export class SettingsCouriersController {
         }
         merged.linkedAt = new Date().toISOString();
       }
-      if (!merged.linkedAt) {
+      // A DEX-issued seller code (e.g. "SOIS") can be saved without the link so
+      // pickup details etc. can still be edited; only our own CA<id> code needs
+      // the Integration code before anything is saved. Booking stays refused by
+      // DEX (RELATIONSHIP_NOT_FOUND) until the account is linked.
+      if (!merged.linkedAt && merged.externalSellerId === `CA${user.companyId}`) {
         throw new BadRequestException(
           'DEX: paste the Integration code from your DEX portal (Account Profile → Integration code) to link your account.',
         );
