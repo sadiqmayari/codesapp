@@ -15,6 +15,13 @@ import { fmtMoney, getMembers, type AttendanceMember } from '@/lib/attendance';
 import {
   CALC_LABELS,
   DEFAULT_CONFIG,
+  DEFAULT_TEAM,
+  SCAN_METRICS,
+  SPLIT_LABELS,
+  TEAM_METRICS,
+  isTeamMetric,
+  type SplitBy,
+  type TeamOptions,
   EARN_ON_LABELS,
   METRIC_HINTS,
   METRIC_LABELS,
@@ -46,6 +53,10 @@ type Draft = { id: number | null; name: string; active: boolean; metric: Metric;
 
 const TEMPLATES: { label: string; draft: Omit<Draft, 'id'> }[] = [
   {
+    label: 'Packers · share per delivered parcel (no scanning)',
+    draft: { name: 'Packing team · delivered parcels', active: true, metric: 'team_delivered', config: { ...DEFAULT_CONFIG, calc: { type: 'pool', rate: 2, splitBy: 'equal' }, team: { ...DEFAULT_TEAM } }, appliesTo: { roles: [], userIds: [] } },
+  },
+  {
     label: '% of delivered sales',
     draft: { name: 'Sales · delivered', active: true, metric: 'orders', config: { ...DEFAULT_CONFIG, basis: 'value', earnOn: 'delivered', calc: { type: 'percent', rate: 2 } }, appliesTo: { roles: ['agent'], userIds: [] } },
   },
@@ -63,7 +74,7 @@ const TEMPLATES: { label: string; draft: Omit<Draft, 'id'> }[] = [
   },
 ];
 
-function defaultCalc(type: CalcType, prev: Calc): Calc {
+function defaultCalc(type: CalcType, prev: Calc, team = false): Calc {
   if (prev.type === type) return prev;
   switch (type) {
     case 'percent':
@@ -73,11 +84,23 @@ function defaultCalc(type: CalcType, prev: Calc): Calc {
     case 'target_bonus':
       return { type, target: 100, bonus: 1000, repeat: false };
     case 'pool':
-      return { type, rate: 2, splitBy: 'units' };
+      return { type, rate: 2, splitBy: team ? 'equal' : 'units' };
     default:
       return { type: 'per_unit', rate: 10 };
   }
 }
+
+const METRIC_GROUPS: { title: string; hint: string; metrics: Metric[] }[] = [
+  { title: "Each person's sales", hint: 'Orders an agent created or confirmed', metrics: ['orders'] },
+  { title: "Each person's scans", hint: 'Counted per person from their scans and bookings', metrics: SCAN_METRICS },
+  { title: 'Whole store · no scanning needed', hint: "The store's month total, shared by the people you pick", metrics: TEAM_METRICS },
+];
+
+const TEAM_CALC_LABELS: Partial<Record<CalcType, string>> = {
+  pool: 'Share a pool',
+  per_unit: 'Each gets rate × total',
+  target_bonus: 'Team target bonus',
+};
 
 function PlanEditor({
   draft,
@@ -114,9 +137,30 @@ function PlanEditor({
   const set = (p: Partial<Draft>) => setD({ ...d, ...p });
   const setCfg = (p: Partial<PlanConfig>) => setD({ ...d, config: { ...d.config, ...p } });
   const isOrders = d.metric === 'orders';
+  const isTeam = isTeamMetric(d.metric);
+  const team: TeamOptions = { ...DEFAULT_TEAM, ...d.config.team };
+  const setTeam = (p: Partial<TeamOptions>) => setCfg({ team: { ...team, ...p } });
   const basis = isOrders ? d.config.basis : 'count';
   const calc = d.config.calc;
-  const calcTypes: CalcType[] = basis === 'value' ? ['percent', 'slab', 'target_bonus', 'pool'] : ['per_unit', 'slab', 'target_bonus', 'pool'];
+  const calcTypes: CalcType[] = isTeam
+    ? ['pool', 'per_unit', 'target_bonus']
+    : basis === 'value'
+      ? ['percent', 'slab', 'target_bonus', 'pool']
+      : ['per_unit', 'slab', 'target_bonus', 'pool'];
+  const splitOptions: SplitBy[] = isTeam ? ['equal', 'days', 'hours'] : ['units', 'hours', 'equal', 'days'];
+  const pickMetric = (m: Metric) => {
+    const c = d.config.calc;
+    let nextCalc: Calc = m !== 'orders' && c.type === 'percent' ? { type: 'per_unit', rate: 10 } : c;
+    if (isTeamMetric(m)) {
+      if (c.type === 'percent' || c.type === 'slab') nextCalc = { type: 'pool', rate: 2, splitBy: 'equal' };
+      else if (c.type === 'pool' && c.splitBy === 'units') nextCalc = { ...c, splitBy: 'equal' };
+    }
+    setD({
+      ...d,
+      metric: m,
+      config: { ...d.config, basis: m === 'orders' ? d.config.basis : 'count', calc: nextCalc, team: isTeamMetric(m) ? { ...DEFAULT_TEAM, ...d.config.team } : undefined },
+    });
+  };
   const rateUnit = basis === 'value' ? '%' : 'per unit';
   const toggleRole = (r: string) =>
     set({ appliesTo: { ...d.appliesTo, roles: d.appliesTo.roles.includes(r) ? d.appliesTo.roles.filter((x) => x !== r) : [...d.appliesTo.roles, r] } });
@@ -162,25 +206,52 @@ function PlanEditor({
 
         <section className="space-y-2">
           <h3 className="text-sm font-semibold text-ink">1 · What counts</h3>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {(Object.keys(METRIC_LABELS) as Metric[]).map((m) => (
-              <button
-                key={m}
-                type="button"
-                onClick={() =>
-                  setD({
-                    ...d,
-                    metric: m,
-                    config: { ...d.config, basis: m === 'orders' ? d.config.basis : 'count', calc: m !== 'orders' && d.config.calc.type === 'percent' ? { type: 'per_unit', rate: 10 } : d.config.calc },
-                  })
-                }
-                className={cn('rounded-lg border p-3 text-left', d.metric === m ? 'border-brand-500 bg-brand-50' : 'border-line hover:bg-sunken')}
-              >
-                <p className="text-sm font-semibold text-ink">{METRIC_LABELS[m]}</p>
-                <p className="text-xs text-muted">{METRIC_HINTS[m]}</p>
-              </button>
-            ))}
-          </div>
+          {METRIC_GROUPS.map((g) => (
+            <div key={g.title} className="space-y-1.5">
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted">
+                {g.title} <span className="font-normal normal-case tracking-normal">· {g.hint}</span>
+              </p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {g.metrics.map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    aria-pressed={d.metric === m}
+                    onClick={() => pickMetric(m)}
+                    className={cn('rounded-lg border p-3 text-left', d.metric === m ? 'border-brand-500 bg-brand-50' : 'border-line hover:bg-sunken')}
+                  >
+                    <p className="text-sm font-semibold text-ink">{METRIC_LABELS[m]}</p>
+                    <p className="text-xs text-muted">{METRIC_HINTS[m]}</p>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+          {isTeam && (
+            <div className="grid gap-3 rounded-lg border border-line p-3 sm:grid-cols-2">
+              {d.metric !== 'team_orders' && (
+                <>
+                  <label className="flex items-center gap-3">
+                    <Switch checked={team.includeReplacements} onChange={(v) => setTeam({ includeReplacements: v })} label="Count replacement parcels" />
+                    <span className="text-sm text-ink">Count replacement parcels</span>
+                  </label>
+                  <label className="flex items-center gap-3">
+                    <Switch checked={team.includeManual} onChange={(v) => setTeam({ includeManual: v })} label="Count manual-fulfilled orders" />
+                    <span className="text-sm text-ink">Count orders sent without a courier</span>
+                  </label>
+                </>
+              )}
+              {d.metric === 'team_delivered' && (
+                <label className="flex items-center gap-3 sm:col-span-2">
+                  <Switch checked={team.netOfReturns} onChange={(v) => setTeam({ netOfReturns: v })} label="Subtract returns received" />
+                  <span className="text-sm text-ink">Subtract returns received this month (delivered − returned)</span>
+                </label>
+              )}
+              <Field label="Must work at least (days this month)" htmlFor="pl-mindays" hint="0 = everyone picked shares; below it = no share, the rest split it">
+                <input id="pl-mindays" type="number" min="0" max="31" step="0.5" className={inputCls} value={team.minDays} onChange={(e) => setTeam({ minDays: Number(e.target.value) })} />
+              </Field>
+            </div>
+          )}
           {isOrders && (
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Credit goes to" htmlFor="pl-credit">
@@ -235,10 +306,10 @@ function PlanEditor({
                 type="button"
                 role="radio"
                 aria-checked={calc.type === t}
-                onClick={() => setCfg({ calc: defaultCalc(t, calc) })}
+                onClick={() => setCfg({ calc: defaultCalc(t, calc, isTeam) })}
                 className={cn('flex-1 rounded-md px-3 py-1.5 text-sm font-medium', calc.type === t ? 'bg-surface text-ink shadow-sm' : 'text-muted')}
               >
-                {CALC_LABELS[t]}
+                {(isTeam && TEAM_CALC_LABELS[t]) || CALC_LABELS[t]}
               </button>
             ))}
           </div>
@@ -316,22 +387,24 @@ function PlanEditor({
           )}
           {calc.type === 'pool' && (
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field label={`Pool ${basis === 'value' ? '% of team value' : 'amount per team unit'}`} htmlFor="pl-pool">
+              <Field label={isTeam ? `Amount per ${METRIC_LABELS[d.metric].toLowerCase().replace(/s$/, '')}` : `Pool ${basis === 'value' ? '% of team value' : 'amount per team unit'}`} htmlFor="pl-pool">
                 <input id="pl-pool" type="number" min="0" step="any" className={inputCls} value={calc.rate} onChange={(e) => setCfg({ calc: { ...calc, rate: Number(e.target.value) } })} />
               </Field>
               <Field label="Split the pool by" htmlFor="pl-split">
-                <select id="pl-split" className={inputCls} value={calc.splitBy} onChange={(e) => setCfg({ calc: { ...calc, splitBy: e.target.value as 'units' | 'hours' | 'equal' } })}>
-                  <option value="units">Each person&apos;s own units</option>
-                  <option value="hours">Hours worked (attendance)</option>
-                  <option value="equal">Equally</option>
+                <select id="pl-split" className={inputCls} value={calc.splitBy} onChange={(e) => setCfg({ calc: { ...calc, splitBy: e.target.value as SplitBy } })}>
+                  {splitOptions.map((o) => (
+                    <option key={o} value={o}>{SPLIT_LABELS[o]}{o === 'hours' || o === 'days' ? ' (attendance)' : ''}</option>
+                  ))}
                 </select>
               </Field>
             </div>
           )}
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Minimum before anything is paid" htmlFor="pl-min" hint="0 = pays from the first unit">
-              <input id="pl-min" type="number" min="0" className={inputCls} value={d.config.min} onChange={(e) => setCfg({ min: Number(e.target.value) })} />
-            </Field>
+            {!isTeam && (
+              <Field label="Minimum before anything is paid" htmlFor="pl-min" hint="0 = pays from the first unit">
+                <input id="pl-min" type="number" min="0" className={inputCls} value={d.config.min} onChange={(e) => setCfg({ min: Number(e.target.value) })} />
+              </Field>
+            )}
             <Field label="Monthly cap per person" htmlFor="pl-cap" hint="0 = no cap">
               <input id="pl-cap" type="number" min="0" className={inputCls} value={d.config.cap} onChange={(e) => setCfg({ cap: Number(e.target.value) })} />
             </Field>
@@ -373,6 +446,11 @@ function PlanEditor({
 
         <section className="space-y-2">
           <h3 className="text-sm font-semibold text-ink">Preview{preview ? ` on ${preview.month}` : ''}</h3>
+          {preview && preview.teamTotal != null && (
+            <p className="text-sm text-ink">
+              Store total: <b className="tabular-nums">{preview.teamTotal.toLocaleString()}</b> {METRIC_LABELS[d.metric].toLowerCase()}
+            </p>
+          )}
           {pvErr ? (
             <p className="text-sm text-red-700">{pvErr}</p>
           ) : !preview ? (
@@ -506,6 +584,7 @@ export default function CommissionsTab() {
                   ))}
                   {p.appliesTo.userIds.length > 0 && <Badge>{p.appliesTo.userIds.length} people</Badge>}
                   {p.metric === 'orders' && p.config.reverse && <Badge tone="warn">Returns reverse</Badge>}
+                  {isTeamMetric(p.metric) && <Badge tone="success">Whole store</Badge>}
                 </div>
                 <div className="flex items-center gap-2 pt-1">
                   <span className="text-sm text-muted">

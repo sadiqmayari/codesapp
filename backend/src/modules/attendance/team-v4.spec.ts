@@ -377,3 +377,43 @@ describe('auto-checkout settings (Nov-27)', () => {
     expect(memberAutoCheckout(on, true).mode).toBe('max_hours');
   });
 });
+
+// ── Whole-store commission plans (Dec-2026) ─────────────────────────────────
+import { computeTeamPlan } from '../commissions/commission-math';
+
+describe('commission-math · whole-store plans', () => {
+  const people = (rows: [number, number][]) =>
+    new Map<number, UserUnits>(rows.map(([id, days]) => [id, { count: 0, value: 0, minutesWorked: days * 480, daysWorked: days }]));
+  it('Sois: Rs 2 per delivered parcel, split equally among 4', () => {
+    const c = resolvePlanConfig('team_delivered', { calc: { type: 'pool', rate: 2, splitBy: 'equal' } });
+    const r = computeTeamPlan(c, 4920, people([[1, 26], [2, 25], [3, 24], [4, 26]]));
+    expect(r.every((x) => x.amount === 2460)).toBe(true);
+    expect(r[0].units).toBe(4920);
+    expect(r[0].detail).toContain('1/4 of pool');
+  });
+  it('minimum days drops a person and re-divides the pool', () => {
+    const c = resolvePlanConfig('team_delivered', { team: { minDays: 20 }, calc: { type: 'pool', rate: 2, splitBy: 'equal' } });
+    const r = computeTeamPlan(c, 4920, people([[1, 26], [2, 25], [3, 24], [4, 12]]));
+    expect(r.find((x) => x.userId === 4)!.amount).toBe(0);
+    expect(r.find((x) => x.userId === 1)!.amount).toBe(3280);
+  });
+  it('split by days present', () => {
+    const c = resolvePlanConfig('team_dispatched', { calc: { type: 'pool', rate: 1, splitBy: 'days' } });
+    const r = computeTeamPlan(c, 1000, people([[1, 30], [2, 10]]));
+    expect(r.find((x) => x.userId === 1)!.amount).toBe(750);
+    expect(r.find((x) => x.userId === 2)!.amount).toBe(250);
+  });
+  it('each person gets rate × store total, and a team target bonus', () => {
+    const each = resolvePlanConfig('team_delivered', { calc: { type: 'per_unit', rate: 0.5 } });
+    expect(computeTeamPlan(each, 4920, people([[1, 1], [2, 1]])).map((x) => x.amount)).toEqual([2460, 2460]);
+    const bonus = resolvePlanConfig('team_delivered', { calc: { type: 'target_bonus', target: 5000, bonus: 3000 } });
+    expect(computeTeamPlan(bonus, 4920, people([[1, 1]]))[0].amount).toBe(0);
+    expect(computeTeamPlan(bonus, 5100, people([[1, 1]]))[0].amount).toBe(3000);
+  });
+  it('team config defaults and clamps', () => {
+    const c = resolvePlanConfig('team_delivered', { calc: { type: 'percent', rate: 5 }, team: { minDays: 99, netOfReturns: true } });
+    expect(c.calc.type).toBe('pool');
+    expect(c.team).toEqual({ includeReplacements: false, includeManual: false, netOfReturns: true, minDays: 31 });
+    expect(computeTeamPlan(resolvePlanConfig('team_delivered', { calc: { type: 'pool', rate: 2 } }), -5, people([[1, 1]]))[0].amount).toBe(0);
+  });
+});

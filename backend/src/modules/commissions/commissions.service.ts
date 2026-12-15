@@ -10,8 +10,12 @@ import {
   PlanConfig,
   PlanResult,
   UserUnits,
+  TeamMetric,
+  TeamOptions,
   appliesToUser,
   computePlan,
+  computeTeamPlan,
+  isTeamMetric,
   resolveAppliesTo,
   resolvePlanConfig,
 } from './commission-math';
@@ -30,6 +34,8 @@ export interface PlanStatement {
   config: PlanConfig;
   rows: (PlanResult & { name: string; role: string; count: number; value: number })[];
   total: number;
+  /** whole-store plans: the store's month total the pay is based on. */
+  teamTotal?: number;
 }
 
 /**
@@ -240,6 +246,54 @@ export class CommissionsService {
     return out;
   }
 
+  /** The store's month total for a whole-store metric. */
+  private async teamUnits(companyId: number, metric: TeamMetric, team: TeamOptions, start: Date, end: Date): Promise<number> {
+    if (metric === 'team_orders') {
+      return this.prisma.shopifyOrder.count({
+        where: { company_id: companyId, shopify_created_at: { gte: start, lt: end }, cancelled_at: null },
+      });
+    }
+    const base: Prisma.ShipmentWhereInput = { company_id: companyId };
+    if (!team.includeReplacements) base.is_replacement = false;
+    if (!team.includeManual) base.courier_type = { not: 'manual' };
+    const win = { gte: start, lt: end };
+    const returned = () => this.prisma.shipment.count({ where: { ...base, received_at: win } });
+    if (metric === 'team_returns_received') return returned();
+    if (metric === 'team_dispatched') {
+      // Performance "Shipped" rule: handed to a courier, not a pre-dispatch
+      // address hold, not a booking cancelled before pickup.
+      return this.prisma.shipment.count({
+        where: {
+          ...base,
+          booked_at: win,
+          status: { not: 'address_issue' },
+          NOT: { status: 'cancelled', received_at: null },
+        },
+      });
+    }
+    const delivered = await this.prisma.shipment.count({ where: { ...base, delivered_at: win } });
+    if (!team.netOfReturns) return delivered;
+    return Math.max(0, delivered - (await returned()));
+  }
+
+  /** Days at work per member this month (present / late = 1, half day = 0.5). */
+  private async daysWorked(companyId: number, month: string, ids: number[]) {
+    const { from, to } = monthBounds(month);
+    if (!ids.length) return new Map<number, number>();
+    const rows = await this.prisma.attendanceRecord.findMany({
+      where: {
+        company_id: companyId,
+        user_id: { in: ids },
+        work_date: { gte: new Date(`${from}T00:00:00.000Z`), lte: new Date(`${to}T00:00:00.000Z`) },
+        status: { in: ['present', 'half_day'] },
+      },
+      select: { user_id: true, status: true },
+    });
+    const m = new Map<number, number>();
+    for (const r of rows) m.set(r.user_id, (m.get(r.user_id) ?? 0) + (r.status === 'half_day' ? 0.5 : 1));
+    return m;
+  }
+
   private async minutesWorked(companyId: number, month: string, ids: number[]) {
     const { from, to } = monthBounds(month);
     if (!ids.length) return new Map<number, number>();
@@ -269,10 +323,11 @@ export class CommissionsService {
     ctx: { start: Date; end: Date; members: Member[]; minutes?: Map<number, number> },
   ): Promise<PlanStatement> {
     const eligible = ctx.members.filter((m) => appliesToUser(plan.appliesTo, m));
+    if (isTeamMetric(plan.metric)) return this.runTeamPlan(companyId, month, plan as typeof plan & { metric: TeamMetric }, eligible, ctx);
     const units =
       plan.metric === 'orders'
         ? await this.orderUnits(companyId, plan.config, ctx.start, ctx.end)
-        : await this.opsUnits(companyId, OPS_KIND[plan.metric], ctx.start, ctx.end);
+        : await this.opsUnits(companyId, OPS_KIND[plan.metric as keyof typeof OPS_KIND], ctx.start, ctx.end);
     const minutes =
       plan.config.calc.type === 'pool' && plan.config.calc.splitBy === 'hours'
         ? ctx.minutes ?? (await this.minutesWorked(companyId, month, eligible.map((m) => m.id)))
@@ -300,6 +355,46 @@ export class CommissionsService {
       config: plan.config,
       rows,
       total: Math.round(rows.reduce((s, r) => s + r.amount, 0) * 100) / 100,
+    };
+  }
+
+  private async runTeamPlan(
+    companyId: number,
+    month: string,
+    plan: { id: number; name: string; metric: TeamMetric; config: PlanConfig; appliesTo: AppliesTo },
+    eligible: Member[],
+    ctx: { start: Date; end: Date },
+  ): Promise<PlanStatement> {
+    const team = plan.config.team ?? { includeReplacements: false, includeManual: false, netOfReturns: false, minDays: 0 };
+    const calc = plan.config.calc;
+    const ids = eligible.map((m) => m.id);
+    const [total, minutes, days] = await Promise.all([
+      this.teamUnits(companyId, plan.metric, team, ctx.start, ctx.end),
+      calc.type === 'pool' && calc.splitBy === 'hours' ? this.minutesWorked(companyId, month, ids) : Promise.resolve(new Map<number, number>()),
+      team.minDays > 0 || (calc.type === 'pool' && calc.splitBy === 'days')
+        ? this.daysWorked(companyId, month, ids)
+        : Promise.resolve(new Map<number, number>()),
+    ]);
+    const map = new Map<number, UserUnits>();
+    for (const m of eligible) map.set(m.id, { count: total, value: 0, minutesWorked: minutes.get(m.id) ?? 0, daysWorked: days.get(m.id) ?? 0 });
+    const byId = new Map(eligible.map((m) => [m.id, m]));
+    const rows = computeTeamPlan(plan.config, total, map)
+      .map((r) => ({
+        ...r,
+        count: total,
+        value: 0,
+        name: byId.get(r.userId)?.name ?? 'Teammate',
+        role: byId.get(r.userId)?.role ?? '',
+      }))
+      .sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name));
+    return {
+      planId: plan.id,
+      planName: plan.name,
+      metric: plan.metric,
+      config: plan.config,
+      rows,
+      total: Math.round(rows.reduce((s, r) => s + r.amount, 0) * 100) / 100,
+      teamTotal: total,
     };
   }
 
@@ -413,7 +508,9 @@ export class CommissionsService {
         amount: row?.amount ?? 0,
         detail: row?.detail ?? '',
         next,
-        rank: row ? s.rows.findIndex((r) => r.userId === me.id) + 1 : null,
+        // Whole-store plans: everyone sees the same total, so no ranking.
+        team: isTeamMetric(p.metric),
+        rank: row && !isTeamMetric(p.metric) ? s.rows.findIndex((r) => r.userId === me.id) + 1 : null,
         of: s.rows.length,
       });
     }
