@@ -59,6 +59,8 @@ export interface PlanConfig {
   calc: Calc;
   /** whole-store metrics only. */
   team?: TeamOptions;
+  /** first tenant day the plan pays for (YYYY-MM-DD); null = no start date. */
+  startsOn?: string | null;
 }
 
 export interface TeamOptions {
@@ -120,8 +122,16 @@ export function resolveTeamOptions(raw: unknown): TeamOptions {
   };
 }
 
+/** A real calendar day as YYYY-MM-DD, else null. */
+export function resolveStartsOn(raw: unknown): string | null {
+  if (typeof raw !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(raw)) return null;
+  const d = new Date(`${raw}T00:00:00.000Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === raw ? raw : null;
+}
+
 export function resolvePlanConfig(metric: Metric, raw: unknown): PlanConfig {
   const c = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const startsOn = resolveStartsOn(c.startsOn);
   const isOrders = metric === 'orders';
   const basis: Basis = isOrders ? pick(c.basis, ['count', 'value'] as const, 'count') : 'count';
   if (isTeamMetric(metric)) {
@@ -139,6 +149,7 @@ export function resolvePlanConfig(metric: Metric, raw: unknown): PlanConfig {
       cap: num(c.cap, 0, 1e12, 0),
       calc,
       team: resolveTeamOptions(c.team),
+      startsOn,
     };
   }
   return {
@@ -150,6 +161,7 @@ export function resolvePlanConfig(metric: Metric, raw: unknown): PlanConfig {
     min: num(c.min, 0, 1e12, 0),
     cap: num(c.cap, 0, 1e12, 0),
     calc: resolveCalc(c.calc, basis),
+    startsOn,
   };
 }
 

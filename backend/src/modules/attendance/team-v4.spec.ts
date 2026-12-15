@@ -417,3 +417,12 @@ describe('commission-math · whole-store plans', () => {
     expect(computeTeamPlan(resolvePlanConfig('team_delivered', { calc: { type: 'pool', rate: 2 } }), -5, people([[1, 1]]))[0].amount).toBe(0);
   });
 });
+
+describe('commission-math · plan start date', () => {
+  it('keeps a real day, drops anything else', () => {
+    expect(resolvePlanConfig('team_delivered', { startsOn: '2026-12-01' }).startsOn).toBe('2026-12-01');
+    expect(resolvePlanConfig('orders', { startsOn: '2026-02-30' }).startsOn).toBeNull();
+    expect(resolvePlanConfig('orders', { startsOn: '1/12/2026' }).startsOn).toBeNull();
+    expect(resolvePlanConfig('parcels_packed', {}).startsOn).toBeNull();
+  });
+});

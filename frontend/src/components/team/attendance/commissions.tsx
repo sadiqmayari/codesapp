@@ -29,6 +29,7 @@ import {
   createPlan,
   deletePlan,
   describePlan,
+  fmtStartDay,
   getStatement,
   listPlans,
   previewPlan,
@@ -408,6 +409,22 @@ function PlanEditor({
             <Field label="Monthly cap per person" htmlFor="pl-cap" hint="0 = no cap">
               <input id="pl-cap" type="number" min="0" className={inputCls} value={d.config.cap} onChange={(e) => setCfg({ cap: Number(e.target.value) })} />
             </Field>
+            <Field label="Starts from" htmlFor="pl-start" hint={d.config.startsOn ? `Counts from ${fmtStartDay(d.config.startsOn)} on — nothing before it is paid` : 'Blank = every month counts'}>
+              <div className="flex gap-2">
+                <input
+                  id="pl-start"
+                  type="date"
+                  className={inputCls}
+                  value={d.config.startsOn ?? ''}
+                  onChange={(e) => setCfg({ startsOn: e.target.value || null })}
+                />
+                {d.config.startsOn && (
+                  <Button variant="ghost" size="sm" onClick={() => setCfg({ startsOn: null })}>
+                    Clear
+                  </Button>
+                )}
+              </div>
+            </Field>
           </div>
         </section>
 
@@ -446,6 +463,11 @@ function PlanEditor({
 
         <section className="space-y-2">
           <h3 className="text-sm font-semibold text-ink">Preview{preview ? ` on ${preview.month}` : ''}</h3>
+          {preview?.ignoredStart && d.config.startsOn && (
+            <p className="text-xs text-amber-700">
+              Starts {fmtStartDay(d.config.startsOn)} — this shows {preview.month} as if it had already started.
+            </p>
+          )}
           {preview && preview.teamTotal != null && (
             <p className="text-sm text-ink">
               Store total: <b className="tabular-nums">{preview.teamTotal.toLocaleString()}</b> {METRIC_LABELS[d.metric].toLowerCase()}
@@ -579,6 +601,7 @@ export default function CommissionsTab() {
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   <Badge tone="info">{METRIC_LABELS[p.metric]}</Badge>
+                  {p.config.startsOn && <Badge>From {fmtStartDay(p.config.startsOn)}</Badge>}
                   {(p.appliesTo.roles.length ? p.appliesTo.roles : p.appliesTo.userIds.length ? [] : ['everyone']).map((r) => (
                     <Badge key={r}>{(ROLE_LABELS[r] ?? r).replace(/ \(.*\)$/, '')}</Badge>
                   ))}

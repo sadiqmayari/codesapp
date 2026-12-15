@@ -36,6 +36,10 @@ export interface PlanStatement {
   total: number;
   /** whole-store plans: the store's month total the pay is based on. */
   teamTotal?: number;
+  /** the plan's start date is after this month — nothing paid. */
+  notStarted?: boolean;
+  /** preview only: the month is before the start date, so it was shown as if the plan had started. */
+  ignoredStart?: boolean;
 }
 
 /**
@@ -137,7 +141,7 @@ export class CommissionsService {
   }
 
   /** Earned − reversed orders per user for one sales plan. */
-  private async orderUnits(companyId: number, cfg: PlanConfig, start: Date, end: Date) {
+  private async orderUnits(companyId: number, cfg: PlanConfig, start: Date, end: Date, planStart: Date | null = null) {
     const since = new Date(start.getTime() - LOOKBACK_DAYS * 86_400_000);
     // No upper bound on the CREDIT time: an order placed on the 31st and
     // confirmed on the 1st has its credit after `end` but earns in THIS month
@@ -234,7 +238,7 @@ export class CommissionsService {
       if (earnAt >= start && earnAt < end) {
         // Taken back in the same month (or before it was earned) → never earned.
         if (!(cfg.reverse && reversalAt && reversalAt < end)) sign = 1;
-      } else if (cfg.reverse && earnAt < start && reversalAt && reversalAt >= start && reversalAt < end && reversalAt >= earnAt) {
+      } else if (cfg.reverse && earnAt < start && (!planStart || earnAt >= planStart) && reversalAt && reversalAt >= start && reversalAt < end && reversalAt >= earnAt) {
         sign = -1;
       }
       if (!sign) continue;
@@ -271,14 +275,18 @@ export class CommissionsService {
         },
       });
     }
-    const delivered = await this.prisma.shipment.count({ where: { ...base, delivered_at: win } });
+    // Same rule as the dashboard's Delivered: delivered in the month AND still
+    // delivered (a parcel later returned / cancelled doesn't count).
+    const delivered = await this.prisma.shipment.count({ where: { ...base, status: 'delivered', delivered_at: win } });
     if (!team.netOfReturns) return delivered;
     return Math.max(0, delivered - (await returned()));
   }
 
   /** Days at work per member this month (present / late = 1, half day = 0.5). */
-  private async daysWorked(companyId: number, month: string, ids: number[]) {
-    const { from, to } = monthBounds(month);
+  private async daysWorked(companyId: number, month: string, ids: number[], fromDay?: string | null) {
+    const b = monthBounds(month);
+    const to = b.to;
+    const from = fromDay && fromDay > b.from ? fromDay : b.from;
     if (!ids.length) return new Map<number, number>();
     const rows = await this.prisma.attendanceRecord.findMany({
       where: {
@@ -294,8 +302,10 @@ export class CommissionsService {
     return m;
   }
 
-  private async minutesWorked(companyId: number, month: string, ids: number[]) {
-    const { from, to } = monthBounds(month);
+  private async minutesWorked(companyId: number, month: string, ids: number[], fromDay?: string | null) {
+    const b = monthBounds(month);
+    const to = b.to;
+    const from = fromDay && fromDay > b.from ? fromDay : b.from;
     if (!ids.length) return new Map<number, number>();
     const rows = await this.prisma.attendanceRecord.findMany({
       where: {
@@ -320,17 +330,25 @@ export class CommissionsService {
     companyId: number,
     month: string,
     plan: { id: number; name: string; metric: Metric; config: PlanConfig; appliesTo: AppliesTo },
-    ctx: { start: Date; end: Date; members: Member[]; minutes?: Map<number, number> },
+    ctxIn: { start: Date; end: Date; tz?: string | null; members: Member[]; minutes?: Map<number, number> },
   ): Promise<PlanStatement> {
+    // Start date: nothing before that tenant day counts; a month that ends
+    // before it isn't paid at all (the plan "starts" later).
+    const startsOn = plan.config.startsOn ?? null;
+    const planStart = startsOn ? localTimeToInstant(startsOn, '00:00', ctxIn.tz ?? null) : null;
+    if (planStart && planStart >= ctxIn.end) {
+      return { planId: plan.id, planName: plan.name, metric: plan.metric, config: plan.config, rows: [], total: 0, notStarted: true };
+    }
+    const ctx = planStart && planStart > ctxIn.start ? { ...ctxIn, start: planStart, minutes: undefined } : ctxIn;
     const eligible = ctx.members.filter((m) => appliesToUser(plan.appliesTo, m));
     if (isTeamMetric(plan.metric)) return this.runTeamPlan(companyId, month, plan as typeof plan & { metric: TeamMetric }, eligible, ctx);
     const units =
       plan.metric === 'orders'
-        ? await this.orderUnits(companyId, plan.config, ctx.start, ctx.end)
+        ? await this.orderUnits(companyId, plan.config, ctx.start, ctx.end, planStart)
         : await this.opsUnits(companyId, OPS_KIND[plan.metric as keyof typeof OPS_KIND], ctx.start, ctx.end);
     const minutes =
       plan.config.calc.type === 'pool' && plan.config.calc.splitBy === 'hours'
-        ? ctx.minutes ?? (await this.minutesWorked(companyId, month, eligible.map((m) => m.id)))
+        ? ctx.minutes ?? (await this.minutesWorked(companyId, month, eligible.map((m) => m.id), startsOn))
         : new Map<number, number>();
     const map = new Map<number, UserUnits>();
     for (const m of eligible) {
@@ -370,9 +388,9 @@ export class CommissionsService {
     const ids = eligible.map((m) => m.id);
     const [total, minutes, days] = await Promise.all([
       this.teamUnits(companyId, plan.metric, team, ctx.start, ctx.end),
-      calc.type === 'pool' && calc.splitBy === 'hours' ? this.minutesWorked(companyId, month, ids) : Promise.resolve(new Map<number, number>()),
+      calc.type === 'pool' && calc.splitBy === 'hours' ? this.minutesWorked(companyId, month, ids, plan.config.startsOn) : Promise.resolve(new Map<number, number>()),
       team.minDays > 0 || (calc.type === 'pool' && calc.splitBy === 'days')
-        ? this.daysWorked(companyId, month, ids)
+        ? this.daysWorked(companyId, month, ids, plan.config.startsOn)
         : Promise.resolve(new Map<number, number>()),
     ]);
     const map = new Map<number, UserUnits>();
@@ -403,7 +421,10 @@ export class CommissionsService {
     const [plans, members] = await Promise.all([this.listPlans(companyId), this.members(companyId)]);
     const active = plans.filter((p) => p.active);
     const out: PlanStatement[] = [];
-    for (const p of active) out.push(await this.runPlan(companyId, month, p, { ...w, members }));
+    for (const p of active) {
+      const st = await this.runPlan(companyId, month, p, { ...w, members });
+      if (!st.notStarted) out.push(st);
+    }
     // HR managers never see admins' or their own earnings (owner manages those).
     if (viewer?.role === 'hr_manager') {
       for (const st of out) {
@@ -433,12 +454,14 @@ export class CommissionsService {
     const month = dto.month && MONTH_RE.test(dto.month) ? dto.month : await this.lastMonth(companyId);
     const w = await this.window(companyId, month);
     const members = await this.members(companyId);
-    const res = await this.runPlan(
-      companyId,
-      month,
-      { id: 0, name: dto.name || 'Preview', metric, config: resolvePlanConfig(metric, dto.config), appliesTo: resolveAppliesTo(dto.appliesTo) },
-      { ...w, members },
-    );
+    const draft = { id: 0, name: dto.name || 'Preview', metric, config: resolvePlanConfig(metric, dto.config), appliesTo: resolveAppliesTo(dto.appliesTo) };
+    let res = await this.runPlan(companyId, month, draft, { ...w, members });
+    // A start date after the preview month would show nothing — preview the
+    // month as if the plan had started, and say so.
+    if (res.notStarted) {
+      res = await this.runPlan(companyId, month, { ...draft, config: { ...draft.config, startsOn: null } }, { ...w, members });
+      res.ignoredStart = true;
+    }
     // Same pay-hiding as the statement: HR never sees admins' or own earnings.
     if (viewer?.role === 'hr_manager') {
       res.rows = res.rows.filter((r) => r.role !== 'admin' && r.userId !== viewer.userId);
@@ -485,6 +508,7 @@ export class CommissionsService {
     const out = [];
     for (const p of plans) {
       const s = await this.runPlan(companyId, month, p, { ...w, members });
+      if (s.notStarted) continue;
       const row = s.rows.find((r) => r.userId === me.id);
       const x = row?.units ?? 0;
       let next: { at: number; label: string } | null = null;

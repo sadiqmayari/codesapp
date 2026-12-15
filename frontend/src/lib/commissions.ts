@@ -47,6 +47,8 @@ export interface PlanConfig {
   cap: number;
   calc: Calc;
   team?: TeamOptions;
+  /** first day the plan pays for (YYYY-MM-DD); null/absent = every month. */
+  startsOn?: string | null;
 }
 
 export interface AppliesTo {
@@ -83,6 +85,9 @@ export interface PlanStatement {
   total: number;
   /** whole-store plans: the store's month total. */
   teamTotal?: number;
+  notStarted?: boolean;
+  /** preview: month is before the start date, shown as if started. */
+  ignoredStart?: boolean;
 }
 
 export interface Statement {
@@ -162,6 +167,12 @@ export const DEFAULT_CONFIG: PlanConfig = {
   cap: 0,
   calc: { type: 'per_unit', rate: 0 },
 };
+
+/** "1 Dec 2026" for a YYYY-MM-DD start date. */
+export function fmtStartDay(ymd: string): string {
+  const d = new Date(`${ymd}T12:00:00Z`);
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
 
 export function describePlan(p: { metric: Metric; config: PlanConfig }, currency = 'Rs'): string {
   const c = p.config.calc;
