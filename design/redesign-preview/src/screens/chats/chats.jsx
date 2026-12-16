@@ -4,6 +4,8 @@ import { ActionSheet, Avatar, Btn, Channel, Chip, City, Code, Collect, Empty, He
 import { CITY, COURIERS, act, chat, due, itemsText, order, patchOrder, person, prod, waiting } from '../../data/shop.js';
 import { standing } from '../orders/board.jsx';
 import { CustomerBody } from './customer.jsx';
+import { BlockSheet, LabelSheet, MsgSheet, OrderPick, PhotoSheet, Recorder, WhySheet, WordsSheet } from './tools.jsx';
+import './tools.css';
 
 const CHN = { wa: 'WhatsApp', ig: 'Instagram', fb: 'Messenger' };
 const STATE = { confirm: 'waits for a yes', book: 'ready to book', dispatch: 'booked', way: 'on the way', problem: 'needs help', done: 'delivered' };
@@ -109,10 +111,11 @@ function Voice({ m }) {
       {m.text && <span className="vo-t">“{m.text}”</span>}</span>
   );
 }
-function Msg({ m, c, again }) {
+function Msg({ m, c, again, i, onReply, q }) {
   const app = useApp();
   const s = useShop();
-  const hold = useHold(() => app.open(<ActionSheet title="Message" items={[{ label: 'Reply to this', icon: CornerUpLeft }, { label: 'React' }, { label: 'Copy', onClick: () => app.toast('Copied') }, { label: 'Translate to English', icon: Languages }, { label: 'Forward' }]} />));
+  const hold = useHold(() => app.open(<MsgSheet m={m} i={i} c={c} onReply={onReply} />));
+  const hit = q && (m.t || m.text || '').toLowerCase().includes(q);
   if (m.by === 'sys') return <div className="msys"><CheckCheck size={15} /> {m.t} <span className="muted">{m.at}</span></div>;
   if (m.k === 'note') return <div className="mnote"><NotebookPen size={16} /><span><b>{m.who}</b> {m.t}<small>Only your team sees this · {m.at}</small></span></div>;
   const mine = m.by !== 'c';
@@ -127,14 +130,16 @@ function Msg({ m, c, again }) {
     );
   }
   return (
-    <div className={`mw ${mine ? 'me' : ''} ${again ? 'again' : ''} ${m.pop ? 'pop' : ''}`} {...hold}>
+    <div className={`mw ${mine ? 'me' : ''} ${again ? 'again' : ''} ${m.pop ? 'pop' : ''} ${q ? (hit ? 'fnd' : 'dim') : ''}`} {...hold}>
       {mine && !again && <span className="mwho">{m.by === 'ai' ? 'AI agent' : m.k === 'tpl' ? 'Sent on its own' : m.who}</span>}
       <div className={`mb ${m.by === 'ai' ? 'ai' : ''} ${m.k || ''}`}>
         {m.q && <span className="mq">{m.q}</span>}
         {m.k === 'img' && <Thumb p={prod(m.p)} size={210} />}
-        {m.k === 'voice' ? <Voice m={m} /> : m.t ? <span className={m.ur ? 'ur' : ''}>{m.k === 'btn' && <CornerUpLeft size={16} className="muted" style={{ display: 'inline', verticalAlign: -2, marginRight: 6 }} />}{m.t}</span> : null}
+        {m.k === 'voice' ? <Voice m={m} /> : m.t ? <span className={m.ur ? 'ur' : ''}>{m.k === 'file' && <FileText size={18} style={{ display: 'inline', verticalAlign: -3, marginRight: 7 }} />}{m.k === 'btn' && <CornerUpLeft size={16} className="muted" style={{ display: 'inline', verticalAlign: -2, marginRight: 6 }} />}{m.t}</span> : null}
+        {m.tr && <span className="ct-tr">{m.tr}</span>}
         {meta}
       </div>
+      {m.re && <span className="ct-re">{m.re}</span>}
     </div>
   );
 }
@@ -163,26 +168,29 @@ export function Thread({ id, info, tray: tray0 }) {
   const [ai, setAi] = useState(true);
   const [note, setNote] = useState(false);
   const [typing, setTyping] = useState(false);
+  const [rec, setRec] = useState(false); const [quote, setQuote] = useState(null); const [find, setFind] = useState(null);
+  const hits = find ? c.msgs.filter((m) => (m.t || m.text || '').toLowerCase().includes(find.toLowerCase())).length : 0;
+  const later = (x) => setTimeout(() => app.open(x), 0);
   const box = useRef(null); const ta = useRef(null); const t = useRef([]);
-  useLayoutEffect(() => { if (box.current) box.current.scrollTop = box.current.scrollHeight; }, [c.msgs.length, typing, id]);
+  useLayoutEffect(() => { if (box.current) box.current.scrollTop = box.current.scrollHeight; }, [c.msgs.length, typing, id, rec, quote, c.msgs.filter((m) => m.tr || m.re).length]);
   useEffect(() => () => t.current.forEach(clearTimeout), []);
   const closed = !c.win;
   const send = (text, shut) => {
     if (!text.trim()) return;
-    act.send(app.store, c.id, note ? { k: 'note', who: 'You', t: text } : { t: text, pop: true });
-    setV(''); setNote(false); setAi(false);
+    act.send(app.store, c.id, note ? { k: 'note', who: 'You', t: text } : { t: text, pop: true, q: quote ? quote.t || quote.text || 'Picture' : undefined });
+    setV(''); setNote(false); setQuote(null); setAi(false);
     if (shut) { app.store.set((x) => ({ chats: x.chats.map((y) => (y.id === c.id ? { ...y, closed: true } : y)) })); app.back(); app.toast(`Sent, ${c.name} closed`, { undo: () => {} }); return; }
     if (!note && !app.still && c.id === 'ayesha') {
       t.current.push(setTimeout(() => setTyping(true), 900), setTimeout(() => { setTyping(false); app.store.set((x) => ({ chats: x.chats.map((y) => (y.id === c.id ? { ...y, msgs: [...y.msgs, { by: 'c', t: 'Perfect, shukriya! 🌸', at: 'now', pop: true }] } : y)) })); }, 2600));
     }
   };
-  const hold = useHold(() => app.open(<ActionSheet title="Send" items={[{ label: 'Send and close the chat', icon: Archive, onClick: () => send(v, true) }, { label: 'Send later', icon: Clock }, { label: 'Save as a quick reply', icon: Zap, onClick: () => app.toast('Saved as a quick reply') }]} />));
+  const hold = useHold(() => app.open(<ActionSheet title="Send" items={[{ label: 'Send and close the chat', icon: Archive, onClick: () => send(v, true) }, { label: 'Send later', icon: Clock, sub: 'Tomorrow at 10:00, if they have not written', onClick: () => { setV(''); app.toast('Goes out tomorrow at 10:00', { undo: () => setV(v) }); } }, { label: 'Save as a quick reply', icon: Zap, onClick: () => app.toast('Saved as a quick reply') }]} />));
   const add = c.add && c.order && s.orders.find((x) => x.id === c.order && x.lane === 'book' && !x.items.some((y) => y[0] === c.add[0] && y[1] > 1)) ? c.add : null;
   const menu = () => app.open(<ActionSheet title={c.name} items={[
     { label: 'Close chat', icon: Check, onClick: () => { app.store.set((x) => ({ chats: x.chats.map((y) => (y.id === c.id ? { ...y, closed: true, unread: 0, wait: 0 } : y)) })); if (!app.wide) app.back(); app.toast(`${c.name} closed`, { undo: () => {} }); } },
     { label: 'Give to someone', sub: c.by ? `With ${c.by} now` : 'Nobody has it yet', icon: UserRound, onClick: () => setTimeout(() => app.open(<AssignSheet c={c} />), 0) },
     { label: 'AI answers this chat', sub: 'Off. You answer.', icon: Bot, onClick: () => app.toast('The AI agent answers this chat now', { undo: () => {} }) },
-    { label: 'Labels', icon: TagI }, { label: 'Pin to the top', icon: Pin, onClick: () => app.toast('Pinned') }, { label: 'Open a ticket', icon: FileText, to: 'ticket-new', p: { o: c.order } }, { label: 'Search in this chat', icon: Search }, { label: 'What did the AI do here?', icon: Sparkles }, { label: 'Block', icon: X, tone: 'stop' },
+    { label: 'Labels', sub: c.labels?.join(', '), icon: TagI, onClick: () => later(<LabelSheet c={c} />) }, { label: 'Pin to the top', icon: Pin, onClick: () => app.toast('Pinned') }, { label: 'Open a ticket', icon: FileText, to: 'ticket-new', p: { o: c.order } }, { label: 'Search in this chat', icon: Search, onClick: () => setFind('') }, { label: 'What did the AI do here?', icon: Bot, onClick: () => later(<WhySheet c={c} />) }, { label: 'Block', icon: X, tone: 'stop', onClick: () => later(<BlockSheet c={c} />) },
   ]} />);
   return (
     <>
@@ -193,40 +201,43 @@ export function Thread({ id, info, tray: tray0 }) {
         </button>
         <IconBtn icon={Phone} label="Call" to="call" p={{ name: c.name }} />{app.wide && <IconBtn icon={Info} label="Customer" onClick={info} />}<IconBtn icon={MoreVertical} label="More" onClick={menu} />
       </header>
+      {find != null && <div className="ct-find"><Search size={20} className="muted" /><input autoFocus={!app.still} value={find} aria-label="Search in this chat" placeholder="Word or price" onInput={(e) => setFind(e.target.value)} /><small>{find ? (hits ? `${hits} found` : 'Nothing') : ''}</small><IconBtn icon={X} label="Close the search" onClick={() => setFind(null)} /></div>}
       <OrderStrip c={c} />
       <div className="msgs" ref={box}>
         <div className="mday">Today</div>
-        {c.msgs.map((m, i) => <Msg key={i} m={m} c={c} again={i > 0 && c.msgs[i - 1].by === m.by && c.msgs[i - 1].who === m.who && m.by !== 'sys' && c.msgs[i - 1].k !== 'order'} />)}
+        {c.labels?.length > 0 && <div className="ct-lb">{c.labels.map((x) => <Tag key={x}>{x}</Tag>)}</div>}
+        {c.msgs.map((m, i) => <Msg key={i} i={i} m={m} c={c} q={find ? find.toLowerCase() : ''} onReply={(x) => { setQuote(x); ta.current?.focus(); }} again={i > 0 && c.msgs[i - 1].by === m.by && c.msgs[i - 1].who === m.who && m.by !== 'sys' && c.msgs[i - 1].k !== 'order'} />)}
         {typing && <div className="mw"><div className="mb"><span className="dots"><i /><i /><i /></span></div></div>}
         {add && <button type="button" className="mdo" onClick={() => { const o = order(s, c.order); const items = o.items.some((x) => x[0] === add[0]) ? o.items.map((x) => (x[0] === add[0] ? [x[0], x[1] + add[1]] : x)) : [...o.items, add]; const sub = items.reduce((a, [p, q]) => a + prod(p).price * q, 0); const ship = sub >= 6000 ? 0 : 250; patchOrder(app.store, o.id, { items, sub, ship, total: sub + ship }); app.toast(`Mug added. Courier collects Rs ${fmt(sub + ship)}`, { undo: () => patchOrder(app.store, o.id, { items: o.items, sub: o.sub, ship: o.ship, total: o.total }) }); }}><Thumb p={prod(add[0])} size={40} /><span className="grow"><b className="b7">Add 1 more mug to #{c.order}</b><span className="t-sm muted" style={{ display: 'block' }}>Asked for at 12:38 · {prod(add[0]).on - prod(add[0]).held} in stock</span></span><Plus size={22} /></button>}
         {c.draft && !c.order && <button type="button" className="mdo" onClick={() => app.go('new-order', { chat: c.id })}><Thumb p={prod(c.draft.items[0][0])} size={40} /><span className="grow"><b className="b7">Create the order from this chat</b><span className="t-sm muted" style={{ display: 'block' }}>1 × {prod(c.draft.items[0][0]).title} to {CITY[c.draft.city]}</span></span><ChevronRight size={22} /></button>}
       </div>
-      {closed ? (
+      {c.blocked ? <div className="ft"><p className="t-sm" style={{ padding: '0 4px 9px', fontSize: 15 }}><b>{c.name} is blocked.</b> Nothing arrives and nothing goes out.</p><Btn full onClick={() => app.store.set((x) => ({ chats: x.chats.map((y) => (y.id === c.id ? { ...y, blocked: false } : y)) }))}>Unblock</Btn></div> : closed ? (
         <div className="ft"><p className="t-sm" style={{ padding: '0 4px 9px', fontSize: 15 }}><b>The free 24 hours are over.</b> A template opens the chat again. WhatsApp charges for it.</p><Btn kind="ink" full icon={FileText} onClick={() => app.open(<TemplateSheet c={c} />)}>Send a template</Btn></div>
       ) : (
         <div className="cmp">
-          {ai && c.ai && !note && (
+          {ai && c.ai && !note && !rec && !quote && (
             <div className="sug"><div className="row g8"><Tag ai>AI</Tag><span className="t-sm muted grow">Suggested answer</span><button type="button" className="hit" aria-label="Hide" onClick={() => setAi(false)}><X size={18} className="muted" /></button></div>
               <p>{c.ai}</p><div className="row g8"><Btn size="sm" onClick={() => { setV(c.ai); setAi(false); ta.current?.focus(); }}>Change it</Btn><Btn size="sm" kind="ink" grow icon={SendHorizontal} onClick={() => send(c.ai)}>Send this</Btn></div></div>
           )}
           {note && <div className="row g8 t-sm b6" style={{ padding: '8px 14px 0' }}><NotebookPen size={16} /> Note for your team. {c.name} never sees it.<button type="button" className="lk end" onClick={() => setNote(false)}>Cancel</button></div>}
-          <div className={`cmp-r ${note ? 'note' : ''}`}>
-            <IconBtn icon={Plus} label="Add" size={26} onClick={() => app.open(<Tray c={c} onNote={() => setNote(true)} onText={setV} />)} />
+          {quote && <div className="ct-q"><span className="cut"><b>{quote.by === 'c' ? c.name : quote.who || 'AI agent'}</b>{quote.t || quote.text || 'Picture'}</span><IconBtn icon={X} label="Do not reply to this" onClick={() => setQuote(null)} /></div>}
+          {rec ? <Recorder stop={() => setRec(false)} send={(n) => { setRec(false); act.send(app.store, c.id, { k: 'voice', s: String(n).padStart(2, '0'), pop: true }); }} /> : <div className={`cmp-r ${note ? 'note' : ''}`}>
+            <IconBtn icon={Plus} label="Add" size={26} onClick={() => app.open(<Tray c={c} onNote={() => setNote(true)} onText={setV} text={v} />)} />
             <textarea ref={ta} rows={1} value={v} placeholder={note ? 'Write a note' : 'Message'} aria-label="Message" onInput={(e) => { setV(e.target.value); e.target.style.height = 'auto'; e.target.style.height = `${Math.min(132, e.target.scrollHeight)}px`; }} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && app.wide) { e.preventDefault(); send(v); } }} />
-            {v.trim() ? <button type="button" className="snd" aria-label="Send" {...hold} onClick={() => send(v)}><SendHorizontal size={22} /></button> : <IconBtn icon={Mic} label="Record a voice note" onClick={() => app.note('Voice recording')} />}
-          </div>
+            {v.trim() ? <button type="button" className="snd" aria-label="Send" {...hold} onClick={() => send(v)}><SendHorizontal size={22} /></button> : <IconBtn icon={Mic} label="Record a voice note" onClick={() => setRec(true)} />}
+          </div>}
         </div>
       )}
     </>
   );
 }
 const REPLIES = [['/price', 'Delivery is Rs 250 anywhere in Pakistan, free above Rs 6,000.'], ['/time', 'Lahore 1 to 2 days, other cities 2 to 4 days.'], ['/return', 'You can exchange within 7 days. Please keep the tag on.'], ['/size', 'Small fits chest 36, medium 38 to 40, large 42.']];
-function Tray({ c, onNote, onText }) {
+function Tray({ c, onNote, onText, text }) {
   const app = useApp();
   const x = (icon, label, fn) => ({ icon, label, fn });
   const list = [
-    x(ShoppingBag, 'New order', () => app.go('new-order', { chat: c.id })), x(PackagePlus, 'Send an order', () => app.note('Pick an order to send')), x(Image, 'Photo or file', () => app.note('Photos and files')), x(Camera, 'Product picture', () => app.open(<PickSheet title="Send a product" options={['Block-print shawl', 'Brass table lamp', 'Stoneware mug']} onPick={(v) => { app.close(); act.send(app.store, c.id, { k: 'img', p: { 'Block-print shawl': 'shawl', 'Brass table lamp': 'lamp', 'Stoneware mug': 'mug' }[v], t: v, pop: true }); }} />)),
-    x(Zap, 'Quick reply', () => app.open(<PickSheet title="Quick reply" options={REPLIES.map(([k, v]) => ({ id: v, label: k, sub: v }))} onPick={(v) => { app.close(); onText(v); }} />)), x(FileText, 'Template', () => app.open(<TemplateSheet c={c} />)), x(NotebookPen, 'Team note', () => { app.close(); onNote(); }), x(Wand2, 'Fix my text', () => app.note('AI rewrite')), x(Languages, 'Translate', () => app.note('AI translation')),
+    x(ShoppingBag, 'New order', () => app.go('new-order', { chat: c.id })), x(PackagePlus, 'Send an order', () => app.open(<OrderPick c={c} />)), x(Image, 'Photo or file', () => app.open(<PhotoSheet c={c} />)), x(Camera, 'Product picture', () => app.open(<PickSheet title="Send a product" options={['Block-print shawl', 'Brass table lamp', 'Stoneware mug']} onPick={(v) => { app.close(); act.send(app.store, c.id, { k: 'img', p: { 'Block-print shawl': 'shawl', 'Brass table lamp': 'lamp', 'Stoneware mug': 'mug' }[v], t: v, pop: true }); }} />)),
+    x(Zap, 'Quick reply', () => app.open(<PickSheet title="Quick reply" options={REPLIES.map(([k, v]) => ({ id: v, label: k, sub: v }))} onPick={(v) => { app.close(); onText(v); }} />)), x(FileText, 'Template', () => app.open(<TemplateSheet c={c} />)), x(NotebookPen, 'Team note', () => { app.close(); onNote(); }), x(Wand2, 'Fix my text', () => app.open(<WordsSheet text={text} use={onText} />)), x(Languages, 'Translate', () => app.open(<WordsSheet kind="tr" text={text} use={onText} />)),
   ];
   return <Sheet title="Add to the chat"><div className="grid3">{list.map((i) => <button type="button" key={i.label} className="tr" onClick={() => { app.close(); setTimeout(i.fn, 0); }}><i.icon size={25} /><span>{i.label}</span></button>)}</div></Sheet>;
 }
