@@ -105,6 +105,7 @@ export function Call({ name = 'Shahid N.', o: oid = name === 'Shahid N.' ? '6170
   const [at, setAt] = useState(at0);
   const [sec, setSec] = useState(at0 === 'talk' ? 48 : 0);
   const [mute, setMute] = useState(false); const [loud, setLoud] = useState(false); const [note, setNote] = useState('');
+  const coming = at === 'in';
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
   useEffect(() => {
@@ -146,9 +147,9 @@ export function Call({ name = 'Shahid N.', o: oid = name === 'Shahid N.' ? '6170
   return (
     <section className={`scr pp-ring ${talk ? 'talk' : ''}`}>
       <header>
-        <button type="button" className="pp-who" onClick={() => !talk && setAt('talk')}>
+        <button type="button" className="pp-who" onClick={() => !talk && !coming && setAt('talk')}>
           <Avatar name={name} size="l" />
-          <span className="grow"><b>{name}</b><span className="pp-st">{talk ? <><i className="code">{clock(sec)}</i> WhatsApp call</> : <><span className="dots"><i /><i /><i /></span> Calling on WhatsApp</>}</span></span>
+          <span className="grow"><b>{name}</b><span className="pp-st">{talk ? <><i className="code">{clock(sec)}</i> WhatsApp call</> : coming ? <><span className="dots"><i /><i /><i /></span> Calls you on WhatsApp</> : <><span className="dots"><i /><i /><i /></span> Calling on WhatsApp</>}</span></span>
         </button>
       </header>
       <div className="pp-mid" data-scroll>
@@ -161,11 +162,17 @@ export function Call({ name = 'Shahid N.', o: oid = name === 'Shahid N.' ? '6170
         ) : <Note>{first} has no order yet. {person ? `Last message: “${chat(s, person.id).last}”` : 'You can make one while you talk.'}</Note>}
         {talk && <textarea className="inp pp-note" rows={2} value={note} placeholder="Write while you talk" aria-label="Note" onInput={(e) => setNote(e.target.value)} />}
       </div>
-      <div className="pp-ctl">
+      {coming ? (
+        <div className="pp-ctl">
+          <button type="button" className="pp-end" onClick={() => { app.back(); app.toast(`Declined. ${first} is under “Missed”`); }}><i><PhoneOff size={29} /></i>Decline</button>
+          <button type="button" onClick={() => { if (person) app.go('chat', { id: person.id }, { replace: true }); else app.go('chat-new', { n: name }, { replace: true }); }}><i><MessageCircle size={25} /></i>Write</button>
+          <button type="button" className="pp-end pp-yes" onClick={() => setAt('talk')}><i><Phone size={29} /></i>Answer</button>
+        </div>
+      ) : <div className="pp-ctl">
         <button type="button" aria-pressed={mute} onClick={() => setMute(!mute)}><i>{mute ? <MicOff size={25} /> : <Mic size={25} />}</i>{mute ? 'Muted' : 'Mute'}</button>
         <button type="button" className="pp-end" onClick={hang}><i><PhoneOff size={29} /></i>Hang up</button>
         <button type="button" aria-pressed={loud} onClick={() => setLoud(!loud)}><i><Volume2 size={25} /></i>Speaker</button>
-      </div>
+      </div>}
     </section>
   );
 }

@@ -1,6 +1,6 @@
 /* What opens from a chat: every tool does its job here, none only announces it. */
 import { useEffect, useRef, useState } from 'react';
-import { Ban, CornerUpLeft, Copy, FileText, Forward, Languages, SendHorizontal, Trash2 } from 'lucide-react';
+import { Ban, CornerUpLeft, Copy, FileText, Languages, Pencil, SendHorizontal, Trash2 } from 'lucide-react';
 import { ActionSheet, Btn, Chip, City, Field, IconBtn, Money, PickSheet, Seg, Sheet, Thumb, Toggle, Row, Tag, useApp, useShop } from '../../kit/index.jsx';
 import { act, due, itemsText, prod } from '../../data/shop.js';
 
@@ -19,7 +19,6 @@ export function MsgSheet({ m, i, c, onReply }) {
       {R(CornerUpLeft, 'Reply to this', () => { app.close(); onReply(m); })}
       {(m.t || m.text) && R(Languages, 'Show it in English', () => { app.close(); patch(app, c.id, (y) => ({ msgs: y.msgs.map((x, n) => (n === i ? { ...x, tr: EN[x.t] || 'It is already in English.' } : x)) })); })}
       {(m.t || m.text) && R(Copy, 'Copy', () => { app.close(); app.toast('Copied'); })}
-      {R(Forward, 'Send it on', () => next(<ForwardSheet m={m} from={c.id} />))}
       {m.by === 'ai' && <div className="ct-ok"><span className="grow">Was this a good answer?</span><Btn size="sm" onClick={() => { app.close(); app.toast('Thank you, it learns from this'); }}>Good</Btn><Btn size="sm" onClick={() => { app.close(); app.go('set-knowledge'); }}>Wrong</Btn></div>}
     </Sheet>
   );
@@ -121,4 +120,48 @@ export function Recorder({ send, stop }) {
   return (
     <div className="cmp-r ct-rec"><IconBtn icon={Trash2} label="Throw it away" onClick={stop} /><i /><b className="num">0:{String(n % 60).padStart(2, '0')}</b><span className={`ct-wave ${app.still ? '' : 'go'}`} aria-hidden="true">{[9, 16, 7, 20, 13, 24, 11, 17, 8, 21, 14, 10, 19, 12, 22, 9, 15, 18].map((h, i) => <u key={i} style={{ height: h, animationDelay: `${i * 70}ms` }} />)}</span><button type="button" className="snd" aria-label="Send the voice note" onClick={() => send(Math.max(1, n))}><SendHorizontal size={22} /></button></div>
   );
+}
+
+/* -------------------------------------------------------------------- pins */
+export const PINS = 3;
+export function PinsFull({ c, pinned, swap }) {
+  const app = useApp();
+  return <PickSheet title="Your 3 pins are full" sub={`Which one goes, so ${c.name} can stay on top?`} options={pinned.map((x) => ({ id: x.id, label: x.name, sub: x.last }))} onPick={(id) => { app.close(); swap(id); }} />;
+}
+const TEAM = [['Sana R.', [['imran', 'Waits for 25 min'], ['omar', 'Pinned today']]], ['Nida F.', [['adnan', 'Pinned 5 days ago, nothing written since', 1]]], ['Hamza Y.', [['samreen', 'Pinned today'], ['danish', 'Waits for 1 h 16 min', 2]]], ['Rabia L.', []]];
+export function TeamPins() {
+  const app = useApp(); const s = useShop(); const [off, setOff] = useState([]);
+  const old = TEAM.flatMap(([, l]) => l.filter((x) => x[2] === 1 && !off.includes(x[0])));
+  return (
+    <Sheet title="What the team has pinned" sub="Everybody has 3 pins" flush foot={old.length ? <Btn full onClick={() => { const b = off; setOff([...off, ...old.map((x) => x[0])]); app.toast('1 old pin taken off', { undo: () => setOff(b) }); }}>Take off the old pin</Btn> : null}>
+      {TEAM.map(([n, l]) => { const on = l.filter((x) => !off.includes(x[0])); return <div className="ct-tp" key={n}><div className="row between"><b className="b8">{n}</b><span className="t-sm muted">{on.length} of 3</span></div>{on.map(([id, t, tone]) => <Row key={id} title={s.chats.find((x) => x.id === id).name} sub={<span className={tone === 2 ? 'c-stop' : tone ? 'c-wait' : ''}>{t}</span>} onClick={() => { app.close(); app.go('chat', { id }); }} />)}</div>; })}
+    </Sheet>
+  );
+}
+
+/* ---------------------------------------------------- short version, replies */
+const SUM = { ayesha: ['Wants the indigo shawl and a mug for a wedding on Saturday.', 'Order #61676 is confirmed, Rs 3,850 on delivery, DHA Phase 5 in Lahore.', 'Open: one more mug, and it has to arrive by Friday.'], hania: ['Asked about the brass table lamp, wants one as a gift.', 'Pays on delivery, Johar Town Block J in Lahore.', 'Open: the order is not made yet.'] };
+export function ShortSheet({ c, note }) {
+  const app = useApp(); const l = SUM[c.id] || [c.last, c.order ? `The chat is about order #${c.order}.` : 'There is no order yet.', c.wait ? 'Open: nobody has answered yet.' : 'Nothing is open.'];
+  return <Sheet title="In three lines" sub={c.name} foot={<><Btn grow onClick={() => { app.close(); app.toast('Copied'); }}>Copy</Btn><Btn kind="ink" grow onClick={() => { app.close(); note(l.join(' ')); }}>Keep as team note</Btn></>}><ol className="ct-sum">{l.map((x) => <li key={x}>{x}</li>)}</ol></Sheet>;
+}
+export function QuickSheet({ list, set, use }) {
+  const app = useApp(); const [edit, setEdit] = useState(null);
+  const [k, setK] = useState(''); const [t, setT] = useState('');
+  const open = (i) => { setEdit(i); setK(i < 0 ? '' : list[i][0].slice(1)); setT(i < 0 ? '' : list[i][1]); };
+  if (edit != null) return (
+    <Sheet title={edit < 0 ? 'New quick reply' : 'Change the quick reply'} foot={<>{edit >= 0 && <Btn onClick={() => { set(list.filter((_, i) => i !== edit)); setEdit(null); }}>Delete</Btn>}<Btn kind="go" grow disabled={!k.trim() || !t.trim()} onClick={() => { const r = [`/${k.trim().replace(/^\//, '')}`, t.trim()]; set(edit < 0 ? [...list, r] : list.map((x, i) => (i === edit ? r : x))); setEdit(null); }}>Keep it</Btn></>}>
+      <div className="stack"><Field label="Short word" lead={<b>/</b>} value={k} onChange={setK} placeholder="price" /><Field area label="Text" value={t} onChange={setT} hint="{{name}} becomes the first name of the customer" /></div>
+    </Sheet>
+  );
+  return (
+    <Sheet title="Quick replies" sub="Or type / in the message" flush foot={<Btn full onClick={() => open(-1)}>Write a new one</Btn>}>
+      {list.map(([a, b], i) => <div className="ct-qr" key={a}><button type="button" onClick={() => { app.close(); use(b); }}><b>{a}</b><span>{b}</span></button><IconBtn icon={Pencil} label={`Change ${a}`} onClick={() => open(i)} /></div>)}
+    </Sheet>
+  );
+}
+export function FailSheet({ m, i, c }) {
+  const app = useApp();
+  const put = (f) => patch(app, c.id, (y) => ({ msgs: f(y.msgs), last: `You: ${m.t}` }));
+  return <Sheet title="This message did not go out" sub={m.fail} foot={<><Btn onClick={() => { app.close(); put((l) => l.filter((_, n) => n !== i)); }}>Delete it</Btn><Btn kind="go" grow onClick={() => { app.close(); put((l) => l.map((x, n) => (n === i ? { ...x, fail: null, tick: 'sent', at: 'now' } : x))); app.toast('Sent'); }}>Try again</Btn></>}><div className="ct-q" style={{ margin: 0, padding: '11px 14px' }}><span>{m.t}</span></div></Sheet>;
 }

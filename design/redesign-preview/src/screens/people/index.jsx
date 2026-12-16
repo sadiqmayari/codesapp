@@ -14,6 +14,7 @@ export default [
   E('calls', 'Calls', Calls, { headTitle: 'Calls', roles: ['agent', 'owner', 'desk'], route: ['/inbox'],
     was: 'A second tab inside the chat list: arrows in two colours, and nobody knew whether a missed call was answered later.',
     now: 'The call nobody returned stands on top with its order. Every other call is one sentence.' }),
+  E('call-in', 'Somebody calls', Call, { section: 'calls', roles: ['agent', 'owner', 'desk', 'dispatch'], bar: false, demo: { name: 'Imran S.', at: 'in' }, route: ['/inbox'], was: 'A small card with a number and two buttons.', now: 'You see who it is and what they ordered before you answer. No time now? Write instead.' }),
   E('call', 'A call', Call, { section: 'calls', roles: ['agent', 'owner', 'desk', 'dispatch'], bar: false, demo: { name: 'Shahid N.', o: '61701', at: 'talk' }, route: ['/inbox'],
     was: 'A small bar over the page with a name and a timer. You looked for the order yourself while the customer waited.',
     now: 'What you need to read out is on the screen while you talk. After it, one tap says what came out.' }),

@@ -12,6 +12,7 @@ export function CustomerBody({ c, pane }) {
   const app = useApp();
   const s = useShop();
   const [tab, setTab] = useState('o');
+  const [shopTags, setShopTags] = useState(['cod', 'lahore']);
   const [tags, setTags] = useState(['Wedding', c.buys > 2 ? 'Repeat buyer' : 'From an ad']);
   const o = c.order && s.orders.find((x) => x.id === c.order);
   const orders = (
@@ -34,13 +35,15 @@ export function CustomerBody({ c, pane }) {
       <div className="cust-n"><div><span className="code">{c.buys}</span>orders</div><div><span className="code">{c.ltv ? fmt(c.ltv) : '0'}</span>rupees kept</div><div><span className="code">{c.back}</span>came back</div></div>
       <Tabs value={tab} onChange={setTab} items={[{ id: 'o', label: 'Orders' }, { id: 'd', label: 'Details' }, { id: 'n', label: 'Notes', n: 2 }, { id: 'm', label: 'Photos' }]} />
       {tab === 'o' && <div>{orders}
-        <div className="osec-h" style={{ padding: '8px 16px 0' }}><h3 className="h">Tags</h3></div>
+        <div className="osec-h" style={{ padding: '8px 16px 0' }}><h3 className="h">Your tags</h3></div>
         <div className="row wrap g8" style={{ padding: '0 16px 18px' }}>{tags.map((t) => <button type="button" key={t} className="chip sm" onClick={() => setTags(tags.filter((x) => x !== t))}>{t} <X size={15} className="muted" /></button>)}<button type="button" className="chip sm" onClick={() => app.open(<PickSheet title="Add a tag" options={['VIP', 'Wholesale', 'Gift buyer']} onPick={(v) => { setTags([...new Set([...tags, v])]); app.close(); }} />)}><Plus size={16} /> Tag</button></div>
+        <div className="osec-h" style={{ padding: '0 16px' }}><h3 className="h">Tags in Shopify</h3></div>
+        <div className="row wrap g8" style={{ padding: '0 16px 18px' }}>{shopTags.map((t) => <button type="button" key={t} className="chip sm" onClick={() => setShopTags(shopTags.filter((x) => x !== t))}>{t} <X size={15} className="muted" /></button>)}<button type="button" className="chip sm" onClick={() => app.open(<PickSheet title="Add a tag in Shopify" options={['newsletter', 'wholesale', 'black list']} onPick={(v) => { setShopTags([...new Set([...shopTags, v])]); app.close(); }} />)}><Plus size={16} /> Tag</button></div>
       </div>}
       {tab === 'd' && <div>
         <Row title="0361 ••• 1676" sub="Phone" trail={<IconBtn sm icon={Copy} label="Copy" onClick={() => app.toast('Phone copied')} />} still />
         <Row title="House 41, Street 9, DHA Phase 5" sub={CITY[c.city]} wrap trail={<IconBtn sm icon={Pencil} label="Edit" />} still />
-        <Row title="Add an email" sub="For the invoice" icon={Mail} onClick={() => app.note('Email')} />
+        <Row title="Add an email" sub="For the invoice" icon={Mail} onClick={() => app.open(<EmailSheet name={c.name} />)} />
         <Row title="Came from" val="Ad: Winter shawls" still /><Row title="Also writes on" trail={<span className="row g6"><Channel k="wa" /><Channel k="ig" /></span>} still />
         <Toggle title="May get offers" sub="Turns off by itself when they write STOP" on />
         <Row title="Full profile" sub="Every chat, order, call and ticket in one line of time" to="contacts" />
@@ -61,22 +64,31 @@ export function CustomerPage({ id = 'ayesha' }) {
   );
 }
 
+function EmailSheet({ name }) {
+  const app = useApp(); const [v, setV] = useState('');
+  const ok = /^\S+@\S+\.\S+$/.test(v);
+  return <Sheet title="Email" sub={name} foot={<Btn kind="go" full disabled={!ok} onClick={() => { app.close(); app.toast('Email saved'); }}>{ok ? 'Keep it' : 'Type the whole address'}</Btn>}><Field label="Email" value={v} onChange={setV} mode="email" placeholder="name@example.com" /></Sheet>;
+}
+
 /* -------------------------------------------------------------- new order */
+const SHOPS = { lane: ['Meher Lane', 'Shopify'], kids: ['Meher Kids', 'WooCommerce'] };
+const CODES = { SHAWL10: 10, WELCOME5: 5 };
 const WAY = { std: 'Delivery, 2 to 4 days', fast: 'Delivery, next day', none: 'They pick it up' };
 function WaySheet({ sub, way, set }) {
   const app = useApp();
   return <Sheet title="How does it get there?" sub="Prices come from your online shop"><Options value={way} onChange={(v) => { set(v); app.close(); }} options={[{ id: 'std', label: WAY.std, sub: sub >= 6000 ? 'Free from Rs 6,000' : 'Rs 250' }, { id: 'fast', label: WAY.fast, sub: 'Rs 450, big cities only' }, { id: 'none', label: WAY.none, sub: 'No delivery price' }]} /></Sheet>;
 }
 /** Money or percent. Over the limit of the role it says who can do it. */
-function OffSheet({ sub, off, set }) {
+function OffSheet({ title = 'Discount', sub, off, set }) {
   const app = useApp();
   const [k, setK] = useState('rs'); const [v, setV] = useState(String(off || ''));
-  const rs = k === 'rs' ? +v || 0 : Math.round(sub * (+v || 0) / 100); const pc = sub ? Math.round(rs / sub * 100) : 0;
+  const code = k === 'code' ? CODES[v.trim().toUpperCase()] : 0;
+  const rs = k === 'rs' ? +v || 0 : Math.round(sub * (k === 'code' ? code || 0 : +v || 0) / 100); const pc = sub ? Math.round(rs / sub * 100) : 0;
   const cap = app.role === 'agent' ? 10 : 100; const over = pc > cap;
   return (
-    <Sheet title="Discount" sub={cap < 100 ? `You can give up to ${cap}%` : 'On the whole order'} foot={<>{off > 0 && <Btn onClick={() => { set(0); app.close(); }}>Remove</Btn>}<Btn kind="go" grow disabled={!rs || over} onClick={() => { set(rs); app.close(); }}>{over ? `${pc}% is over your limit` : rs ? `Take off Rs ${fmt(rs)}` : 'Type an amount'}</Btn></>}>
-      <div className="stack"><Seg value={k} onChange={(x) => { setK(x); setV(''); }} items={[{ id: 'rs', label: 'Rupees' }, { id: 'pc', label: 'Percent' }]} />
-        <Field label={k === 'rs' ? 'Amount' : 'Percent'} lead={k === 'rs' ? <b>Rs</b> : null} value={v} mode="numeric" onChange={(x) => setV(x.replace(/\D/g, ''))} />
+    <Sheet title={title} sub={cap < 100 ? `You can give up to ${cap}%` : title === 'Discount' ? 'On the whole order' : 'Only on this line'} foot={<>{off > 0 && <Btn onClick={() => { set(0); app.close(); }}>Remove</Btn>}<Btn kind="go" grow disabled={!rs || over} onClick={() => { set(rs); app.close(); }}>{over ? `${pc}% is over your limit` : rs ? `Take off Rs ${fmt(rs)}` : k === 'code' ? (v ? 'This code does not work' : 'Type the code') : 'Type an amount'}</Btn></>}>
+      <div className="stack"><Seg value={k} onChange={(x) => { setK(x); setV(''); }} items={[{ id: 'rs', label: 'Rupees' }, { id: 'pc', label: 'Percent' }, ...(title === 'Discount' ? [{ id: 'code', label: 'Code' }] : [])]} />
+        <Field label={k === 'rs' ? 'Amount' : k === 'pc' ? 'Percent' : 'Code from your shop'} placeholder={k === 'code' ? 'SHAWL10' : undefined} lead={k === 'rs' ? <b>Rs</b> : null} value={v} mode={k === 'code' ? 'text' : 'numeric'} onChange={(x) => setV(k === 'code' ? x.toUpperCase() : x.replace(/\D/g, ''))} />
         {rs > 0 && <p className="muted">{over ? 'Ask an admin to create this order, or give less.' : `The customer pays Rs ${fmt(sub - rs)} for the items.`}</p>}</div>
     </Sheet>
   );
@@ -99,9 +111,9 @@ export function NewOrder({ chat: cid, stamp: st0 }) {
   const cart = String(cid || '').startsWith('cart-'); const ai = !!c && !cart;
   const [items, setItems] = useState(d.items);
   const [name, setName] = useState(d.name); const [area, setArea] = useState(d.area); const [city, setCity] = useState(d.city);
-  const [mode, setMode] = useState('cod'); const [adv, setAdv] = useState(1000); const [off, setOff] = useState(0); const [note, setNote] = useState(d.note || ''); const [tags, setTags] = useState([]); const [way, setWay] = useState('std');
+  const [mode, setMode] = useState('cod'); const [adv, setAdv] = useState(1000); const [off, setOff] = useState(0); const [note, setNote] = useState(d.note || ''); const [tags, setTags] = useState([]); const [way, setWay] = useState('std'); const [cut, setCut] = useState({}); const [shop, setShop] = useState('lane');
   const [done, setDone] = useState(st0 ? '61713' : null);
-  const sub = items.reduce((a, [p, q]) => a + prod(p).price * q, 0);
+  const sub = items.reduce((a, [p, q]) => a + prod(p).price * q - (cut[p] || 0), 0);
   const ship = !sub ? 0 : way === 'none' ? 0 : way === 'fast' ? 450 : sub >= 6000 ? 0 : 250; const total = sub - off + ship;
   const k = bestFor(city);
   const miss = !items.length ? 'Add a product' : !name ? 'Add a name' : !area ? 'Add the address' : null;
@@ -119,9 +131,10 @@ export function NewOrder({ chat: cid, stamp: st0 }) {
       {ai && d.items.length > 0 && <Note icon={BadgeCheck}><b>Filled in from the chat.</b> Dotted fields were read by AI. Check them once.</Note>}
       <div className="w21">
         <div className="stack">
+          <Card pad={false}><Row title={SHOPS[shop][0]} sub={`Order goes into ${SHOPS[shop][1]}`} val="Change" onClick={() => app.open(<PickSheet title="Which shop?" value={shop} options={Object.entries(SHOPS).map(([id, [label, x]]) => ({ id, label, sub: x }))} onPick={(v) => { setShop(v); app.close(); }} />)} /></Card>
           <Card title="Items" pad={false}>
             {items.map(([p, q]) => { const x = prod(p); return (
-              <div className="li lead" key={p}><Thumb p={x} size={52} /><span className="grow"><span className="li-t" style={{ display: 'block' }}>{x.title}</span><span className="li-s" style={{ display: 'block' }}>Rs {fmt(x.price)} · {x.on - x.held} ready</span></span><Stepper v={q} set={(v) => setItems(items.map((y) => (y[0] === p ? [p, v] : y)).filter((y) => y[1] > 0))} /></div>
+              <div className="li lead" key={p}><Thumb p={x} size={52} /><span className="grow"><span className="li-t" style={{ display: 'block' }}>{x.title}</span><span className="li-s" style={{ display: 'block' }}>Rs {fmt(x.price)} · {x.on - x.held} ready</span><button type="button" className="ct-cut" onClick={() => app.open(<OffSheet title={`Discount on ${x.title.toLowerCase()}`} sub={x.price * q} off={cut[p] || 0} set={(v) => setCut({ ...cut, [p]: v })} />)}>{cut[p] ? `Rs ${fmt(cut[p])} off` : 'Discount'}</button></span><Stepper v={q} set={(v) => setItems(items.map((y) => (y[0] === p ? [p, v] : y)).filter((y) => y[1] > 0))} /></div>
             ); })}
             <div style={{ padding: 12 }}><Btn full kind="soft" icon={Plus} onClick={() => app.open(<ProductSheet onPick={add} />)}>Add a product</Btn></div>
           </Card>
