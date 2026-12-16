@@ -1,0 +1,70 @@
+/* Stock is time: everything here answers "until when does it last?".
+   Day 0 is Wednesday 16 December 2026. */
+import { useShop } from '../../kit/index.jsx';
+import { PRODUCTS, prod } from '../../data/shop.js';
+import { PACE, SUPPLIERS } from '../../data/facts.js';
+
+const WD = ['Wed', 'Thu', 'Fri', 'Sat', 'Sun', 'Mon', 'Tue'];
+export const dayName = (n) => { const d = Math.floor(n); return d <= 0 ? 'today' : d === 1 ? 'tomorrow' : d < 7 ? WD[d % 7] : 16 + d <= 31 ? `${16 + d} Dec` : d <= 46 ? `${d - 15} Jan` : `${d - 46} Feb`; };
+
+/** Orders at suppliers. `in` = days until it arrives, minus = it should be here. */
+export const POS = [
+  { id: '1042', sup: 'hala', st: 'here', items: [['mug', 120, 420]], ask: 'Sat 28 Nov', say: 'Arrived today 11:10', in: 0, paid: 25000, freight: 1800 },
+  { id: '1039', sup: 'loom', st: 'way', items: [['kurta', 60, 1240], ['throw', 40, 1520]], ask: 'Sun 29 Nov', say: 'Promised for Monday', late: 2, in: 6, paid: 60000, freight: 2400 },
+  { id: '1044', sup: 'small', st: 'way', items: [['tote', 80, 480], ['blocks', 40, 1080]], ask: 'Wed 9 Dec', say: 'On the road', in: 2, paid: 0, freight: 900 },
+  { id: '1046', sup: 'sindh', st: 'asked', items: [['shawl', 150, 890]], ask: 'Tue 15 Dec', say: 'They said yes', in: 12, paid: 0, freight: 2200 },
+  { id: '1031', sup: 'sindh', st: 'done', items: [['cushion', 200, 310], ['shawl', 100, 890]], ask: 'Mon 16 Nov', say: 'Arrived 30 Nov, all good', paid: 151000, freight: 2000 },
+  { id: '1028', sup: 'small', st: 'done', items: [['soap', 250, 240], ['candle', 60, 460]], ask: 'Wed 11 Nov', say: 'Arrived 19 Nov, 4 candles broken', paid: 87600, freight: 800 },
+];
+export const supplier = (id) => SUPPLIERS.find((s) => s.id === id);
+export const maker = (p) => SUPPLIERS.find((s) => s.makes.includes(p));
+export const poSum = (o) => o.items.reduce((a, [, n, c]) => a + n * c, 0) + o.freight;
+export const poPieces = (o) => o.items.reduce((a, [, n]) => a + n, 0);
+const coming = (id, got) => POS.flatMap((o) => (o.st === 'done' || got[o.id] ? [] : o.items.filter(([p]) => p === id).map(([, n]) => ({ n, in: o.in, po: o.id, st: o.st }))))[0];
+
+export const LATE_PAY = 15;
+const build = (p, s) => {
+  const on = s.on?.[p.id] ?? p.on; const ready = on - p.held; const pace = PACE[p.id]; const next = coming(p.id, s.got || {});
+  const days = Math.max(0, ready / pace); const gap = next && next.in > days ? next.in - days : 0;
+  return { ...p, on, ready, pace, days, next, gap, until: ready <= 0 ? 'Sold out' : days < 1 ? 'Gone today' : `Until ${dayName(days)}`, sup: maker(p.id), tone: ready <= 0 ? 'stop' : days < 5 ? 'wait' : '' };
+};
+/** Live view of every product. Changes made on one page show on all of them. */
+export function useStock() {
+  const s = useShop((x) => x.stk || {});
+  return PRODUCTS.map((p) => build(p, s));
+}
+export const useItem = (id) => { const l = useStock(); return l.find((p) => p.id === id) || l.find((p) => p.id === 'tote'); };
+export const setOn = (app, id, v) => app.store.set((s) => ({ stk: { ...s.stk, on: { ...s.stk?.on, [id]: v } } }));
+export const gotPo = (app, id, came) => app.store.set((s) => ({ stk: { got: { ...s.stk?.got, [id]: true }, on: { ...s.stk?.on, ...Object.fromEntries(came.map(([p, n]) => [p, (s.stk?.on?.[p] ?? prod(p).on) + n])) } } }));
+
+/** Needs ordering now: what is here and on the way ends before a new delivery could come. */
+export const toOrder = (list) => list.filter((p) => (Math.max(0, p.ready) + (p.next?.n || 0)) / p.pace < p.sup.days + 3)
+  .map((p) => ({ ...p, want: Math.max(10, Math.round((p.pace * (p.sup.days + 21) - p.ready - (p.next?.n || 0)) / 10) * 10) }));
+export const worth = (list) => list.reduce((a, p) => a + p.on * p.cost, 0);
+
+/** Cost layers, oldest first. The last delivery is what the product costs now. */
+export const layers = (p) => (p.on < 20 ? [{ n: p.on, c: p.cost, at: '19 Nov' }] : [{ n: Math.round(p.on * 0.3), c: Math.round((p.cost * 0.94) / 10) * 10, at: '2 Nov' }, { n: p.on - Math.round(p.on * 0.3), c: p.cost, at: '30 Nov' }]).filter((x) => x.n > 0);
+
+/* Newest first. `left` is the number on the shelf after the line. */
+export const LOG = [
+  { id: 1, p: 'mug', d: -1, t: 'Packed into #61676', who: 'Usman', at: '12:31', day: 'Today', k: 'sold' },
+  { id: 2, p: 'shawl', d: -1, t: 'Packed into #61676', who: 'Usman', at: '12:31', day: 'Today', k: 'sold' },
+  { id: 3, p: 'throw', d: 1, t: 'Came back in #61154, good again', who: 'Adeel', at: '11:48', day: 'Today', k: 'back' },
+  { id: 4, p: 'candle', d: -1, t: 'Broken on the shelf', who: 'Usman', at: '10:20', day: 'Today', k: 'lost' },
+  { id: 5, p: 'cushion', d: -4, t: 'Packed into #61598', who: 'Tariq', at: '09:55', day: 'Today', k: 'sold' },
+  { id: 6, p: 'tote', d: -2, t: 'Packed into #61571, the last two', who: 'Tariq', at: '17:40', day: 'Yesterday', k: 'sold' },
+  { id: 7, p: 'kurta', d: -6, t: 'Sent to the Gulshan shop', who: 'Adeel', at: '16:05', day: 'Yesterday', k: 'move' },
+  { id: 8, p: 'mug', d: -3, t: 'Counted: 3 fewer than written', who: 'Shazia', at: '13:30', day: 'Yesterday', k: 'count' },
+  { id: 9, p: 'blocks', d: -1, t: 'Free for Areej K. (PR)', who: 'Zoya', at: '11:12', day: 'Yesterday', k: 'lost' },
+  { id: 10, p: 'shawl', d: 100, t: 'Arrived from Sindh Block Printers', who: 'Adeel', at: '15:20', day: 'Mon 30 Nov', k: 'in' },
+  { id: 11, p: 'cushion', d: 200, t: 'Arrived from Sindh Block Printers', who: 'Adeel', at: '15:20', day: 'Mon 30 Nov', k: 'in' },
+];
+/** Adds the balance after each line, counting back from today's number. */
+export const ledger = (list) => { const on = Object.fromEntries(list.map((p) => [p.id, p.on])); return LOG.map((x) => { const left = on[x.p]; on[x.p] -= x.d; return { ...x, left }; }); };
+export const COUNTS = [
+  { id: 'c1', t: 'Shelf C', by: 'Shazia', at: 'Started 11:50', done: 3, of: 4, st: 'run', shelf: 'C' },
+  { id: 'c2', t: 'New for winter', by: 'Usman', at: 'First count, 3 products', done: 0, of: 3, st: 'first' },
+  { id: 'c3', t: 'Shelves A and B', by: 'Tariq', at: 'Tue 15 Dec', st: 'done', miss: -5, rs: -3290 },
+  { id: 'c4', t: 'Whole shop', by: 'Adeel and 2 more', at: 'Mon 30 Nov', st: 'done', miss: -11, rs: -7840 },
+  { id: 'c5', t: 'The 5 that sell most', by: 'Shazia', at: 'Sun 15 Nov', st: 'done', miss: 2, rs: 1330 },
+];
