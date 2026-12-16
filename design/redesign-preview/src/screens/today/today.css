@@ -1,0 +1,4 @@
+/* First page. The title itself picks the day. */
+.td-day{text-align:left;min-height:44px;max-width:100%}.td-day h1{display:flex;align-items:center;gap:6px;white-space:nowrap}.td-day svg{color:var(--muted);flex:none}
+.td-all{border-top:8px solid var(--inset)}
+.td-owed .ch-leg b{white-space:nowrap}

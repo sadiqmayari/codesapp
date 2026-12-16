@@ -1,9 +1,10 @@
 import './perf.css';
 import { Performance } from './board.jsx';
 import { ContestNew, Contests } from './contests.jsx';
-import { CommissionPlan, Commissions } from './money.jsx';
+import { Commissions } from './money.jsx';
 import { People, Person } from './people.jsx';
 import { MyPerformance, PersonProfile } from './person.jsx';
+import { CommissionPlan } from './plan.jsx';
 import { Role, Roles, SeeAs } from './roles.jsx';
 
 const E = (id, title, C, x) => ({ id, place: 'team', section: 'performance', tab: 'menu', title, C, roles: ['owner', 'hr'], ...x });
@@ -25,7 +26,7 @@ export default [
   E('commissions', 'Commissions', Commissions, { section: 'commissions', roles: ['owner', 'hr', 'agent'], route: ['/team-chat?view=attendance&tab=commissions'],
     was: 'Plans as cards full of settings, earnings in another table.', now: 'One sum, who gets how much from what, and the rules as sentences.' }),
   E('commission-plan', 'Commission rule', CommissionPlan, { section: 'commissions', bar: false, demo: { id: 'sales' }, route: ['/team-chat?view=attendance&tab=commissions'],
-    was: 'A form with 18 fields.', now: 'One sentence. Tap a word, see at once what November would have cost.' }),
+    was: 'A form with 18 fields.', now: 'One sentence, for a person or the whole store. Tap a word, see at once what November would have cost.' }),
   E('people', 'People', People, { section: 'people', route: ['/settings/team'],
     was: 'A list with small icons for edit, reset and delete.', now: 'Who works here, who is in, and who has more rights than the job needs.' }),
   E('person', 'One person', Person, { section: 'people', bar: false, demo: { id: 'nida' }, route: ['/settings/team'],

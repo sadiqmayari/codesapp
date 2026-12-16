@@ -97,3 +97,5 @@
 .pe-ph footer{display:flex;margin-top:10px;padding:8px 4px 12px;background:var(--paper);box-shadow:0 -1px 0 var(--line)}.pe-ph footer span{position:relative;flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;color:var(--muted)}.pe-ph footer .on{color:var(--ink)}.pe-ph footer small{font-size:12px;font-weight:600}.pe-ph footer i{display:grid;place-items:center;width:30px;height:24px;margin:-3px 0 -4px;border-radius:7px;background:var(--go);color:#0E1A2B;font:800 18px/1 var(--fb,inherit)}.pe-ph footer em{position:absolute;top:-6px;left:54%;padding:1px 5px;border-radius:8px;background:var(--ink);color:var(--paper);font:700 12px/1.2 var(--fc)}
 .pe-nm small{display:block;white-space:nowrap}
 @container app (max-width:374px){.pe-row{padding:6px 13px;gap:9px}.pe-nm small{font-size:13px}.pe-row.one .av{width:40px;height:40px}}
+.pe-sent>p.pe-hint{font-size:14.5px;line-height:1.4;color:var(--muted);margin-top:-8px}
+.pe-end{white-space:nowrap}

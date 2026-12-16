@@ -1,18 +1,30 @@
 /* Growth Lab: make something, what works, rivals, memory, style. */
 import { useEffect, useState } from 'react';
 import { Check, Plus, RotateCcw, X } from 'lucide-react';
-import { ActionSheet, Btn, Card, Choose, Empty, Field, Link, Meter, Money, Note, Pic, Row, Screen, Seg, Sheet, Spark, Tag, WaBubble, fmt, useApp } from '../../kit/index.jsx';
+import { ActionSheet, Btn, Card, Chip, Choose, Empty, Field, Link, Meter, Money, Note, Pic, Row, Screen, Seg, Sheet, Spark, Tag, WaBubble, fmt, useApp } from '../../kit/index.jsx';
 import { PRODUCTS, prod } from '../../data/shop.js';
-import { cx } from './team.jsx';
+import { cx, setLab, useLab } from './team.jsx';
 
 /* ------------------------------------------------------- make something */
-const KIND = [{ id: 'video', label: 'A video', sub: '15 to 20 seconds, about Rs 900', steps: ['Writes what is said', 'Speaks it', 'Moves your photo', 'Puts the words on it', 'Checks price and sound'] }, { id: 'post', label: 'A post', sub: 'Picture and text', steps: ['Picks a photo', 'Writes the text', 'Checks price and words'] }, { id: 'msg', label: 'A message', sub: 'For WhatsApp', steps: ['Picks the people', 'Fills an approved text', 'Checks who said STOP'] }, { id: 'text', label: 'A product text', sub: 'For your shop', steps: ['Reads the product', 'Writes the text', 'Checks every fact'] }];
+const KIND = [{ id: 'video', label: 'A video', sub: '15 to 20 seconds' }, { id: 'post', label: 'A post', sub: 'Picture and text', steps: ['Picks a photo', 'Writes the text', 'Checks price and words'] }, { id: 'msg', label: 'A message', sub: 'For WhatsApp', steps: ['Picks the people', 'Fills an approved text', 'Checks who said STOP'] }, { id: 'text', label: 'A product text', sub: 'For your shop', steps: ['Reads the product', 'Writes the text', 'Checks every fact'] }];
+/* Who speaks in a video decides what it costs and what has to be done. */
+const WHO = [
+  { id: 'none', label: 'No one, only music', cost: 600, steps: ['Picks the music', 'Moves your photo', 'Puts the words on it', 'Checks price and sound'] },
+  { id: 'voice', label: 'A voice', cost: 900, steps: ['Writes what is said', 'Speaks it', 'Moves your photo', 'Puts the words on it', 'Checks price and sound'] },
+  { id: 'face', label: 'A presenter', cost: 1900, steps: ['Writes what is said', 'Speaks it', 'Lets the presenter say it', 'Puts the words on it', 'Checks price and sound'] },
+];
+const SPEAK = [{ id: 'calm', label: 'Calm woman' }, { id: 'young', label: 'Young woman' }, { id: 'warm', label: 'Warm man' }];
 const ANGLE = [{ id: 'made', label: 'How it is made' }, { id: 'use', label: 'How you use it' }, { id: 'gift', label: 'As a gift' }, { id: 'price', label: 'What it costs' }];
 const LINE = { made: ['Every line is pressed by hand.', 'Har lakeer haath se chhapi jati hai.'], use: ['One piece, five ways to use it.', 'Aik cheez, paanch tareeqe.'], gift: ['For the one who has everything.', 'Us ke liye jis ke paas sab kuch hai.'], price: ['Good things do not have to cost much.', 'Achi cheez mehngi nahi hoti.'] };
 export function Studio() {
-  const app = useApp(); const [k, setK] = useState('video'); const [p, setP] = useState('mug'); const [a, setA] = useState('use'); const [step, setStep] = useState(-1); const [take, setTake] = useState(0); const kind = KIND.find((x) => x.id === k); const x = prod(p); const run = step >= 0 && step < kind.steps.length; const ready = step >= kind.steps.length;
+  const app = useApp(); const lab = useLab(); const [k, setK] = useState('video'); const [p, setP] = useState('mug'); const [a, setA] = useState('use'); const [step, setStep] = useState(-1); const [take, setTake] = useState(0); const [who, setWho] = useState('voice'); const [voice, setVoice] = useState('calm'); const W = WHO.find((y) => y.id === who); const vid = k === 'video'; const face = vid && who === 'face'; const kind = { ...KIND.find((y) => y.id === k), ...(vid && { steps: W.steps }) }; const x = prod(p); const run = step >= 0 && step < kind.steps.length; const ready = step >= kind.steps.length;
   useEffect(() => { if (!run) return undefined; const t = setTimeout(() => setStep(step + 1), 650); return () => clearTimeout(t); }, [step, run]);
-  const line = LINE[a][take % 2]; const use = { video: ['Use it in an ad', 'ad'], post: ['Put it on Friday', 'post'], msg: ['Put it up for your yes', 'msg'], text: ['Put it in the shop', 'text'] }[k];
+  const line = LINE[a][take % 2]; const use = { video: face ? ['Put it up for your yes', 'ad'] : ['Use it in an ad', 'ad'], post: ['Put it on Friday', 'post'], msg: ['Put it up for your yes', 'msg'], text: ['Put it in the shop', 'text'] }[k];
+  /* A person on screen always waits for a yes, so it becomes a letter there. */
+  const ask = () => {
+    const id = `vid${lab.more.length}`; const w = { id, kind: 'vid', p, line, who: 'Pictures and video', short: `A presenter shows ${x.title.toLowerCase()}`, t: `Use the presenter for ${x.title.toLowerCase()}`, why: ['You asked for it just now.', 'A made person speaks, not somebody from your team.'], cost: `Rs ${fmt(W.cost)}, already made`, risk: 'Some people do not like made faces. Look at the first comments.', ok: ['The price is the one in your shop', 'No word from your “never” list'], yes: 'Yes, it may be used', did: 'The video is in your library' };
+    setLab(app, { more: [...lab.more, w] }); app.toast('It waits under “For your yes”', { undo: () => setLab(app, { more: lab.more }) }); app.go('lab-approvals', {}, { push: true });
+  };
   const made = (
     <Card title="Made before" pad={false} link={<Link to="content">All</Link>}><div className="lb-grid">{[['shawl', 'Hands on cloth', 18, 1], ['kurta', 'Try-on, window light', 15, 1], ['cushion', 'Three rooms', 0], ['throw', 'Slow zoom', 12, 1]].map(([id, t, d, v]) => <button type="button" key={t} onClick={() => app.open(<Sheet title={t} sub={prod(id).title} foot={<Btn kind="ink" full to="campaign-new">Use it in an ad</Btn>}><Pic p={prod(id)} ratio="4/5" play={!!v} dur={d ? `0:${d}` : undefined} /></Sheet>)}><Pic p={prod(id)} ratio="4/5" play={!!v} dur={d ? `0:${d}` : undefined} /><small>{t}</small></button>)}</div></Card>
   );
@@ -22,18 +34,20 @@ export function Studio() {
       {k === 'post' && <><Pic p={x} ratio="4/3" /><p>{line} {x.title}, Rs {fmt(x.price)}. Delivery all over Pakistan, pay at the door.</p></>}
       {k === 'msg' && <div className="lb-wa"><WaBubble pic={x} body={`Salam Ayesha. ${line} ${x.title}, Rs ${fmt(x.price)}. Shall we keep one for you?`} buttons={['Show me', 'Stop messages']} /></div>}
       {k === 'text' && <div className="lb-txt"><b>{x.title}, {x.variant.toLowerCase()}</b><p>{line} Made in small numbers and checked by hand before it leaves our table.</p><p className="muted">Rs {fmt(x.price)}. Delivery in 2 to 4 days. Change it within 7 days.</p></div>}
-      <div className="lb-chk"><Check size={17} strokeWidth={3} />Price is the one in your shop. No word you never use.</div>
+      <div className="lb-chk"><Check size={17} strokeWidth={3} />{vid && who !== 'none' ? `${SPEAK.find((y) => y.id === voice).label}${face ? ', on screen' : ''}. ` : ''}Price is the one in your shop. No word you never use.</div>
     </section>
   );
   return (
     <Screen title={ready ? 'Here it is' : run ? 'Being made' : 'Make something'} sub={ready || run ? `${kind.label}, ${x.title.toLowerCase()}` : 'You say what, it does the work'} back={ready || run ? () => setStep(-1) : undefined}
-      foot={ready ? <><Btn icon={RotateCcw} onClick={() => { setTake(take + 1); setStep(0); }}>Another one</Btn><Btn kind="go" grow onClick={() => { setStep(-1); app.toast(k === 'text' ? 'The new text is in your shop' : k === 'video' ? 'The video is in your library' : 'It waits under “For your yes”', { undo: () => {} }); if (k === 'video') app.go('campaign-new', {}, { push: true }); }}>{use[0]}</Btn></> : run ? <Btn full onClick={() => setStep(-1)}>Stop</Btn> : <Btn kind="go" full onClick={() => setStep(0)}>Make {kind.label.toLowerCase()}{k === 'video' ? ', about Rs 900' : ''}</Btn>}>
+      foot={ready ? <><Btn icon={RotateCcw} onClick={() => { setTake(take + 1); setStep(0); }}>Another one</Btn><Btn kind="go" grow onClick={() => { setStep(-1); if (face) return ask(); app.toast(k === 'text' ? 'The new text is in your shop' : k === 'video' ? 'The video is in your library' : 'It waits under “For your yes”', { undo: () => {} }); if (k === 'video') app.go('campaign-new', {}, { push: true }); }}>{use[0]}</Btn></> : run ? <Btn full onClick={() => setStep(-1)}>Stop</Btn> : <Btn kind="go" full onClick={() => setStep(0)}>Make {kind.label.toLowerCase()}{vid ? `, about Rs ${fmt(W.cost)}` : ''}</Btn>}>
       {run ? <section className="card lb-run"><Pic p={x} ratio="4/3" /><ol>{kind.steps.map((t, i) => <li key={t} className={i < step ? 'd' : i === step ? 'now' : ''}><i>{i < step && <Check size={14} strokeWidth={4} />}</i>{t}</li>)}</ol><p className="t-sm muted">{k === 'video' ? 'In the real app this takes about 6 minutes. You can leave the page.' : 'A few seconds.'}</p></section>
         : ready ? <div className={app.wide ? 'w2' : 'stack'}>{result}{app.wide && made}</div>
           : <div className={app.wide ? 'w21' : 'stack'}><section className="card lb-form">
             <div className="lb-kinds" role="radiogroup">{KIND.map((o) => <button type="button" key={o.id} role="radio" aria-checked={o.id === k} onClick={() => setK(o.id)}><b>{o.label}</b><small>{o.sub}</small></button>)}</div>
             <span className="lbl">About</span><div className="side lb-ps">{PRODUCTS.filter((o) => o.on > 0).slice(0, 8).map((o) => <button type="button" key={o.id} aria-pressed={o.id === p} onClick={() => setP(o.id)}><Pic p={o} ratio="1/1" /><small>{o.title}</small></button>)}</div>
             <span className="lbl mt16">Say</span><div className="row g8 wrap">{ANGLE.map((o) => <button type="button" key={o.id} className="chip" aria-pressed={o.id === a} onClick={() => setA(o.id)}>{o.label}</button>)}</div>
+            {vid && <><span className="lbl mt16">Who speaks?</span><div className="row g8 wrap">{WHO.map((o) => <Chip key={o.id} on={o.id === who} onClick={() => setWho(o.id)}>{o.label}</Chip>)}</div>
+              {who !== 'none' && <><span className="lbl mt16">With which voice?</span><div className="row g8 wrap">{SPEAK.map((o) => <Chip key={o.id} on={o.id === voice} onClick={() => setVoice(o.id)}>{o.label}</Chip>)}</div></>}{face && <p className="t-sm muted mt8">A person on screen always needs your yes before anybody sees it.</p>}</>}
             {p === 'shawl' && a === 'made' && <Note tone="wait">You used this idea on 9 December. People get tired of the same one within 3 weeks.</Note>}</section>{made}</div>}
     </Screen>
   );

@@ -1,7 +1,8 @@
 /* What it knows, a place to try it, how it does, and the keyword replies. */
 import { useState } from 'react';
 import { ArrowUp, Check, ChevronDown, FileText, Globe, PenLine, Plus, RotateCcw, ThumbsDown, ThumbsUp, X } from 'lucide-react';
-import { ActionSheet, Btn, Card, DataList, Drop, Empty, Field, Link, Money, Note, Options, PickSheet, Row, Screen, Search, Seg, Sheet, Split, Switch, Tag, fmt, useApp, useShop } from '../../kit/index.jsx';
+import { ActionSheet, Btn, Card, DataList, Drop, Empty, Field, IconBtn, Link, Money, Note, Options, PickSheet, Row, Screen, Search, Seg, Sheet, Split, Switch, Tag, fmt, useApp, useShop } from '../../kit/index.jsx';
+import { PRODUCTS } from '../../data/shop.js';
 import { PLAN } from '../../data/facts.js';
 import { Page, Say, Val, cx } from '../setup/bits.jsx';
 import { BOTS, KNOWS, OPEN, THEN, TRY } from './data.js';
@@ -90,15 +91,18 @@ export function Results() {
 
 /* ---------------------------------------------------------- keyword replies */
 const Words = ({ w }) => <span className="ai-ws">{w.map((x) => <b key={x}>{x}</b>)}</span>;
-const what = (b) => (b.then === 'msg' ? `“${b.say}”` : b.then === 'ai' ? '' : b.say);
+const what = (b) => (b.then === 'msg' ? `“${b.say}”` : b.then === 'ai' ? '' : b.then === 'hook' ? b.say.replace(/^https?:\/\//, '').split('/')[0] : b.say);
+/** One rule can do several things, one after the other. */
+const stepsOf = (b) => [{ then: b.then, say: b.say }, ...(b.more || [])];
+const Doing = ({ b }) => stepsOf(b).map((x, i) => <span key={i}>{i > 0 && ', and then '}{THEN[x.then]} <b>{what(x)}</b></span>);
 export function Bots() {
   const app = useApp(); const list = useShop((s) => s.bots) || BOTS; const n = list.filter((b) => b.on).length;
   const flip = (b) => app.store.set({ bots: list.map((x) => (x.id === b.id ? { ...x, on: !x.on } : x)) });
   const open = (b) => app.go('bot', { id: b.id }, { push: true });
   return (
     <Page title="Keyword replies" sub={`${n} on, they go before the assistant`} foot={<Btn kind="ink" full icon={Plus} to="bot" p={{ id: 'new' }}>New reply</Btn>}>
-      {app.wide ? <DataList rows={list} onOpen={open} cols={[{ id: 'w', label: 'Somebody writes', cell: (b) => <Words w={b.words} /> }, { id: 't', label: 'Then', cell: (b) => <span>{THEN[b.then]} <b>{what(b)}</b></span> }, { id: 'n', label: 'Used in December', r: 1, cell: (b) => <span className="code" style={{ fontSize: 21 }}>{b.n}</span> }, { id: 'on', label: '', r: 1, cell: (b) => <Switch on={b.on} set={() => flip(b)} label={`Reply to ${b.words[0]}`} /> }]} />
-        : list.map((b) => <section key={b.id} className={cx('card ai-bot', !b.on && 'off')}><button type="button" onClick={() => open(b)}><p>When somebody writes <Words w={b.words} /></p><p>{THEN[b.then]} <b>{what(b)}</b></p></button><div className="row between"><small className="muted">{b.n ? `${b.n} times in December, last ${b.last.charAt(0).toLowerCase()}${b.last.slice(1)}` : `Off. ${b.last}`}</small><Switch on={b.on} set={() => flip(b)} label={`Reply to ${b.words[0]}`} /></div></section>)}
+      {app.wide ? <DataList rows={list} onOpen={open} cols={[{ id: 'w', label: 'Somebody writes', cell: (b) => <Words w={b.words} /> }, { id: 't', label: 'Then', cell: (b) => <span><Doing b={b} /></span> }, { id: 'n', label: 'Used in December', r: 1, cell: (b) => <span className="code" style={{ fontSize: 21 }}>{b.n}</span> }, { id: 'on', label: '', r: 1, cell: (b) => <Switch on={b.on} set={() => flip(b)} label={`Reply to ${b.words[0]}`} /> }]} />
+        : list.map((b) => <section key={b.id} className={cx('card ai-bot', !b.on && 'off')}><button type="button" onClick={() => open(b)}><p>When somebody writes <Words w={b.words} /></p><p><Doing b={b} /></p></button><div className="row between"><small className="muted">{b.n ? `${b.n} times in December, last ${b.last.charAt(0).toLowerCase()}${b.last.slice(1)}` : `Off. ${b.last}`}</small><Switch on={b.on} set={() => flip(b)} label={`Reply to ${b.words[0]}`} /></div></section>)}
       <p className="t-sm muted" style={{ padding: '0 4px' }}>They keep quiet for 30 minutes after a person has answered.</p>
     </Page>
   );
@@ -106,22 +110,25 @@ export function Bots() {
 export function Bot() {
   const app = useApp(); const list = useShop((s) => s.bots) || BOTS; const b = list.find((x) => x.id === app.p.id); return <One key={app.p.id || 'new'} b={b} list={list} />;
 }
-const SAYS = { tpl: ['Size guide', 'Price list', 'Where is my parcel'], who: ['Sana R.', 'Nida F.', 'Hamza Y.', 'Rabia L.'], tag: ['Wants to cancel', 'Wholesale', 'Gift'] };
+const SAYS = { tpl: ['Size guide', 'Price list', 'Where is my parcel'], who: ['Sana R.', 'Nida F.', 'Hamza Y.', 'Rabia L.'], tag: ['Wants to cancel', 'Wholesale', 'Gift'], pic: PRODUCTS.filter((p) => p.on > 0).map((p) => p.title) };
+const MAXSTEPS = 4;
 function One({ b, list }) {
-  const app = useApp(); const base = b || { words: [], mode: 'has', then: 'msg', say: '', on: true, n: 0, last: '' }; const [v, setV] = useState(base); const set = (x) => setV((o) => ({ ...o, ...x })); const [w, setW] = useState(''); const [t, setT] = useState(b ? `Salam, ${b.words[0]}?` : '');
+  const app = useApp(); const base = b || { words: [], mode: 'has', then: 'msg', say: '', on: true, n: 0, last: '' }; const [v, setV] = useState(base); const set = (x) => setV((o) => ({ ...o, ...x })); const steps = stepsOf(v); const bad = steps.find((x) => x.then !== 'ai' && !x.say.trim()); const put = (l) => set({ ...l[0], more: l.slice(1) }); const step = (i, x) => put(steps.map((y, k) => (k === i ? { ...y, ...x } : y))); const [w, setW] = useState(''); const [t, setT] = useState(b ? `Salam, ${b.words[0]}?` : '');
   const low = t.toLowerCase().trim(); const hit = v.words.length > 0 && low && v.words.some((x) => (v.mode === 'is' ? low.replace(/[?!.]/g, '') === x : low.includes(x)));
-  const addW = () => { const x = w.trim().toLowerCase(); if (x && !v.words.includes(x)) set({ words: [...v.words, x] }); setW(''); }; const need = !v.words.length ? 'Add a word first' : v.then !== 'ai' && !v.say ? 'Write the answer' : null; const dirty = JSON.stringify(v) !== JSON.stringify(base);
+  const addW = () => { const x = w.trim().toLowerCase(); if (x && !v.words.includes(x)) set({ words: [...v.words, x] }); setW(''); }; const need = !v.words.length ? 'Add a word first' : bad ? (bad.then === 'hook' ? 'Write the address' : 'Write the answer') : null; const dirty = JSON.stringify(v) !== JSON.stringify(base);
   const save = () => { const old = list; const next = b ? list.map((x) => (x.id === b.id ? { ...v } : x)) : [{ ...v, id: `b${Date.now() % 1e5}`, last: 'not used yet' }, ...list]; app.store.set({ bots: next }); app.go('bots'); app.toast(b ? 'Saved' : 'The reply is on', { undo: () => app.store.set({ bots: old }) }); };
   const test = <Card title="Try it"><input className="ai-in" value={t} onInput={(e) => setT(e.target.value)} placeholder="Write like a customer" aria-label="Write like a customer" />
-    <div className="ai-talk mt12">{low ? <p className="q">{t}</p> : null}{hit ? (v.then === 'msg' ? <p className="a">{v.say || '…'}</p> : <p className="a sys">{THEN[v.then]} {v.say}</p>) : low ? <p className="a sys">No match, the assistant answers</p> : null}</div></Card>;
+    <div className="ai-talk mt12">{low ? <p className="q">{t}</p> : null}{hit ? steps.map((x, i) => (x.then === 'msg' ? <p key={i} className="a">{x.say || '…'}</p> : <p key={i} className="a sys">{THEN[x.then]} {what(x)}</p>)) : low ? <p className="a sys">No match, the assistant answers</p> : null}</div></Card>;
   return (
     <Page title={b ? 'Keyword reply' : 'New keyword reply'} sub={b ? `${b.n} times in December` : 'One rule, one sentence'} aside={test} foot={<Btn kind="go" full disabled={!!need || !dirty} onClick={save}>{need || (dirty ? b ? 'Save' : 'Switch it on' : 'Nothing changed yet')}</Btn>}
       actions={b ? <Btn size="sm" kind="quiet" onClick={() => { const old = list; app.store.set({ bots: list.filter((x) => x.id !== b.id) }); app.go('bots'); app.toast('The reply is gone', { undo: () => app.store.set({ bots: old }) }); }}>Remove</Btn> : null}>
       <section className="card ai-rule"><div><h2>When the message <Val t="How to compare" v={v.mode} set={(mode) => set({ mode })} options={[{ id: 'has', label: 'has', sub: 'The word is somewhere in it' }, { id: 'is', label: 'is only', sub: 'Nothing else is written' }]} /></h2>
         <div className="ai-words">{v.words.map((x) => <button type="button" key={x} onClick={() => set({ words: v.words.filter((y) => y !== x) })} aria-label={`Remove ${x}`}>{x}<X size={16} /></button>)}<form onSubmit={(e) => { e.preventDefault(); addW(); }}><input value={w} onInput={(e) => setW(e.target.value)} onBlur={addW} placeholder={v.words.length ? 'Another word' : 'price'} aria-label="Word" /></form></div></div>
-        <div><h2>then <Val t="What happens" v={v.then} set={(then) => set({ then, say: SAYS[then]?.[0] || '' })} options={Object.entries(THEN).map(([id, label]) => ({ id, label }))} /></h2>
-          {v.then === 'msg' && <Field area label="The answer" value={v.say} onChange={(say) => set({ say })} placeholder="Write it like in a chat" />}
-          {SAYS[v.then] && <button type="button" className="ai-pick" onClick={() => app.open(<PickSheet title="Which one" value={v.say} options={SAYS[v.then]} onPick={(say) => { set({ say }); app.close(); }} />)}><span className="grow">{v.say}</span><ChevronDown size={20} /></button>}</div></section>
+        {steps.map((x, i) => <div key={i} className="ai-step"><h2><span className="grow">{i ? 'and then' : 'then'} <Val t="What happens" v={x.then} set={(then) => step(i, { then, say: SAYS[then]?.[0] || '' })} options={Object.entries(THEN).map(([id, label]) => ({ id, label }))} /></span>{i > 0 && <IconBtn icon={X} size={20} label="Remove this step" onClick={() => put(steps.filter((_, k) => k !== i))} />}</h2>
+          {x.then === 'msg' && <Field area label="The answer" value={x.say} onChange={(say) => step(i, { say })} placeholder="Write it like in a chat" />}
+          {x.then === 'hook' && <Field label="Its address" value={x.say} onChange={(say) => step(i, { say })} placeholder="https://" hint="It gets the name, the number and the message. Your developer knows this as a webhook." />}
+          {SAYS[x.then] && <button type="button" className="ai-pick" onClick={() => app.open(<PickSheet title="Which one" value={x.say} options={SAYS[x.then]} onPick={(say) => { step(i, { say }); app.close(); }} />)}><span className="grow">{x.say}</span><ChevronDown size={20} /></button>}</div>)}
+        {steps.length < MAXSTEPS && <Btn icon={Plus} onClick={() => put([...steps, { then: 'tag', say: SAYS.tag[0] }])}>And then</Btn>}</section>
       {!app.wide && test}
     </Page>
   );

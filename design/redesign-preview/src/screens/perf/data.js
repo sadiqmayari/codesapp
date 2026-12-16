@@ -34,6 +34,14 @@ const W = {
 /** Kept sales added up day by day. The last point is the figure in the table. */
 export const run = (id) => { const w = W[id]; const t = w.reduce((a, b) => a + b, 0); let s = 0; return w.map((x) => { s += x; return Math.round((person(id).net * s) / t); }); };
 export const onDay = (id, d) => { const r = run(id); return r[d - 1] - (r[d - 2] || 0); };
+/** Kept sales for a list of December days, or a longer time. `r` = [first, last]. */
+export const salesIn = (id, w) => (w.r ? run(id)[w.r[1] - 1] - (run(id)[w.r[0] - 2] || 0) : w.id === 'last' ? nov(id) * 50 : Math.round((nov(id) * 50 * 2.1 + person(id).net) / 100) * 100);
+/** Points and parcels in the warehouse. They follow the working days, a little more or less per person. */
+export function floorIn(id, w) {
+  const all = STORE.find((p) => p.id === id).pts; const f = FLOOR[id]; if (!w.r) { const k = w.id === 'last' ? 1.62 : 4.4; return { v: Math.round(all * k), n: Math.round(f.n * k) }; }
+  const d = Array.from({ length: 16 }, (_, i) => ((i + 1) % 7 === 6 ? 0 : (i === 15 ? 0.7 : 1) * (1 + (((id.charCodeAt(0) + i * 7) % 9) - 4) / 25))); const k = d.slice(w.r[0] - 1, w.r[1]).reduce((a, x) => a + x, 0) / d.reduce((a, x) => a + x, 0);
+  return { v: Math.round(all * k), n: Math.round(f.n * k) };
+}
 export const DAYS = Array.from({ length: 16 }, (_, i) => `${i + 1} Dec`);
 
 /* Warehouse, December so far */

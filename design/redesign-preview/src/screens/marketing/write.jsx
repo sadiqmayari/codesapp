@@ -1,11 +1,12 @@
 /* Writing to many customers: broadcasts and the messages Meta has approved. */
 import { useRef, useState } from 'react';
-import { CalendarClock, Check, Copy, Image, MoreVertical, Pause, Pencil, Plus, RefreshCw, Send, TestTube2, Trash2, Undo2, Users } from 'lucide-react';
+import { CalendarClock, Check, Copy, Image, MoreVertical, Pause, Pencil, Plus, RefreshCw, Send, TestTube2, Trash2 } from 'lucide-react';
 import { ActionSheet, Avatar, Btn, Card, Checks, Chips, Choose, ConfirmSheet, Field, IconBtn, Link, Meter, Money, Note, Options, Row, Screen, Seg, Sheet, Tag, WaBubble, Wizard, fmt, useApp, useStamp } from '../../kit/index.jsx';
 import { Thumb } from '../../kit/index.jsx';
-import { PRODUCTS, prod } from '../../data/shop.js';
-import { CONTACTS, SEGMENTS } from '../../data/facts.js';
-import { BLANKS, MAIL, MSGS, fill } from './data.js';
+import { prod } from '../../data/shop.js';
+import { CONTACTS } from '../../data/facts.js';
+import { BLANKS, MAIL, MSGS } from './data.js';
+import { Blank, Who, blank, blankValue, reach, who0 } from './who.jsx';
 
 const cx = (...a) => a.filter(Boolean).join(' ');
 const TPL = { b1: 'winter', b2: 'arrival', b3: 'stock', b4: 'thanks', b5: 'wedding', b6: 'winter' };
@@ -70,22 +71,19 @@ export function Broadcast({ id }) {
 /* ---------------------------------------------------------- new broadcast */
 export function BroadcastNew({ seg }) {
   const app = useApp();
-  const [who, setWho] = useState(seg && SEGMENTS.some((x) => x.id === seg) ? seg : ''); const [tpl, setTpl] = useState(''); const [p, setP] = useState('throw'); const [code, setCode] = useState('SHUKRIA10'); const [when, setWhen] = useState('best');
+  const [w, setW] = useState(() => who0(seg)); const [tpl, setTpl] = useState(''); const [fills, setFills] = useState({}); const [when, setWhen] = useState('best');
   const [stamp, hit] = useStamp();
-  const s = SEGMENTS.find((x) => x.id === who); const off = s ? Math.max(1, Math.round(s.n * 0.013)) : 0; const n = s ? s.n - (s.id === 'vip' ? 0 : off) : 0;
-  const m = tpl ? msg(tpl) : null; const vals = { Product: prod(p).title, Code: code };
+  const r = reach(w); const { n, off } = r; const ppl = `${fmt(n)} ${n === 1 ? 'person' : 'people'}`; const gets = n === 1 ? 'gets' : 'get';
+  const m = tpl ? msg(tpl) : null; const blanks = m ? [...m.b.matchAll(/\{([^}]+)\}/g)].map((x) => x[1]).filter((x, i, a) => a.indexOf(x) === i) : []; const vals = Object.fromEntries(blanks.map((k) => [k, blankValue(blank(fills, k)) || k])); const empty = blanks.find((k) => !String(blankValue(blank(fills, k)) || '').trim());
   const good = MSGS.filter((x) => x.st === 'ok' && (x.job === 'offer' || x.job === 'cart'));
   const at = { now: 'right now', best: 'today at 20:00', later: 'on Fri 18 Dec at 11:00' }[when]; const cost = Math.round((n * 13.2) / 100) * 100;
-  const bubble = m && <WaBubble pic={m.pic && prod(m.b.includes('{Product}') ? p : m.pic)} body={<Text t={m.b} x={vals} />} buttons={m.k} />;
-  const blanks = m ? [...m.b.matchAll(/\{([^}]+)\}/g)].map((x) => x[1]).filter((x, i, a) => a.indexOf(x) === i) : [];
-  return <>{stamp}<Wizard title="New broadcast" finish={when === 'now' ? `Send to ${fmt(n)} people` : `Plan it for ${fmt(n)} people`} onFinish={() => hit(when === 'now' ? 'Sent' : 'Planned', () => { app.go('broadcasts', {}, { replace: true }); app.toast(`${fmt(n)} people get it ${at}`); })} steps={[
-    { title: 'Who gets it?', ok: !!s, why: 'Pick a group', next: `Next: ${fmt(n)} people`, body: <><div className="mk-seg">{SEGMENTS.map((x) => <button type="button" key={x.id} role="radio" aria-checked={x.id === who} className="opt" onClick={() => setWho(x.id)}><span className="grow"><b>{x.name}</b><small>{x.why}</small></span><span className="code">{fmt(x.n)}</span></button>)}</div>
-      <div className="row g8 wrap"><Btn size="sm" icon={Users} onClick={() => app.note('Your contacts, to tick')}>Pick people one by one</Btn><Btn size="sm" icon={Plus} to="segment-edit">Make a new group</Btn></div></> },
+  const bubble = m && <WaBubble pic={m.pic && prod(blank(fills, 'Product').from === 'shop' && m.b.includes('{Product}') ? blank(fills, 'Product').p || 'throw' : m.pic)} body={<Text t={m.b} x={vals} />} buttons={m.k} />;
+  return <>{stamp}<Wizard title="New broadcast" finish={when === 'now' ? `Send to ${ppl}` : `Plan it for ${ppl}`} onFinish={() => hit(when === 'now' ? 'Sent' : 'Planned', () => { app.go('broadcasts', {}, { replace: true }); app.toast(`${ppl} ${gets} it ${at}`); })} steps={[
+    { title: 'Who gets it?', ok: n > 0, why: r.why, next: `Next: ${ppl}`, body: <Who w={w} set={setW} /> },
     { title: 'What do you say?', ok: !!m, why: 'Pick a message', body: <><p className="muted">Meta allows only messages it has approved. You have {good.length} for offers.</p><div className="mk-pick">{good.map((x) => <button type="button" key={x.id} aria-pressed={x.id === tpl} onClick={() => setTpl(x.id)}><span className="row between"><b>{x.t}</b><span className={cx('ck round', x.id === tpl && 'on')}><Check size={16} strokeWidth={3.4} /></span></span><WaBubble pic={x.pic && prod(x.pic)} body={<Text t={x.b} />} buttons={x.k} bare /></button>)}</div><Link to="template-edit" icon={Plus}>Write a new one</Link></> },
-    { title: 'Fill the blanks', body: <div className="w2 mk-fill"><div className="stack">{blanks.includes('First name') && <Row lead={<span className="alr"><Users size={20} /></span>} title="First name" sub="From each contact. Without a name it says “there”" still wrap />}
-      {blanks.includes('Product') && <Choose label="Product" value={p} options={PRODUCTS.map((x) => ({ id: x.id, label: x.title }))} onChange={setP} lead={<Thumb p={prod(p)} size={32} />} />}{blanks.includes('Code') && <Field label="Code" value={code} onChange={setCode} hint="It must exist in your shop" />}{!blanks.length && <p className="muted">This message has no blanks.</p>}</div>{bubble}</div> },
-    { title: 'When?', body: <><Options value={when} onChange={setWhen} options={[{ id: 'best', label: 'Today at 20:00', sub: 'Your customers answer most between 18:00 and 21:00', trail: <Tag>Best time</Tag> }, { id: 'now', label: 'Right now', sub: `Done in about ${Math.max(1, Math.round(n / 600))} minutes` }, { id: 'later', label: 'Fri 18 Dec, 11:00', sub: 'Pick your own day and time' }]} /><Note>Nobody gets two offers from you in three days.</Note></> },
-    { title: 'Look once more', body: <div className="w2 mk-fill">{bubble}<div className="stack"><p className="t-xl b8 mk-say">{fmt(n)} people get this {at}.</p><div className="card">{[['Group', s?.name], ['Left out', `${off} who said STOP or are blocked`], ['Cost at Meta', `About Rs ${fmt(cost)}`]].map(([a, v]) => <Row key={a} title={a} val={v} still />)}</div>
+    { title: 'Fill the blanks', ok: !empty, why: `Fill “${empty}”`, body: <div className="w2 mk-fill"><div className="stack">{blanks.map((k) => <Blank key={k} k={k} b={blank(fills, k)} set={(x) => setFills({ ...fills, [k]: x })} n={n} />)}{!blanks.length && <p className="muted">This message has no blanks.</p>}</div>{bubble}</div> },
+    { title: 'When?', body: <><Options value={when} onChange={setWhen} options={[{ id: 'best', label: 'Today at 20:00', sub: 'Your customers answer most between 18:00 and 21:00', trail: <Tag>Best time</Tag> }, { id: 'now', label: 'Right now', sub: `Done in about ${Math.max(1, Math.round(n / 600))} minutes` }, { id: 'later', label: 'Fri 18 Dec, 11:00', sub: 'Pick your own day and time' }]} /><Note>People who said STOP and people you blocked are left out by themselves.</Note></> },
+    { title: 'Look once more', body: <div className="w2 mk-fill">{bubble}<div className="stack"><p className="t-xl b8 mk-say">{ppl} {gets} this {at}.</p><div className="card">{[['Who', r.name], ['Left out', off ? `${fmt(off)} who said STOP or are blocked` : 'Nobody'], ['Cost at Meta', `About Rs ${fmt(cost)}`]].map(([a, v]) => <Row key={a} title={a} val={v} still />)}</div>
       <Btn full icon={TestTube2} onClick={() => app.toast('Sent to your own number')}>Send it to me first</Btn><p className="muted">Once it is out, it cannot be taken back.</p></div></div> },
   ]} /></>;
 }

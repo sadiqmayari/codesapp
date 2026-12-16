@@ -1,32 +1,34 @@
 /* Does it pay? The pages that answer, from the first one to a question in your own words. */
 import { useState } from 'react';
 import { BarChart3, Image, ListChecks, Link2, MessageCircleQuestion, Send, Share2, TrendingUp, Undo2, Users, Youtube } from 'lucide-react';
-import { Btn, Card, Channel, Columns, IconBtn, Lines, Link, Money, Note, Period, Pic, Ranked, Row, Screen, Seg, Slider, Split, Tag, Thumb, Tools, fmt, short, useApp } from '../../kit/index.jsx';
+import { Btn, Card, Channel, Chip, Columns, Delta, Field, IconBtn, Lines, Link, Money, Note, Period, Pic, Pick, Ranked, Screen, Sheet, Slider, Split, Tag, Thumb, Tools, fmt, short, useApp } from '../../kit/index.jsx';
 import { F, prod } from '../../data/shop.js';
 import { ADS, SALES } from '../../data/facts.js';
-import { AdName, Done, EVEN, Even, PLAT, StageBar, Word, cx, earned, stage, useAds } from './parts.jsx';
+import { AdName, Done, EVEN, Even, NumMenu, StageBar, Word, earned, stage, useAds, useNum, useTarget } from './parts.jsx';
+import { Scope, scope0, scoped } from './scope.jsx';
+
 
 /* ------------------------------------------------------------- first page */
 export function Ads() {
-  const app = useApp(); const { list, n } = useAds(); const live = list.filter((c) => c.on).sort((a, b) => b.per - a.per); const g = (id) => list.find((c) => c.id === id);
-  const plus = ADS.campaigns.reduce((a, c) => a + earned(c), 0); const c3 = g('c3'); const c1 = g('c1'); const c9 = g('c9');
+  const app = useApp(); const target = useTarget(); const { list, n } = useAds(); const live = list.filter((c) => c.on).sort((a, b) => b.per - a.per); const g = (id) => list.find((c) => c.id === id);
+  const num = useNum(); const [sc, setSc] = useState(scope0); const x = scoped(sc); const run = live.filter((c) => sc.shop === 'all' || (c.id === 'c4') === (sc.shop === 'kids')).map((c) => ({ ...c, per: +(c.per * x.lift).toFixed(1) })); const c3 = g('c3'); const c1 = g('c1'); const c9 = g('c9');
   const T = [
     { k: 'c3', done: !c3.on || c3.next?.on === false, t: 'Stop “Lamps, broad”', s: `It lost Rs ${fmt(-earned(c3))} since 1 December. People saw it 3 times and do not click.`, b: `Stop, saves Rs ${fmt(c3.day)} a day`, act: () => stage(app, c3, { on: false }), p: 'lamp' },
     { k: 'c1', done: c1.day > 14000 || c1.next?.day > 14000, t: 'Give “Winter shawls” more', s: 'Best ad, and people still see it for the first time. 55 shawls are on the shelf, 150 more come.', b: 'Rs 2,800 more a day', act: () => stage(app, c1, { day: 16800 }), p: 'shawl' },
   ];
   const worth = <Card title="Worth doing today" pad={false}>{T.map((x) => <div key={x.k} className="ad-do"><Thumb p={prod(x.p)} size={46} /><div className="grow"><b>{x.t}</b><p>{x.s}</p>{x.done ? <Done>{n ? 'Ready to publish' : 'Done'}</Done> : <Btn size="sm" onClick={x.act}>{x.b}</Btn>}</div></div>)}{!c9.on && <div className="ad-do"><Thumb p={prod('kurta')} size={46} /><div className="grow"><b>Wait with “Kurta try-on”</b><p>15 kurtas are left and the next come on Tuesday.</p><Btn size="sm" to="stock-item" p={{ id: 'kurta' }}>See the stock</Btn></div></div>}</Card>;
   return (
-    <Screen head="marketing" actions={<IconBtn icon={MessageCircleQuestion} label="Ask a question" to="ask-ads" />} foot={n ? <StageBar /> : null}>
+    <Screen head="marketing" actions={<><IconBtn icon={MessageCircleQuestion} label="Ask a question" to="ask-ads" /><NumMenu file={`Ads, ${x.w.sub},`} /></>} foot={n ? <StageBar /> : null}>
       <Tools items={[{ to: 'campaigns', label: 'All ads', icon: ListChecks }, { to: 'creatives', label: 'Pictures', icon: Image }, { to: 'ads-channels', label: 'Channels', icon: BarChart3 }, { to: 'attribution', label: 'Where orders come from', icon: Share2 }, { to: 'ad-customers', label: 'Who buys', icon: Users }, { to: 'forecast', label: 'Forecast', icon: TrendingUp }, { to: 'youtube', label: 'YouTube', icon: Youtube }, { to: 'ads-history', label: 'Changes', icon: Undo2 }, { to: 'ads-connect', label: 'Accounts', icon: Link2, n: 1, tone: 'stop' }]} />
       <div className="w21">
         <div className="stack">
-          <section className="card hero-c"><span className="b6 muted">For every rupee you get back</span><div className="hero" style={{ marginTop: 4 }}>{ADS.per}</div><Even v={ADS.per} tall label /><p style={{ fontSize: 16.5 }}><b>You earn from {EVEN} on.</b> Since 1 December ads cost Rs {short(ADS.spend)} and left you Rs {short(plus)} after goods and delivery.</p></section>
+          <section className="card hero-c"><Scope v={sc} set={setSc} /><span className="b6 muted" style={{ display: 'block' }}>For every rupee you get back</span><div className="row g12" style={{ alignItems: 'baseline' }}><div className="hero" style={{ marginTop: 4 }}>{x.per.toFixed(1)}</div>{x.diff != null && <Delta v={x.diff} unit="" vs={`against ${x.vs}`} />}</div><Even v={x.per} tall label /><p style={{ fontSize: 16.5 }}><b>You earn from {EVEN} on.</b> Ads cost Rs {num(x.spend)} and left you Rs {num(x.left)} after goods and delivery.</p></section>
           {!app.wide && worth}
-          <Card title="Running now" pad={false} link={<Link to="campaigns">All</Link>}><div className="ad-live">{live.map((c) => <button type="button" key={c.id} onClick={() => app.go('campaign', { id: c.id }, { push: true })}><AdName c={c} size={42} sub={`Rs ${fmt(c.day)} a day`} /><span className="ad-ev"><Even v={c.per} /></span><span className="ad-v"><span className="code">{c.per.toFixed(1)}</span><small><Word v={c.per} /></small></span></button>)}</div></Card>
+          <Card title="Running now" sub={sc.days === 'month' ? null : `Back per rupee, ${x.w.label.toLowerCase().replace('december', 'December')}`} pad={false} link={<Link to="campaigns">All</Link>}><div className="ad-live">{run.map((c) => <button type="button" key={c.id} onClick={() => app.go('campaign', { id: c.id }, { push: true })}><AdName c={c} size={42} sub={`Rs ${fmt(c.day)} a day`} /><span className="ad-ev"><Even v={c.per} /></span><span className="ad-v"><span className="code">{c.per.toFixed(1)}</span><small><Word v={c.per} /></small></span></button>)}</div></Card>
         </div>
         <div className="stack">
           {app.wide && worth}
-          <button type="button" className="card ad-mon" onClick={() => app.go('forecast', {}, { push: true })}><span className="muted b6">December ends at about</span><Money v={F.month.pace} size={40} /><span>Rs {fmt(F.month.pace - F.month.target)} above your target, if nothing changes.</span></button>
+          <button type="button" className="card ad-mon" onClick={() => app.go('forecast', {}, { push: true })}><span className="muted b6">December ends at about</span><Money v={F.month.pace} size={40} /><span>Rs {fmt(F.month.pace - target)} {F.month.pace >= target ? 'above' : 'under'} your target, if nothing changes.</span></button>
           <section className="card ad-day"><div><small>Spent today</small><Money v={ADS.today} size={28} /></div><div><small>Back per rupee today</small><span className="code" style={{ fontSize: 28 }}>{ADS.perToday}</span></div><p className="muted t-sm">People who know ads call this ROAS. Here it counts only sales customers kept.</p></section>
         </div>
       </div>
@@ -37,28 +39,38 @@ export function Ads() {
 /* --------------------------------------------------------------- channels */
 const FREE = [['Customers who came back', 1742000, 'They know you already'], ['Website without an ad', 1026300, 'Typed the name or searched it'], ['WhatsApp without an ad', 871000, 'Wrote to you by themselves'], ['Creators and posts', 250000, 'Instagram, TikTok']];
 export function AdsChannels() {
-  const app = useApp(); const [p, setP] = useState('month'); const k = { week: 0.19, month: 1, last: 1.72 }[p]; const L = ADS.platforms; const col = ['var(--c1)', 'var(--c2)', 'var(--c3)'];
+  const app = useApp(); const [p, setP] = useState('month'); const k = { week: 0.19, month: 1, last: 1638000 / ADS.spend }[p]; const num = useNum(); const L = ADS.platforms; const col = ['var(--c1)', 'var(--c2)', 'var(--c3)'];
   return (
-    <Screen title="Channels" sub="What you put in, what comes out">
+    <Screen title="Channels" sub="What you put in, what comes out" actions={<NumMenu file="Channels" />}>
       <div className="side"><Period value={p} onChange={setP} only={['week', 'month', 'last']} /></div>
       <p className="t-xl b8 ad-say">Facebook and Instagram take 70 of every 100 rupees and bring 75.</p>
-      <div className="w2"><Card title="Money in, money out"><div className="ad-two"><span>You pay<Split parts={L.map((x, i) => ({ label: x.label, v: x.spend * k, c: col[i] }))} legend={false} h={34} fmt={short} /></span><span>You get<Split parts={L.map((x, i) => ({ label: x.label, v: x.net * k, c: col[i] }))} h={34} legend={false} fmt={short} /></span></div>
-        {L.map((x, i) => <button type="button" key={x.id} className="ad-pl" onClick={() => app.go('campaigns', { ch: x.id }, { push: true })}><i style={{ background: col[i] }} /><Channel k={x.id} size={30} /><span className="grow"><b>{x.label}</b><small>Rs {short(x.spend * k)} in, Rs {short(x.net * k)} out</small><Even v={x.net / x.spend} /></span><span className="code" style={{ fontSize: 30 }}>{(x.net / x.spend).toFixed(1)}</span></button>)}</Card>
-        <Card title="Without an ad" sub={`Rs ${short(3889300 * k)}, 63 of every 100 rupees you sell`}><Ranked rows={FREE.map(([label, v, sub]) => ({ label, v: v * k, sub }))} fmt={(v) => `Rs ${short(v)}`} /><div className="mt12"><Note>Part of this is the echo of old ads. Nobody can measure that exactly.</Note></div></Card></div>
+      <div className="w2"><Card title="Money in, money out"><div className="ad-two"><span>You pay<Split parts={L.map((x, i) => ({ label: x.label, v: x.spend * k, c: col[i] }))} legend={false} h={34} fmt={num} /></span><span>You get<Split parts={L.map((x, i) => ({ label: x.label, v: x.net * k, c: col[i] }))} h={34} legend={false} fmt={num} /></span></div>
+        {L.map((x, i) => <button type="button" key={x.id} className="ad-pl" onClick={() => app.go('campaigns', { ch: x.id }, { push: true })}><i style={{ background: col[i] }} /><Channel k={x.id} size={30} /><span className="grow"><b>{x.label}</b><small>Rs {num(x.spend * k)} in, Rs {num(x.net * k)} out</small><Even v={x.net / x.spend} /></span><span className="code" style={{ fontSize: 30 }}>{(x.net / x.spend).toFixed(1)}</span></button>)}</Card>
+        <Card title="Without an ad" sub={`Rs ${num(3889300 * k)}, 63 of every 100 rupees you sell`}><Ranked rows={FREE.map(([label, v, sub]) => ({ label, v: v * k, sub }))} fmt={(v) => `Rs ${num(v)}`} /><div className="mt12"><Note>Part of this is the echo of old ads. Nobody can measure that exactly.</Note></div></Card></div>
     </Screen>
   );
 }
 
 /* ------------------------------------------------- where orders come from */
-const MODEL = { shared: { t: 'Share it between all of them', s: 'Each ad the customer saw gets a part', v: [623, 179, 67] }, last: { t: 'The last click gets all', s: 'Search looks strong, because people search you after they saw a reel', v: [566, 118, 185] }, first: { t: 'The first one gets all', s: 'Shows who brings new people to you', v: [641, 201, 27] } };
+/* Orders in 7 days: Facebook, TikTok, Google, no ad. s = what each of the three touches of the story gets. */
+const MODEL = [
+  { id: 'known', t: 'The last ad', s: 'The last ad they clicked gets it, also when they come back by themselves', v: [623, 179, 67, 0], sh: [0, 100, 0], own: true },
+  { id: 'first', t: 'The first one', s: 'Shows who brings new people to you', v: [641, 188, 19, 21], sh: [100, 0, 0] },
+  { id: 'last', t: 'The last step', s: 'Whatever came right before the order, also a chat', v: [512, 141, 58, 158], sh: [0, 0, 100] },
+  { id: 'equal', t: 'All the same', s: 'Every step gets an equal part', v: [548, 152, 92, 77], sh: [33, 33, 33] },
+  { id: 'ends', t: 'First and last more', s: '40 for the first, 40 for the last, the rest for the middle', v: [567, 156, 61, 85], sh: [40, 20, 40] },
+  { id: 'newer', t: 'Newer counts more', s: 'The closer to the order, the bigger the part', v: [541, 149, 84, 95], sh: [31, 34, 35] },
+];
+const DAYS = [{ id: 1, label: 'Within 1 day', n: 702 }, { id: 7, label: 'Within 7 days', n: 869 }, { id: 28, label: 'Within 28 days', n: 968 }];
 const STORY = [['Mon 7 Dec, 21:14', 'Saw the reel “Khaddar throw, slow zoom”', 'fp', 'throw'], ['Tue 8 Dec, 13:02', 'Searched “meher lane throw” and clicked', 'gg', 'throw'], ['Tue 8 Dec, 20:41', 'Asked on WhatsApp if it comes in rust', 'wa', null], ['Tue 8 Dec, 20:58', 'Ordered for Rs 3,850, Sana made the order', null, null]];
 export function Attribution() {
-  const [m, setM] = useState('shared'); const x = MODEL[m]; const share = { shared: ['40%', '60%'], last: ['0%', '100%'], first: ['100%', '0%'] }[m];
+  const [m, setM] = useState('known'); const [d, setD] = useState(7); const x = MODEL.find((y) => y.id === m); const { n } = DAYS.find((y) => y.id === d); const own = m === 'known' && d === 7;
+  const v = x.v.map((y) => Math.round((y * n) / 869)); v[0] += n - v.reduce((a, y) => a + y, 0); const rows = [...ADS.platforms.map((p, i) => ({ label: p.label, v: v[i], lead: <Channel k={p.id} size={22} /> })), ...(v[3] ? [{ label: 'No ad', v: v[3], lead: <Channel k="wa" size={22} /> }] : [])];
   return (
     <Screen title="Where orders come from" sub="Customers see more than one ad. Who gets the credit?">
-      <Seg value={m} onChange={setM} items={[{ id: 'shared', label: 'Shared' }, { id: 'last', label: 'Last click' }, { id: 'first', label: 'First' }]} />
-      <div className="w2"><Card title="One order, told from the start"><ol className="ad-st">{STORY.map(([at, t, ch], i) => <li key={at} className={i === 3 ? 'end' : ''}><span>{ch ? <Channel k={ch} size={28} /> : <b />}</span><div><small>{at}</small><p>{t}</p></div>{i < 2 && <em className={share[i] === '0%' ? 'no' : ''}>{share[i]}</em>}</li>)}</ol><p className="muted t-sm">The share on the right is what each ad gets for this order.</p></Card>
-        <Card title={x.t} sub={x.s}><Ranked rows={ADS.platforms.map((p, i) => ({ label: p.label, v: x.v[i], lead: <Channel k={p.id} size={22} />, sub: `${Math.round((x.v[i] / 869) * 100)} of 100 orders from ads` }))} max={650} fmt={(v) => `${v} orders`} /><p className="mt12" style={{ fontSize: 15.5 }}>The total never changes: <b>869 orders came from ads</b> since 1 December. Only who gets the credit does.</p><div className="mt12"><Btn size="sm" to="ad-orders">See the orders</Btn></div></Card></div>
+      <div className="side"><Pick label="Who gets the credit?" value={m} onChange={setM} options={MODEL.map((y) => ({ id: y.id, label: y.t, sub: y.s }))} /><Pick label="How long after the click?" value={d} onChange={setD} options={DAYS.map((y) => ({ ...y, sub: y.id === 7 ? 'Used on all other pages' : null }))} /></div>
+      <div className="w2"><Card title="One order, told from the start"><ol className="ad-st">{STORY.map(([at, t, ch], i) => { const s = x.sh[i]; return <li key={at} className={i === 3 ? 'end' : ''}><span>{ch ? <Channel k={ch} size={28} /> : <b />}</span><div><small>{at}</small><p>{t}</p></div>{i < 3 && <em className={s ? '' : 'no'}>{s}%</em>}</li>; })}</ol><p className="muted t-sm">The share on the right is what each step gets for this order.</p></Card>
+        <Card title={x.t} sub={x.s}><Ranked rows={rows.map((r) => ({ ...r, sub: `${Math.round((r.v / n) * 100)} of 100 orders` }))} max={Math.max(650, v[0])} fmt={(y) => `${y} orders`} /><p className="mt12" style={{ fontSize: 15.5 }}><b>{n} orders</b> since 1 December had a click on an ad within {d} {d === 1 ? 'day' : 'days'}. Who gets the credit never changes that number.</p>{!own && <p className="muted t-sm mt8">Only this page looks at it this way. All others give the order to the last ad within 7 days.</p>}<div className="mt12"><Btn size="sm" to="ad-orders">See the orders</Btn></div></Card></div>
     </Screen>
   );
 }
@@ -76,15 +88,27 @@ export function AdCustomers() {
 }
 
 /* ---------------------------------------------------------------- forecast */
+function TargetSheet({ now, week }) {
+  const app = useApp(); const [v, set] = useState(now); const f = F.month; const need = Math.max(0, (v - f.net) / 15); const d = f.pace - v;
+  const save = () => { app.store.set({ target: v }); app.close(); app.toast(`The target is Rs ${fmt(v)}`, { undo: () => app.store.set({ target: now }) }); };
+  return (
+    <Sheet title="Target for December" sub="Kept sales, both shops" foot={<Btn kind="ink" full disabled={v === now || !(v > 0)} onClick={save}>{!(v > 0) ? 'Write the amount' : v === now ? 'Nothing changed yet' : `Make it Rs ${fmt(v)}`}</Btn>}>
+      <div className="stack"><Field label="Target" mode="numeric" lead={<span className="muted">Rs</span>} value={v ? fmt(v) : ''} onChange={(t) => set(+t.replace(/\D/g, ''))} />
+        <div className="row g8 wrap">{[[10362000, 'Like November'], [11500000, '11.5m'], [12000000, '12m'], [13000000, '13m']].map(([x, t]) => <Chip key={x} on={v === x} onClick={() => set(x)}>{t}</Chip>)}</div>
+        {v > 0 && <><div className="ad-sum"><span><small>You need from now on</small><b>Rs {short(need)}</b> a day</span><span><small>The last 7 days brought</small><b>Rs {short(week)}</b> a day</span></div>
+          <Note tone={d >= 0 ? 'go' : 'wait'}>{d >= 0 ? `December ends at about Rs ${short(f.pace)}. That is enough.` : `December ends at about Rs ${short(f.pace)}, Rs ${short(-d)} too little. Give good ads more money or write to old customers.`}</Note></>}</div>
+    </Sheet>
+  );
+}
 export function Forecast() {
   const [day, set] = useState(54600); const f = F.month; const d = day - 54600; const end = f.pace + 15 * d * (d > 0 ? 2.1 : 2.6); const so = []; SALES.days.reduce((a, v) => { so.push(a + v); return a + v; }, 0);
-  const rest = Array.from({ length: 31 }, (_, i) => (i < 15 ? null : i === 15 ? so[15] : so[15] + ((end - so[15]) * (i - 15)) / 15)); const labels = Array.from({ length: 31 }, (_, i) => `${i + 1} Dec`); const ok = end >= f.target;
+  const rest = Array.from({ length: 31 }, (_, i) => (i < 15 ? null : i === 15 ? so[15] : so[15] + ((end - so[15]) * (i - 15)) / 15)); const labels = Array.from({ length: 31 }, (_, i) => `${i + 1} Dec`); const target = useTarget(); const app = useApp(); const week = (so[15] - so[8]) / 7; const ok = end >= target;
   return (
     <Screen title="Forecast" sub="Kept sales in December, both shops">
-      <div className="w21"><section className="card hero-c"><span className="b6 muted">December ends at about</span><div className="hero" style={{ marginTop: 4 }}><small>Rs</small>{short(end)}</div><p style={{ margin: '8px 0 14px', fontSize: 16.5 }}><b className={ok ? 'c-go' : 'c-stop'}>Rs {fmt(end - f.target)} {ok ? 'above' : 'under'} your target.</b> 8 times out of 10 it ends between {short(end - 740000)} and {short(end + 660000)}.</p>
-        <Lines h={190} labels={labels} target={{ v: f.target, label: `Target ${short(f.target)}` }} series={[{ name: 'so far', c: 'var(--c1)', pts: [...so, ...Array(15).fill(null)] }, { name: 'expected', c: 'var(--c1)', pts: rest, dash: true }]} fmt={short} /></section>
+      <div className="w21"><section className="card hero-c"><span className="b6 muted">December ends at about</span><div className="hero" style={{ marginTop: 4 }}><small>Rs</small>{short(end)}</div><p style={{ margin: '8px 0 14px', fontSize: 16.5 }}><b className={ok ? 'c-go' : 'c-stop'}>Rs {fmt(end - target)} {ok ? 'above' : 'under'} your target.</b> 8 times out of 10 it ends between {short(end - 740000)} and {short(end + 660000)}.</p>
+        <Lines h={190} labels={labels} target={{ v: target, label: `Target ${short(target)}` }} series={[{ name: 'so far', c: 'var(--c1)', pts: [...so, ...Array(15).fill(null)] }, { name: 'expected', c: 'var(--c1)', pts: rest, dash: true }]} fmt={short} /></section>
         <div className="stack"><Card title="What if you change the money for ads?"><Slider label="Ads a day, from tomorrow" v={day} set={set} min={0} max={120000} step={1200} fmt={(v) => `Rs ${fmt(v)}`} /><div className="ad-sum mt12"><span><small>Until 31 December you spend</small><b>{d < 0 ? '−' : '+'}Rs {short(15 * d)}</b></span><span><small>and sell</small><b>{d < 0 ? '−' : '+'}Rs {short(end - f.pace)}</b></span></div><p className="t-sm muted mt12">{d > 24000 ? 'So much more at once has never been tried here. Take it as a guess.' : d < 0 ? 'Less ads show in sales after two or three days.' : 'New money brings a little less than the money you spend now.'}</p>{d !== 0 && <div className="mt12"><Btn size="sm" to="campaigns">Change the ads</Btn></div>}</Card>
-          <Card title="Can you trust it?"><p style={{ fontSize: 16 }}>In November it was <b>4% off</b>, in October 6%. It looks at your last 90 days, the weekday and parcels that may still come back.</p></Card><Card title="The target" link={<Link to="contests">Change</Link>}><p style={{ fontSize: 16 }}>Rs {fmt(f.target)} of kept sales. You need <b>Rs {short((f.target - f.net) / 15)} a day</b> from now on, the last 7 days brought {short(so[15] - so[8] > 0 ? (so[15] - so[8]) / 7 : 0)}.</p></Card></div></div>
+          <Card title="Can you trust it?"><p style={{ fontSize: 16 }}>In November it was <b>4% off</b>, in October 6%. It looks at your last 90 days, the weekday and parcels that may still come back.</p></Card><Card title="The target" link={<Link onClick={() => app.open(<TargetSheet now={target} week={week} />)}>Change</Link>}><p style={{ fontSize: 16 }}>Rs {fmt(target)} of kept sales. {target > f.net ? <>You need <b>Rs {short((target - f.net) / 15)} a day</b> from now on, the last 7 days brought {short(week)}.</> : <b>You are there already.</b>}</p></Card></div></div>
     </Screen>
   );
 }

@@ -2,15 +2,19 @@
    the rest of their day. Nothing here is a dead number: every line opens the
    place where you fix it. */
 import { useState } from 'react';
-import { Banknote, Bell, CalendarClock, CheckCheck, ChevronRight, CreditCard, FileText, Image, LogIn, LogOut, Mail, MapPin, MessageCircle, Package, Phone, Printer, Search, SendHorizontal, TrendingUp, Truck, Undo2, Upload, Users, Video, Warehouse } from 'lucide-react';
+import { Banknote, Bell, CalendarClock, CheckCheck, ChevronRight, CreditCard, FileText, Image, LogIn, LogOut, Mail, MapPin, MessageCircle, Package, Phone, Printer, Search, SendHorizontal, SlidersHorizontal, TrendingUp, Truck, Undo2, Upload, Users, Video, Warehouse } from 'lucide-react';
 import { Avatar, Btn, Card, Channel, City, Code, Columns, Courier, Delta, Figures, IconBtn, Link, Meter, Money, N, Note, Ring, Row, Screen, Sheet, Split, Tag, Thumb, fmt, short, useApp, useShop, useTear } from '../../kit/index.jsx';
 import { CITY, COURIERS, F, PEOPLE, PRODUCTS, TODAY, act, lane, nextChat, order, person, prod, staff, waiting } from '../../data/shop.js';
 import { LANES, OrderSlip } from '../orders/board.jsx';
 import { ago } from '../chats/chats.jsx';
+import { useTarget } from '../ads/parts.jsx';
+import { When } from '../ads/when.jsx';
+import { DayTitle, LookSheet, daySales, useDash, useDay } from './look.jsx';
+import './today.css';
 
-const Head = ({ children, sub, ...x }) => {
+const Head = ({ children, sub, day, ...x }) => {
   const app = useApp();
-  return <Screen title={app.wide ? 'Today' : undefined} root {...x} under={app.wide ? null : <header className="hd tdh"><div className="grow"><h1>{x.name || 'Today'}</h1><span className="t-sm muted">{sub || TODAY}</span></div><Tools /></header>} actions={<Tools />}>{children}</Screen>;
+  return <Screen title={app.wide ? 'Today' : undefined} root {...x} under={app.wide ? null : <header className="hd tdh"><div className="grow">{day || <><h1>{x.name || 'Today'}</h1><span className="t-sm muted">{sub || TODAY}</span></>}</div><Tools /></header>} actions={x.pick ? <>{x.pick}<Tools /></> : <Tools />}>{children}</Screen>;
 };
 function Tools() {
   return <><CheckIn /><IconBtn icon={Search} label="Search" to="search" /><IconBtn icon={Bell} label="Alerts" n={5} to="alerts" /></>;
@@ -57,7 +61,7 @@ function Cash() {
   return (
     <Card title="Cash with couriers" link={<Link to="courier-cash">See all</Link>}>
       <div className="row base between"><Money v={F.owed.total} size={42} /><span className="muted t-sm">{fmt(F.owed.parcels)} parcels</span></div>
-      <div className="mt12"><Split parts={F.owed.ages.map(([label, v], i) => ({ label, v, c: AGE[i] }))} /></div>
+      <div className="mt12 td-owed"><Split parts={F.owed.ages.map(([label, v], i) => ({ label, v, c: AGE[i] }))} /></div>
       <p className="mt12" style={{ fontSize: 15 }}>Leopards owes the oldest: Rs 133,000 for <b>64 days</b>.</p>
     </Card>
   );
@@ -75,11 +79,11 @@ function TeamCard() {
   );
 }
 function Target() {
-  const m = F.month;
+  const m = { ...F.month, target: useTarget() };
   const p = (m.net / m.target) * 100; const should = (m.day / m.days) * 100;
   return (
     <Card title={`${m.name} target`} link={<Link to="forecast">Forecast</Link>}>
-      <div className="row base between"><span><Money v={m.net} size={34} sh /> <span className="muted">of Rs {short(m.target)}</span></span><b className="code c-go" style={{ fontSize: 28 }}>{Math.round(p)}%</b></div>
+      <div className="row base between"><span><Money v={m.net} size={34} sh /> <span className="muted">of Rs {short(m.target)}</span></span><b className={`code ${m.pace >= m.target ? 'c-go' : 'c-wait'}`} style={{ fontSize: 28 }}>{Math.round(p)}%</b></div>
       <div className="tgt mt8"><Meter v={p} tone="go" h={14} /><i style={{ left: `${should}%` }} /></div>
       <p className="mt12" style={{ fontSize: 15 }}>On pace for <b>Rs {short(m.pace)}</b>. Today should be at the mark.</p>
     </Card>
@@ -90,46 +94,48 @@ function Target() {
 export function TodayOwner() {
   const app = useApp();
   const s = useShop();
-  const t = F.today;
+  const id = useDay(); const t = daySales(id); const now = id === 'today'; const { hide } = useDash(); const see = (k) => !hide.includes(k);
+  const right = ['flow', 'cash', 'target', 'ads', 'team'].some(see); const choose = <div className="c"><Link icon={SlidersHorizontal} onClick={() => app.open(<LookSheet />)}>Choose what you see</Link></div>;
   return (
-    <Head sub={`${TODAY}, 12:40 · both shops`}>
-      <div className="w21">
+    <Head day={<DayTitle />} pick={<When value={id} onChange={(v) => app.store.set({ homeDay: v })} />}>
+      <div className={right ? 'w21' : 'stack'}>
         <div className="stack">
           <section className="card hero-c">
-            <div className="row between"><span className="b6 muted">Net sales today</span><Link onClick={() => app.open(<SalesSheet />)}>How is this counted?</Link></div>
+            <div className="row between"><span className="b6 muted">Net sales {t.name}</span><Link onClick={() => app.open(<SalesSheet t={t} />)}>How is this counted?</Link></div>
             <div className="hero"><small>Rs</small>{fmt(t.net)}</div>
-            <p style={{ margin: '10px 0 12px', fontSize: 16.5 }}><Delta v={t.delta} /> <b>ahead of last Wednesday</b> at this hour, from {t.orders} orders.</p>
-            <Columns data={t.hours.map(([l, v, w]) => ({ l, v, w }))} hi={6} h={app.wide ? 190 : 122} was="last Wed" ticks={3} />
+            <p style={{ margin: '10px 0 12px', fontSize: 16.5 }}>{t.delta != null && <><Delta v={t.delta} /> <b>{t.delta < 0 ? 'under' : 'ahead of'} {t.vs}</b>, </>}from {fmt(t.orders)} orders.</p>
+            <Columns key={id} data={t.bars} hi={t.hi} h={app.wide ? 190 : 122} was={t.was} ticks={t.ticks} />
           </section>
-          <Todo items={[
+          {see('todo') && <Todo title={now ? undefined : 'Waiting for you now'} items={[
             { n: 12, tone: 'stop', t: 'Couriers want an answer', s: 'Oldest: 5 days, Fatima in Gujranwala', to: 'orders-problems' },
             { n: waiting(s), tone: 'wait', t: 'Customers wait for a reply', s: 'Longest: 1 h 41 min, on Messenger', to: 'chats' },
             { n: lane(s, 'book'), t: 'Orders are ready to book', s: 'Rs 168,400 to collect', to: 'orders' },
             s.statement !== 'applied' && { n: 1, t: 'Statement from TCS to check', s: '2 of 268 parcels do not match', to: 'statement' },
             { n: 4, tone: 'wait', t: 'Products run out this week', s: 'Canvas tote is already sold out', to: 'reorder' },
             { n: s.requests.length, t: 'Team requests', s: 'Nida, Tariq, Iqra', to: 'requests' },
-          ]} />
+          ]} />}
+          {(app.wide || !right) && choose}
         </div>
-        <div className="stack">
-          <Flow />
-          <Cash />
-          <Target />
-          <Card title="Ads today" link={<Link to="ads">Ads</Link>}>
+        {right && <div className="stack">
+          {see('flow') && <Flow />}
+          {see('cash') && <Cash />}
+          {see('target') && <Target />}
+          {see('ads') && <Card title="Ads today" link={<Link to="ads">Ads</Link>}>
             <div className="row g20"><span><span className="muted t-sm b6">Spent</span><br /><Money v={F.ads.today} size={30} /></span><span><span className="muted t-sm b6">Back per rupee</span><br /><span className="code" style={{ fontSize: 30 }}>{F.ads.per}</span></span></div>
             <p className="mt8" style={{ fontSize: 15 }}>You earn money above <b>1.9</b>. One ad is under it: <b>Lamps, broad</b>.</p>
-          </Card>
-          <TeamCard />
-        </div>
+          </Card>}
+          {see('team') && <TeamCard />}
+          {!app.wide && choose}
+        </div>}
       </div>
     </Head>
   );
 }
-export function SalesSheet() {
-  const t = F.today;
+export function SalesSheet({ t = daySales('today') }) {
   const line = (l, v, s, x) => <div className="row between" style={{ padding: '11px 0', boxShadow: '0 -1px 0 var(--line)' }}><span><b className={x ? 'b8' : 'b6'}>{l}</b>{s && <span className="t-sm muted" style={{ display: 'block' }}>{s}</span>}</span><Money v={v} size={x ? 30 : 22} /></div>;
   return (
-    <Sheet title="How net sales is counted" sub="The same way on every page">
-      <div>{line('Every order placed', t.gross, 'Before discounts, without delivery')}{line('Discounts', -21300)}{line('Cancelled before shipping', -31420)}{line('Came back', -21000)}{line('Net sales', t.net, 'What you keep', 1)}</div>
+    <Sheet title="How net sales is counted" sub={t.w.id === 'today' ? 'The same way on every page' : t.w.label}>
+      <div>{t.lines.map(([l, v, s]) => line(l, v, s))}{line('Net sales', t.net, 'What you keep', 1)}</div>
     </Sheet>
   );
 }

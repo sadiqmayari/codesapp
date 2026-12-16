@@ -6,7 +6,7 @@ export const SKILLS = [
   { id: 'pay', on: true, t: 'Gives the payment details', s: 'Copies your bank and wallet lines. A person checks the payment.', did: '5 times today' },
   { id: 'ticket', on: true, t: 'Opens tickets', s: 'When something is broken, wrong or missing.', did: '2 today' },
   { id: 'photo', on: true, t: 'Sends product photos', s: 'From your shop, never a made-up picture.', did: '21 times today' },
-  { id: 'book', on: false, t: 'Books appointments', s: 'For a fitting or a visit.', need: 'Needs your services and free times' },
+  { id: 'book', on: false, t: 'Books appointments', s: 'For a fitting or a visit.', need: 'Offers your services in your free times' },
   { id: 'lead', on: false, t: 'Collects wholesale requests', s: 'Asks for shop, city and quantity.', need: 'Needs a person who calls them back' },
 ];
 
@@ -37,9 +37,9 @@ export const TRY = [
 
 export const BOTS = [
   { id: 'price', on: true, words: ['price', 'rate', 'kitne ka'], mode: 'has', then: 'msg', say: 'Shawls from Rs 2,450, kurtas from Rs 3,200, mugs Rs 1,150. Which one do you like?', n: 214, last: '12 min ago' },
-  { id: 'size', on: true, words: ['size', 'naap'], mode: 'has', then: 'tpl', say: 'Size guide', n: 96, last: '1 h ago' },
+  { id: 'size', on: true, words: ['size', 'naap'], mode: 'has', then: 'tpl', say: 'Size guide', more: [{ then: 'pic', say: 'Linen kurta' }], n: 96, last: '1 h ago' },
   { id: 'person', on: true, words: ['agent', 'call me'], mode: 'has', then: 'who', say: 'Sana R.', n: 41, last: 'Today 10:02' },
   { id: 'cancel', on: true, words: ['cancel'], mode: 'is', then: 'tag', say: 'Wants to cancel', n: 18, last: 'Yesterday' },
   { id: 'eid', on: false, words: ['eid', 'sale'], mode: 'has', then: 'msg', say: 'The Eid sale starts on Friday at 8 in the evening.', n: 0, last: 'In March' },
 ];
-export const THEN = { msg: 'answer', tpl: 'send the message', who: 'give the chat to', tag: 'add the tag', ai: 'let the assistant answer' };
+export const THEN = { msg: 'answer', tpl: 'send the message', pic: 'send the picture of', who: 'give the chat to', tag: 'add the tag', hook: 'tell another system', ai: 'let the assistant answer' };

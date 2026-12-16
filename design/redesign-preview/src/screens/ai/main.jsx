@@ -1,27 +1,28 @@
 /* The assistant: on or off, who it is, what it may do, when a person takes over. */
 import { useState } from 'react';
-import { BookOpen, Camera, CalendarClock, CreditCard, FlaskConical, Headphones, MapPin, Package, ShoppingBag, Ticket, TrendingUp, UserRound, Wand2 } from 'lucide-react';
+import { BookOpen, Camera, CalendarClock, CreditCard, FlaskConical, Headphones, MapPin, MessageCircleQuestion, Package, ShoppingBag, Ticket, TrendingUp, UserRound, Wand2 } from 'lucide-react';
 import { Btn, Card, Field, Meter, Note, Options, Row, Seg, Sheet, Slider, Stepper, Switch, Toggle, fmt, useApp, useShop } from '../../kit/index.jsx';
 import { PLAN } from '../../data/facts.js';
 import { Page, Say, Val, cx, useDraft } from '../setup/bits.jsx';
 import { SKILLS } from './data.js';
+import { Questions, Services, useLists } from './lists.jsx';
 
 /** A day from midnight to midnight: who answers when. */
-function Band({ mode, night }) {
+function Band({ day, night }) {
   const P = (a, b, k) => <i key={a} className={k} style={{ left: `${(a / 24) * 100}%`, width: `${((b - a) / 24) * 100}%` }} />;
-  const out = night ? 'bot' : 'no';
   return (
-    <span className="ai-band" aria-hidden="true"><span>{mode === 'all' ? P(0, 24, 'bot') : mode === 'night' ? [P(0, 9, 'bot'), P(9, 20, 'team'), P(20, 24, 'bot')] : [P(0, 9, out), P(9, 20, 'both'), P(20, 24, out)]}</span>
+    <span className="ai-band" aria-hidden="true"><span>{P(0, 9, night)}{P(9, 20, day)}{P(20, 24, night)}</span>
       <small><b>0:00</b><b>6</b><b>12</b><b>18</b><b>24</b></small></span>
   );
 }
 const PAGES = [['set-ai-persona', 'Name and voice', 'Meher, friendly', UserRound], ['set-ai-skills', 'What it may do', '6 of 8', Wand2], ['set-ai-handoff', 'When a person takes over', '5 rules', Headphones], ['set-knowledge', 'What it knows', '6 open questions', BookOpen], ['set-ai-test', 'Try it', '', FlaskConical], ['set-ai-results', 'How it does', '71% alone', TrendingUp]];
 export function SetAi() {
-  const app = useApp(); const on = useShop((s) => s.aiOn !== false); const [mode, setMode] = useState('gap'); const [night, setNight] = useState(false); const [cap, setCap] = useState(PLAN.ai.cap);
+  const app = useApp(); const on = useShop((s) => s.aiOn !== false); const [mode, setMode] = useState('all'); const [shut, setShut] = useState('msg'); const [cap, setCap] = useState(PLAN.ai.cap);
   const [voice, setVoice] = useState(true); const [help, setHelp] = useState(true);
   const flip = (v) => { app.store.set({ aiOn: v }); app.toast(v ? 'The assistant answers again' : 'It is silent now. New chats go to your team', { undo: () => app.store.set({ aiOn: !v }) }); };
-  const key = mode === 'all' ? ['bot'] : mode === 'night' ? ['bot', 'team'] : night ? ['both', 'bot'] : ['both', 'no'];
-  const N = { bot: 'Assistant', both: 'Your team first, then the assistant', team: 'Your team', no: 'Nobody' };
+  const day = mode === 'all' ? 'bot' : 'both'; const night = shut === 'full' ? day : shut === 'less' ? 'half' : 'no'; const key = [...new Set([day, night])];
+  const N = { bot: 'Assistant', both: 'Your team, and the assistant where you switched it on', half: 'Assistant, no orders', no: 'Only the closed message' };
+  const pick = (set, was) => (v) => { set(v); app.toast('Changed', { undo: () => set(was) }); };
   return (
     <Page title="AI assistant" sub="On WhatsApp, Messenger and Instagram">
       <section className={cx('card ai-main', !on && 'off')}>
@@ -29,10 +30,11 @@ export function SetAi() {
         <div className="ai-today"><span><b className="code">131</b>answers today</span><span><b className="code">18</b>chats given to a person</span><span><b className="code">9</b>orders made</span></div>
       </section>
       <Card title="When it answers"><div className="stack">
-        <Options value={mode} onChange={(v) => { const o = mode; setMode(v); app.toast('Changed', { undo: () => setMode(o) }); }} options={[{ id: 'gap', label: 'When nobody answers for 5 minutes', sub: 'From 9:00 to 20:00, your team comes first' }, { id: 'all', label: 'Always, at once', sub: 'A person takes over when it has to' }, { id: 'night', label: 'Only when you are closed', sub: '20:00 to 9:00' }]} />
-        <Band mode={mode} night={night} />
+        <Options value={mode} onChange={pick(setMode, mode)} options={[{ id: 'all', label: 'In every chat', sub: 'A person takes over when it has to' }, { id: 'some', label: 'Only where you switch it on', sub: 'The switch is in each chat' }]} />
+        <div><span className="lbl">When you are closed, 20:00 to 9:00</span><Options value={shut} onChange={pick(setShut, shut)} options={[{ id: 'full', label: 'It helps as always' }, { id: 'less', label: 'It helps, but takes no orders' }, { id: 'msg', label: 'It only says that you are closed' }]} /></div>
+        <Band day={day} night={night} />
         <div className="ai-leg">{key.map((k) => <span key={k}><i className={k} />{N[k]}</span>)}</div>
-        {mode === 'gap' && !night && <Note tone="wait" action={<Btn size="sm" kind="ink" onClick={() => { setNight(true); app.toast('It answers at night too', { undo: () => setNight(false) }); }}>Let it answer at night</Btn>}>After 20:00 a new customer waits 57 minutes.</Note>}
+        {shut === 'msg' && <Note tone="wait" action={<div className="row g8 wrap"><Btn size="sm" kind="ink" onClick={() => pick(setShut, shut)('full')}>Let it help at night</Btn><Btn size="sm" to="set-ai-handoff">See the message</Btn></div>}>Last night 14 people wrote after 20:00 and waited until the morning.</Note>}
       </div></Card>
       <Card title="What it costs"><div className="row between base"><span><span className="code" style={{ fontSize: 36 }}>Rs {fmt(PLAN.ai.rs)}</span> <span className="muted">in December</span></span><span className="muted nw">{fmt(PLAN.ai.answers)} answers</span></div>
         <div className="mt8"><Meter v={(PLAN.ai.rs / cap) * 100} /></div>
@@ -78,7 +80,7 @@ export function Persona() {
 /* ----------------------------------------------------------- what it may do */
 const ICON = { prod: Package, order: ShoppingBag, where: MapPin, pay: CreditCard, ticket: Ticket, photo: Camera, book: CalendarClock, lead: UserRound };
 export function Skills() {
-  const app = useApp(); const [on, setOn] = useState(() => Object.fromEntries(SKILLS.map((s) => [s.id, s.on]))); const [max, setMax] = useState(15000); const n = Object.values(on).filter(Boolean).length;
+  const app = useApp(); const { serv, ques } = useLists(); const [on, setOn] = useState(() => Object.fromEntries(SKILLS.map((s) => [s.id, s.on]))); const [max, setMax] = useState(15000); const n = Object.values(on).filter(Boolean).length;
   const flip = (s) => { const was = on[s.id]; setOn((o) => ({ ...o, [s.id]: !was })); app.toast(was ? 'It leaves this to your team now' : 'It may do this now', { undo: () => setOn((o) => ({ ...o, [s.id]: was })) }); };
   const job = (s) => { const I = ICON[s.id]; const is = on[s.id]; return (
     <div key={s.id} className={is ? '' : 'off'}><I size={22} /><div className="grow"><b>{s.t}</b><p>{s.s}</p>
@@ -90,6 +92,10 @@ export function Skills() {
       <section className="card ai-job">{SKILLS.filter((s) => s.on).map(job)}</section>
       <div className="sec"><h2 className="h">It could also</h2></div>
       <section className="card ai-job">{SKILLS.filter((s) => !s.on).map(job)}</section>
+      <Card title="What it uses for that" pad={false}>
+        <Row lead={<CalendarClock size={21} />} title="Services people can book" sub={serv.map((x) => x.n).join(', ') || 'None yet'} onClick={() => app.open(<Services />)} />
+        <Row lead={<MessageCircleQuestion size={21} />} title="Questions to a new customer" sub={`${ques.length} questions, ${ques.filter((x) => x.must).length} it needs`} onClick={() => app.open(<Questions />)} />
+      </Card>
     </Page>
   );
 }

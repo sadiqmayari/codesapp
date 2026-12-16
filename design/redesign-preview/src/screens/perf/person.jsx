@@ -1,10 +1,19 @@
 /* One person: the own page and the page a manager opens before a talk. */
 import { useState } from 'react';
 import { Trophy } from 'lucide-react';
-import { Avatar, Btn, Card, City, Figures, Lines, Link, Meter, Money, Note, Pick, Ring, Row, Screen, Tag, fmt, useApp } from '../../kit/index.jsx';
+import { Avatar, Btn, Card, City, Figures, Lines, Link, Meter, Money, Note, Pick, Ring, Row, Screen, Sheet, Tag, fmt, useApp } from '../../kit/index.jsx';
 import { person } from '../../data/shop.js';
 import { Move } from './board.jsx';
 import { BACK, DAYS, FLOOR, FLOW, SALES, STORE, com, cx, first, onDay, pace, run } from './data.js';
+
+/** Level and days in a row, in one line. A tap says what they are. */
+function Level({ lv, at, next, days, how }) {
+  const app = useApp();
+  return <Row title={`Level ${lv}, ${days} days in a row`} onClick={() => app.open(
+    <Sheet title={`Level ${lv}`} sub={`${days} days in a row`} foot={<Btn full onClick={() => app.close()}>Close</Btn>}><div className="stack">
+      <div><div className="row between"><b>{fmt(at)} points</b><span className="muted">level {lv + 1} at {fmt(next)}</span></div><div className="mt8"><Meter v={(at / next) * 100} /></div></div>
+      <p>{how} Points from all months stay, so a level never goes down.</p><p className="muted">Days in a row count the days you worked. Sundays, holidays and leave do not break it.</p></div></Sheet>)} />;
+}
 
 /** What became of the orders, four rows on one scale. */
 function Flow({ p, f }) {
@@ -27,6 +36,7 @@ function SalesPage() {
             <div className="pe-bar"><i style={{ width: `${(p.com / end) * 100}%` }} /></div>
             <p>On this pace it will be <b className="nw">Rs {fmt(end)}</b> on 31 December.</p>
             <Row title="How it is made up" sub="2% of every parcel delivered in December" to="commissions" />
+            <Level lv={7} at={13420} next={15000} days={14} how="You get points for delivered orders, won carts and fast first answers." />
           </section>
           <section className="card card-b" style={{ paddingTop: 16 }}><div className="row g16"><Ring v={71} size={92}><span className="code" style={{ fontSize: 30 }}>214</span></Ring><span className="grow"><b className="t-lg b8">86 orders to your target</b><span className="muted" style={{ display: 'block' }}>300 in December. 6 a day is enough, you make 15.</span></span></div></section>
           <section className="card">
@@ -51,7 +61,7 @@ function PackerPage() {
   return (
     <Screen title="Your work" sub="Usman T., packer">
       <div className={app.wide ? 'w2' : 'stack'}>
-        <section className="card pe-earn"><small>Packed today</small><span className="hero">42</span><div className="pe-bar"><i style={{ width: '70%' }} /></div><p>18 are left. <b>No mistake</b> in December.</p><Row title="Back to packing" to="pack" /></section>
+        <section className="card pe-earn"><small>Packed today</small><span className="hero">42</span><div className="pe-bar"><i style={{ width: '70%' }} /></div><p>18 are left. <b>No mistake</b> in December.</p><Row title="Back to packing" to="pack" /><Level lv={5} at={8640} next={10000} days={14} how="You get points for every parcel you pack, and lose 10 for a mistake." /></section>
         <div className="stack">
           <Figures cols={2} items={[{ label: 'Packed in December', value: fmt(f.n) }, { label: 'Earned for it', value: <Money v={com('usman')} size={30} />, sub: 'Rs 2 a parcel' }]} />
           <Card title="Your last 7 days"><div className="pe-wk">{week.map(([d, v], i) => <span key={d} className={i === 6 ? 'on' : ''}><b className="code">{v}</b><i style={{ height: v * 1.6 }} /><small>{d}</small></span>)}</div></Card>
