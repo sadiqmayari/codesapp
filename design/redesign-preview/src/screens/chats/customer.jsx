@@ -1,0 +1,123 @@
+import { useState } from 'react';
+import { BadgeCheck, Ban, Copy, Image, Mail, MapPin, MessageCircle, MoreVertical, Pencil, Phone, Plus, ShoppingBag, Ticket, X } from 'lucide-react';
+import { ActionSheet, Avatar, Btn, Card, Channel, Chip, Choose, City, Code, Collect, Field, IconBtn, Link, Money, Note, PickSheet, Route, Row, Screen, Sheet, Stepper, Tabs, Tag, Thumb, Toggle, fmt, useApp, useShop } from '../../kit/index.jsx';
+import { CITY, COURIERS, RATES, act, bestFor, chat, order, prod } from '../../data/shop.js';
+import { STOPS } from '../../kit/index.jsx';
+import { standing } from '../orders/board.jsx';
+import { ProductSheet } from '../orders/order.jsx';
+
+/* --------------------------------------------------------------- customer */
+const OLD = [{ id: '60912', when: 'October', t: '2 × Ajrak cushion cover', v: 2150, at: 4 }, { id: '60104', when: 'August', t: '1 × Linen kurta, 2 × Mug', v: 5750, at: 4 }];
+export function CustomerBody({ c, pane }) {
+  const app = useApp();
+  const s = useShop();
+  const [tab, setTab] = useState('o');
+  const [tags, setTags] = useState(['Wedding', c.buys > 2 ? 'Repeat buyer' : 'From an ad']);
+  const o = c.order && s.orders.find((x) => x.id === c.order);
+  const orders = (
+    <>
+      {o && <Row lead={<City c={o.city} size={28} />} title={<>#{o.id} · {STOPS[standing(o).at]}</>} trail={<Money v={o.total} size={21} />} to="order" p={{ id: o.id }}><Route {...standing(o)} style={{ marginTop: 6, maxWidth: 190 }} /></Row>}
+      {c.buys > 1 && OLD.map((x) => <Row key={x.id} lead={<City c={c.city} size={28} />} title={<>#{x.id} · Delivered</>} sub={`${x.t} · ${x.when}`} trail={<Money v={x.v} size={21} />} to="order" p={{ id: '61479' }} />)}
+      {!o && !c.buys && <p className="muted" style={{ padding: '4px 16px 16px' }}>No orders yet.</p>}
+    </>
+  );
+  return (
+    <div className={pane ? '' : 'cust'}>
+      <div className="cust-h">
+        <Avatar name={c.name} size="l" ch={c.ch} />
+        <div className="grow"><h2 className="t-xl b8">{c.name}</h2><span className="muted">{CITY[c.city]} · customer since {c.buys > 1 ? 'August' : 'today'}</span>
+          {c.back > 0 && <div className="mt4"><Tag tone="wait">{c.back} of {c.buys} came back</Tag></div>}</div>
+      </div>
+      <div className="row g8" style={{ padding: '0 16px 14px' }}>
+        {!pane && <Btn size="sm" grow icon={MessageCircle} to="chat" p={{ id: c.id }}>Chat</Btn>}<Btn size="sm" grow icon={Phone} to="call" p={{ name: c.name }}>Call</Btn><Btn size="sm" grow icon={ShoppingBag} to="new-order" p={{ chat: c.id }}>Order</Btn>
+      </div>
+      <div className="cust-n"><div><span className="code">{c.buys}</span>orders</div><div><span className="code">{c.ltv ? fmt(c.ltv) : '0'}</span>rupees kept</div><div><span className="code">{c.back}</span>came back</div></div>
+      <Tabs value={tab} onChange={setTab} items={[{ id: 'o', label: 'Orders' }, { id: 'd', label: 'Details' }, { id: 'n', label: 'Notes', n: 2 }, { id: 'm', label: 'Photos' }]} />
+      {tab === 'o' && <div>{orders}
+        <div className="osec-h" style={{ padding: '8px 16px 0' }}><h3 className="h">Tags</h3></div>
+        <div className="row wrap g8" style={{ padding: '0 16px 18px' }}>{tags.map((t) => <button type="button" key={t} className="chip sm" onClick={() => setTags(tags.filter((x) => x !== t))}>{t} <X size={15} className="muted" /></button>)}<button type="button" className="chip sm" onClick={() => app.open(<PickSheet title="Add a tag" options={['VIP', 'Wholesale', 'Gift buyer']} onPick={(v) => { setTags([...new Set([...tags, v])]); app.close(); }} />)}><Plus size={16} /> Tag</button></div>
+      </div>}
+      {tab === 'd' && <div>
+        <Row title="0361 ••• 1676" sub="Phone" trail={<IconBtn sm icon={Copy} label="Copy" onClick={() => app.toast('Phone copied')} />} still />
+        <Row title="House 41, Street 9, DHA Phase 5" sub={CITY[c.city]} wrap trail={<IconBtn sm icon={Pencil} label="Edit" />} still />
+        <Row title="Add an email" sub="For the invoice" icon={Mail} onClick={() => app.note('Email')} />
+        <Row title="Came from" val="Ad: Winter shawls" still /><Row title="Also writes on" trail={<span className="row g6"><Channel k="wa" /><Channel k="ig" /></span>} still />
+        <Toggle title="May get offers" sub="Turns off by itself when they write STOP" on />
+        <Row title="Full profile" sub="Every chat, order, call and ticket in one line of time" to="contacts" />
+      </div>}
+      {tab === 'n' && <div style={{ padding: 16 }} className="col g12"><div className="mnote" style={{ margin: 0, maxWidth: 'none' }}><span><b>Sana</b> Wedding on Saturday. Wants it before Friday.<small>Today 10:38</small></span></div><div className="mnote" style={{ margin: 0, maxWidth: 'none' }}><span><b>Hamza</b> Prefers a call after 5 pm.<small>18 October</small></span></div><Btn icon={Plus} full>Write a note</Btn></div>}
+      {tab === 'm' && <div className="grid3" style={{ padding: 16 }}>{['shawl', 'lamp', 'mug', 'cushion'].map((p) => <Thumb key={p} p={prod(p)} size={104} />)}</div>}
+    </div>
+  );
+}
+export function CustomerPage({ id = 'ayesha' }) {
+  const app = useApp();
+  const s = useShop();
+  const c = chat(s, id);
+  return (
+    <Screen title="Customer" sub={c.name} flush paper actions={<IconBtn icon={MoreVertical} label="More" onClick={() => app.open(<ActionSheet title={c.name} items={[{ label: 'Open a ticket', icon: Ticket, to: 'ticket-new' }, { label: 'Merge with another contact' }, { label: 'Stop offers', icon: Ban }, { label: 'Block', tone: 'stop', icon: X }]} />)} />}>
+      <div style={app.wide ? { maxWidth: 760 } : null}><CustomerBody c={c} /></div>
+    </Screen>
+  );
+}
+
+/* -------------------------------------------------------------- new order */
+export function NewOrder({ chat: cid, stamp: st0 }) {
+  const app = useApp();
+  const s = useShop();
+  const c = cid ? chat(s, cid) : null;
+  const d = c?.draft || (c ? { name: c.name, phone: '0361 ••• 1676', street: 'House 41, Street 9', area: 'DHA Phase 5', city: c.city, items: c.add ? [c.add] : [] } : { name: '', phone: '', street: '', area: '', city: 'LHE', items: [] });
+  const ai = !!c;
+  const [items, setItems] = useState(d.items);
+  const [name, setName] = useState(d.name); const [area, setArea] = useState(d.area); const [city, setCity] = useState(d.city);
+  const [mode, setMode] = useState('cod'); const [adv, setAdv] = useState(1000); const [off, setOff] = useState(0);
+  const [done, setDone] = useState(st0 ? '61713' : null);
+  const sub = items.reduce((a, [p, q]) => a + prod(p).price * q, 0);
+  const ship = !sub || sub >= 6000 ? 0 : 250; const total = sub - off + ship;
+  const k = bestFor(city);
+  const miss = !items.length ? 'Add a product' : !name ? 'Add a name' : !area ? 'Add the address' : null;
+  const create = () => {
+    const id = act.newOrder(app.store, { name, city, area, items, chat: cid, mode, adv: mode === 'adv' ? adv : 0 });
+    if (c) { app.store.set((x) => ({ chats: x.chats.map((y) => (y.id === c.id ? { ...y, order: id } : y)) })); act.send(app.store, c.id, { k: 'order', o: id, who: app.me.who, pop: true }); }
+    setDone(id);
+    setTimeout(() => { if (c) app.back(); else app.go('order', { id }, { replace: true }); app.toast(`Order #${id} created${c ? ' and sent to the chat' : ''}`); }, app.still ? 0 : 1250);
+  };
+  const add = (p) => { app.close(); setItems(items.some((x) => x[0] === p) ? items.map((x) => (x[0] === p ? [p, x[1] + 1] : x)) : [...items, [p, 1]]); };
+  return (
+    <Screen title="New order" sub={c ? `From the chat with ${c.name}` : 'For any customer'} foot={<Btn kind="go" full disabled={!!miss || !!done} onClick={create}>{miss || <>Create order · {mode === 'paid' ? 'paid' : 'collect'} Rs {fmt(mode === 'adv' ? total - adv : total)}</>}</Btn>}>
+      {done && <div className="stampw"><div className="stamp">Order #{done}</div></div>}
+      {ai && d.items.length > 0 && <Note icon={BadgeCheck}><b>Filled in from the chat.</b> Dotted fields were read by AI. Check them once.</Note>}
+      <div className="w21">
+        <div className="stack">
+          <Card title="Items" pad={false}>
+            {items.map(([p, q]) => { const x = prod(p); return (
+              <div className="li lead" key={p}><Thumb p={x} size={52} /><span className="grow"><span className="li-t" style={{ display: 'block' }}>{x.title}</span><span className="li-s" style={{ display: 'block' }}>Rs {fmt(x.price)} · {x.on - x.held} ready</span></span><Stepper v={q} set={(v) => setItems(items.map((y) => (y[0] === p ? [p, v] : y)).filter((y) => y[1] > 0))} /></div>
+            ); })}
+            <div style={{ padding: 12 }}><Btn full kind="soft" icon={Plus} onClick={() => app.open(<ProductSheet onPick={add} />)}>Add a product</Btn></div>
+          </Card>
+          <Card title="Deliver to">
+            <div className="col g16">
+              <div className="grid2"><Field label="Name" value={name} onChange={setName} ai={ai} /><Field label="Phone" value={d.phone} ai={ai} mode="tel" /></div>
+              <Field label="House and street" value={d.street} ai={ai} placeholder="House 41, Street 9" /><Field label="Area" value={area} onChange={setArea} ai={ai} placeholder="DHA Phase 5" />
+              <Choose label="City" value={city} onChange={setCity} ai={ai} options={Object.entries(CITY).map(([i, v]) => ({ id: i, label: v, lead: <Code size={26}>{i}</Code> }))} hint={`Goes with ${COURIERS[k].name}, ${RATES[city][k]}% delivered here`} />
+            </div>
+          </Card>
+        </div>
+        <div className="stack">
+          <Card title="Payment">
+            <div className="seg" role="tablist">{[['cod', 'On delivery'], ['adv', 'Part now'], ['paid', 'Paid']].map(([i, l]) => <button type="button" key={i} role="tab" aria-selected={mode === i} onClick={() => setMode(i)}>{l}</button>)}</div>
+            {mode === 'adv' && <div className="mt12"><Field label="Received now" lead={<b>Rs</b>} value={String(adv)} mode="numeric" onChange={(v) => setAdv(Math.min(total - 1, +v.replace(/\D/g, '') || 0))} /></div>}
+            <div className="col mt12">
+              <div className="row between" style={{ minHeight: 30 }}><span className="muted">Items</span><Money v={sub} size={20} /></div>
+              <div className="row between" style={{ minHeight: 30 }}><span className="muted">Delivery</span>{ship ? <Money v={ship} size={20} /> : <b className="c-go">Free</b>}</div>
+              {off ? <div className="row between" style={{ minHeight: 30 }}><span className="muted">Discount</span><Money v={-off} size={20} /></div> : null}
+              {mode === 'adv' && <div className="row between" style={{ minHeight: 30 }}><span className="muted">Received now</span><Money v={-adv} size={20} /></div>}
+              <div className="row between" style={{ marginTop: 8, paddingTop: 10, boxShadow: '0 -1px 0 var(--line)' }}><b className="b8">{mode === 'paid' ? 'Paid' : 'Rider collects'}</b><Money v={mode === 'adv' ? total - adv : total} size={34} /></div>
+              <div className="row g8 mt8"><Btn size="sm" kind="soft" onClick={() => setOff(off ? 0 : 200)}>{off ? 'Remove discount' : 'Give a discount'}</Btn><Btn size="sm" kind="soft" onClick={() => app.note('Note and tags')}>{d.note ? `Note: ${d.note}` : 'Add a note'}</Btn></div>
+            </div>
+          </Card>
+        </div>
+      </div>
+    </Screen>
+  );
+}

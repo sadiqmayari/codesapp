@@ -1,0 +1,16 @@
+{
+  "name": "codesapp-redesign-preview",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Clickable preview of the CodesApp redesign. Not part of the app build or the deploy.",
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "node check.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.12",
+    "lucide-react": "^0.399.0",
+    "preact": "^10.29.8"
+  }
+}
