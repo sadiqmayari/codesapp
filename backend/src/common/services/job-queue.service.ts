@@ -265,6 +265,9 @@ export class JobQueueService implements OnModuleInit, OnModuleDestroy {
         UPDATE jobs
            SET status = IF(attempts + 1 >= max_attempts, 'failed', 'pending'),
                completed_at = IF(attempts + 1 >= max_attempts, NOW(), completed_at),
+               -- A FAILED orphan must free its dedup_key (like a normal terminal
+               -- failure) or every later enqueue with that key is silently deduped.
+               dedup_key = IF(attempts + 1 >= max_attempts, NULL, dedup_key),
                attempts = attempts + 1,
                last_error = 'orphaned: process restarted',
                locked_by = NULL, locked_until = NULL

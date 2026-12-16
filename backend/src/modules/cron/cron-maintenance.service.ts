@@ -92,6 +92,7 @@ export class CronMaintenanceService {
       `UPDATE jobs
          SET status = IF(attempts + 1 >= max_attempts, 'failed', 'pending'),
              completed_at = IF(attempts + 1 >= max_attempts, NOW(), completed_at),
+             dedup_key = IF(attempts + 1 >= max_attempts, NULL, dedup_key),
              attempts = attempts + 1,
              last_error = 'orphaned: lease expired',
              locked_until = NULL, locked_by = NULL

@@ -35,7 +35,8 @@ export const COURIER_TRACKING_URL: Record<CourierType, ((tn: string) => string) 
   trax: (tn) => `https://sonic.pk/tracking?tracking_number=${encodeURIComponent(tn)}`,
   postex: (tn) => `https://postex.pk/tracking?cn=${encodeURIComponent(tn)}`,
   leopards: (tn) => `https://pk.leopardscourier.com/tracking?cn_number=${encodeURIComponent(tn)}`,
-  rocket: (tn) => `https://client.rocketcourier.pk/tracking?trackingno=${encodeURIComponent(tn)}`,
+  // Rocket changed its public tracker (Dec-2026) — same URL its booking reply returns as data.tracking_url.
+  rocket: (tn) => `https://portal.rocketcourier.pk/track/${encodeURIComponent(tn)}`,
   mnp: (tn) => `https://www.mulphilog.com/tracking/${encodeURIComponent(tn)}`,
   manual: null, // no courier portal — tracking (if any) is whatever the agent typed
   rapidxpk: (tn) => `https://rapidxpk.com/track.html?tn=${encodeURIComponent(tn)}`,
