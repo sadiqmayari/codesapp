@@ -30,7 +30,7 @@ export const SETTINGS = [
     { id: 'set-delivery', label: 'Delivery messages', v: '5 of 7 on', icon: Send },
     { id: 'set-abandoned', label: 'Left carts', v: '3 messages', icon: ShoppingCart },
     { id: 'set-tracking', label: 'Tracking page', v: 'On', icon: MapPin },
-    { id: 'set-couriers', label: 'Couriers', v: '5 on', icon: Truck },
+    { id: 'set-couriers', label: 'Couriers', v: '4 of 5 on', icon: Truck },
     { id: 'set-cities', label: 'Courier per city', v: 'Best one first', icon: MapPinned },
     { id: 'set-stock', label: 'Stock rules', v: '2 places', icon: Boxes },
   ] },

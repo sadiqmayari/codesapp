@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Banknote, BarChart3, Check, CheckCheck, Download, Flag, ListChecks, MessageCircle, MoreVertical, PackagePlus, Phone, Plus, Repeat, SendHorizontal, Settings2, Sparkles, Tag as TagI, Truck, UserRound, X } from 'lucide-react';
+import { Banknote, BarChart3, Check, CheckCheck, Download, Flag, ListChecks, MessageCircle, MoreVertical, PackagePlus, Phone, Plus, Repeat, SendHorizontal, Settings2, Tag as TagI, Truck, UserRound, X } from 'lucide-react';
 import { ActionSheet, Avatar, Btn, Card, Chip, Chips, City, Collect, Courier, Empty, Field, IconBtn, Link, Money, Note, Options, Pic, PickSheet, Ranked, Route, Row, Screen, Sheet, Slip, Tag, Thumb, Timeline, Toggle, WaBubble, fmt, useApp, useShop } from '../../kit/index.jsx';
 import { CITY, COURIERS, due, itemsText, prod } from '../../data/shop.js';
 import { standing } from '../orders/board.jsx';
@@ -132,7 +132,7 @@ export function Tickets({ f: f0 = 'open' }) {
     return (
       <article key={t.id} className="card hp-t" data-late={isOpen(t) && t.left < 0 && t.st !== 'wait' ? '' : undefined} aria-current={cur?.id === t.id ? 'true' : undefined}>
         <button type="button" className="hp-tb" aria-pressed={sel ? picked : undefined} onClick={() => (sel ? flip(t.id) : app.wide ? setOn(t.id) : app.go('ticket', { id: t.id }))}>
-          <span className="row g8"><b className={`hp-left ${tone(t) ? `c-${tone(t)}` : ''}`}>{leftText(t)}</b><span className="t-sm muted cut">{kind(t.kind).label}</span>{t.by === 'AI' && <Sparkles size={16} className="c-ai" aria-label="Opened by AI" />}{sel && <span className={`hp-pk end ${picked ? 'on' : ''}`}>{picked && <Check size={17} strokeWidth={3} />}</span>}</span>
+          <span className="row g8"><b className={`hp-left ${tone(t) ? `c-${tone(t)}` : ''}`}>{leftText(t)}</b><span className="t-sm muted cut">{kind(t.kind).label}</span>{t.by === 'AI' && <Tag ai>AI</Tag>}{sel && <span className={`hp-pk end ${picked ? 'on' : ''}`}>{picked && <Check size={17} strokeWidth={3} />}</span>}</span>
           <span className="row g12 top"><span className="grow hp-q">“{t.said}”</span>{t.item && <Thumb p={prod(t.item)} size={46} />}</span>
         </button>
         <div className="row g8 hp-tf"><Avatar name={t.name} size="s" /><span className="grow t-sm cut"><b className="b7">{t.name}</b><span className="muted">{t.who ? `, ${t.who === me ? 'yours' : `${t.who} has it`}` : ', nobody has it'}</span></span>
