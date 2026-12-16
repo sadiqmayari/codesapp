@@ -48,7 +48,7 @@ export function Lines({ series, labels, h = 170, fmt = rs, target, area, from0 =
   const step = Math.ceil(n / 5);
   return (
     <figure className="ch">
-      <Read items={[...series.map((s) => ({ c: s.c, v: s.pts[at] != null ? fmt(s.pts[at]) : '·', l: s.name })), { v: '', l: labels[at] }]} />
+      <Read items={[...series.filter((s) => s.pts[at] != null).map((s) => ({ c: s.c, v: fmt(s.pts[at]), l: s.name })), { v: '', l: labels[at] }]} />
       <div className="ch-plot" style={{ height: h }} {...on}>
         <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" width="100%" height="100%" role="img" aria-label={series.map((s) => `${s.name} ends at ${fmt(s.pts[last] ?? 0)}`).join(', ')}>
           {[0.25, 0.5, 0.75, 1].map((g) => <line key={g} x1="0" x2={W} y1={H * g} y2={H * g} stroke="var(--line)" strokeWidth="1" vectorEffect="non-scaling-stroke" />)}
