@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { BadgeCheck, Ban, Copy, Image, Mail, MapPin, MessageCircle, MoreVertical, Pencil, Phone, Plus, ShoppingBag, Ticket, X } from 'lucide-react';
-import { ActionSheet, Avatar, Btn, Card, Channel, Chip, Choose, City, Code, Collect, Field, IconBtn, Link, Money, Note, PickSheet, Route, Row, Screen, Sheet, Stepper, Tabs, Tag, Thumb, Toggle, fmt, useApp, useShop } from '../../kit/index.jsx';
+import { BadgeCheck, Ban, ChevronRight, Copy, Image, Mail, MapPin, MessageCircle, MoreVertical, Pencil, Phone, Plus, ShoppingBag, Ticket, X } from 'lucide-react';
+import { ActionSheet, Avatar, Btn, Card, Channel, Chip, Choose, City, Code, Collect, Field, IconBtn, Link, Money, Note, Options, PickSheet, Route, Row, Screen, Seg, Sheet, Stepper, Tabs, Tag, Thumb, Toggle, fmt, useApp, useShop } from '../../kit/index.jsx';
 import { CITY, COURIERS, RATES, act, bestFor, chat, order, prod } from '../../data/shop.js';
 import { STOPS } from '../../kit/index.jsx';
 import { standing } from '../orders/board.jsx';
@@ -62,18 +62,47 @@ export function CustomerPage({ id = 'ayesha' }) {
 }
 
 /* -------------------------------------------------------------- new order */
+const WAY = { std: 'Delivery, 2 to 4 days', fast: 'Delivery, next day', none: 'They pick it up' };
+function WaySheet({ sub, way, set }) {
+  const app = useApp();
+  return <Sheet title="How does it get there?" sub="Prices come from your online shop"><Options value={way} onChange={(v) => { set(v); app.close(); }} options={[{ id: 'std', label: WAY.std, sub: sub >= 6000 ? 'Free from Rs 6,000' : 'Rs 250' }, { id: 'fast', label: WAY.fast, sub: 'Rs 450, big cities only' }, { id: 'none', label: WAY.none, sub: 'No delivery price' }]} /></Sheet>;
+}
+/** Money or percent. Over the limit of the role it says who can do it. */
+function OffSheet({ sub, off, set }) {
+  const app = useApp();
+  const [k, setK] = useState('rs'); const [v, setV] = useState(String(off || ''));
+  const rs = k === 'rs' ? +v || 0 : Math.round(sub * (+v || 0) / 100); const pc = sub ? Math.round(rs / sub * 100) : 0;
+  const cap = app.role === 'agent' ? 10 : 100; const over = pc > cap;
+  return (
+    <Sheet title="Discount" sub={cap < 100 ? `You can give up to ${cap}%` : 'On the whole order'} foot={<>{off > 0 && <Btn onClick={() => { set(0); app.close(); }}>Remove</Btn>}<Btn kind="go" grow disabled={!rs || over} onClick={() => { set(rs); app.close(); }}>{over ? `${pc}% is over your limit` : rs ? `Take off Rs ${fmt(rs)}` : 'Type an amount'}</Btn></>}>
+      <div className="stack"><Seg value={k} onChange={(x) => { setK(x); setV(''); }} items={[{ id: 'rs', label: 'Rupees' }, { id: 'pc', label: 'Percent' }]} />
+        <Field label={k === 'rs' ? 'Amount' : 'Percent'} lead={k === 'rs' ? <b>Rs</b> : null} value={v} mode="numeric" onChange={(x) => setV(x.replace(/\D/g, ''))} />
+        {rs > 0 && <p className="muted">{over ? 'Ask an admin to create this order, or give less.' : `The customer pays Rs ${fmt(sub - rs)} for the items.`}</p>}</div>
+    </Sheet>
+  );
+}
+function NoteSheet({ note, tags, done }) {
+  const app = useApp();
+  const [n, setN] = useState(note); const [t, setT] = useState(tags);
+  return (
+    <Sheet title="Note and tags" sub="Your team sees this. The customer does not." foot={<Btn kind="go" full onClick={() => { done(n.trim(), t); app.close(); }}>Keep it</Btn>}>
+      <div className="stack"><Field area label="Note" value={n} onChange={setN} placeholder="For example: call before you come" />
+        <div className="row wrap g8">{['Gift', 'Wedding', 'Call first', 'Fragile', 'Exchange'].map((x) => <Chip key={x} on={t.includes(x)} onClick={() => setT(t.includes(x) ? t.filter((y) => y !== x) : [...t, x])}>{x}</Chip>)}</div></div>
+    </Sheet>
+  );
+}
 export function NewOrder({ chat: cid, stamp: st0 }) {
   const app = useApp();
   const s = useShop();
   const c = cid ? chat(s, cid) : null;
   const d = c?.draft || (c ? { name: c.name, phone: '0361 ••• 1676', street: 'House 41, Street 9', area: 'DHA Phase 5', city: c.city, items: c.add ? [c.add] : [] } : { name: '', phone: '', street: '', area: '', city: 'LHE', items: [] });
-  const ai = !!c;
+  const cart = String(cid || '').startsWith('cart-'); const ai = !!c && !cart;
   const [items, setItems] = useState(d.items);
   const [name, setName] = useState(d.name); const [area, setArea] = useState(d.area); const [city, setCity] = useState(d.city);
-  const [mode, setMode] = useState('cod'); const [adv, setAdv] = useState(1000); const [off, setOff] = useState(0);
+  const [mode, setMode] = useState('cod'); const [adv, setAdv] = useState(1000); const [off, setOff] = useState(0); const [note, setNote] = useState(d.note || ''); const [tags, setTags] = useState([]); const [way, setWay] = useState('std');
   const [done, setDone] = useState(st0 ? '61713' : null);
   const sub = items.reduce((a, [p, q]) => a + prod(p).price * q, 0);
-  const ship = !sub || sub >= 6000 ? 0 : 250; const total = sub - off + ship;
+  const ship = !sub ? 0 : way === 'none' ? 0 : way === 'fast' ? 450 : sub >= 6000 ? 0 : 250; const total = sub - off + ship;
   const k = bestFor(city);
   const miss = !items.length ? 'Add a product' : !name ? 'Add a name' : !area ? 'Add the address' : null;
   const create = () => {
@@ -84,8 +113,9 @@ export function NewOrder({ chat: cid, stamp: st0 }) {
   };
   const add = (p) => { app.close(); setItems(items.some((x) => x[0] === p) ? items.map((x) => (x[0] === p ? [p, x[1] + 1] : x)) : [...items, [p, 1]]); };
   return (
-    <Screen title="New order" sub={c ? `From the chat with ${c.name}` : 'For any customer'} foot={<Btn kind="go" full disabled={!!miss || !!done} onClick={create}>{miss || <>Create order · {mode === 'paid' ? 'paid' : 'collect'} Rs {fmt(mode === 'adv' ? total - adv : total)}</>}</Btn>}>
+    <Screen title="New order" sub={cart ? `From the cart ${c.name} left` : c ? `From the chat with ${c.name}` : 'For any customer'} foot={<Btn kind="go" full disabled={!!miss || !!done} onClick={create}>{miss || <>Create order · {mode === 'paid' ? 'paid' : 'collect'} Rs {fmt(mode === 'adv' ? total - adv : total)}</>}</Btn>}>
       {done && <div className="stampw"><div className="stamp">Order #{done}</div></div>}
+      {cart && <Note icon={BadgeCheck}><b>Filled in from the cart.</b> Ask for the address, it was not typed.</Note>}
       {ai && d.items.length > 0 && <Note icon={BadgeCheck}><b>Filled in from the chat.</b> Dotted fields were read by AI. Check them once.</Note>}
       <div className="w21">
         <div className="stack">
@@ -109,11 +139,11 @@ export function NewOrder({ chat: cid, stamp: st0 }) {
             {mode === 'adv' && <div className="mt12"><Field label="Received now" lead={<b>Rs</b>} value={String(adv)} mode="numeric" onChange={(v) => setAdv(Math.min(total - 1, +v.replace(/\D/g, '') || 0))} /></div>}
             <div className="col mt12">
               <div className="row between" style={{ minHeight: 30 }}><span className="muted">Items</span><Money v={sub} size={20} /></div>
-              <div className="row between" style={{ minHeight: 30 }}><span className="muted">Delivery</span>{ship ? <Money v={ship} size={20} /> : <b className="c-go">Free</b>}</div>
+              <button type="button" className="row between" style={{ minHeight: 44, width: '100%' }} onClick={() => app.open(<WaySheet sub={sub} way={way} set={setWay} />)}><span className="muted">{WAY[way]}</span><span className="row g6">{ship ? <Money v={ship} size={20} /> : <b className="c-go">Free</b>}<ChevronRight size={18} className="muted" /></span></button>
               {off ? <div className="row between" style={{ minHeight: 30 }}><span className="muted">Discount</span><Money v={-off} size={20} /></div> : null}
               {mode === 'adv' && <div className="row between" style={{ minHeight: 30 }}><span className="muted">Received now</span><Money v={-adv} size={20} /></div>}
               <div className="row between" style={{ marginTop: 8, paddingTop: 10, boxShadow: '0 -1px 0 var(--line)' }}><b className="b8">{mode === 'paid' ? 'Paid' : 'Rider collects'}</b><Money v={mode === 'adv' ? total - adv : total} size={34} /></div>
-              <div className="row g8 mt8"><Btn size="sm" kind="soft" onClick={() => setOff(off ? 0 : 200)}>{off ? 'Remove discount' : 'Give a discount'}</Btn><Btn size="sm" kind="soft" onClick={() => app.note('Note and tags')}>{d.note ? `Note: ${d.note}` : 'Add a note'}</Btn></div>
+              <div className="row g8 mt8"><Btn size="sm" kind="soft" onClick={() => app.open(<OffSheet sub={sub} off={off} set={setOff} />)}>{off ? 'Change discount' : 'Give a discount'}</Btn><Btn size="sm" kind="soft" onClick={() => app.open(<NoteSheet note={note} tags={tags} done={(n, t) => { setNote(n); setTags(t); }} />)}>{note || tags.length ? [note, ...tags].filter(Boolean).join(', ') : 'Add a note or tag'}</Btn></div>
             </div>
           </Card>
         </div>

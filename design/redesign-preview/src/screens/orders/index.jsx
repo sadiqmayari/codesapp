@@ -4,7 +4,7 @@ import { Dispatch, Pack, Returns, ReturnsScan } from './floor.jsx';
 
 const all = ['owner', 'agent', 'desk', 'dispatch'];
 const was = 'Six lanes in a side menu and tiny table rows that scroll sideways on a phone.';
-const L = (id, title, lane, now) => ({ id, place: 'orders', section: 'orders', tab: 'orders', title, headTitle: 'Orders', roles: all, route: ['/orders/fulfillment'], keep: 'board', props: { lane }, C: Board, was, now });
+const L = (id, title, lane, now) => ({ id, place: 'orders', section: 'orders', tab: 'orders', title, headTitle: 'Orders', roles: all, route: ['/orders', '/orders/fulfillment'], keep: 'board', props: { lane }, C: Board, was, now });
 export default [
   L('orders-confirm', 'Orders to confirm', 'confirm', 'Each slip says why it waits: no reply, not on WhatsApp, wants to cancel. The stub holds the one thing to do.'),
   L('orders', 'Orders to book', 'book', 'The five stages are one route line. The stub shows the best courier for that city and the Book button. Booking tears the stub off.'),

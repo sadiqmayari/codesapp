@@ -39,8 +39,11 @@ export function Chip({ on, n, children, onClick, sm, icon: I }) {
 }
 /** One scrolling line of filters. items: [{id,label,n}] */
 export function Chips({ items, value, onChange, lead, tail }) {
+  const box = useRef(null);
+  /* The chosen one is never half hidden at the edge. */
+  useEffect(() => { const b = box.current; const e = b?.querySelector('[aria-pressed=true]'); if (!e || b.scrollWidth <= b.clientWidth) return; const l = e.offsetLeft - b.offsetLeft; if (l < b.scrollLeft || l + e.offsetWidth > b.scrollLeft + b.clientWidth - 24) b.scrollLeft = l - 48; }, [value]);
   return (
-    <div className="side" role="tablist">
+    <div className="side" role="tablist" ref={box}>
       {lead}
       {items.map((x) => <Chip key={x.id} on={value === x.id} n={x.n} icon={x.icon} onClick={() => onChange(x.id)}>{x.label}</Chip>)}
       {tail}

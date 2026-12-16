@@ -27,7 +27,11 @@ export function useShop(sel = (x) => x) {
 
 /* -------------------------------------------------------------------- app */
 /** One running copy of the app. The stage mounts one; the wall mounts many. */
-export function App({ registry, store, start, params, role = 'owner', theme = '', still, onNav, navRef, top }) {
+export function App({ registry, store, start, params, role = 'owner', theme: given = '', still, onNav, navRef, top }) {
+  /* Settings can change light and dark for this copy; the stage's own switch wins again when it moves. */
+  const [own, setOwn] = useState(null);
+  useEffect(() => { setOwn(null); }, [given]);
+  const theme = own ?? given;
   const root = useRef(null);
   const layer = useRef(null);
   const home = ROLES[role].home;
@@ -107,7 +111,7 @@ export function App({ registry, store, start, params, role = 'owner', theme = ''
   }, []);
 
   const api = {
-    store, role, me: ROLES[role], theme, still, registry, def, id: cur.id, p: cur.p, anim,
+    store, role, me: ROLES[role], theme, setTheme: setOwn, still, registry, def, id: cur.id, p: cur.p, anim,
     wide: w >= 900, w, go, back, deep: stack.length > 1, layer: layerEl,
     toast: say, note: (t) => say(t ? `${t}: shown in the real app` : 'Shown in the real app'),
     open: (x) => { setToast(null); setSheet(x); }, close: () => setSheet(null), home, depth: stack.length, sheet: !!sheet,
