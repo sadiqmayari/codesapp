@@ -36,7 +36,7 @@ export function Stores() {
           <span className="su-cans" style={{ marginTop: 13 }}>{x.can.map(([t, y]) => <Can key={t} ok={!!y}>{t}</Can>)}</span>
         </button>))}</div>
       {list.length > 1 && <Card title="Orders your team makes in a chat go to"><Options value={to} onChange={(v) => { const o = to; setTo(v); app.toast('Changed', { undo: () => setTo(o) }); }} options={[{ id: 'num', label: 'The shop of that number', sub: '0300 is Meher Lane, 0311 is Meher Kids' }, { id: 'lane', label: 'Always Meher Lane' }, { id: 'ask', label: 'Ask every time' }]} /></Card>}
-      <Card pad={false}><Row title="Products and stock" sub="Both shops share 12 products" to="stock" /><Row title="Left carts" sub="Both shops tell us about them" to="set-abandoned" /></Card>
+      <Card pad={false}><Row title="Products and stock" sub="3 products are in both shops" to="stock" /><Row title="Left carts" sub="Both shops tell us about them" to="set-abandoned" /></Card>
     </Page>
   );
 }

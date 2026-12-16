@@ -28,7 +28,7 @@ function Page({ theme }) {
       </S>
       <S t="The route line" p="Five stops, the same everywhere: on a slip, in a chat, on the order page, on the customer’s tracking page, and as the switch on top of Orders.">
         <div className="col g20" style={{ maxWidth: 560 }}><Route at={1} labels times={['10:36', '10:42']} /><Route at={3} tone="wait" labels times={['Mon', 'Mon', 'Mon', 'Tue']} /><Route at={3} tone="stop" back labels times={['Fri', 'Fri', 'Fri', 'Today']} /><Route at={4} labels times={['Sat', 'Sat', 'Sat', 'Sun', 'Today']} /></div>
-        <div style={{ maxWidth: 560, marginTop: 14 }}><Stages value={at} onChange={setAt} items={[['confirm', 'Confirm', 23], ['book', 'Book', 41], ['dispatch', 'Dispatch', 38], ['way', 'On the way', 612], ['done', 'Delivered', 88]].map(([id, label, x]) => ({ id, label, n: x }))} /></div>
+        <div style={{ maxWidth: 560, marginTop: 14 }}><Stages value={at} onChange={setAt} items={[['confirm', 'Confirm', 23], ['book', 'Book', 44], ['dispatch', 'Dispatch', 38], ['way', 'On the way', 612], ['done', 'Delivered', 88]].map(([id, label, x]) => ({ id, label, n: x }))} /></div>
       </S>
       <S t="Colour" p="Green means one thing: go, or money that arrived. Colour never speaks alone, there is always a word next to it. Every text colour reaches at least 4.5 to 1 on its paper.">
         <div className="sy-k">{COLOURS.map(([k, l, d]) => <div key={k}><i style={{ background: T[k] }} /><b>{l}</b><span className="t-sm muted">{d}</span><code>{T[k]}</code></div>)}</div>
