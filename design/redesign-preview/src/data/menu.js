@@ -96,5 +96,5 @@ export const ROLES = {
 };
 export const sectionsFor = (place, role) => {
   const only = ROLES[role]?.only;
-  return (PLACES[place]?.sections || []).filter((x) => !only || only.includes(x.id));
+  return (PLACES[place]?.sections || []).filter((x) => !only || only.includes(x.id)).map((x) => (x.id === 'stock' && (role === 'dispatch' || role === 'packer') ? { ...x, n: 0 } : x));
 };
