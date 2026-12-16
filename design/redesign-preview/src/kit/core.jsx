@@ -110,7 +110,7 @@ export function App({ registry, store, start, params, role = 'owner', theme = ''
     store, role, me: ROLES[role], theme, still, registry, def, id: cur.id, p: cur.p, anim,
     wide: w >= 900, w, go, back, deep: stack.length > 1, layer: layerEl,
     toast: say, note: (t) => say(t ? `${t}: shown in the real app` : 'Shown in the real app'),
-    open: setSheet, close: () => setSheet(null), home, depth: stack.length, sheet: !!sheet,
+    open: (x) => { setToast(null); setSheet(x); }, close: () => setSheet(null), home, depth: stack.length, sheet: !!sheet,
   };
   if (navRef) navRef.current = api;
   const C = def.C;

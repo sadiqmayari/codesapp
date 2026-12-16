@@ -29,7 +29,7 @@ export function Todo({ items, title = 'Waiting for you' }) {
   const app = useApp();
   return (
     <Card title={title} pad={false}>
-      {items.filter((x) => x.n !== 0).map((x) => (
+      {items.filter((x) => x && x.n !== 0).map((x) => (
         <button type="button" key={x.t} className="li todo" onClick={() => app.go(x.to, x.p, { push: true })}>
           <span className={`todo-n ${x.tone || ''}`}>{x.n ?? <x.icon size={22} />}</span>
           <span className="grow"><span className="li-t" style={{ display: 'block' }}>{x.t}</span>{x.s && <span className="li-s" style={{ display: 'block' }}>{x.s}</span>}</span>
@@ -105,7 +105,7 @@ export function TodayOwner() {
             { n: 12, tone: 'stop', t: 'Couriers want an answer', s: 'Oldest: 5 days, Fatima in Gujranwala', to: 'orders-problems' },
             { n: waiting(s), tone: 'wait', t: 'Customers wait for a reply', s: 'Longest: 1 h 41 min, on Messenger', to: 'chats' },
             { n: lane(s, 'book'), t: 'Orders are ready to book', s: 'Rs 168,400 to collect', to: 'orders' },
-            { n: 1, t: 'Statement from TCS to check', s: '2 of 268 parcels do not match', to: 'statement' },
+            s.statement !== 'applied' && { n: 1, t: 'Statement from TCS to check', s: '2 of 268 parcels do not match', to: 'statement' },
             { n: 4, tone: 'wait', t: 'Products run out this week', s: 'Canvas tote is already sold out', to: 'reorder' },
             { n: s.requests.length, t: 'Team requests', s: 'Nida, Tariq, Iqra', to: 'requests' },
           ]} />

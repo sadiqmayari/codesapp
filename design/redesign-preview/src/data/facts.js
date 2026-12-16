@@ -19,14 +19,14 @@ export const MONTHS = [['Jun', 7120000, 1182000], ['Jul', 7640000, 1346000], ['A
 /* -------------------------------------------------- ads, 1 to 16 December */
 export const ADS = {
   spend: 861000, net: 2324700, orders: 869, per: 2.7, even: 1.9, today: 54600, perToday: 2.9,
-  platforms: [{ id: 'fb', label: 'Facebook and Instagram', spend: 604000, net: 1751600 }, { id: 'tt', label: 'TikTok', spend: 168000, net: 369600 }, { id: 'gg', label: 'Google', spend: 89000, net: 203500 }],
+  platforms: [{ id: 'fp', label: 'Facebook and Instagram', spend: 604000, net: 1751600 }, { id: 'tt', label: 'TikTok', spend: 168000, net: 369600 }, { id: 'gg', label: 'Google', spend: 89000, net: 203500 }],
   /* per = net sales back for one rupee. Under 1.9 an ad loses money. */
   campaigns: [
-    { id: 'c1', ch: 'fb', name: 'Winter shawls, wide', p: 'shawl', spend: 214000, net: 748900, per: 3.5, orders: 268, day: 14000, on: true, ctr: 2.4, seen: 2.1 },
-    { id: 'c2', ch: 'fb', name: 'Khaddar throw, slow zoom', p: 'throw', spend: 126000, net: 428400, per: 3.4, orders: 104, day: 8500, on: true, ctr: 2.9, seen: 1.6 },
-    { id: 'c3', ch: 'fb', name: 'Lamps, broad', p: 'lamp', spend: 98000, net: 156800, per: 1.6, orders: 24, day: 6000, on: true, ctr: 0.9, seen: 3.4 },
-    { id: 'c4', ch: 'fb', name: 'Kids pyjama, parents', p: 'pyjama', spend: 92000, net: 239200, per: 2.6, orders: 96, day: 6500, on: true, ctr: 1.8, seen: 2.2 },
-    { id: 'c5', ch: 'fb', name: 'WhatsApp chats, cushions', p: 'cushion', spend: 74000, net: 178300, per: 2.4, orders: 131, day: 5000, on: true, ctr: 2.1, seen: 1.9, chats: 412 },
+    { id: 'c1', ch: 'fp', name: 'Winter shawls, wide', p: 'shawl', spend: 214000, net: 748900, per: 3.5, orders: 268, day: 14000, on: true, ctr: 2.4, seen: 2.1 },
+    { id: 'c2', ch: 'fp', name: 'Khaddar throw, slow zoom', p: 'throw', spend: 126000, net: 428400, per: 3.4, orders: 104, day: 8500, on: true, ctr: 2.9, seen: 1.6 },
+    { id: 'c3', ch: 'fp', name: 'Lamps, broad', p: 'lamp', spend: 98000, net: 156800, per: 1.6, orders: 24, day: 6000, on: true, ctr: 0.9, seen: 3.4 },
+    { id: 'c4', ch: 'fp', name: 'Kids pyjama, parents', p: 'pyjama', spend: 92000, net: 239200, per: 2.6, orders: 96, day: 6500, on: true, ctr: 1.8, seen: 2.2 },
+    { id: 'c5', ch: 'fp', name: 'WhatsApp chats, cushions', p: 'cushion', spend: 74000, net: 178300, per: 2.4, orders: 131, day: 5000, on: true, ctr: 2.1, seen: 1.9, chats: 412 },
     { id: 'c6', ch: 'tt', name: 'Mug unboxing', p: 'mug', spend: 104000, net: 249600, per: 2.4, orders: 138, day: 7500, on: true, ctr: 1.5, seen: 1.8 },
     { id: 'c7', ch: 'tt', name: 'Kurta try-on', p: 'kurta', spend: 64000, net: 120000, per: 1.9, orders: 41, day: 4000, on: true, ctr: 1.1, seen: 2.0 },
     { id: 'c8', ch: 'gg', name: 'Search: shawl, kurta', p: 'shawl', spend: 57000, net: 159600, per: 2.8, orders: 52, day: 3500, on: true, ctr: 6.2, seen: 1.2 },

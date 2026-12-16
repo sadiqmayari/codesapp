@@ -132,8 +132,8 @@ export function AdOrders({ id }) {
   const from = (c) => s.orders.filter((o) => o.items.some(([x]) => x === c.p));
   return (
     <Screen title="Orders from ads" sub="Which ad brought which order">
-      <div className="side pf-bar"><Period value={p} onChange={setP} only={['week', 'month', 'last']} /><Pick label="Where" value={ch} options={[{ id: 'all', label: 'All ads' }, { id: 'fb', label: 'Facebook and Instagram' }, { id: 'tt', label: 'TikTok' }, { id: 'gg', label: 'Google' }]} onChange={(v) => { setCh(v); setOpen(null); }} /></div>
-      <section className="pf-adh"><p className="t-xl b8">{ch === 'all' ? <>{fmt(n * k)} of {fmt(SALES.orders * k)} orders came from an ad.</> : <>{fmt(n * k)} orders came from {{ fb: 'Facebook and Instagram', tt: 'TikTok', gg: 'Google' }[ch]}.</>}</p><p className="muted">They are worth Rs {short(net * k)} net. Tap an ad to see its orders.</p></section>
+      <div className="side pf-bar"><Period value={p} onChange={setP} only={['week', 'month', 'last']} /><Pick label="Where" value={ch} options={[{ id: 'all', label: 'All ads' }, { id: 'fp', label: 'Facebook and Instagram' }, { id: 'tt', label: 'TikTok' }, { id: 'gg', label: 'Google' }]} onChange={(v) => { setCh(v); setOpen(null); }} /></div>
+      <section className="pf-adh"><p className="t-xl b8">{ch === 'all' ? <>{fmt(n * k)} of {fmt(SALES.orders * k)} orders came from an ad.</> : <>{fmt(n * k)} orders came from {{ fp: 'Facebook and Instagram', tt: 'TikTok', gg: 'Google' }[ch]}.</>}</p><p className="muted">They are worth Rs {short(net * k)} net. Tap an ad to see its orders.</p></section>
       <div className="pf-ads">
         {list.map((c) => { const on = open === c.id; const its = from(c); return (
           <article key={c.id} className={cx('card', on && 'on')}>

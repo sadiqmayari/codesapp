@@ -350,9 +350,9 @@ textarea.inp{padding:12px 14px;min-height:96px;resize:none;line-height:1.4}
 
 /* header that switches sections */
 .hd.ht{padding:6px 4px 6px 0;gap:0}
-.ht-l{flex:1;min-width:0;display:flex;align-items:baseline;overflow-x:auto;scrollbar-width:none;padding:0 18px 0 16px;gap:16px;-webkit-mask:linear-gradient(90deg,#000 calc(100% - 22px),transparent);mask:linear-gradient(90deg,#000 calc(100% - 22px),transparent)}
+.ht-l{flex:1;min-width:0;display:flex;align-items:baseline;overflow-x:auto;scrollbar-width:none;padding:0 18px 0 11px;gap:6px;-webkit-mask:linear-gradient(90deg,#000 calc(100% - 22px),transparent);mask:linear-gradient(90deg,#000 calc(100% - 22px),transparent)}
 .ht-l::-webkit-scrollbar{display:none}
-.ht-l button{flex:none;min-width:44px;height:48px;font-size:17px;font-weight:600;color:var(--muted);letter-spacing:-.005em}
+.ht-l button{flex:none;min-width:44px;height:48px;padding:0 5px;text-align:center;font-size:17px;font-weight:600;color:var(--muted);letter-spacing:-.005em}
 .ht-l button[aria-current=page]{font-size:26px;font-weight:800;color:var(--ink);letter-spacing:-.02em}
 .ht-l sup{font:800 14px/1 var(--fc);color:var(--ink);margin-left:3px;vertical-align:5px;font-variant-numeric:tabular-nums}
 
