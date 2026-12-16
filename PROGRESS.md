@@ -4,6 +4,11 @@
 
 ---
 
+## 2026-12-16 — Redesign preview (look only, live app unchanged)
+- Every screen of the app redrawn, mobile first, as a clickable preview with an invented shop: https://claude.ai/artifact/N6QZLACYpwBCuoRCgs2RnT (private to the owner). Look "Parcel slip", menu in 5 places, first screen per role, light + dark.
+- Source in `design/redesign-preview/` (not part of the build or deploy): `KIT.md` guide, `build.mjs`, `check.mjs` (every screen at 4 widths + all app pages covered), `tools/jobs.mjs` (ten everyday jobs).
+- NEXT: owner says yes or what to change; then a separate plan rebuilds the real app area by area.
+
 ## 2026-12-12 — Meta app live + Connect with Facebook + WhatsApp coexistence
 - Meta app "CodesApp" (1899296380732173): WhatsApp App Review approved, app published; Messenger / Instagram / Pages use cases added (not reviewed); two Facebook Login configurations created (WhatsApp 1887359479278872, Page+Instagram 1423536282959478). Details: `META_APP_SETUP.txt`.
 - Built "Connect with Facebook": WhatsApp Embedded Signup v5 (onboarding page + Settings → WhatsApp) and Page/Instagram login (Settings → Facebook & Instagram). Old own-app setup unchanged.
