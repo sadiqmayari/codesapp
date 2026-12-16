@@ -75,7 +75,7 @@ export const COMMENTS_DONE = [
 ];
 
 /* ------------------------------------------------------------- team chat */
-export const ONLINE = ['saad', 'sana', 'nida', 'hamza', 'bilal', 'adeel', 'usman', 'shazia', 'farah', 'kamran'];
+export const ONLINE = ['saad', 'sana', 'nida', 'hamza', 'bilal', 'adeel', 'usman', 'shazia', 'farah', 'kamran', 'tariq', 'zoya'];
 /* by: a person id · k: text voice img order chat best */
 export const TEAM_MSGS = [
   { by: 'app', k: 'best', at: '09:00' },
