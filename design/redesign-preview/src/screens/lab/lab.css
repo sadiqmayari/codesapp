@@ -53,4 +53,4 @@
 .lb-words{display:flex;flex-wrap:wrap;gap:8px}.lb-words>button{display:inline-flex;align-items:center;gap:7px;min-height:44px;padding:0 12px;border-radius:9px;box-shadow:inset 0 0 0 1.5px var(--line);font-weight:700}.lb-words form{flex:1;min-width:120px;display:flex}.lb-words input{min-height:44px}
 .lb-sam{padding:0 0 16px;overflow:hidden;align-self:start}.lb-sam blockquote{margin:0;padding:16px 16px 6px;font-size:24px;font-weight:700;line-height:1.22;letter-spacing:-.012em;text-wrap:balance}.lb-sam small{padding:0 16px}
 .lb-look{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.lb-look button{padding:4px 4px 7px;border-radius:10px;text-align:center}.lb-look button[aria-checked=true]{box-shadow:inset 0 0 0 2px var(--ink)}.lb-look small{display:block;margin-top:6px;font-size:14px;font-weight:600}
-@container app (min-width:900px){.lb-dec>.ft{padding-left:276px}.lb-dec>.ft>.grow{flex:0 1 320px}}
+@container app (min-width:900px){.lb-dec.scr>.ft{padding-left:276px;justify-content:flex-start!important}.lb-dec>.ft>.grow{flex:0 1 320px}}
