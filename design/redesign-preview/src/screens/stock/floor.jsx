@@ -1,7 +1,7 @@
 /* On the floor: counting, moving between places, and making a new product. */
 import { useState } from 'react';
-import { ArrowLeftRight, Camera, Check, ClipboardCheck, Keyboard, Plus, Star, Warehouse, X } from 'lucide-react';
-import { Btn, Card, Chips, Choose, Code, Field, IconBtn, Note, Options, Pic, Row, Screen, Search, Sheet, Stepper, Tag, Thumb, Tick, Toggle, Viewfinder, fmt, useApp, useStamp } from '../../kit/index.jsx';
+import { ArrowLeftRight, Camera, Check, ClipboardCheck, ClipboardList, Keyboard, Plus, Star, Warehouse, X } from 'lucide-react';
+import { Btn, Card, Chips, Choose, Code, Field, IconBtn, Note, Options, Pic, Row, Screen, Search, Sheet, Stepper, Tag, Thumb, Tick, Toggle, Tools, Viewfinder, fmt, useApp, useStamp } from '../../kit/index.jsx';
 import { PRODUCTS, prod } from '../../data/shop.js';
 import { COUNTS, setOn, useStock } from './data.js';
 
@@ -11,8 +11,10 @@ const cx = (...a) => a.filter(Boolean).join(' ');
 export function Counts() {
   const app = useApp(); const boss = ['owner', 'dispatch'].includes(app.role);
   const start = () => app.open(<StartSheet />); const run = COUNTS.filter((c) => c.st !== 'done'); const done = COUNTS.filter((c) => c.st === 'done');
+  const floor = app.role !== 'owner';
   return (
-    <Screen title="Counts" sub="Is it really on the shelf?" root={app.role === 'packer'} foot={<Btn kind="go" full icon={ClipboardCheck} onClick={start}>Start a count</Btn>}>
+    <Screen head={floor ? 'orders' : undefined} title="Counts" sub="Is it really on the shelf?" foot={<Btn kind="go" full icon={ClipboardCheck} onClick={start}>Start a count</Btn>}>
+      {floor && <Tools items={[{ to: 'transfers', label: 'Between places', icon: ArrowLeftRight }, { to: 'pos', label: 'Purchase orders', icon: ClipboardList }]} />}
       <div className="w2"><div className="stack">{run.map((c) => <section key={c.id} className="card st-run"><div className="row g16">{c.shelf ? <Code size={64}>{c.shelf}</Code> : <span className="av l"><Star size={26} /></span>}<div className="grow"><h2>{c.t}</h2><p className="muted">{c.by}, {c.at.toLowerCase()}</p></div></div>{c.st === 'run' && <div className="st-dots" aria-label={`${c.done} of ${c.of} counted`}>{Array.from({ length: c.of }, (_, i) => <i key={i} className={i < c.done ? 'on' : ''} />)}<span>{c.done} of {c.of} products</span></div>}<Btn full kind={c.st === 'run' ? 'ink' : 'line'} to="count" p={{ id: c.id }}>{c.st === 'run' ? 'Go on' : 'Count them now'}</Btn></section>)}</div>
         <Card title="Finished" pad={false}>{done.map((c) => <Row key={c.id} title={c.t} sub={`${c.at}, ${c.by}`} trail={<span className="r"><b className={c.miss < 0 ? 'c-stop' : 'c-go'}>{c.miss < 0 ? `${-c.miss} missing` : `${c.miss} too many`}</b>{boss && <span className="muted t-sm" style={{ display: 'block' }}>Rs {fmt(c.rs)}</span>}</span>} onClick={() => app.open(<DoneSheet c={c} />)} />)}</Card></div>
       {boss && <Note>Since 1 November 14 pieces went missing, Rs 9,800. Most of them were mugs and cushions.</Note>}

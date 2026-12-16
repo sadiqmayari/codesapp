@@ -76,9 +76,9 @@ const team = { tab: 'teamchat', to: 'teamchat', label: 'Team', icon: MessageCirc
 export const ROLES = {
   owner: { label: 'Owner', who: 'Hina', id: 'hina', home: 'today-owner', bar: std('today-owner'), places: ALL, create: [C.order, C.scan, C.chat, C.broadcast, C.expense, C.person] },
   agent: { label: 'Sales agent', who: 'Sana', id: 'sana', home: 'today-agent', bar: std('today-agent'), places: ['chats', 'orders', 'marketing', 'team', 'setup'], create: [C.order, C.chat, C.ticket, C.scan],
-    only: ['chats', 'teamchat', 'comments', 'calls', 'contacts', 'orders', 'tickets', 'stock', 'abandoned', 'broadcasts', 'templates', 'performance', 'setup'] },
+    only: ['chats', 'teamchat', 'comments', 'calls', 'contacts', 'orders', 'tickets', 'abandoned', 'broadcasts', 'templates', 'performance', 'setup'] },
   desk: { label: 'Order desk', who: 'Bilal', id: 'bilal', home: 'today-desk', places: ['orders', 'chats', 'setup'], create: [C.order, C.scan, C.ticket],
-    only: ['orders', 'tickets', 'stock', 'replacements', 'teamchat', 'calls', 'setup'],
+    only: ['orders', 'tickets', 'replacements', 'teamchat', 'calls', 'setup'],
     bar: [{ tab: 'today', to: 'today-desk', label: 'Today', icon: Home }, { tab: 'orders', to: 'orders', label: 'Orders', icon: Package, n: todoOrders }, { mid: 'plus', label: 'New' }, { tab: 'tickets', to: 'tickets', label: 'Tickets', icon: Ticket, n: 6 }, M] },
   dispatch: { label: 'Dispatch lead', who: 'Adeel', id: 'adeel', home: 'today-dispatch', places: ['orders', 'chats', 'setup'], create: [C.scan, C.ticket],
     only: ['orders', 'pack', 'returns', 'replacements', 'stock', 'teamchat', 'setup'],

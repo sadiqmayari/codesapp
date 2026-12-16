@@ -61,6 +61,7 @@ const ORDERS = [
   O('61676', 'book', '2 h', 'Ayesha K.', 'LHE', 'DHA Phase 5', [['shawl', 1], ['mug', 1]], { say: 'Confirmed on WhatsApp 10:42', chat: 'ayesha' }),
   O('61681', 'book', '2 h', 'Omar F.', 'KHI', 'Clifton, Block 4', [['lamp', 1], ['cushion', 2]], { mode: 'paid', say: 'Paid by card', chat: 'omar' }),
   O('61679', 'book', '3 h', 'Sadia M.', 'ISB', 'F-10/3', [['throw', 1], ['candle', 2]], { mode: 'adv', adv: 2000, say: 'Advance received' }),
+  O('61673', 'book', '3 h', 'Nimra S.', 'KHI', 'Gulistan-e-Johar, Block 10', [['candle', 2]], { say: 'Confirmed on WhatsApp 09:40', lock: 'Bilal' }),
   O('61670', 'book', '4 h', 'Junaid T.', 'FSD', 'Madina Town', [['kurta', 1], ['wallet', 1]], { say: 'Confirmed by Sana 09:15' }),
   O('61668', 'book', '4 h', 'Zainab Q.', 'MUX', 'Bosan Road', [['cushion', 6]], { say: 'Confirmed on WhatsApp 08:58' }),
   O('61661', 'book', '6 h', 'Ali R.', 'SKT', 'Cantt', [['pyjama', 3]], { say: 'Confirmed on WhatsApp 07:31' }),
@@ -90,7 +91,17 @@ const ORDERS = [
   O('61471', 'done', '5 days', 'Babar K.', 'RWP', 'Chaklala Scheme 3', [['pyjama', 2]], { courier: 'leopards', track: 'LE7740216855', scan: 'Delivered 10:31' }),
 ];
 /* orders that exist but are not listed in the sample */
-const MORE = { confirm: 17, book: 33, dispatch: 33, way: 607, problem: 32, done: 85 };
+const MORE = { confirm: 17, book: 35, dispatch: 33, way: 607, problem: 32, done: 85, archived: 18402, cancelled: 1211 };
+/* out of the way: finished, or called off */
+const PAST = [
+  O('61663', 'cancelled', '1 day', 'Tooba S.', 'RWP', 'Saddar', [['mug', 2]], { say: 'She cancelled on WhatsApp', when: 'Yesterday', by: 'Sana' }),
+  O('61647', 'cancelled', '1 day', 'Zeeshan M.', 'KHI', 'Malir Cantt', [['kurta', 1]], { say: 'Ordered twice, this is the second one', when: 'Yesterday', by: 'Bilal' }),
+  O('61455', 'archived', '7 days', 'Rimsha A.', 'LHE', 'Model Town', [['shawl', 1]], { courier: 'tcs', track: '779014460218', say: 'Delivered, TCS paid you', when: 'Wed 9 Dec' }),
+  O('61412', 'archived', '9 days', 'Kamil D.', 'KHI', 'Bahadurabad', [['lamp', 1]], { courier: 'postex', track: 'PX2290453310', mode: 'paid', say: 'Delivered, paid by card', when: 'Mon 7 Dec' }),
+  O('61361', 'cancelled', '11 days', 'Huda V.', 'MUX', 'Cantt', [['cushion', 2]], { courier: 'trax', track: 'TX501880912', say: 'Came back, refused at the door', when: 'Tue 15 Dec', by: 'Adeel' }),
+  O('61351', 'archived', '12 days', 'Nazish P.', 'ISB', 'G-9/1', [['throw', 1], ['candle', 1]], { courier: 'tcs', track: '779014459077', say: 'Delivered, TCS paid you', when: 'Fri 4 Dec' }),
+  O('61298', 'archived', '14 days', 'Owais R.', 'LHE', 'Garden Town', [['wallet', 1]], { say: 'Picked up in your shop, no courier', when: 'Wed 2 Dec' }),
+];
 
 const CHATS = [
   { id: 'ayesha', name: 'Ayesha K.', city: 'LHE', ch: 'wa', at: '12:38', wait: 18, unread: 2, by: 'Sana', order: '61676', win: 21, buys: 3, back: 0, ltv: 14250, add: ['mug', 1], last: 'Aur ek mug bhi add kar dein, same address',
@@ -160,7 +171,11 @@ export const F = {
 
 export const initShop = () => ({
   orders: ORDERS.map((o) => ({ ...o })),
-  more: { ...MORE },
+  more: { ...MORE }, past: PAST.map((o) => ({ ...o })),
+  hold: 3, /* somebody is booking these right now, one of them is in the sample */
+  stuck: { advice: 10, address: 5, tried: 8, back: 9 }, /* what the unlisted problems are */
+  wait: { leopards: 13, tcs: 9, postex: 7, trax: 3, mnp: 1 }, /* unlisted parcels per courier without a load sheet */
+  badSheet: { courier: 'postex', at: 'Today 12:10', why: 'PostEx did not answer' },
   chats: CHATS.map((c) => ({ ...c, msgs: [...c.msgs] })),
   packed: 42, toPack: 18,
   sheets: [
@@ -180,7 +195,9 @@ export const initShop = () => ({
 /* ---- counts and changes ---- */
 export const lane = (s, k) => s.orders.filter((o) => o.lane === k).length + (s.more[k] || 0);
 export const waiting = (s) => s.chats.filter((c) => c.unread).length + 11;
-export const order = (s, id) => s.orders.find((o) => o.id === id) || s.orders.find((o) => o.id === '61676');
+export const order = (s, id) => s.orders.find((o) => o.id === id) || s.past.find((o) => o.id === id) || s.orders.find((o) => o.id === '61676');
+/** What can be booked in one go: not what a colleague has open, not what needs a look first. */
+export const bookable = (s) => Math.max(0, lane(s, 'book') - s.hold - s.orders.filter((o) => o.lane === 'book' && o.risk).length);
 /** Whom to answer next: the one this agent should not let wait any longer. */
 export const nextChat = (s) => s.chats.find((c) => c.unread && c.pri) || s.chats.find((c) => c.unread) || s.chats[0];
 export const chat = (s, id) => s.chats.find((c) => c.id === id) || s.chats[0];
@@ -195,10 +212,10 @@ export const act = {
     return track;
   },
   move: (store, id, to, x = {}) => patchOrder(store, id, { lane: to, ...x }),
-  bookAll: (store) => store.set((s) => ({
-    orders: s.orders.map((o) => (o.lane === 'book' && !o.risk ? { ...o, lane: 'dispatch', track: trackNo(o.courier), say: undefined, tone: undefined } : o)),
-    more: { ...s.more, dispatch: s.more.dispatch + s.more.book, book: 0 },
-  })),
+  bookAll: (store, risky) => store.set((s) => { const keep = Math.min(s.more.book, Math.max(0, s.hold - s.orders.filter((o) => o.lane === 'book' && o.lock).length)); return {
+    orders: s.orders.map((o) => (o.lane === 'book' && !o.lock && (risky || !o.risk) ? { ...o, lane: 'dispatch', track: trackNo(o.courier), say: undefined, tone: undefined } : o)),
+    more: { ...s.more, dispatch: s.more.dispatch + s.more.book - keep, book: keep },
+  }; }),
   send: (store, id, m) => store.set((s) => ({ chats: s.chats.map((c) => (c.id === id ? { ...c, msgs: [...c.msgs, { by: 't', who: 'You', at: 'now', tick: 'sent', ...m }], unread: 0, wait: 0, at: 'now', last: `You: ${m.t || 'Order sent'}`, by: c.by || 'You' } : c)) })),
   newOrder: (store, x) => {
     const id = String(61713 + store.get().orders.filter((o) => +o.id > 61712).length);

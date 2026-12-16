@@ -1,3 +1,4 @@
+import './orders.css';
 import { Board } from './board.jsx';
 import { OrderEdit, OrderPage } from './order.jsx';
 import { Dispatch, Pack, Returns, ReturnsScan } from './floor.jsx';

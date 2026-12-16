@@ -23,10 +23,19 @@ export const poPieces = (o) => o.items.reduce((a, [, n]) => a + n, 0);
 const coming = (id, got) => POS.flatMap((o) => (o.st === 'done' || got[o.id] ? [] : o.items.filter(([p]) => p === id).map(([, n]) => ({ n, in: o.in, po: o.id, st: o.st }))))[0];
 
 export const LATE_PAY = 15;
+/* What the shops show. Both sell from one shelf, so there is one number. */
+export const SHOPS = { lane: 'Meher Lane', kids: 'Meher Kids' };
+export const other = (x) => (x === 'kids' ? 'lane' : 'kids');
+export const STATUS = [['on', 'On sale', 'Everybody can find it'], ['link', 'Only with the link', 'Not in the shop, open for people with the link'], ['draft', 'Draft', 'Nobody sees it yet'], ['off', 'Archived', 'Out of the shop. Its history stays']];
+export const CATS = ['Home', 'Clothes', 'Kids', 'Bath'];
+const CAT = { shawl: 'Clothes', kurta: 'Clothes', tote: 'Clothes', wallet: 'Clothes', pyjama: 'Kids', blocks: 'Kids', soap: 'Bath' };
+const BOTH = ['candle', 'soap', 'mug'];
+export const DISAGREE = { p: 'candle', lane: 58, kids: 52 };
+const inShops = (p, s) => [p.shop, ...((s.link?.[p.id] ?? BOTH.includes(p.id)) ? [other(p.shop)] : [])].map((id) => ({ id, st: s.status?.[`${p.id}:${id}`] || 'on', push: s.push?.[`${p.id}:${id}`] || (p.id === 'blocks' ? 'no' : 'ok') }));
 const build = (p, s) => {
   const on = s.on?.[p.id] ?? p.on; const ready = on - p.held; const pace = PACE[p.id]; const next = coming(p.id, s.got || {});
   const days = Math.max(0, ready / pace); const gap = next && next.in > days ? next.in - days : 0;
-  return { ...p, on, ready, pace, days, next, gap, until: ready <= 0 ? 'Sold out' : days < 1 ? 'Gone today' : `Until ${dayName(days)}`, sup: maker(p.id), tone: ready <= 0 ? 'stop' : days < 5 ? 'wait' : '' };
+  return { ...p, cat: s.cat?.[p.id] || CAT[p.id] || 'Home', shops: inShops(p, s), on, ready, pace, days, next, gap, until: ready <= 0 ? 'Sold out' : days < 1 ? 'Gone today' : `Until ${dayName(days)}`, sup: maker(p.id), tone: ready <= 0 ? 'stop' : days < 5 ? 'wait' : '' };
 };
 /** Live view of every product. Changes made on one page show on all of them. */
 export function useStock() {
@@ -34,8 +43,26 @@ export function useStock() {
   return PRODUCTS.map((p) => build(p, s));
 }
 export const useItem = (id) => { const l = useStock(); return l.find((p) => p.id === id) || l.find((p) => p.id === 'tote'); };
-export const setOn = (app, id, v) => app.store.set((s) => ({ stk: { ...s.stk, on: { ...s.stk?.on, [id]: v } } }));
-export const gotPo = (app, id, came) => app.store.set((s) => ({ stk: { got: { ...s.stk?.got, [id]: true }, on: { ...s.stk?.on, ...Object.fromEntries(came.map(([p, n]) => [p, (s.stk?.on?.[p] ?? prod(p).on) + n])) } } }));
+const put = (app, fn) => app.store.set((s) => ({ stk: { ...s.stk, ...fn(s.stk || {}) } }));
+export const setIn = (app, k, id, v) => put(app, (s) => ({ [k]: { ...s[k], [id]: v } }));
+export const setManyIn = (app, k, ids, v) => put(app, (s) => ({ [k]: { ...s[k], ...Object.fromEntries(ids.map((i) => [i, v])) } }));
+export const putBack = (app, was) => app.store.set({ stk: was });
+/** The new number leaves for the shops: first on its way, a moment later there. */
+const send = (app, keys) => { const all = (v) => put(app, (s) => ({ push: { ...s.push, ...Object.fromEntries(keys.map((k) => [k, v])) } })); all('wait'); setTimeout(() => all('ok'), app.still ? 0 : 1600); };
+export const resend = (app, id, shop) => send(app, [`${id}:${shop}`]);
+export const setMany = (app, nums) => { put(app, (s) => ({ on: { ...s.on, ...nums } })); send(app, Object.keys(nums).flatMap((id) => [`${id}:lane`, `${id}:kids`])); };
+export const setOn = (app, id, v) => setMany(app, { [id]: v });
+export const agree = (app, id, n, yes) => { put(app, () => ({ agreed: yes })); setOn(app, id, n); };
+
+/** A set: no shelf of its own, the parts decide how many there are. */
+export const KIT = { id: 'gift', title: 'Winter gift set', variant: 'In a box', art: 'box', c: ['#8A3F3C', '#EFD9C3'], price: 2990, shop: 'lane', sku: 'ML-SET-WIN' };
+export function useKit() {
+  const s = useShop((x) => x.stk || {}); const parts = s.kit || { candle: 1, soap: 1, mug: 1 };
+  const rows = PRODUCTS.filter((p) => parts[p.id]).map((p) => build(p, s)).map((p) => ({ ...p, q: parts[p.id], can: Math.floor(Math.max(0, p.ready) / parts[p.id]) })); const limit = rows.reduce((a, p) => (p.can < a.can ? p : a), rows[0]);
+  const sum = (k) => rows.reduce((a, p) => a + p[k] * p.q, 0);
+  return { ...KIT, parts, rows, limit, can: limit.can, ready: limit.can, on: limit.can, cost: sum('cost'), single: sum('price'), shops: inShops(KIT, s) };
+}
+export const gotPo = (app, id, came, marks = {}) => app.store.set((s) => ({ stk: { ...s.stk, marks: { ...s.stk?.marks, ...marks }, got: { ...s.stk?.got, [id]: true }, on: { ...s.stk?.on, ...Object.fromEntries(came.map(([p, n]) => [p, (s.stk?.on?.[p] ?? prod(p).on) + n])) } } }));
 
 /** Needs ordering now: what is here and on the way ends before a new delivery could come. */
 export const toOrder = (list) => list.filter((p) => (Math.max(0, p.ready) + (p.next?.n || 0)) / p.pace < p.sup.days + 3)

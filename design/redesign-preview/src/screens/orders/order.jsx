@@ -1,8 +1,10 @@
 import { useState } from 'react';
-import { AlertTriangle, Archive, CheckCheck, ChevronDown, ChevronUp, Copy, FileText, MapPin, MessageCircle, MoreVertical, Pencil, Phone, Plus, RotateCcw, Scissors, Tag as TagI, Ticket, Truck, Undo2, Wallet, X } from 'lucide-react';
+import { AlertTriangle, Archive, CheckCheck, ChevronDown, ChevronUp, Copy, FileText, MapPin, MessageCircle, MoreVertical, Package, Pencil, Phone, Plus, RotateCcw, Scissors, ShoppingBag, Smartphone, Ticket, Truck, Undo2, Wallet, X } from 'lucide-react';
 import { ActionSheet, Avatar, Barcode, Btn, Choose, Code, Collect, ConfirmSheet, Courier, Field, IconBtn, Link, Money, Note, PickSheet, Route, Row, STOPS, Screen, Search, Sheet, Stepper, Switch, Tabs, Tag, Thumb, fmt, useApp, useShop } from '../../kit/index.jsx';
 import { CITY, COURIERS, PRODUCTS, RATES, act, bestFor, due, order, patchOrder, prod } from '../../data/shop.js';
-import { AdviceSheet, CourierSheet, LabelSheet, Scans, standing } from './board.jsx';
+import { AdviceSheet, CourierSheet, LabelSheet, Scans, isOld, standing } from './board.jsx';
+import { bringBack, holder, putAway } from './state.js';
+import { OtherNumberSheet, askAgain, askCancel } from './tools.jsx';
 
 const TIMES = { confirm: ['10:42'], book: ['10:36', '10:42'], dispatch: ['Mon 11:04', 'Mon 11:20', 'Mon 15:58'], way: ['Mon 11:04', 'Mon 11:20', 'Mon 15:58', 'Mon 17:05'], problem: ['Fri 10:02', 'Fri 10:40', 'Fri 16:12', 'Today 11:02'], done: ['Sat 09:10', 'Sat 09:31', 'Sat 14:00', 'Sat 17:20', 'Today 11:20'] };
 
@@ -18,9 +20,21 @@ export function OrderStub({ o, pane }) {
   const pick = () => app.open(<CourierSheet o={o} onPick={(k) => { app.close(); patchOrder(app.store, o.id, { courier: k }); }} />);
   const advice = (p) => app.open(<AdviceSheet o={o} pick={p} onDone={(v) => run(() => { act.move(app.store, o.id, v === 'again' ? 'way' : 'problem', v === 'again' ? { scan: 'New try asked for', tone: undefined, kind: undefined } : { kind: 'back', say: 'Coming back, you asked for it' }); app.toast(v === 'again' ? `${c.name} will try again` : 'The parcel is coming back'); })} />);
   let say; let go; let tone;
-  if (o.lane === 'confirm' && o.cancel) {
+  if (o.lane === 'archived') {
+    say = <>{o.say}. Archived {o.when?.toLowerCase() === 'just now' ? 'just now' : `on ${o.when}`}.</>;
+    go = <><Btn grow icon={Ticket} to="ticket-new" p={{ o: o.id }}>Report a problem</Btn><Btn grow kind="ink" icon={Undo2} onClick={() => { bringBack(app.store, o); app.toast(`#${o.id} is open again`, { undo: () => putAway(app.store, o) }); }}>Bring it back</Btn></>;
+  } else if (o.lane === 'cancelled') {
+    tone = 'stop'; say = <>{!/^Cancelled/.test(o.say) && <b>Cancelled. </b>}{o.say}. {o.when}{o.by ? `, ${o.by}` : ''}.</>;
+    go = <Btn full kind="ink" icon={ShoppingBag} to="new-order">Make a new order</Btn>;
+  } else if (o.lane === 'book' && o.lock) {
+    say = <><b>{holder(app, o)} is booking this right now.</b> You cannot change it until it is done.</>;
+    go = <><Btn grow icon={MessageCircle} to="teamchat">Write to {holder(app, o)}</Btn><Btn grow kind="go" disabled>Book parcel</Btn></>;
+  } else if (o.lane === 'confirm' && o.nowa) {
+    tone = 'stop'; say = <><b>This number is not on WhatsApp.</b> Call, or ask on another number.</>;
+    go = <><IconBtn paper icon={Phone} label="Call" to="call" p={{ name: o.name, o: o.id }} /><Btn grow icon={Smartphone} onClick={() => app.open(<OtherNumberSheet o={o} />)}>Other number</Btn><Btn kind="go" grow onClick={() => run(() => { act.confirm(app.store, o.id); app.toast(`#${o.id} confirmed`, { undo: () => act.move(app.store, o.id, 'confirm', { say: o.say, tone: o.tone }) }); })}>Confirm</Btn></>;
+  } else if (o.lane === 'confirm' && o.cancel) {
     tone = 'stop'; say = <><b>{o.name.split(' ')[0]} wants to cancel.</b> Ask why first: one in three keeps the order.</>;
-    go = <><Btn grow kind="stop" onClick={() => app.open(<ConfirmSheet title={`Cancel #${o.id}?`} yes="Cancel order" onYes={() => { app.store.set((x) => ({ orders: x.orders.filter((y) => y.id !== o.id) })); app.go('orders-confirm'); app.toast(`#${o.id} cancelled`); }}>It is cancelled in Shopify too and the items go back to stock.</ConfirmSheet>)}>Cancel order</Btn><Btn kind="ink" grow icon={MessageCircle} to="chat" p={{ id: o.chat }}>Ask why</Btn></>;
+    go = <><Btn grow kind="stop" onClick={() => askCancel(app, o, () => app.go('orders-confirm'))}>Cancel order</Btn><Btn kind="ink" grow icon={MessageCircle} to="chat" p={{ id: o.chat }}>Ask why</Btn></>;
   } else if (o.lane === 'confirm') {
     tone = o.tone; say = o.say;
     go = <><Btn icon={Phone} to="call" p={{ name: o.name, o: o.id }}>Call</Btn><Btn kind="go" grow icon={CheckCheck} onClick={() => run(() => { act.confirm(app.store, o.id); app.toast(`#${o.id} confirmed`, { undo: () => act.move(app.store, o.id, 'confirm', { say: o.say, tone: o.tone }) }); })}>Confirm order</Btn></>;
@@ -64,7 +78,7 @@ const Sect = ({ title, link, children, flush }) => <section className={`osec ${f
 export function OrderTop({ o, big }) {
   const app = useApp();
   const s = standing(o);
-  const t = TIMES[o.lane] || [];
+  const t = isOld(o) ? [] : (o.kind === 'address' && TIMES[o.was || 'book']) || (o.lane === 'done' && !o.track && TIMES.book) || TIMES[o.lane] || [];
   return (
     <div className="otop">
       <div className="row top g12">
@@ -73,7 +87,7 @@ export function OrderTop({ o, big }) {
           <b className="b8 t-xl cut" style={{ display: 'block' }}>{o.name}</b>
           <span className="muted t-md" style={{ display: 'block', lineHeight: 1.25 }}>{o.area}, {CITY[o.city]}</span>
         </div>
-        <Collect big={big} v={o.mode === 'paid' ? o.total : due(o)} mode={o.lane === 'done' && o.mode !== 'paid' ? 'got' : o.mode} adv={o.adv} />
+        {o.lane === 'cancelled' ? <span className="r t-sm c-stop b7">Nothing<br />to collect</span> : <Collect big={big} v={o.mode === 'paid' ? o.total : due(o)} mode={['done', 'archived'].includes(o.lane) && o.mode !== 'paid' ? 'got' : o.mode} adv={o.adv} />}
       </div>
       <Route {...s} labels times={t} style={{ marginTop: 18 }} />
       {o.track && (
@@ -84,7 +98,7 @@ export function OrderTop({ o, big }) {
 }
 function Items({ o }) {
   return (
-    <Sect title={(() => { const n = o.items.reduce((a, [, q]) => a + q, 0); return `${n} item${n === 1 ? '' : 's'}`; })()} link={!o.track && <Link icon={Pencil} to="order-edit" p={{ id: o.id }}>Edit</Link>} flush>
+    <Sect title={(() => { const n = o.items.reduce((a, [, q]) => a + q, 0); return `${n} item${n === 1 ? '' : 's'}`; })()} link={!o.track && !o.lock && !['archived', 'cancelled'].includes(o.lane) && <Link icon={Pencil} to="order-edit" p={{ id: o.id }}>Edit</Link>} flush>
       {o.items.map(([p, q]) => { const x = prod(p); const free = x.on - x.held; return (
         <Row key={p} lead={<Thumb p={x} size={52} />} title={x.title} sub={<>{x.variant} · shelf {x.shelf}{free < 1 && <b className="c-stop"> · none free</b>}</>} trail={<span className="r"><Money v={x.price * q} size={21} /><span className="t-sm muted" style={{ display: 'block' }}>{q} × {fmt(x.price)}</span></span>} />
       ); })}
@@ -101,7 +115,7 @@ function Customer({ o }) {
         <Btn size="sm" grow icon={Phone} to="call" p={{ name: o.name, o: o.id }}>Call</Btn>
       </div>
       <Row title={o.phone} sub="Phone" trail={<IconBtn sm icon={Copy} label="Copy phone" onClick={() => app.toast('Phone copied')} />} still />
-      <Row wrap title={<>House 41, Street 9<br />{o.area}, {CITY[o.city]}</>} sub={o.kind === 'address' ? <span className="c-wait b6">{o.say}</span> : 'Address'} trail={o.track ? null : <IconBtn sm icon={Pencil} label="Edit address" to="order-edit" p={{ id: o.id, tab: 'address' }} />} still />
+      <Row wrap title={<>House 41, Street 9<br />{o.area}, {CITY[o.city]}</>} sub={o.kind === 'address' ? <span className="c-wait b6">{o.say}</span> : 'Address'} trail={o.track || o.lock || ['archived', 'cancelled'].includes(o.lane) ? null : <IconBtn sm icon={Pencil} label="Edit address" to="order-edit" p={{ id: o.id, tab: 'address' }} />} still />
     </Sect>
   );
 }
@@ -138,7 +152,7 @@ function MoneyTab({ o }) {
         {line('Items', o.sub)}{o.off ? line('Discount', -o.off) : null}{line('Delivery', o.ship)}{line('Order total', o.total, 1)}
         {o.mode === 'paid' ? line('Paid by card', -o.total) : adv ? line('Advance received', -adv) : null}
         <div className="row between" style={{ marginTop: 10, padding: '12px 0 2px', boxShadow: '0 -1px 0 var(--line)' }}><b className="b8 t-lg">To collect at the door</b><Money v={o.mode === 'paid' ? 0 : o.total - adv} size={34} /></div>
-        {!o.track && o.mode !== 'paid' && <Btn full icon={Wallet} className="mt12" onClick={() => app.open(<AdvanceSheet o={o} adv={adv} onSave={(v) => { setAdv(v); patchOrder(app.store, o.id, { adv: v, mode: v ? 'adv' : 'cod' }); app.toast(v ? `Advance of Rs ${fmt(v)} saved` : 'Advance removed'); }} />)}>{adv ? 'Change the advance' : 'Record an advance'}</Btn>}
+        {!o.track && o.mode !== 'paid' && !['archived', 'cancelled'].includes(o.lane) && <Btn full icon={Wallet} className="mt12" onClick={() => app.open(<AdvanceSheet o={o} adv={adv} onSave={(v) => { setAdv(v); patchOrder(app.store, o.id, { adv: v, mode: v ? 'adv' : 'cod' }); app.toast(v ? `Advance of Rs ${fmt(v)} saved` : 'Advance removed'); }} />)}>{adv ? 'Change the advance' : 'Record an advance'}</Btn>}
       </Sect>
       <Sect title="What the courier pays you">
         {line('Cash collected', o.mode === 'paid' ? 0 : o.total - adv)}{line('Delivery charge, about', -215)}
@@ -172,16 +186,24 @@ function Activity({ o }) {
   );
 }
 export function orderMenu(app, o) {
-  const open = !o.track;
+  const open = !o.track && ['confirm', 'book', 'problem'].includes(o.lane); const c = COURIERS[o.courier]?.name;
+  const gone = o.lane === 'way' || o.lane === 'problem'; const over = o.lane === 'archived' || o.lane === 'cancelled';
+  const undoTo = (x) => () => patchOrder(app.store, o.id, { ...o, ...x });
   app.open(<ActionSheet title={`#${o.id}`} items={[
-    { label: 'Report a problem', icon: Ticket, to: 'ticket-new', p: { o: o.id } },
+    o.lane === 'confirm' && !o.nowa && { label: 'Ask again on WhatsApp', sub: o.sent ? `Last sent ${o.sent}` : undefined, icon: MessageCircle, onClick: () => askAgain(app, o) },
+    o.lane === 'confirm' && { label: 'Send to another number', sub: o.nowa ? 'This one is not on WhatsApp' : undefined, icon: Smartphone, onClick: () => app.open(<OtherNumberSheet o={o} />) },
     o.lane === 'confirm' && { label: 'No answer', sub: 'Marks the order, keeps it here', icon: Phone, onClick: () => { patchOrder(app.store, o.id, { say: 'Called, no answer', tone: 'wait' }); app.toast('Marked: no answer'); } },
-    open && { label: 'Fulfil without a courier', sub: 'Pickup or your own rider', icon: Truck },
-    { label: 'Mark as paid', icon: Wallet, onClick: () => app.open(<ConfirmSheet title={`Mark #${o.id} as paid?`} kind="go" no="Not yet" yes={`Rs ${fmt(due(o))} received`} onYes={() => { patchOrder(app.store, o.id, { mode: 'paid' }); app.toast('Marked as paid'); }}>The order is marked as paid in Shopify too.</ConfirmSheet>) },
-    { label: 'Open in Shopify', icon: Copy },
-    { label: 'Archive', icon: Archive, onClick: () => app.toast('Archived', { undo: () => {} }) },
+    (o.lane === 'confirm' || (o.lane === 'book' && !o.lock)) && { label: 'The address is wrong', sub: 'Holds the order until it is fixed', icon: MapPin, onClick: () => { patchOrder(app.store, o.id, { lane: 'problem', kind: 'address', was: o.lane, tone: 'wait', say: 'You marked the address as wrong' }); app.toast(`#${o.id} waits under “need help”`, { undo: undoTo({ kind: undefined, was: undefined }) }); } },
+    open && !o.lock && { label: 'Hand over without a courier', sub: 'Pickup or your own rider', icon: Package, onClick: () => { patchOrder(app.store, o.id, { lane: 'done', scan: 'Handed over without a courier', mode: 'paid', tone: undefined, kind: undefined }); app.toast(`#${o.id} is handed over and paid`, { undo: undoTo({ scan: o.scan }) }); } },
+    { label: 'Report a problem', icon: Ticket, to: 'ticket-new', p: { o: o.id } },
+    !over && o.lane !== 'done' && due(o) > 0 && { label: 'Mark as paid', icon: Wallet, onClick: () => app.open(<ConfirmSheet title={`Mark #${o.id} as paid?`} kind="go" no="Not yet" yes={`Rs ${fmt(due(o))} received`} onYes={() => { patchOrder(app.store, o.id, { mode: 'paid' }); app.toast('Marked as paid'); }}>The order is marked as paid in Shopify too.</ConfirmSheet>) },
+    { label: 'Copy the order link', icon: Copy, onClick: () => app.toast('Link copied') },
+    !over && !gone && !o.lock && { label: 'Archive', sub: 'Find it again under Archived', icon: Archive, onClick: () => { putAway(app.store, o); app.toast(`#${o.id} archived`, { undo: undoTo({ was: undefined, when: undefined }) }); } },
+    o.lane === 'archived' && { label: 'Bring it back to the board', icon: Undo2, onClick: () => { bringBack(app.store, o); app.toast(`#${o.id} is open again`); } },
     o.track && o.lane === 'dispatch' && { label: 'Cancel the booking', sub: 'The order goes back to Book', tone: 'stop', icon: Scissors, onClick: () => { act.move(app.store, o.id, 'book', { track: undefined, say: 'Booking cancelled' }); app.toast('Booking cancelled with the courier'); } },
-    { label: 'Cancel order', tone: 'stop', icon: AlertTriangle, onClick: () => app.open(<ConfirmSheet title={`Cancel #${o.id}?`} yes="Cancel order" onYes={() => app.toast(`#${o.id} cancelled`)}>It is cancelled in Shopify too and the items go back to stock.</ConfirmSheet>) },
+    gone && o.track && o.kind !== 'back' && { label: 'Ask the courier to return it', sub: `${c} has the parcel, so it cannot be cancelled any more`, icon: Undo2, onClick: () => app.open(<ConfirmSheet title={`Ask ${c} to return #${o.id}?`} yes="Ask for it back" onYes={() => { patchOrder(app.store, o.id, { lane: 'problem', kind: 'back', tone: 'stop', say: 'Coming back, you asked for it' }); app.toast(`${c} brings it back`); }}>{o.name} will not get the parcel. You pay the courier for both ways.</ConfirmSheet>) },
+    o.lane === 'done' && o.track && { label: 'Arrange a return', sub: 'It is delivered, so it cannot be cancelled any more', icon: Undo2, to: 'ticket-new', p: { o: o.id } },
+    (open || o.lane === 'dispatch') && !o.lock && { label: 'Cancel order', tone: 'stop', icon: AlertTriangle, onClick: () => askCancel(app, o) },
   ]} />);
 }
 export function OrderBody({ o, two }) {
@@ -226,7 +248,7 @@ export function OrderPane({ id, onClose }) {
   const o = order(s, id);
   return (
     <aside className="opane">
-      <header className="hd" style={{ paddingLeft: 20, paddingRight: 8, minHeight: 60 }}><div className="hd-t"><b className="code" style={{ fontSize: 27 }}>#{o.id}</b><span>{STOPS[standing(o).at]} · {o.age} ago</span></div>
+      <header className="hd" style={{ paddingLeft: 20, paddingRight: 8, minHeight: 60 }}><div className="hd-t"><b className="code" style={{ fontSize: 27 }}>#{o.id}</b><span>{o.lane === 'archived' ? 'Archived' : o.lane === 'cancelled' ? 'Cancelled' : STOPS[standing(o).at]} · {o.age === 'now' ? 'just now' : `${o.age} ago`}</span></div>
         <Btn size="sm" kind="quiet" onClick={() => app.go('order', { id })}>Full page</Btn><IconBtn sm icon={MoreVertical} label="More" onClick={() => orderMenu(app, o)} /><IconBtn sm icon={X} label="Close" onClick={onClose} /></header>
       <div className="opane-b" data-scroll2><OrderBody o={o} key={o.id} /></div>
       <div className="ft stub"><OrderStub o={o} pane /></div>
@@ -266,8 +288,8 @@ export function OrderEdit({ id = '61676', tab: t0 = 'items' }) {
   const set = (p, q) => setItems(items.map((x) => (x[0] === p ? [p, q] : x)).filter((x) => x[1] > 0));
   const save = () => {
     const fix = o.kind === 'address' && area;
-    patchOrder(app.store, id, { items, off, sub, ship, total, city, area: area || o.area, courier: city === o.city ? o.courier : bestFor(city), ...(fix ? { lane: 'book', kind: undefined, tone: undefined, say: 'Address fixed just now' } : {}) });
-    app.back(); app.toast(fix ? 'Address fixed. Ready to book' : `Saved. Courier collects Rs ${fmt(total - o.adv)}`);
+    patchOrder(app.store, id, { items, off, sub, ship, total, city, area: area || o.area, courier: city === o.city ? o.courier : bestFor(city), ...(fix ? { lane: o.was || 'book', was: undefined, kind: undefined, tone: undefined, say: 'Address fixed just now' } : {}) });
+    app.back(); app.toast(fix ? (o.was === 'confirm' ? 'Address fixed. It waits for a yes' : 'Address fixed. Ready to book') : `Saved. Courier collects Rs ${fmt(total - o.adv)}`);
   };
   return (
     <Screen title="Edit order" sub={`#${o.id} · ${o.name}`} under={<Tabs value={tab} onChange={setTab} items={[{ id: 'items', label: 'Items' }, { id: 'address', label: 'Address' }]} />}
