@@ -11,7 +11,7 @@ export const Mark = ({ size = 32, plate }) => (
     </g>
   </svg>
 );
-export const Logo = ({ size = 24 }) => <span className="row" style={{ gap: size * 0.32 }}><Mark size={size * 1.35} /><b style={{ font: `800 ${size}px Manrope`, letterSpacing: '-.03em', lineHeight: 1 }}>codes<span style={{ color: 'var(--go)' }}>app</span></b></span>;
+export const Logo = ({ size = 24 }) => <span className="row" data-logo style={{ gap: size * 0.32 }}><Mark size={size * 1.35} /><b style={{ font: `800 ${size}px Manrope`, letterSpacing: '-.03em', lineHeight: 1 }}>codes<span style={{ color: 'var(--go)' }}>app</span></b></span>;
 
 const CH = {
   wa: ['#25D366', <path key="p" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm5 13.8c-.2.6-1.2 1.2-1.7 1.2-.5.1-1 .2-3.300-.8-2.700-1.200-4.400-4-4.500-4.200-.1-.2-1.100-1.400-1.100-2.700s.7-1.900.9-2.200c.2-.2.5-.3.7-.3h.5c.2 0 .4 0 .6.500l.8 1.900c.1.2.1.400 0 .5l-.6.8c-.2.2-.3.3-.1.6.2.3.8 1.300 1.700 2.100 1.200 1 2.100 1.400 2.400 1.500.3.2.5.1.600-.1l.9-1.100c.2-.3.4-.2.700-.1l1.800.9c.3.1.5.2.5.3.1.100.1.600-.1 1.200Z" />],

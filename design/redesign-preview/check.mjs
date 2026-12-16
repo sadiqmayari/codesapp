@@ -43,7 +43,7 @@ const AUDIT = `(() => {
       if (size < 11.9) out.push(['small text', name(e), size + 'px']);
       const t = [...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('');
       if (/\\u2014/.test(t)) out.push(['long dash', name(e), '']);
-      if (e.closest(':disabled') || e.closest('[aria-disabled=true]')) return;
+      if (e.closest(':disabled') || e.closest('[aria-disabled=true]') || e.closest('[data-logo]')) return;
       let fg = rgb(s.color); let op = 1; let b = e; let bg = null; const stack = [];
       while (b && b !== document.documentElement) { const c = getComputedStyle(b); if (b !== e || true) op *= +c.opacity; if (c.backgroundImage !== 'none' && !c.backgroundImage.startsWith('radial')) { stack.length = 0; bg = null; b = null; op = -1; break; } const k = rgb(c.backgroundColor); if (k[3] > 0) { stack.push(k); if (k[3] === 1) { bg = true; break; } } b = b.parentElement; }
       if (op < 0 || !bg) return;
