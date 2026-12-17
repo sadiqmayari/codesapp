@@ -233,18 +233,35 @@ export class ShipmentTrackingService {
       return;
     }
 
-    const shipment = await this.prisma.shipment.findFirst({
+    let shipment = await this.prisma.shipment.findFirst({
       where: {
         company_id: companyId,
         courier_type: courierType,
         courier_tracking_number: event.trackingNumber,
       },
     });
+    // Rocket hands some parcels to another carrier (KI… / LE… refs) and the
+    // separate "rerouted" event does not always arrive. Every push carries
+    // Rocket's own order id (`orders`), which survives the handover — match
+    // on it and re-point the shipment to the new ref.
+    if (!shipment && courierType === 'rocket') {
+      shipment = await this.relinkRocketByOrderId(companyId, event.trackingNumber, rawItem);
+    }
     if (!shipment) {
       this.logger.warn(
         `No shipment found for ${courierType} tracking ${event.trackingNumber} (company ${companyId}).`,
       );
       return;
+    }
+    // Keep Rocket's order id on the row so a later handover can be matched
+    // even after raw_last_webhook has been overwritten.
+    if (courierType === 'rocket' && !shipment.courier_ref) {
+      const rocketOrderId = String((rawItem as any)?.orders ?? '').trim();
+      if (/^\d{3,20}$/.test(rocketOrderId)) {
+        await this.prisma.shipment
+          .update({ where: { id: shipment.id }, data: { courier_ref: rocketOrderId } })
+          .catch(() => undefined);
+      }
     }
 
     const adapter = this.registry.getAdapter(courierType);
@@ -517,6 +534,47 @@ export class ShipmentTrackingService {
    * Idempotent: if the shipment already carries the new ref, it's a no-op.
    * Never throws — a reroute we can't match is logged, not 500'd.
    */
+  /**
+   * A Rocket push whose tracking ref matches no shipment: find the shipment by
+   * Rocket's order id (`orders` in every push; kept in `courier_ref`, or in the
+   * last stored push) and move it to the new ref. Returns the updated row, or
+   * null when the order id is missing / unknown / ambiguous.
+   */
+  private async relinkRocketByOrderId(
+    companyId: number,
+    newRef: string,
+    rawItem: unknown,
+  ) {
+    const orderId = String((rawItem as any)?.orders ?? (rawItem as any)?.order_id ?? '').trim();
+    if (!/^\d{3,20}$/.test(orderId)) return null;
+    const rows = await this.prisma.$queryRaw<{ id: number; ref: string | null }[]>`
+      SELECT id, courier_tracking_number AS ref FROM shipments
+       WHERE company_id = ${companyId} AND courier_type = 'rocket'
+         AND (courier_ref = ${orderId}
+              OR (booked_at > NOW() - INTERVAL 120 DAY
+                  AND JSON_UNQUOTE(JSON_EXTRACT(raw_last_webhook, '$.orders')) = ${orderId}))
+       LIMIT 2`;
+    if (rows.length !== 1) {
+      if (rows.length > 1) {
+        this.logger.warn(`Rocket order ${orderId} matches several shipments (company ${companyId}); not relinked.`);
+      }
+      return null;
+    }
+    const { id, ref: oldRef } = rows[0];
+    const updated = await this.prisma.shipment.update({
+      where: { id },
+      data: {
+        courier_tracking_number: newRef,
+        courier_ref: orderId,
+        last_courier_status_raw: `rerouted:${oldRef}->${newRef}`,
+      },
+    });
+    this.logger.log(
+      `Rocket handover relinked by order ${orderId}: shipment ${id} ref ${oldRef}→${newRef} (company ${companyId}).`,
+    );
+    return updated;
+  }
+
   private async handleRocketReroute(
     companyId: number,
     rawItem: unknown,

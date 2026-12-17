@@ -1290,3 +1290,9 @@ The old `/ad-report` had these defects; each is fixed by the Growth module (see 
 - **Fix:** both reapers set `dedup_key = NULL` when they fail a job. One-off: `UPDATE jobs SET dedup_key=NULL WHERE status='failed' AND dedup_key IS NOT NULL` (3 rows: the sync + 2 old send-media).
 - **Rule:** any code path that moves a job to `completed`/`failed` must clear `dedup_key`.
 - **Same day:** Rocket moved its public tracker to `https://portal.rocketcourier.pk/track/<tn>` (booking reply `data.tracking_url`). `COURIER_TRACKING_URL.rocket` updated — every link (Shopify fulfilment, WhatsApp tracking, AI, drawer, PR, replacements) reads it.
+
+## [Couriers] Rocket parcels handed to another courier stop updating (fixed 2026-12-17)
+**Error message:** `No shipment found for rocket tracking KI7551719986 (company 3).` (also `LE…`, long-number refs)
+**Cause:** Rocket hands some parcels to a partner courier and the parcel gets a NEW tracking ref. Rocket used to send a separate reroute event (`old_shipped_ref` → `current_shipped_ref`, handled by `handleRocketReroute`), but from early Dec-2026 it stopped arriving. Later pushes carried only the new ref → matched no shipment → ~20 parcels frozen "in transit" since 5–9 Dec.
+**Fix:** every Rocket push carries Rocket's own order id `orders`, which survives the handover. `ShipmentTrackingService.relinkRocketByOrderId`: an unmatched Rocket push looks the shipment up by `courier_ref` = order id (or `raw_last_webhook.orders`, last 120 days), and only when exactly ONE matches it re-points `courier_tracking_number` to the new ref (`last_courier_status_raw = rerouted:old->new`) and processes the status. Every matched Rocket push also stamps `courier_ref` = order id. Stuck parcels heal on their next push.
+**Date:** 2026-12-17
