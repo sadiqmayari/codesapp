@@ -6,7 +6,8 @@ import { AlertTriangle, Database, Rocket, Scissors, Send, Settings2, Sparkles, T
 import { cn } from '@/lib/utils';
 import { ApiError } from '@/lib/api';
 import { money } from '@/lib/format-number';
-import { growthApi, type Brief, type Catalog, type ChartSpec, type MetricDef, type Opportunity } from '@/lib/growth';
+import { growthApi, type AskProposal, type Brief, type Catalog, type ChartSpec, type ExploreResult, type MetricDef, type Opportunity } from '@/lib/growth';
+import { ExploreTable, ProposalCard } from './ask-results';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useGrowth } from './growth-filters';
 import { EChart, useChartTheme } from './echart';
@@ -140,6 +141,8 @@ interface Turn {
   role: 'user' | 'assistant';
   text: string;
   chart?: ChartSpec | null;
+  table?: ExploreResult | null;
+  proposal?: AskProposal | null;
 }
 
 const SUGGESTIONS = [
@@ -148,11 +151,14 @@ const SUGGESTIONS = [
   'Compare first-click and last-click for my top campaigns',
   'What is my break-even ROAS and am I above it?',
   'Which cities have the highest return rate?',
+  'Which ads have the best ROAS after returns?',
+  'Show my cost per order by weekday',
 ];
 
 export function AskPanel() {
   const { askOpen, setAskOpen, query, mode } = useGrowth();
   const theme = useChartTheme();
+  const baseCurrency = useBaseCurrency();
   const [turns, setTurns] = useState<Turn[]>([]);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
@@ -180,7 +186,7 @@ export function AskPanel() {
     setBusy(true);
     try {
       const r = await growthApi.ask(query, question, history);
-      setTurns((t) => [...t, { role: 'assistant', text: r.answer, chart: r.chart }]);
+      setTurns((t) => [...t, { role: 'assistant', text: r.answer, chart: r.chart, table: r.table, proposal: r.proposal }]);
     } catch (e) {
       const msg = e instanceof ApiError
         ? e.status === 403 ? 'AI is turned off for this workspace (Settings → AI), or this month’s AI limit was reached.' : e.userMessage
@@ -234,6 +240,8 @@ export function AskPanel() {
                   <EChart option={askChartOption(t.chart, theme, mode)} height={170} ariaLabel={t.chart.title} />
                 </div>
               )}
+              {t.table && t.table.rows.length > 0 && <ExploreTable data={t.table} mode={mode} />}
+              {t.proposal && <ProposalCard proposal={t.proposal} currency={t.table?.currency ?? baseCurrency} mode={mode} />}
             </div>
           ))}
           {busy && (

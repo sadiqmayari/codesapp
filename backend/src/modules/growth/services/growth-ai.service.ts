@@ -9,6 +9,10 @@ import { GrowthForecastService } from './growth-forecast.service';
 import { GrowthVersionService } from './growth-version.service';
 import { METRICS } from '../metrics/catalog';
 import { MODELS, Model } from '../attribution/attribution';
+import { GrowthExploreService, ExploreResult } from './growth-explore.service';
+import { AdManageService } from './ad-manage.service';
+import { catalogText, DIMENSIONS, METRIC_IDS } from '../explore/explore';
+import { ProposalError, ProposedChange, sanitizeProposal, startsSpend } from '../explore/proposal';
 
 export interface BriefAction {
   label: string;
@@ -21,6 +25,16 @@ export interface Brief {
   body: string;
   actions: BriefAction[];
   generatedAt: string;
+}
+
+export interface AskProposal {
+  reason: string;
+  changes: ProposedChange[];
+  startsSpend: boolean;
+  /** AdManageService.preview items (before/after, impact, warnings, per-item error). */
+  preview: unknown[];
+  /** Changes the platform rules refused (not in `changes`). */
+  refused: Array<{ change: ProposedChange; error: string }>;
 }
 
 export interface ChartSpec {
@@ -36,6 +50,11 @@ Rules:
 - Speak in Gross sales (before discounts) and Net sales (after discounts, cancellations and returns). ROAS = net sales ÷ spend; "platform ROAS" is what Meta reports on placed orders. Never use the words "expected net" or "expected ROAS" with the user.
 - Money is in the store currency given in the facts. Round sensibly (e.g. Rs 1.24M, Rs 48.2K).
 - Be direct and specific: name the campaign, the number and the action. No fluff, no disclaimers.`;
+
+interface AskOutputs {
+  table: ExploreResult | null;
+  proposal: AskProposal | null;
+}
 
 const fmt = (v: number | null | undefined, cur = '') => {
   if (v == null || !Number.isFinite(v)) return '—';
@@ -63,6 +82,8 @@ export class GrowthAiService {
     private readonly opps: GrowthOpportunityService,
     private readonly forecast: GrowthForecastService,
     private readonly version: GrowthVersionService,
+    private readonly explore: GrowthExploreService,
+    private readonly manage: AdManageService,
   ) {}
 
   private async facts(companyId: number, q: RangeQuery) {
@@ -173,12 +194,92 @@ export class GrowthAiService {
         inputSchema: { type: 'object', properties: range, required: ['from', 'to'] } },
       { name: 'get_forecast', description: 'Month-to-date and projected month-end net, expected net, spend and gross (p10/p50/p90).',
         inputSchema: { type: 'object', properties: {} } },
+      { name: 'explore',
+        description: 'Flexible query: any metrics × up to 3 breakdowns × any period, with filters, conditions, sort and an optional previous-period compare. ' +
+          'Use it for every question the other tools do not answer directly (e.g. ROAS by ad, returns by city per campaign, CPA by weekday). ' +
+          'Rows carry ids in `keys` (campaign/adset/ad ids) — use those ids for get_ad_settings and propose_ad_change.',
+        inputSchema: { type: 'object', properties: {
+          ...range,
+          metrics: { type: 'array', items: { type: 'string', enum: METRIC_IDS }, description: '1-12 metric ids' },
+          by: { type: 'array', items: { type: 'string', enum: [...DIMENSIONS] }, description: '0-3 breakdowns' },
+          filters: { type: 'array', items: { type: 'object', properties: {
+            dim: { type: 'string', enum: [...DIMENSIONS] }, values: { type: 'array', items: { type: 'string' } }, exclude: { type: 'boolean' } },
+            required: ['dim', 'values'] }, description: 'Campaign/adset/ad values may be ids or part of the name' },
+          having: { type: 'array', items: { type: 'object', properties: {
+            metric: { type: 'string', enum: METRIC_IDS }, op: { type: 'string', enum: ['>', '>=', '<', '<='] }, value: { type: 'number' } },
+            required: ['metric', 'op', 'value'] } },
+          sort: { type: 'object', properties: { metric: { type: 'string', enum: METRIC_IDS }, dir: { type: 'string', enum: ['asc', 'desc'] } } },
+          limit: { type: 'number', description: 'Rows, default 50, max 200' },
+          model: { type: 'string', enum: MODELS, description: 'Attribution model for attributed metrics (default last)' },
+          win: { type: 'number', enum: [1, 7, 28], description: 'Attribution window days (default 28)' },
+          compare: { type: 'string', enum: ['prev', 'none'] },
+        }, required: ['from', 'to', 'metrics'] } },
+      { name: 'get_ad_settings', description: 'Current settings of one campaign / ad set / ad: status, budget (and which level owns it), bid strategy, goal, end date.',
+        inputSchema: { type: 'object', properties: { level: { type: 'string', enum: ['campaign', 'adset', 'ad'] }, entityId: { type: 'string' } }, required: ['level', 'entityId'] } },
+      { name: 'propose_ad_change',
+        description: 'Propose ad changes for the person to REVIEW and publish themselves. Nothing is published by this tool. ' +
+          'Each change is either {kind:"scale", campaignId, pct} (budget up/down by pct, −80…+100, applied to whichever level owns the budget) or ' +
+          '{kind:"patch", level, entityId, patch:{status?, name?, dailyBudget?, lifetimeBudget?, bidStrategy?, bidAmount?, roasFloor?, optimizationGoal?, conversionEvent?, attributionWindow?, endTime?}}. ' +
+          'Max 10 changes. Only propose when the data supports it, and only once per answer.',
+        inputSchema: { type: 'object', properties: {
+          reason: { type: 'string', description: 'One or two sentences: why, with the numbers' },
+          changes: { type: 'array', items: { type: 'object' } },
+        }, required: ['reason', 'changes'] } },
     ];
   }
 
-  private async runTool(companyId: number, name: string, input: Record<string, unknown>, storeId?: number): Promise<unknown> {
+  private async runTool(companyId: number, name: string, input: Record<string, unknown>, storeId: number | undefined, out: AskOutputs): Promise<unknown> {
     const r: RangeQuery = { from: String(input.from ?? ''), to: String(input.to ?? ''), storeId };
     switch (name) {
+      case 'explore': {
+        const res = await this.explore.run(companyId, { ...(input as object), storeId });
+        out.table = res;
+        // The model gets a compact copy (labels + ids + values); the person gets the full table.
+        return {
+          currency: res.currency, range: res.range, compareRange: res.compareRange, columns: res.columns.map((c) => c.id),
+          rows: res.rows.map((x) => ({ labels: x.labels, ids: x.keys, values: x.values, ...(x.prev ? { prev: x.prev } : {}) })),
+          total: res.total, matched: res.matched, truncated: res.truncated, notes: res.notes,
+        };
+      }
+      case 'get_ad_settings':
+        return this.manage.settings(companyId, String(input.level) as 'campaign' | 'adset' | 'ad', String(input.entityId ?? ''));
+      case 'propose_ad_change': {
+        if (out.proposal) return { error: 'A proposal was already made in this answer.' };
+        let changes: ProposedChange[];
+        try {
+          changes = sanitizeProposal(input.changes);
+        } catch (e) {
+          if (e instanceof ProposalError) return { error: e.message };
+          throw e;
+        }
+        // Preview each change on its own: publish refuses a whole batch when one item is invalid,
+        // so only the changes that pass go into the proposal; the rest are listed as refused.
+        const kept: ProposedChange[] = [];
+        const items: Array<Awaited<ReturnType<AdManageService['preview']>>['items'][number]> = [];
+        const refused: Array<{ change: ProposedChange; error: string }> = [];
+        for (const c of changes) {
+          try {
+            const p = await this.manage.preview(companyId, [c]);
+            const err = p.items.find((i) => i.error)?.error;
+            if (err) refused.push({ change: c, error: err });
+            else {
+              kept.push(c);
+              items.push(...p.items);
+            }
+          } catch (e) {
+            refused.push({ change: c, error: (e as Error).message });
+          }
+        }
+        if (!kept.length) return { error: `None of these changes can be made: ${refused.map((r) => r.error).join('; ')}` };
+        out.proposal = { reason: String(input.reason ?? '').slice(0, 600), changes: kept, startsSpend: startsSpend(kept), preview: items, refused };
+        const preview = { items };
+        return {
+          ok: true,
+          note: 'Shown to the person as a proposal card. Tell them to review and press Publish; do not say it is done.',
+          items: preview.items.map((i) => ({ name: i.entityName, before: i.before, after: i.after, error: i.error, warnings: i.warnings,
+            spendDeltaMonthly: i.spendDeltaMonthly, expectedNetDeltaMonthly: i.expectedNetDeltaMonthly })),
+        };
+      }
       case 'get_overview': {
         const o = await this.query.overview(companyId, { ...r, compare: 'prev' });
         return { currency: o.currency, kpis: o.kpis, lifecycle: o.lifecycle, waterfall: o.waterfall, channels: o.channels, anomalies: o.anomalies };
@@ -217,7 +318,7 @@ export class GrowthAiService {
     question: string,
     ctx: RangeQuery,
     history: Array<{ role: 'user' | 'assistant'; text: string }> = [],
-  ): Promise<{ answer: string; chart: ChartSpec | null }> {
+  ): Promise<{ answer: string; chart: ChartSpec | null; table: ExploreResult | null; proposal: AskProposal | null }> {
     const qText = question.trim();
     if (!qText) throw new BadRequestException('Ask a question');
     await this.metering.assertAllowed(companyId);
@@ -227,6 +328,10 @@ export class GrowthAiService {
         text:
           `The user is looking at ${ctx.from} → ${ctx.to}. Today is ${new Date().toISOString().slice(0, 10)}. ` +
           `Metric definitions: ${METRICS.map((m) => `${m.id}=${m.formula}`).join('; ')}.\n` +
+          `${catalogText()}\n` +
+          'Use explore for any breakdown the other tools lack. ROAS for ads/campaigns = attributed net ÷ spend (metric roas); ' +
+          'platformRoas is what the ad platform claims. When the data clearly supports a budget/status/bid change, you MAY call propose_ad_change once — ' +
+          'the person reviews and publishes it; never say a change was made. Get current settings first when proposing a budget or bid.\n' +
           'Answer in at most 120 words. If a chart would help, end with a fenced block ```chart {"type":"line|bar","title":"…",' +
           '"x":["…"],"series":[{"name":"…","data":[1,2]}]}``` using only tool data (max 3 series, max 60 points).',
       },
@@ -236,7 +341,8 @@ export class GrowthAiService {
       { role: 'user', text: qText.slice(0, 1000) },
     ];
     let text = '';
-    for (let round = 0; round < 5; round++) {
+    const out: AskOutputs = { table: null, proposal: null };
+    for (let round = 0; round < 6; round++) {
       const res = await this.llm.completeWithTools({ tier: 'smart', task: 'growth_ask', system, messages, tools: this.tools(), maxTokens: 900, temperature: 0.1 });
       await this.metering.recordUsage(companyId, userId, 'growth', res.provider, 'smart', res.usage, { modelId: res.modelId, latencyMs: res.latencyMs });
       if (res.stop !== 'tool_use' || !res.toolCalls.length) {
@@ -247,7 +353,7 @@ export class GrowthAiService {
       for (const call of res.toolCalls) {
         let content: string;
         try {
-          content = JSON.stringify(await this.runTool(companyId, call.name, call.input, ctx.storeId)).slice(0, 24_000);
+          content = JSON.stringify(await this.runTool(companyId, call.name, call.input, ctx.storeId, out)).slice(0, 24_000);
         } catch (e) {
           content = JSON.stringify({ error: (e as Error).message });
         }
@@ -272,6 +378,6 @@ export class GrowthAiService {
       }
       text = text.replace(m[0], '').trim();
     }
-    return { answer: text || 'I could not find an answer in your data for that question.', chart };
+    return { answer: text || 'I could not find an answer in your data for that question.', chart, table: out.table, proposal: out.proposal };
   }
 }

@@ -244,3 +244,61 @@ export class MetaAdsConnectDto {
   @Min(1)
   storeId?: number | null;
 }
+
+/** POST /growth/explore — shape only; the pure engine (explore/explore.ts) validates every value. */
+export class ExploreDto {
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  from!: string;
+
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  to!: string;
+
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(12)
+  @IsString({ each: true })
+  metrics!: string[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(3)
+  @IsString({ each: true })
+  by?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(8)
+  filters?: Array<Record<string, unknown>>;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(5)
+  having?: Array<Record<string, unknown>>;
+
+  @IsOptional()
+  sort?: Record<string, unknown>;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  limit?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  storeId?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  model?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  win?: number;
+
+  @IsOptional()
+  @IsIn(['prev', 'none'])
+  compare?: 'prev' | 'none';
+}

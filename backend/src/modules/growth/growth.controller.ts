@@ -24,6 +24,7 @@ import {
 import { GrowthTargetService } from './services/growth-target.service';
 import {
   AskGrowthDto,
+  ExploreDto,
   ConnectAdAccountDto,
   GoogleAuthUrlDto,
   GoogleConnectDto,
@@ -40,6 +41,8 @@ import {
 } from './dtos/growth.dto';
 import { GoogleOAuthService } from './platforms/google/google-oauth.service';
 import { YoutubeService } from './services/youtube.service';
+import { GrowthExploreService } from './services/growth-explore.service';
+import { ExploreSpec, catalogText, DIMENSIONS, DIM_LABEL, METRICS_X } from './explore/explore';
 import { TikTokOAuthService } from './platforms/tiktok/tiktok-oauth.service';
 import { MetaAdsOAuthService } from './platforms/meta/meta-oauth.service';
 import { ModuleGuard } from '../../common/guards/module.guard';
@@ -67,6 +70,7 @@ export class GrowthController {
     private readonly metaOAuth: MetaAdsOAuthService,
     private readonly google: GoogleOAuthService,
     private readonly youtube: YoutubeService,
+    private readonly explorer: GrowthExploreService,
   ) {}
 
   // ── Monthly net sales target + coach ───────────────────────────────────────
@@ -133,6 +137,21 @@ export class GrowthController {
   @Get('brief')
   brief(@CurrentUser() u: U, @Query() q: GrowthRangeDto) {
     return this.growth.ai.brief(u.companyId, q);
+  }
+
+  /** Flexible metric × breakdown query (the same engine Ask Growth's `explore` tool uses). */
+  @Post('explore')
+  explore(@CurrentUser() u: U, @Body() dto: ExploreDto) {
+    return this.explorer.run(u.companyId, dto as unknown as Partial<ExploreSpec>);
+  }
+
+  @Get('explore/catalog')
+  exploreCatalog() {
+    return {
+      metrics: Object.entries(METRICS_X).map(([id, m]) => ({ id, label: m.label, format: m.format, needs: m.needs, desc: m.desc, lowerBetter: !!m.lowerBetter })),
+      dimensions: DIMENSIONS.map((id) => ({ id, label: DIM_LABEL[id] })),
+      summary: catalogText(),
+    };
   }
 
   @Post('ask')

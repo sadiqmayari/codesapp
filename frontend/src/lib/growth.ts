@@ -1,4 +1,5 @@
 import { apiFetch } from '@/lib/api';
+import type { Change, PreviewItem } from '@/lib/growth-manage';
 
 /** Growth module API (owner/admin). Every read takes tenant-local days (YYYY-MM-DD). */
 
@@ -393,7 +394,39 @@ export interface YoutubeOverview {
   }>;
 }
 
+/** Growth Explore (POST /growth/explore) — any metric × breakdown × period. */
+export interface ExploreColumn {
+  id: string;
+  label: string;
+  kind: 'dim' | 'metric';
+  format?: 'money' | 'count' | 'ratio' | 'pct';
+  lowerBetter?: boolean;
+}
+export interface ExploreResult {
+  currency: string | null;
+  range: { from: string; to: string };
+  compareRange: { from: string; to: string } | null;
+  model: string;
+  win: number;
+  columns: ExploreColumn[];
+  rows: Array<{ labels: string[]; keys: string[]; values: Record<string, number | null>; prev?: Record<string, number | null> }>;
+  total: { values: Record<string, number | null>; prev?: Record<string, number | null> };
+  matched: number;
+  truncated: boolean;
+  notes: string[];
+}
+
+/** An ad change Ask Growth proposes — the person reviews it and publishes it themselves. */
+export interface AskProposal {
+  reason: string;
+  changes: Change[];
+  startsSpend: boolean;
+  preview: PreviewItem[];
+  refused: Array<{ change: Change; error: string }>;
+}
+
 export const growthApi = {
+  explore: (spec: Record<string, unknown>) => apiFetch<ExploreResult>('/growth/explore', { method: 'POST', body: spec }),
   catalog: () => apiFetch<Catalog>('/growth/catalog'),
   status: () => apiFetch<GrowthStatus>('/growth/status'),
   overview: (q: GrowthQuery, o: Opt = {}) => apiFetch<Overview>('/growth/overview', { params: qs(q), ...o }),
@@ -406,7 +439,7 @@ export const growthApi = {
   opportunities: (q: GrowthQuery, o: Opt = {}) => apiFetch<Opportunity[]>('/growth/opportunities', { params: qs(q), ...o }),
   brief: (q: GrowthQuery, o: Opt = {}) => apiFetch<Brief>('/growth/brief', { params: qs(q), ...o }),
   ask: (q: GrowthQuery, question: string, history: Array<{ role: 'user' | 'assistant'; text: string }>) =>
-    apiFetch<{ answer: string; chart: ChartSpec | null }>('/growth/ask', {
+    apiFetch<{ answer: string; chart: ChartSpec | null; table: ExploreResult | null; proposal: AskProposal | null }>('/growth/ask', {
       method: 'POST',
       body: { ...qs(q), ...(q.storeId ? { storeId: q.storeId } : {}), ...(q.win ? { win: q.win } : {}), question, history },
     }),

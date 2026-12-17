@@ -26,6 +26,7 @@ import { GrowthQueryService } from './services/growth-query.service';
 import { GrowthForecastService } from './services/growth-forecast.service';
 import { GrowthOpportunityService } from './services/growth-opportunity.service';
 import { GrowthAiService } from './services/growth-ai.service';
+import { GrowthExploreService } from './services/growth-explore.service';
 import { CapiService } from './services/capi.service';
 import { MariaDbStore } from './store/mariadb.store';
 import { ClickHouseStore } from './store/clickhouse.store';
@@ -65,6 +66,7 @@ import { GrowthTargetService } from './services/growth-target.service';
     GrowthForecastService,
     GrowthOpportunityService,
     GrowthAiService,
+    GrowthExploreService,
     CapiService,
     MariaDbStore,
     ClickHouseStore,
@@ -75,6 +77,6 @@ import { GrowthTargetService } from './services/growth-target.service';
     GrowthTargetService,
   ],
   // Growth Lab (modules/growth-lab) reads numbers and changes ads through these.
-  exports: [GrowthQueryService, GrowthOpportunityService, GrowthTargetService, AdManageService, AdCreateService, AdAccountsService],
+  exports: [GrowthExploreService, GrowthQueryService, GrowthOpportunityService, GrowthTargetService, AdManageService, AdCreateService, AdAccountsService],
 })
 export class GrowthModule {}
