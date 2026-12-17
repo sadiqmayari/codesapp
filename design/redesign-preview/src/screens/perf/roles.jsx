@@ -1,7 +1,7 @@
 /* Roles: one sentence per job, and the app seen through somebody else's eyes. */
-import { useState } from 'react';
-import { Check, Copy, Eye, Minus, X } from 'lucide-react';
-import { Avatar, Btn, Card, Chips, Field, Link, Note, Row, Screen, Switch, Tag, Toggle, Slider, useApp, useShop } from '../../kit/index.jsx';
+import { useMemo, useState } from 'react';
+import { Check, Copy, Eye, Minus, ScanLine, X } from 'lucide-react';
+import { App, Avatar, Btn, Card, Chips, Field, Link, Note, Row, Screen, Sheet, Switch, Tag, Toggle, Slider, createStore, useApp, useShop } from '../../kit/index.jsx';
 import { ROLES } from '../../data/menu.js';
 import { lane } from '../../data/shop.js';
 import { screens } from '../index.js';
@@ -53,18 +53,27 @@ function One({ r, own, ppl }) {
 }
 
 /* ------------------------------------------------------------- see as */
+/** The real app of that job, on a copy of the shop. What you tap in there stays in there. */
+function Walk({ r, no }) {
+  const app = useApp(); const store = useMemo(() => createStore(() => ({ ...app.store.get(), out: false })), []);
+  return (
+    <Sheet full title={`You are ${r.name.match(/^[AEO]/) ? 'an' : 'a'} ${r.name.toLowerCase().replace('hr', 'HR')} now`} sub="A copy of your shop. Tap anything" foot={<div className="pe-wfoot"><span><X size={17} strokeWidth={3} />{no.length ? `Not here: ${no.map((k) => right(k).toLowerCase()).join(', ')}` : 'Everything is here'}</span><Btn kind="ink" size="sm" onClick={app.close}>Stop</Btn></div>}>
+      <div className="pe-walk"><App registry={app.registry} store={store} role={r.as} theme={app.theme} /></div>
+    </Sheet>
+  );
+}
 export function SeeAs() {
   const app = useApp(); const shop = useShop(); const [id, set] = useState(ROLE.some((r) => r.id === app.p.id) ? app.p.id : 'packer'); const r = ROLE.find((x) => x.id === id); const x = ROLES[r.as];
   const home = screens.find((s) => s.id === x.home); const C = home?.C; const no = ['money', 'pnl', 'payroll', 'allchats', 'book', 'create', 'set', 'bill'].filter((k) => !r.has.includes(k)).slice(0, 3);
   const n = (b) => (typeof b.n === 'function' ? b.n(shop) : b.n);
   return (
-    <SetScreen title="See the app as" sub="Nothing you tap here changes anything" foot={<Btn kind="ink" full icon={Eye} onClick={() => app.note(`Walking through the app as ${r.name.toLowerCase()}`)}>Walk around as {r.name.toLowerCase()}</Btn>}>
+    <SetScreen title="See the app as" sub="Nothing you tap here changes anything" foot={<Btn kind="ink" full icon={Eye} onClick={() => app.open(<Walk r={r} no={no} />)}>Walk around as {r.name.toLowerCase()}</Btn>}>
       <Chips value={id} onChange={set} items={ROLE.map((y) => ({ id: y.id, label: y.name }))} />
       <div className="pe-as">
         <div className="pe-ph" aria-label={`The phone of a ${r.name.toLowerCase()}`}>
           <header><b>{home?.title || 'Today'}</b><span>{x.who}</span></header>
           <Wire k={r.id} shop={shop} />
-          <footer>{x.bar.map((b, i) => <span key={i} className={cx(b.mid && 'mid', i === 0 && 'on')}>{b.mid ? <i>+</i> : <b.icon size={17} />}{n(b) > 0 && <em>{n(b)}</em>}<small>{b.label}</small></span>)}</footer>
+          <footer>{x.bar.map((b, i) => <span key={i} className={cx(b.mid && 'mid', i === 0 && 'on')}>{b.mid ? <i>{b.mid === 'scan' ? <ScanLine size={15} /> : '+'}</i> : <b.icon size={17} />}{n(b) > 0 && <em>{n(b)}</em>}<small>{b.label}</small></span>)}</footer>
         </div>
         <div className="stack">
           <Card title={r.name}><p className="pe-say sm">{r.say}</p><p className="muted mt8">{r.view ? 'Every button that changes something is gone.' : `In the menu: ${r.id === 'admin' ? 'everything except your plan' : x.only ? `${x.only.length - 1} pages and the settings` : 'everything'}.`}</p></Card>

@@ -1,6 +1,6 @@
 /* The rules, written the way you would say them. Every value in a sentence is a button. */
 import { useState } from 'react';
-import { Plus, Wifi, X } from 'lucide-react';
+import { LocateFixed, MapPin, Plus, Wifi, X } from 'lucide-react';
 import { Avatar, Btn, Card, Field, IconBtn, Link, MapStamp, PickSheet, Row, SaveBar, Screen, Sheet, Slider, Toggle, useApp } from '../../kit/index.jsx';
 import { staff } from '../../data/shop.js';
 import { SetScreen } from '../setup/frame.jsx';
@@ -9,7 +9,7 @@ import { RELAXED, dur, hm, placeOf, shiftOf } from './data.js';
 
 const START = {
   start: 570, end: 1110, grace: 15, before: 30, after: 150, close: 60, upto: 'last', closeOn: true, lock: 30, lockOn: true,
-  late: 'minute', ot: 1.5, otMin: 30, day: 'work', leave: 14, off: [6], office: 100, store: 150, wifi: true, wifi2: true,
+  late: 'minute', ot: 1.5, otMin: 30, day: 'work', leave: 14, off: [6], office: 100, store: 150, wifi: true, wifi2: true, places: [],
   holidays: [['Fri 25 December', 'Quaid Day'], ['Fri 5 February', 'Kashmir Day'], ['Tue 23 March', 'Pakistan Day']],
 };
 const min = (list) => list.map((v) => ({ id: v, label: v ? dur(v) : 'No time at all' }));
@@ -41,6 +41,16 @@ function PlaceSheet({ name, m, set, who }) {
       <MapStamp h={170} r={12 + x * 0.22} />
       <Slider label="How close to the door" v={x} set={setX} min={50} max={200} step={10} fmt={(v) => `${v} m`} hint={x < 80 ? 'Phones are often wrong by 20 to 40 m indoors. This may refuse people who are there.' : x > 160 ? 'The tea shop across the street is inside this circle.' : 'Covers the building and the parking.'} />
       <Link onClick={() => app.note('Move the pin')}>Move the pin to where I am now</Link>
+    </Sheet>
+  );
+}
+function NewPlace({ add }) {
+  const app = useApp(); const [n, setN] = useState(''); const [x, setX] = useState(100); const [here, setHere] = useState(false);
+  return (
+    <Sheet title="Add a place" sub="People can check in there too" foot={<Btn kind="ink" full disabled={!n.trim() || !here} onClick={() => { add({ t: n.trim(), m: x }); app.close(); app.toast(`${n.trim()} is added. Save the rules to use it`); }}>{!n.trim() ? 'Give it a name' : !here ? 'Set where it is' : `Add ${n.trim()}`}</Btn>}>
+      <Field label="Name" value={n} onChange={setN} placeholder="Shop in Liberty Market" />
+      {here ? <div className="stack g8"><MapStamp h={150} r={12 + x * 0.22} /><p className="row g6" style={{ fontSize: 15 }}><MapPin size={17} className="c-go" />Where you stand now, exact to 12 m</p></div> : <button type="button" className="drop" onClick={() => setHere(true)}><LocateFixed size={26} /><b>Use where I am now</b><span className="t-sm muted">Stand at the door when you tap</span></button>}
+      <Slider label="How close to the door" v={x} set={setX} min={50} max={300} step={10} fmt={(v) => `${v} m`} />
     </Sheet>
   );
 }
@@ -81,10 +91,11 @@ export function TeamRules() {
   );
   const where = (
       <Card className="tm-ch" title="Where people check in" sub="The place or the WiFi, one of them is enough" pad={false}>
-        <div className="grid2 tm-places">{[['Main office', 'office'], ['Warehouse', 'store']].map(([t, k]) => <button type="button" key={k} onClick={() => app.open(<PlaceSheet name={t} m={v[k]} who={n(t)} set={(x) => set({ [k]: x })} />)}><MapStamp h={96} r={12 + v[k] * 0.22} /><span><b>{t}</b><span className="muted t-sm">within {v[k]} m, {n(t)} people</span></span></button>)}</div>
+        <div className="grid2 tm-places">{[['Main office', 'office'], ['Warehouse', 'store']].map(([t, k]) => <button type="button" key={k} onClick={() => app.open(<PlaceSheet name={t} m={v[k]} who={n(t)} set={(x) => set({ [k]: x })} />)}><MapStamp h={96} r={12 + v[k] * 0.22} /><span><b>{t}</b><span className="muted t-sm">within {v[k]} m, {n(t)} people</span></span></button>)}
+          {v.places.map((x) => <button type="button" key={x.t} onClick={() => app.open(<PlaceSheet name={x.t} m={x.m} who="All" set={(m) => set({ places: v.places.map((y) => (y.t === x.t ? { ...y, m } : y)) })} />)}><MapStamp h={96} r={12 + x.m * 0.22} /><span><b>{x.t}</b><span className="muted t-sm">within {x.m} m, everybody</span></span></button>)}</div>
         <Toggle lead={<Wifi size={22} />} title="Office WiFi" sub="Meher-Office, the one you are on now" on={v.wifi} set={(x) => set({ wifi: x })} />
         <Toggle lead={<Wifi size={22} />} title="Warehouse WiFi" sub="Meher-Store" on={v.wifi2} set={(x) => set({ wifi2: x })} />
-        <div className="li"><span className="grow t-sm muted">A refused check-in shows up on Today with the distance.</span><Btn size="sm" icon={Plus} onClick={() => app.note('Add a place')}>Place</Btn></div>
+        <div className="li"><span className="grow t-sm muted">A refused check-in shows up on Today with the distance.</span><Btn size="sm" icon={Plus} onClick={() => app.open(<NewPlace add={(x) => set({ places: [...v.places, x] })} />)}>Place</Btn></div>
       </Card>
   );
   const after = (

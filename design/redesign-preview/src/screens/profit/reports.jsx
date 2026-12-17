@@ -22,12 +22,12 @@ export function SalesReport() {
   const r = (v) => (part === 1 && p === 'month' ? v : Math.round((v * k) / 100) * 100);
   const net = part === 1 ? c.net : Math.round((c.net * part) / 100) * 100;
   const rows = {
-    city: SALES.cities.map(([id, v, n, back]) => ({ label: CITY[id], v: r(v), sub: `${fmt(n * k)} orders, ${back} of 100 came back`, lead: <City c={id} size={24} /> })),
+    city: SALES.cities.map(([id, v, n, back]) => ({ label: CITY[id], v: r(v), sub: `${fmt(n * k)} orders, in November ${back} of 100 came back`, lead: <City c={id} size={24} /> })),
     prod: PRODUCTS.filter((x) => shop === 'all' || x.shop === shop).map((x) => ({ id: x.id, label: x.title, v: r(x.price * x.sold) / (shop === 'all' ? 1 : part), sub: `${fmt(x.sold * c.k)} pieces`, lead: <Thumb p={x} size={34} /> })).sort((a, b) => b.v - a.v),
-    who: [{ label: 'Website', v: r(SALES.from[0].v), sub: 'Customers ordered alone' }, ...PEOPLE.filter((x) => x.net).map((x) => ({ id: x.id, label: x.name, v: r(x.net), sub: `${fmt(x.orders * k)} orders, ${x.ret} of 100 came back`, lead: <Avatar name={x.name} size="s" /> })), { label: 'AI assistant', v: r(SALES.from[2].v), sub: 'Took the order in the chat' }].sort((a, b) => b.v - a.v),
+    who: [{ label: 'Website', v: r(SALES.from[0].v), sub: 'Customers ordered alone' }, ...PEOPLE.filter((x) => x.net).map((x) => ({ id: x.id, label: x.name, v: r(x.net), sub: `${fmt(x.orders * k)} orders`, lead: <Avatar name={x.name} size="s" /> })), { label: 'AI assistant', v: r(SALES.from[2].v), sub: 'Took the order in the chat' }].sort((a, b) => b.v - a.v),
   }[tab];
   const list = all ? rows : rows.slice(0, 5);
-  const note = { city: <>Peshawar and Quetta send back every fourth parcel. <button type="button" className="inl" onClick={() => app.go('courier-report', {}, { push: true })}>See which courier does better there</button></>, prod: <>Shawls lead. The tote is sold out and loses about Rs 7,400 a day. <button type="button" className="inl" onClick={() => app.go('reorder', {}, { push: true })}>Order it again</button></>, who: <>Four agents bring in 44 of every 100 rupees.</> }[tab];
+  const note = { city: <>In November 14 of 100 parcels came back, from Peshawar and Quetta every fourth. <button type="button" className="inl" onClick={() => app.go('courier-report', {}, { push: true })}>See which courier does better there</button></>, prod: <>Shawls lead. The tote is sold out and loses about Rs 7,400 a day. <button type="button" className="inl" onClick={() => app.go('reorder', {}, { push: true })}>Order it again</button></>, who: <>Four agents bring in 44 of every 100 rupees.</> }[tab];
   const more = <IconBtn icon={MoreVertical} label="More" onClick={() => app.open(<ActionSheet title="Sales report" items={[{ label: 'Save as Excel', icon: Download, onClick: () => app.note('Excel file') }]} />)} />;
   const stops = [['Placed', c.st[0]], ['Left the house', c.st[1]], ['Delivered', c.st[2]]];
   return (
@@ -39,7 +39,7 @@ export function SalesReport() {
           <section className="card hero-c">
             <div className="row between"><span className="b6 muted">Net sales, {c.label}</span><Delta v={by === 'ship' ? c.d - 2 : c.d} /></div>
             <div className="hero"><small>Rs</small>{fmt(by === 'ship' ? net - 96000 * part : net)}</div>
-            <p style={{ margin: '8px 0 12px', fontSize: 16.5 }}>{p === 'today' ? 'Until 12:40. Wednesdays bring most orders after 6 pm.' : p === 'last' ? 'Your best month so far. The winter week from the 9th to the 15th did it.' : <>{c.d}% more than {c.was}. If it goes on like this, December ends at <b>Rs 12.0m</b>. Your goal is 11.5m.</>}</p>
+            <p style={{ margin: '8px 0 12px', fontSize: 16.5 }}>{p === 'today' ? 'Until 12:40. Wednesdays bring most orders after 18:00.' : p === 'last' ? 'Your best month so far. The winter week from the 9th to the 15th did it.' : <>{c.d}% more than {c.was}. If it goes on like this, December ends at <b>Rs 12.0m</b>. Your goal is 11.5m.</>}</p>
             {p !== 'today' && <Lines h={app.wide ? 190 : 138} area fmt={(v) => `Rs ${short(v)}`} labels={SALES.days.map((_, i) => `${i + 1} ${p === 'last' ? 'Nov' : 'Dec'}`)} series={p === 'last' ? [{ name: 'November', c: 'var(--c1)', pts: WAS.map((v) => v * part) }] : [{ name: 'December', c: 'var(--c1)', pts: SALES.days.map((v) => v * part) }, { name: 'November', c: 'var(--c-quiet)', pts: WAS.map((v) => v * part) }]} />}
           </section>
           <section className="card">
@@ -51,7 +51,7 @@ export function SalesReport() {
         <div className="stack">
           <Card title={`${fmt(c.orders * part)} orders`} sub={p === 'today' ? 'All placed today' : 'How far they came'}>
             <div className="pf-road" role="img" aria-label={stops.map(([a, b]) => `${a} ${b}`).join(', ')}>{stops.map(([a, n]) => <div key={a} style={{ '--w': `${Math.max(2, (n / c.st[0]) * 100)}%` }}><span><b className="code">{fmt(n * part)}</b>{a}</span><i /></div>)}</div>
-            {c.st[3] > 0 && <button type="button" className="pf-back" onClick={() => app.go('returns', {}, { push: true })}><span><b className="code">{fmt(c.st[3] * part)}</b> came back</span><span className="muted">{Math.round((c.st[3] / c.st[1]) * 100)} of 100 that left</span></button>}
+            {c.st[3] > 0 && <button type="button" className="pf-back" onClick={() => app.go('returns', {}, { push: true })}><span><b className="code">{fmt(c.st[3] * part)}</b> came back</span><span className="muted">{p === 'last' ? '14 of 100 that left' : 'November ended at 14 of 100'}</span></button>}
           </Card>
           <Card title="From sold to net"><Walk rows={[{ label: 'Sold, before discounts', total: c.gross * part }, { label: 'Discounts', v: c.parts[0] * part }, { label: 'Cancelled', v: c.parts[1] * part }, ...(c.parts[2] ? [{ label: 'Came back', v: c.parts[2] * part }] : []), { label: 'Net sales', total: net }]} fmt={fmt} />
             <p className="muted mt12" style={{ fontSize: 14.5 }}>Delivery money from customers is not inside.</p></Card>
@@ -133,7 +133,7 @@ export function AdOrders({ id }) {
   return (
     <Screen title="Orders from ads" sub="Which ad brought which order">
       <div className="side pf-bar"><Period value={p} onChange={setP} only={['week', 'month', 'last']} /><Pick label="Where" value={ch} options={[{ id: 'all', label: 'All ads' }, { id: 'fp', label: 'Facebook and Instagram' }, { id: 'tt', label: 'TikTok' }, { id: 'gg', label: 'Google' }]} onChange={(v) => { setCh(v); setOpen(null); }} /></div>
-      <section className="pf-adh"><p className="t-xl b8">{ch === 'all' ? <>{fmt(n * k)} of {fmt(SALES.orders * k)} orders came from an ad.</> : <>{fmt(n * k)} orders came from {{ fp: 'Facebook and Instagram', tt: 'TikTok', gg: 'Google' }[ch]}.</>}</p><p className="muted">They are worth Rs {short(net * k)} net. Tap an ad to see its orders.</p></section>
+      <section className="pf-adh"><p className="t-xl b8">{ch === 'all' ? <>{fmt(n * k)} of {fmt(SALES.orders * k)} orders came from an ad.</> : <>{fmt(n * k)} orders came from {{ fp: 'Facebook and Instagram', tt: 'TikTok', gg: 'Google' }[ch]}.</>}</p><p className="muted">They are worth Rs {short(net * k)} net. Tap an ad to see its orders.</p><div className="ch-leg pf-leg">{[['Delivered', 'ink'], ['On the way', 'c1'], ['Came back', 'stop'], ['Not sent', 'perf']].map(([t, v]) => <span key={t}><i style={{ background: `var(--${v})` }} />{t}</span>)}</div></section>
       <div className="pf-ads">
         {list.map((c) => { const on = open === c.id; const its = from(c); return (
           <article key={c.id} className={cx('card', on && 'on')}>
@@ -141,7 +141,7 @@ export function AdOrders({ id }) {
               <Thumb p={prod(c.p)} size={58} /><span className="grow"><b className="cut">{c.name}</b><small className="row g8"><Channel k={c.ch} size={17} />{c.chats ? `${c.chats} chats` : `Rs ${short(c.spend * k)} spent`}</small></span><span className="r"><span className="code" style={{ fontSize: 30 }}>{fmt(c.orders * k)}</span><small>orders</small></span>
             </button>
             <div className="pf-adb"><i style={{ flex: 59 }} /><i style={{ flex: 22 }} /><i style={{ flex: c.id === 'c3' ? 22 : 9 }} /><i style={{ flex: 10 }} /></div>
-            {on && <div className="pf-ado"><div className="ch-leg"><span><i style={{ background: 'var(--ink)' }} />Delivered</span><span><i style={{ background: 'var(--c1)' }} />On the way</span><span><i style={{ background: 'var(--stop)' }} />Came back</span><span><i style={{ background: 'var(--perf)' }} />Not sent</span></div>
+            {on && <div className="pf-ado">
               {its.length ? its.slice(0, 5).map((o) => <Row key={o.id} lead={<City c={o.city} size={26} />} title={`#${o.id}  ${o.name}`} sub={itemsText(o)} trail={<Money v={o.total} size={20} />} to="order" p={{ id: o.id }} />) : null}
               <div className="p16"><Btn full size="sm" to="campaign" p={{ id: c.id }}>Open this ad</Btn></div></div>}
           </article>); })}

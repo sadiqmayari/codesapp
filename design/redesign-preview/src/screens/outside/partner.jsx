@@ -91,16 +91,18 @@ export function PartnerClient({ id = 'kettle' }) {
   const [fixed, fix] = useState(false);
   const first = s.owner.split(' ')[0];
   const ready = s.open && !s.fresh;
-  const open = <Btn kind={ready ? 'go' : 'line'} full={!app.wide} disabled={!ready} icon={ready ? ExternalLink : Lock} onClick={() => app.toast(`${s.name} opens in a new tab. What you do there is written in its history`)}>{s.fresh ? 'Not open yet' : ready ? `Open ${s.name}` : `${first} switched your access off`}</Btn>;
+  const help = !!s.act && !fixed; const open = <Btn kind={ready && !help ? 'go' : 'line'} full={!app.wide} disabled={!ready} icon={ready ? ExternalLink : Lock} onClick={() => app.toast(`${s.name} opens in a new tab. What you do there is written in its history`)}>{s.fresh ? 'Not open yet' : ready ? `Open ${s.name}` : `${first} switched your access off`}</Btn>;
+  /* what is broken comes first, going into the shop second */
+  const act = help && <Btn kind="go" full={!app.wide} onClick={() => { if (s.id === 'kettle') { fix(true); app.toast('The link to connect again is ready in WhatsApp', { undo: () => fix(false) }); } else app.toast(`Message to ${first} is ready in WhatsApp`); }}>{s.act}</Btn>;
   const links = [['WhatsApp', 'Messages and confirmations'], ['Online shop', 'Orders and products'], ['Couriers', 'Booking and tracking']];
   const bills = EARN.flatMap((m) => m.rows.filter((r) => r.id === s.id).map((r) => ({ ...r, month: m.month, ref: m.ref })));
   const total = s.orders.reduce((a, x) => a + x, 0);
   return (
-    <Portal tab="partner" title={s.name} back actions={<IconBtn icon={MessageCircle} label={`Write to ${first}`} onClick={() => app.toast(`WhatsApp opens: ${s.owner}`)} />} foot={open}>
+    <Portal tab="partner" title={s.name} back actions={<IconBtn icon={MessageCircle} label={`Write to ${first}`} onClick={() => app.toast(`WhatsApp opens: ${s.owner}`)} />} foot={act || open}>
       <div className="row between top"><div className={cx('ou-sum', s.tone === 'stop' && !fixed && 'c-stop', s.tone === 'wait' && 'c-wait')}>
         {s.fresh ? 'Waiting to be opened' : fixed ? 'Asked. Waiting for Sarah' : s.off.length ? 'WhatsApp is cut off' : s.late ? 'A bill is late' : s.tone ? 'No orders for 3 days' : 'All is well'}<small>{fixed ? 'Sarah has to sign in to Facebook herself. You can do it together on the phone.' : s.say}</small></div>
-        {app.wide && <div className="row g12" style={{ paddingTop: 14, flex: 'none' }}><Btn icon={MessageCircle} onClick={() => app.toast(`WhatsApp opens: ${s.owner}`)}>Write to {first}</Btn>{open}</div>}</div>
-      {s.act && !fixed && <div><Btn kind="ink" full={!app.wide} onClick={() => { if (s.id === 'kettle') { fix(true); app.toast('The link to connect again is ready in WhatsApp', { undo: () => fix(false) }); } else app.toast(`Message to ${first} is ready in WhatsApp`); }}>{s.act}</Btn></div>}
+        {app.wide && <div className="row g12" style={{ paddingTop: 14, flex: 'none' }}><Btn icon={MessageCircle} onClick={() => app.toast(`WhatsApp opens: ${s.owner}`)}>Write to {first}</Btn>{open}{act}</div>}</div>
+      {help && !app.wide && <div>{open}</div>}
       <div className="w2">
         <div className="stack">
           {!s.fresh && <Card title={`${total} orders in 14 days`}><div className="ou-days">{s.orders.map((x, i) => <span key={i}><i className={x ? '' : 'z'} style={{ height: `${Math.max(3, (x / Math.max(...s.orders)) * 84)}px` }} /><b>{i + 3}</b></span>)}</div><p className="t-sm muted mt8">3 to 16 December. Today is not over yet.</p></Card>}

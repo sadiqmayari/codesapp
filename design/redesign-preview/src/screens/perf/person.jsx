@@ -1,8 +1,8 @@
 /* One person: the own page and the page a manager opens before a talk. */
 import { useState } from 'react';
 import { Trophy } from 'lucide-react';
-import { Avatar, Btn, Card, City, Figures, Lines, Link, Meter, Money, Note, Pick, Ring, Row, Screen, Sheet, Tag, fmt, useApp } from '../../kit/index.jsx';
-import { person } from '../../data/shop.js';
+import { Avatar, Btn, Card, City, Figures, Lines, Link, Meter, Money, Note, Pick, Ring, Row, Screen, Sheet, Tag, fmt, useApp, useShop } from '../../kit/index.jsx';
+import { order, person } from '../../data/shop.js';
 import { Move } from './board.jsx';
 import { BACK, DAYS, FLOOR, FLOW, SALES, STORE, com, cx, first, onDay, pace, run } from './data.js';
 
@@ -73,19 +73,15 @@ function PackerPage() {
 }
 
 /* ------------------------------------------------- what a manager opens */
-const ORD = {
-  sana: [['61676', 'Ayesha K.', 4250, 0], ['61662', 'Maryam T.', 2450, 1], ['61640', 'Danish W.', 3850, 1]],
-  nida: [['61669', 'Saima H.', 3200, 0], ['61655', 'Omer F.', 1900, 1], ['61611', 'Hira J.', 2730, 2]],
-  hamza: [['61671', 'Kashif N.', 3200, 0], ['61618', 'Waqar B.', 5900, 2], ['61602', 'Nimra S.', 1690, 2]],
-  rabia: [['61588', 'Anum G.', 1350, 1], ['61574', 'Shahid L.', 3850, 1], ['61561', 'Komal R.', 2450, 2]],
-};
-const ST = ['On the way', 'Delivered', 'Came back'];
+/* real orders of the shop, so name, money and place are the same as on Orders */
+const ORD = { sana: ['61598', '61479', '61455'], nida: ['61544', '61488', '61351'], hamza: ['61577', '61471', '61361'], rabia: ['61590', '61412', '61298'] };
+const ST = { way: 'on the way', problem: 'needs an answer', cancelled: 'came back' };
 export function PersonProfile() {
   const app = useApp(); const p = person(app.p.id) || person('sana');
   return p.net ? <SalesProfile key={p.id} p={p} /> : <FloorProfile p={p} />;
 }
 function SalesProfile({ p }) {
-  const app = useApp(); const { id } = p; const f = FLOW[id]; const list = SALES.map((x) => x.id); const i = list.indexOf(id); const name = first(id);
+  const app = useApp(); const shop = useShop(); const { id } = p; const f = FLOW[id]; const list = SALES.map((x) => x.id); const i = list.indexOf(id); const name = first(id);
   const [vs, setVs] = useState(list[i ? i - 1 : 1]); const [txt, setTxt] = useState('');
   const [notes, setNotes] = useState(id === 'hamza' ? [['9 Dec', 'Talked about returns from Multan. Will call before confirming.']] : []);
   const q = person(vs); const [city, n, of] = [...BACK[id]].sort((a, b) => b[1] / b[2] - a[1] / a[2])[0];
@@ -104,7 +100,7 @@ function SalesProfile({ p }) {
           <Card title={`${name} next to`} pad={false} link={<Pick label="Person" value={vs} onChange={setVs} options={list.filter((x) => x !== id).map((x) => ({ id: x, label: person(x).name }))} />}>
             <div className="pe-vs"><div className="hd"><b>{name}</b><span /><b>{first(vs)}</b></div>{cmp.map(([l, a, b, fm, low]) => { const win = low ? a < b : a > b; return <div key={l}><b className={cx('code', win && 'w')}>{fm(a)}</b><span>{l}</span><b className={cx('code', !win && 'w')}>{fm(b)}</b></div>; })}</div>
           </Card>
-          <Card title="Latest orders" pad={false} link={<Link to="orders">All</Link>}>{ORD[id].map(([o, nm, v, st]) => <Row key={o} title={nm} sub={<><span className="code" style={{ fontSize: 17 }}>#{o}</span> {ST[st].toLowerCase()}</>} trail={<span className="row g8">{st === 2 && <Tag tone="stop">Back</Tag>}<Money v={v} size={22} /></span>} to="order" p={{ id: o }} />)}</Card>
+          <Card title="Latest orders" pad={false} link={<Link to="orders">All</Link>}>{ORD[id].map((k) => order(shop, k)).map((o) => <Row key={o.id} title={o.name} sub={<><span className="code" style={{ fontSize: 17 }}>#{o.id}</span> {ST[o.lane] || 'delivered'}</>} trail={<span className="row g8">{o.lane === 'cancelled' && <Tag tone="stop">Back</Tag>}<Money v={o.total} size={22} /></span>} to="order" p={{ id: o.id }} />)}</Card>
         </div>
         <div className="stack">
           <Card title={`From ${p.orders} orders`}><Flow p={p} f={f} /></Card>

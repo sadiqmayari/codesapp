@@ -17,7 +17,7 @@ export function Plan() {
   const left = (PLAN.contacts[1] - PLAN.contacts[0]) / CONTACTS.newMonth;
   const use = [
     { t: 'Contacts', v: PLAN.contacts, say: `640 new ones a month. Full in about ${Math.round(left)} months.`, tone: 'wait' },
-    { t: 'People', v: PLAN.people, say: 'Room for 5 more.' },
+    { t: 'People', v: PLAN.people, say: 'Room for 4 more.' },
     { t: 'Message templates', v: PLAN.templates, say: 'Room for 10 more.' },
     { t: 'AI answers', v: [PLAN.ai.rs, PLAN.ai.cap], rs: true, say: `${fmt(PLAN.ai.answers)} answers in December. It stops at your limit of Rs ${fmt(PLAN.ai.cap)}.` },
   ];
@@ -54,7 +54,7 @@ function ChangePlan({ onAsk }) {
   const [id, set] = useState('scale');
   const p = PLANS.find((x) => x.id === id);
   return (
-    <Sheet title="Which plan fits?" sub="You have 12,480 contacts and 15 people" foot={<Btn kind="ink" full disabled={id === 'growth' || id === 'start'} onClick={() => onAsk(p)}>{id === 'growth' ? 'You have this one' : id === 'start' ? 'Too small for 12,480 contacts' : `Ask for ${p.name}`}</Btn>}>
+    <Sheet title="Which plan fits?" sub="You have 12,480 contacts and 16 people" foot={<Btn kind="ink" full disabled={id === 'growth' || id === 'start'} onClick={() => onAsk(p)}>{id === 'growth' ? 'You have this one' : id === 'start' ? 'Too small for 12,480 contacts' : `Ask for ${p.name}`}</Btn>}>
       <Options value={id} onChange={set} options={PLANS.map((x) => ({ id: x.id, label: x.name, sub: `${x.has.join(', ')}. ${x.no}`, trail: <Money v={x.price} size={24} /> }))} />
       <p className="muted mt12">The price changes on the day we switch you over. You only pay the rest of the month.</p>
     </Sheet>

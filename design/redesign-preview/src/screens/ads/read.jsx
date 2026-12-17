@@ -1,7 +1,7 @@
 /* Does it pay? The pages that answer, from the first one to a question in your own words. */
 import { useState } from 'react';
 import { BarChart3, Image, ListChecks, Link2, MessageCircleQuestion, Send, Share2, TrendingUp, Undo2, Users, Youtube } from 'lucide-react';
-import { Btn, Card, Channel, Chip, Columns, Delta, Field, IconBtn, Lines, Link, Money, Note, Period, Pic, Pick, Ranked, Screen, Sheet, Slider, Split, Tag, Thumb, Tools, fmt, short, useApp } from '../../kit/index.jsx';
+import { Btn, Card, Channel, Chip, Columns, Delta, Field, IconBtn, Link, Money, Note, Period, Pic, Pick, Ranked, Screen, Sheet, Slider, Split, Tag, Thumb, Tools, fmt, short, useApp } from '../../kit/index.jsx';
 import { F, prod } from '../../data/shop.js';
 import { ADS, SALES } from '../../data/facts.js';
 import { AdName, Done, EVEN, Even, NumMenu, StageBar, Word, earned, stage, useAds, useNum, useTarget } from './parts.jsx';
@@ -100,13 +100,39 @@ function TargetSheet({ now, week }) {
     </Sheet>
   );
 }
+/* So far, the way on, and where it ends. The 31st stands at the right edge, the end above the target. */
+function Road({ so, end, target }) {
+  const [at, setAt] = useState(null); const W = 400; const H = 200; const top = Math.max(end + 660000, target) * 1.08; const x = (d) => ((d - 1) / 30) * W; const y = (v) => H - (v / top) * H; const pc = (v) => `${(y(v) / H) * 100}%`;
+  const val = (d) => (d <= 16 ? so[d - 1] : so[15] + ((end - so[15]) * (d - 16)) / 15); const read = at || 31;
+  const move = (e) => { const b = e.currentTarget.getBoundingClientRect(); setAt(Math.min(31, Math.max(1, Math.round(((e.clientX - b.left) / b.width) * 30) + 1))); };
+  const path = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => `${x(a + i)},${y(val(a + i))}`).join(' ');
+  return (
+    <figure className="ad-road">
+      <p><b className="code">Rs {short(val(read))}</b> {read > 16 ? 'expected by' : 'sold by'} {read} December</p>
+      <div className="ad-rp" onPointerDown={move} onPointerMove={move} onPointerLeave={() => setAt(null)}>
+        <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" width="100%" height="100%" role="img" aria-label={`Rs ${short(so[15])} so far, about Rs ${short(end)} on 31 December, the target is Rs ${short(target)}`}>
+          <polygon points={`${x(16)},${y(so[15])} ${W},${y(end + 660000)} ${W},${y(end - 740000)}`} fill="var(--c1)" opacity=".13" />
+          <line x1="0" x2={W} y1={y(target)} y2={y(target)} stroke="var(--ink)" strokeWidth="1.5" strokeDasharray="6 4" vectorEffect="non-scaling-stroke" />
+          <line x1={x(16)} x2={x(16)} y1="0" y2={H} stroke="var(--line)" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+          <polyline points={path(1, 16)} fill="none" stroke="var(--c1)" strokeWidth="3" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+          <polyline points={path(16, 31)} fill="none" stroke="var(--c1)" strokeWidth="2.5" strokeDasharray="5 4" vectorEffect="non-scaling-stroke" />
+        </svg>
+        <span className="ad-rt" style={{ top: pc(target) }}>Target {short(target)}</span>
+        <i style={{ left: `${(x(read) / W) * 100}%`, top: pc(val(read)) }} />
+        <b className={`ad-re${end < target ? ' low' : ''}`} style={{ top: pc(end) }}>{short(end)}</b>
+        <small style={{ left: `${(x(16) / W) * 100}%` }}>Today</small>
+      </div>
+      <div className="ad-rx">{[1, 8, 16, 24, 31].map((d) => <span key={d} style={{ left: `${(x(d) / W) * 100}%` }}>{d} Dec</span>)}</div>
+    </figure>
+  );
+}
 export function Forecast() {
   const [day, set] = useState(54600); const f = F.month; const d = day - 54600; const end = f.pace + 15 * d * (d > 0 ? 2.1 : 2.6); const so = []; SALES.days.reduce((a, v) => { so.push(a + v); return a + v; }, 0);
-  const rest = Array.from({ length: 31 }, (_, i) => (i < 15 ? null : i === 15 ? so[15] : so[15] + ((end - so[15]) * (i - 15)) / 15)); const labels = Array.from({ length: 31 }, (_, i) => `${i + 1} Dec`); const target = useTarget(); const app = useApp(); const week = (so[15] - so[8]) / 7; const ok = end >= target;
+  const target = useTarget(); const app = useApp(); const week = (so[15] - so[8]) / 7; const ok = end >= target;
   return (
     <Screen title="Forecast" sub="Kept sales in December, both shops">
       <div className="w21"><section className="card hero-c"><span className="b6 muted">December ends at about</span><div className="hero" style={{ marginTop: 4 }}><small>Rs</small>{short(end)}</div><p style={{ margin: '8px 0 14px', fontSize: 16.5 }}><b className={ok ? 'c-go' : 'c-stop'}>Rs {fmt(end - target)} {ok ? 'above' : 'under'} your target.</b> 8 times out of 10 it ends between {short(end - 740000)} and {short(end + 660000)}.</p>
-        <Lines h={190} labels={labels} target={{ v: target, label: `Target ${short(target)}` }} series={[{ name: 'so far', c: 'var(--c1)', pts: [...so, ...Array(15).fill(null)] }, { name: 'expected', c: 'var(--c1)', pts: rest, dash: true }]} fmt={short} /></section>
+        <Road so={so} end={end} target={target} /></section>
         <div className="stack"><Card title="What if you change the money for ads?"><Slider label="Ads a day, from tomorrow" v={day} set={set} min={0} max={120000} step={1200} fmt={(v) => `Rs ${fmt(v)}`} /><div className="ad-sum mt12"><span><small>Until 31 December you spend</small><b>{d < 0 ? '−' : '+'}Rs {short(15 * d)}</b></span><span><small>and sell</small><b>{d < 0 ? '−' : '+'}Rs {short(end - f.pace)}</b></span></div><p className="t-sm muted mt12">{d > 24000 ? 'So much more at once has never been tried here. Take it as a guess.' : d < 0 ? 'Less ads show in sales after two or three days.' : 'New money brings a little less than the money you spend now.'}</p>{d !== 0 && <div className="mt12"><Btn size="sm" to="campaigns">Change the ads</Btn></div>}</Card>
           <Card title="Can you trust it?"><p style={{ fontSize: 16 }}>In November it was <b>4% off</b>, in October 6%. It looks at your last 90 days, the weekday and parcels that may still come back.</p></Card><Card title="The target" link={<Link onClick={() => app.open(<TargetSheet now={target} week={week} />)}>Change</Link>}><p style={{ fontSize: 16 }}>Rs {fmt(target)} of kept sales. {target > f.net ? <>You need <b>Rs {short((target - f.net) / 15)} a day</b> from now on, the last 7 days brought {short(week)}.</> : <b>You are there already.</b>}</p></Card></div></div>
     </Screen>
@@ -128,16 +154,18 @@ export function YouTube() {
 
 /* --------------------------------------------------------- ask a question */
 const QA = [
-  { q: 'Why did sales drop on 5 and 6 December?', a: 'Two things came together. It was a weekend, when you always sell about 14% less, and “Winter shawls, wide” was paused from Saturday 10:00 to Monday 09:30. That ad brings 1 of 7 orders.', bars: [['Fri 4', 402900], ['Sat 5', 371500], ['Sun 6', 318200], ['Mon 7', 296400], ['Tue 8', 398700]], hi: 3, src: [['Changes', 'ads-history'], ['Sales', 'sales-report']] },
+  { q: 'Why did sales drop on 5 and 6 December?', a: 'Two things came together. It was a weekend, when you always sell about 14% less, and “Winter shawls, wide” was paused from Saturday 10:00 to Monday 09:30. That ad brings 1 of 7 orders. On Tuesday all was as before.', bars: [['Fri 4', 402900], ['Sat 5', 371500], ['Sun 6', 318200], ['Mon 7', 296400], ['Tue 8', 398700]], hi: 3, days: [1, 2], say: 'Rs 689,700 on both days together', src: [['Changes', 'ads-history'], ['Sales', 'sales-report']] },
   { q: 'Which city costs me money?', a: 'Quetta. 29 of 100 parcels come back, so an order from an ad there brings 1.6 per rupee, under your line of 1.9. Peshawar is close with 1.9.', bars: [['Karachi', 3.1], ['Lahore', 3.0], ['Multan', 2.3], ['Peshawar', 1.9], ['Quetta', 1.6]], hi: 4, f: 1, src: [['Couriers', 'courier-report'], ['All ads', 'campaigns']] },
   { q: 'What should I advertise for Eid?', a: 'Last year kurtas and shawls sold 2.4 times more in the three weeks before Eid, lamps did not. You would need about 190 kurtas. Two River Looms takes 21 days in truth, so order them early.', bars: [['Kurta', 2.6], ['Shawl', 2.3], ['Wallet', 1.5], ['Candle', 1.3], ['Lamp', 0.9]], hi: 0, f: 1, src: [['Order again', 'reorder'], ['What earns', 'stock-report']] },
 ];
+/* The days the question is about stand out, each bar says its number. */
+const Bars = ({ x }) => { const max = Math.max(...x.bars.map(([, v]) => v)); return <figure className="ad-bars"><p>{x.say}</p><div>{x.bars.map(([l, v], i) => <span key={l} className={x.days.includes(i) ? 'on' : ''}><small>{short(v)}</small><i style={{ height: `${(v / max) * 76}px` }} /><b>{l}</b></span>)}</div></figure>; };
 export function AskAds() {
   const app = useApp(); const [l, set] = useState([0]); const [t, setT] = useState('');
   const ask = (i) => { set([...l.filter((x) => x !== i), i]); setT(''); };
   return (
     <Screen title="Ask about your shop" sub="It reads your numbers, it changes nothing" foot={<div className="row g8"><label className="inp grow"><input value={t} onInput={(e) => setT(e.target.value)} placeholder="Ask in your own words" aria-label="Your question" /></label><Btn kind="ink" icon={Send} disabled={!t} onClick={() => { app.toast('Here it answers the three sample questions'); setT(''); }}>Ask</Btn></div>}>
-      <div className="ad-ask">{l.map((i) => { const x = QA[i]; return <div key={i}><p className="ad-q">{x.q}</p><section className="ai-box"><p>{x.a}</p><div className="mt12"><Columns data={x.bars.map(([n, v]) => ({ l: n, v }))} hi={x.hi} h={96} ticks={1} fmt={x.f ? (v) => `${v}` : short} /></div><div className="row g8 wrap mt12"><span className="t-sm muted">It looked at</span>{x.src.map(([n, to]) => <Btn key={to} size="sm" to={to}>{n}</Btn>)}</div></section></div>; })}
+      <div className="ad-ask">{l.map((i) => { const x = QA[i]; return <div key={i}><p className="ad-q">{x.q}</p><section className="ai-box"><p>{x.a}</p><div className="mt12">{x.days ? <Bars x={x} /> : <Columns data={x.bars.map(([n, v]) => ({ l: n, v }))} hi={x.hi} h={96} ticks={1} fmt={x.f ? (v) => `${v}` : short} />}</div><div className="row g8 wrap mt12"><span className="t-sm muted">It looked at</span>{x.src.map(([n, to]) => <Btn key={to} size="sm" to={to}>{n}</Btn>)}</div></section></div>; })}
         {l.length < QA.length && <div><span className="lbl">You could also ask</span><div className="col g8">{QA.map((x, i) => (l.includes(i) ? null : <button type="button" key={x.q} className="opt" onClick={() => ask(i)}>{x.q}</button>))}</div></div>}</div>
     </Screen>
   );

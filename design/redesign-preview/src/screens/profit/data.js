@@ -35,8 +35,8 @@ export const line = (id) => LINES.find((x) => x.id === id) || LINES.find((x) => 
 export const per = (v) => (Math.abs(v) / V.net) * 100;
 /* a hundred rupees of net sales, whole rupees, in the order of the statement */
 export const HUNDRED = [
-  { id: 'cogs', label: 'for the products', n: 38 }, { id: 'ads', label: 'for ads and their tax', n: 18 }, { id: 'pay', label: 'for your team', n: 9 }, { id: 'courier', label: 'for couriers', n: 8 },
-  { id: 'rent', label: 'for rent and bills', n: 4 }, { id: 'pack', label: 'for packing and card fees', n: 2 }, { id: 'profit', label: 'stay with you', n: 21, kept: true },
+  { id: 'cogs', label: 'for the products', name: 'Products', n: 38 }, { id: 'ads', label: 'for ads and their tax', name: 'Ads and their tax', n: 18 }, { id: 'pay', label: 'for your team', name: 'Team', n: 9 }, { id: 'courier', label: 'for couriers', name: 'Couriers', n: 8 },
+  { id: 'rent', label: 'for rent and bills', name: 'Rent and bills', n: 4 }, { id: 'pack', label: 'for packing and card fees', name: 'Packing and fees', n: 2 }, { id: 'profit', label: 'stay with you', name: 'Yours', n: 21, kept: true },
 ];
 /* orders placed but not handed to a courier when the month closed */
 export const UNSENT = { orders: 128, net: 428000, cost: 163000 };

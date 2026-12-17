@@ -31,6 +31,7 @@ export function Hundred({ list = HUNDRED }) {
         onKeyDown={(e) => { if (e.key === 'ArrowRight') set((x) => Math.min(list.length - 1, (x ?? -1) + 1)); if (e.key === 'ArrowLeft') set((x) => Math.max(0, (x ?? list.length) - 1)); }}>
         {list.map((p, i) => <span key={p.id} className={cx(p.kept && 'k', on != null && i !== on && 'dim')} style={{ flex: p.n }}><span>{Array.from({ length: p.n }, (_, j) => <i key={j} />)}</span><em>{p.n}</em></span>)}
       </div>
+      <div className="pf-hl" aria-hidden="true">{list.map((p, i) => <button type="button" tabIndex={-1} key={p.id} className={cx(p.kept && 'k', i === on && 'on')} onClick={() => set(i === on ? null : i)}><b>{p.n}</b>{p.name}</button>)}</div>
     </figure>
   );
 }

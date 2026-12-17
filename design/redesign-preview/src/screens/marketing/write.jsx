@@ -69,9 +69,9 @@ export function Broadcast({ id }) {
 }
 
 /* ---------------------------------------------------------- new broadcast */
-export function BroadcastNew({ seg }) {
+export function BroadcastNew({ seg, group, name, n: count }) {
   const app = useApp();
-  const [w, setW] = useState(() => who0(seg)); const [tpl, setTpl] = useState(''); const [fills, setFills] = useState({}); const [when, setWhen] = useState('best');
+  const [w, setW] = useState(() => who0({ seg, group, name, n: count })); const [tpl, setTpl] = useState(''); const [fills, setFills] = useState({}); const [when, setWhen] = useState('best');
   const [stamp, hit] = useStamp();
   const r = reach(w); const { n, off } = r; const ppl = `${fmt(n)} ${n === 1 ? 'person' : 'people'}`; const gets = n === 1 ? 'gets' : 'get';
   const m = tpl ? msg(tpl) : null; const blanks = m ? [...m.b.matchAll(/\{([^}]+)\}/g)].map((x) => x[1]).filter((x, i, a) => a.indexOf(x) === i) : []; const vals = Object.fromEntries(blanks.map((k) => [k, blankValue(blank(fills, k)) || k])); const empty = blanks.find((k) => !String(blankValue(blank(fills, k)) || '').trim());

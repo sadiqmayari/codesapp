@@ -10,6 +10,7 @@ import { ago } from '../chats/chats.jsx';
 import { useTarget } from '../ads/parts.jsx';
 import { When } from '../ads/when.jsx';
 import { DayTitle, LookSheet, daySales, useDash, useDay } from './look.jsx';
+import { clock } from './clock.js';
 import './today.css';
 
 const Head = ({ children, sub, day, ...x }) => {
@@ -23,8 +24,9 @@ function Tools() {
 export function CheckIn() {
   const app = useApp();
   const s = useShop();
-  if (app.role === 'owner') return null;
-  return <button type="button" className="ckin" onClick={() => app.go('my-day')} aria-label={s.out ? 'Checked out' : 'Checked in'}><span className={`dot ${s.out ? '' : 'go'}`} /><span className="code">{s.out ? 'Out' : '3 h 11'}</span></button>;
+  const c = clock(app.me.id);
+  if (app.role === 'owner' || !c) return null;
+  return <button type="button" className="ckin" onClick={() => app.go('my-day')} aria-label={s.out ? 'Checked out' : `Checked in at ${c.in}, ${c.went}`}><span className={`dot ${s.out ? '' : 'go'}`} /><span className="code">{s.out ? 'Out' : c.went}</span></button>;
 }
 
 /* ------------------------------------------------------------------ parts */
@@ -207,6 +209,8 @@ export function TodayDesk() {
 export function TodayDispatch() {
   const app = useApp();
   const s = useShop();
+  /* the ring is all three packers, only Usman packs in this story */
+  const pack = ['usman', 'shazia', 'tariq'].map((id) => [person(id).name.split(' ')[0], id === 'usman' ? s.packed : person(id).packed]); const done = pack.reduce((a, [, v]) => a + v, 0);
   return (
     <Head name="Hi Adeel" sub={TODAY} foot={<Btn kind="go" full icon={FileText} to="dispatch">Make load sheets for {lane(s, 'dispatch')}</Btn>}>
       <div className="w21">
@@ -216,10 +220,10 @@ export function TodayDispatch() {
             <div className="hero" style={{ fontSize: 74, margin: '6px 0 4px' }}>{lane(s, 'dispatch')}</div><p className="t-md">parcels are booked and wait for a load sheet</p>
             <div className="col g8 mt12">{[['leopards', 15], ['tcs', 11], ['postex', 8], ['trax', 3], ['mnp', 1]].map(([k, n]) => <div key={k} className="row g12"><Courier k={k} /><span className="grow"><Meter v={(n / 15) * 100} h={12} /></span><span className="code" style={{ fontSize: 23, width: 26, textAlign: 'right' }}>{n}</span></div>)}</div>
           </section>
-          <Card title="Packing" link={<Link to="pack">Open</Link>}><div className="row g16"><Ring v={Math.round((s.packed / (s.packed + s.toPack)) * 100)} size={72}>{s.packed}</Ring><span className="grow"><b className="t-lg b8">{s.toPack} left to pack</b><span className="muted" style={{ display: 'block' }}>Usman 42, Shazia 39, Tariq 31</span></span></div></Card>
+          <Card title="Packing" link={<Link to="pack">Open</Link>}><div className="row g16"><Ring v={Math.round((done / (done + s.toPack)) * 100)} size={72}>{done}</Ring><span className="grow"><b className="t-lg b8">{done} packed, {s.toPack} left</b><span className="muted" style={{ display: 'block' }}>{pack.map((x) => x.join(' ')).join(', ')}</span></span></div></Card>
         </div>
         <div className="stack">
-          <Todo title="Coming back" items={[{ n: 11, t: 'Returns arrived today', s: 'Scan them in', to: 'returns-scan' }, { n: 9, tone: 'stop', t: 'On the way back too long', s: 'Over 10 days, 6 with Leopards', to: 'returns' }, { n: 12, tone: 'stop', t: 'Couriers want an answer', to: 'orders-problems' }]} />
+          <Todo title="Coming back" items={[{ n: 12, t: 'Returns are not scanned yet', s: '11 others are in since this morning', to: 'returns-scan' }, { n: 9, tone: 'stop', t: 'On the way back too long', s: 'Over 10 days, 6 with Leopards', to: 'returns' }, { n: 12, tone: 'stop', t: 'Couriers want an answer', to: 'orders-problems' }]} />
           <Card title="Sheets today" pad={false}>{s.sheets.slice(0, 3).map((x) => <Row key={x.id} lead={<Courier k={x.courier} />} title={`${x.n} parcels`} sub={x.at} to="dispatch" />)}</Card>
         </div>
       </div>
@@ -262,7 +266,7 @@ export function TodayContent() {
         <div className="stack">
           <div className="sec" style={{ padding: '4px 4px 0' }}><h2 className="h">Waits for your yes</h2><Link to="content">Board</Link></div>
           <div className="side">{card('shawl', 'Shawl, 4 ways to wear', 'Iqra · video 0:34', 'New', 'move')}{card('lamp', 'Lamp at night', 'Iqra · 3 photos', 'New', 'move')}{card('mug', 'Mug unboxing', 'Huma S. · video 0:21', 'Changed', 'wait')}</div>
-          <Todo title="Today" items={[{ icon: Video, t: 'Shoot: kids pyjama, 5 looks', s: '2 pm · studio · Iqra is absent', to: 'content-item', tone: 'stop' }, { icon: CalendarClock, t: 'Reel goes out at 8 pm', s: 'Instagram and Facebook', to: 'posts' }, { n: 2, t: 'Write a caption', s: 'For Thursday and Friday', to: 'posts' }]} />
+          <Todo title="Today" items={[{ icon: Video, t: 'Shoot: kids pyjama, 5 looks', s: '14:00 · studio · Iqra is absent', to: 'content-item', tone: 'stop' }, { icon: CalendarClock, t: 'Reel goes out at 20:00', s: 'Instagram and Facebook', to: 'posts' }, { n: 2, t: 'Write a caption', s: 'For Thursday and Friday', to: 'posts' }]} />
         </div>
         <div className="stack">
           <Card title="People who got a parcel" pad={false} link={<Link to="pr">PR</Link>}>{[['Huma S.', '1 of 2 videos posted', 'Delivered 9 Dec', 50], ['Areej K.', 'No video yet', 'Delivered 2 Dec', 0], ['Maha T.', 'Parcel on the way', 'TCS, arrives today', null]].map(([n, t, s2, v]) => <Row key={n} lead={<Avatar name={n} ch="ig" />} title={n} sub={`${t} · ${s2}`} trail={v === 0 ? <Tag tone="wait">Ask</Tag> : undefined} to="pr-person" />)}</Card>

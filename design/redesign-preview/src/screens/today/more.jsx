@@ -1,10 +1,11 @@
 /* Alerts, search, menu, my day and the pages you see when something is missing. */
 import { useState } from 'react';
-import { AlertTriangle, AtSign, Banknote, Bell, BellOff, Camera, CheckCheck, ChevronLeft, ChevronRight, Clock, Compass, CreditCard, HelpCircle, Laptop, LifeBuoy, Lock, LogIn, LogOut, MapPin, MessageCircle, Moon, Package, Phone, RefreshCw, ScanLine, Search as SearchI, ShoppingBag, Sun, TrendingUp, Undo2, UserRound, Warehouse, WifiOff } from 'lucide-react';
-import { Avatar, Btn, Card, Chip, City, Code, Courier, Empty, IconBtn, Link, Logo, MapStamp, Money, N, Note, Ring, Row, Route, STOPS, Screen, Search, Sheet, SwipeRow, Tag, Thumb, Viewfinder, fmt, useApp, useShop } from '../../kit/index.jsx';
+import { AlertTriangle, AtSign, Banknote, Bell, BellOff, Camera, CheckCheck, ChevronLeft, ChevronRight, Clock, Compass, Copy, CreditCard, HelpCircle, Laptop, LifeBuoy, Lock, LogIn, LogOut, MapPin, MessageCircle, Moon, Package, Phone, RefreshCw, ScanLine, Search as SearchI, ShoppingBag, Smartphone, Sun, TrendingUp, Undo2, UserRound, Warehouse, WifiOff } from 'lucide-react';
+import { Avatar, Btn, Card, Chip, City, Code, Courier, Empty, IconBtn, Link, Logo, MapStamp, Money, N, Note, Options, Ring, Row, Route, STOPS, Screen, Search, Sheet, SwipeRow, Tag, Thumb, Viewfinder, fmt, useApp, useShop } from '../../kit/index.jsx';
 import { CITY, COURIERS, PRODUCTS, TODAY, due, itemsText, lane, waiting } from '../../data/shop.js';
 import { PLACES, sectionsFor } from '../../data/menu.js';
 import { standing } from '../orders/board.jsx';
+import { clock } from './clock.js';
 
 /* ----------------------------------------------------------------- alerts */
 const ALERTS = [
@@ -113,24 +114,30 @@ export function MenuPage() {
 }
 
 /* ----------------------------------------------------------------- my day */
+const LOOK = { light: ['Light', Sun], dark: ['Dark', Moon], '': ['Like your phone', Smartphone] };
+function ThemeSheet({ now }) {
+  const app = useApp(); const [v, set] = useState(now);
+  const pick = (x) => { set(x); app.setTheme(x); };
+  return <Sheet title="Light or dark" sub="Only on this phone" foot={<Btn kind="ink" full onClick={app.close}>Done</Btn>}><Options value={v} onChange={pick} options={[['light', 'Good in the sun'], ['dark', 'Easier on the eyes at night'], ['', 'Changes when your phone changes']].map(([id, sub]) => { const I = LOOK[id][1]; return { id, label: LOOK[id][0], sub, lead: <I size={22} /> }; })} /></Sheet>;
+}
 export function MyDay() {
   const app = useApp();
   const s = useShop();
-  const own = app.role === 'owner';
+  const own = app.role === 'owner'; const c = clock(app.me.id);
   return (
     <Screen title="My day" sub={`${app.me.who} · ${app.me.label}`} foot={own ? null : <Btn kind={s.out ? 'line' : 'ink'} full icon={s.out ? LogIn : LogOut} onClick={() => { app.store.set({ out: !s.out }); app.toast(s.out ? 'Checked in again' : 'Checked out at 12:40', { undo: () => app.store.set({ out: s.out }) }); }}>{s.out ? 'Check in again' : 'Check out'}</Btn>}>
       <div className="w2">
         <div className="stack">
           {!own && <section className="card" style={{ overflow: 'hidden' }}>
-            <div style={{ padding: '16px 16px 12px' }} className="row g16"><Ring v={s.out ? 100 : 35} size={92} c={s.out ? 'var(--ink)' : 'var(--go)'}><span style={{ fontSize: 26 }}>{s.out ? '3 h 11' : '3 h 11'}</span></Ring><span className="grow"><b className="t-lg b8">{s.out ? 'You are checked out' : 'In since 9:27'}</b><span className="muted" style={{ display: 'block' }}>Your day: 9:30 to 18:30</span></span></div>
+            <div style={{ padding: '16px 16px 12px' }} className="row g16"><Ring v={c.share} size={92} c={s.out ? 'var(--ink)' : 'var(--go)'}><span style={{ fontSize: 26 }}>{c.went}</span></Ring><span className="grow"><b className="t-lg b8">{s.out ? 'You are checked out' : `In since ${c.in}`}</b><span className="muted" style={{ display: 'block' }}>{c.shift}</span></span></div>
             <MapStamp h={92} /><div style={{ padding: '10px 16px 14px' }} className="row g8 t-sm"><MapPin size={17} className="c-go" /> <span style={{ fontSize: 15 }}>Main office, 18 m from the door</span></div>
           </section>}
           {own && <Note>You are the owner, so you do not check in.</Note>}
-          <Card title="This week" pad={false}>{[['Wed', 'In 9:27', ''], ['Tue', '9:24 to 18:41', '9 h 17'], ['Mon', '9:31 to 18:36', '9 h 05'], ['Sun', 'Day off', '']].map(([d, t, h]) => <Row key={d} title={d} sub={t} val={h} still />)}</Card>
+          {!own && <Card title="This week" pad={false}>{[['Wed', s.out ? `${c.in} to 12:40` : `In since ${c.in}`, c.went], ['Tue', ...c.tue], ['Mon', ...c.mon], ['Sun', 'Day off', '']].map(([d, t, h]) => <Row key={d} title={d} sub={t} val={h} still />)}</Card>}
         </div>
         <div className="stack">
           <Card pad={false}><Row lead={<span className="av"><Clock size={21} /></span>} title="Ask for leave" sub="11 paid days left" to="requests" p={{ add: true }} /><Row lead={<span className="av"><RefreshCw size={20} /></span>} title="Fix a day" sub="Forgot to check in or out" to="requests" p={{ add: 'fix' }} /><Row lead={<span className="av"><Banknote size={21} /></span>} title="My payslips" sub="November waits for approval" to="payslip" /></Card>
-          <Card pad={false}><Row lead={<span className="av"><UserRound size={21} /></span>} title="Profile and password" to="set-profile" /><Row lead={<span className="av"><Moon size={21} /></span>} title="Light or dark" val="Light" onClick={() => app.note('Theme')} /><Row lead={<span className="av"><LogOut size={21} /></span>} title="Sign out" tone="stop" to="login" /></Card>
+          <Card pad={false}><Row lead={<span className="av"><UserRound size={21} /></span>} title="Profile and password" to="set-profile" /><Row lead={<span className="av"><Moon size={21} /></span>} title="Light or dark" val={LOOK[app.theme]?.[0] || LOOK[''][0]} onClick={() => app.open(<ThemeSheet now={app.theme || ''} />)} chev /><Row lead={<span className="av"><LogOut size={21} /></span>} title="Sign out" tone="stop" to="login" /></Card>
         </div>
       </div>
     </Screen>
@@ -147,12 +154,15 @@ export function NotFound() {
 export const Offline = () => <Odd icon={WifiOff} title="No internet" action={<Btn kind="ink" icon={RefreshCw} onClick={() => {}}>Try again</Btn>}>What you typed is kept. Messages go out as soon as you are back online.</Odd>;
 export const Locked = () => <Odd icon={Lock} title="Your day starts at 9:30" action={<Btn icon={Phone}>Call HR</Btn>}>CodesApp opens for you at 9:00. Your work is saved.</Odd>;
 export const NotEnabled = () => <Odd icon={HelpCircle} title="Growth Lab is not switched on" action={<Btn kind="ink">Ask CodesApp</Btn>}>It plans ads, posts and videos for you and asks before it spends. CodesApp can switch it on for your shop.</Odd>;
+const PAYTO = [['Bank', 'Sample Bank, Lahore'], ['Account name', 'CodesApp (sample)'], ['Account number', '0000 1234 5678'], ['IBAN', 'PK00 SMPL 0000 0000 1234 5678'], ['Bill number', 'INV-204-20261209']];
 export function BillingStop() {
+  const app = useApp();
   return (
-    <Screen title="Meher Lane" root foot={<Btn kind="go" full icon={MessageCircle}>Send the payment slip</Btn>}>
+    <Screen title="Meher Lane" root foot={<Btn kind="go" full icon={MessageCircle} onClick={() => app.toast('Pick the photo of the slip. CodesApp answers on WhatsApp')}>Send the payment slip</Btn>}>
       <div style={{ padding: '10px 4px 4px' }}><h2 className="b8" style={{ fontSize: 28, lineHeight: 1.1, letterSpacing: '-.015em' }}>Your shop is paused until the bill is paid</h2><p className="muted mt8">Nothing is lost. Messages and orders still arrive and open again at once.</p></div>
-      <Card title="To pay"><Money v={15000} size={46} /><p className="mt8">December plan, due 9 December</p></Card>
-      <Card title="Bank transfer" pad={false}><Row title="CodesApp" sub="Account name" still /><Row title="•••• 4471" sub="Account number" trail={<Link>Copy</Link>} still /></Card>
+      <Card title="To pay"><Money v={18900} size={46} /><p className="mt8">Growth plan Rs 15,000, AI answers Rs 3,900. Due 9 December.</p></Card>
+      <Card title="Send it by bank transfer" sub="Sample details, do not pay here" pad={false}>{PAYTO.map(([l, t]) => <Row key={l} wrap title={t} sub={l} trail={<Btn size="sm" icon={Copy} aria-label={`Copy: ${l}`} onClick={() => app.toast(`${l} copied`)}>Copy</Btn>} still />)}</Card>
+      <p className="muted" style={{ padding: '0 4px' }}>Write the bill number with the transfer. We open your shop within an hour.</p>
     </Screen>
   );
 }

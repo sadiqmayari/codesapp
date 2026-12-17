@@ -106,7 +106,7 @@ export function Rival() {
 /* ----------------------------------------------------------------- memory */
 const KNOW = [['Videos that start with hands keep people twice as long.', '9 of 11 ads', 'Until March'], ['Friday at 19:30 is the best hour for a post.', '7 weeks in a row', 'Until February'], ['Messages to Karachi work better in Roman Urdu.', '38 orders against 21', 'Until April'], ['Lamps do not sell from cold ads.', '3 ads, Rs 98,000 spent', 'Until May']];
 export function Memory() {
-  const app = useApp(); const [never, setNever] = useState(['No discounts in December', 'Never show children’s faces', 'Do not write “best price”']); const [l, setL] = useState(KNOW); const [t, setT] = useState('');
+  const app = useApp(); const [never, setNever] = useState(['Never promise a delivery day', 'Never show children’s faces', 'Do not write “best price”']); const [l, setL] = useState(KNOW); const [t, setT] = useState('');
   const add = () => { const x = t.trim(); if (!x) return; setNever([x, ...never]); setT(''); app.toast('It will never do this', { undo: () => setNever(never) }); };
   return (
     <Screen title="Memory" sub="What the team has learned about your shop">

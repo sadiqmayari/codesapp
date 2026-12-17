@@ -4,16 +4,17 @@ import { ChevronDown } from 'lucide-react';
 import { Btn, Sheet, Toggle, useApp, useShop } from '../../kit/index.jsx';
 import { F, TODAY } from '../../data/shop.js';
 import { MONTHS, SALES } from '../../data/facts.js';
+import { h24 } from './clock.js';
 import { WhenSheet, sumDays, when } from '../ads/when.jsx';
 
 export const useDay = () => useShop((s) => s.homeDay || 'today');
 /* a usual day: the shape of last Wednesday */
-const USUAL = F.today.hours.map(([l, , x]) => [l, x]); const ALL = USUAL.reduce((a, [, x]) => a + x, 0);
+const USUAL = F.today.hours.map(([l, , x]) => [h24(l), x]); const ALL = USUAL.reduce((a, [, x]) => a + x, 0);
 const NOV = MONTHS[5][1]; const OCT = MONTHS[4][1]; const pct = (a, b) => Math.round((a / b - 1) * 100);
 /** Everything the top card says about a period. */
 export function daySales(id) {
   const w = when(id); const t = F.today;
-  if (id === 'today') return { w, net: t.net, orders: t.orders, delta: t.delta, vs: 'last Wednesday at this hour', bars: t.hours.map(([l, v, x]) => ({ l, v, w: x })), hi: 6, ticks: 3, was: 'last Wed', name: 'today', lines: [['Every order placed', t.gross, 'Before discounts, without delivery'], ['Discounts', -21300], ['Cancelled before shipping', -31420], ['Came back', -21000]] };
+  if (id === 'today') return { w, net: t.net, orders: t.orders, delta: t.delta, vs: 'last Wednesday at this hour', bars: t.hours.map(([l, v, x]) => ({ l: h24(l), v, w: x })), hi: 6, ticks: 3, was: 'last Wed', name: 'today', lines: [['Every order placed', t.gross, 'Before discounts, without delivery'], ['Discounts', -21300], ['Cancelled before shipping', -31420], ['Came back', -21000]] };
   if (id === 'last') { const p = F.pnl; return { w, net: p.net, orders: p.orders, delta: pct(NOV, OCT), vs: 'October', bars: [21, 23, 25, 31].map((k, i) => ({ l: ['1 to 7', '8 to 14', '15 to 21', '22 to 30'][i], v: (NOV * k) / 100 })), ticks: 1, name: 'in November', lines: [['Every order placed', p.gross, 'Before discounts, without delivery'], ['Discounts', p.disc], ['Cancelled or came back', p.returns]] }; }
   const sep = 3850000; const net = id === 'd90' ? sep + OCT + NOV + SALES.net : id === 'month' ? SALES.net : sumDays(SALES.days, w.r); const k = net / SALES.net; const part = (v) => -Math.round((-v * k) / 10) * 10; const d = [part(SALES.disc), part(SALES.cancel), part(SALES.back)];
   const x = { w, net, orders: Math.round(SALES.orders * k), name: { yesterday: 'yesterday', week: 'this week', lastweek: 'last week', month: 'in December', d90: 'in 90 days' }[id] || `on ${w.label}`, lines: [['Every order placed', net - d[0] - d[1] - d[2], 'Before discounts, without delivery'], ['Discounts', d[0]], ['Cancelled before shipping', d[1]], ['Came back', d[2]]] };

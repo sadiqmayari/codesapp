@@ -30,12 +30,12 @@ export function Pr() {
       <Tools items={[{ to: 'pr-orders', label: 'Parcels', icon: Package }, { to: 'pr-campaigns', label: 'Campaigns and forms', icon: Link2 }]} />
       <div className="w2">
         <div className="stack"><div className="sec"><h2 className="h">{asks.length ? `${asks.length} ${asks.length === 1 ? 'person asks' : 'people ask'} for a parcel` : 'New asks'}</h2></div>
-          {asks.map((c) => { const l = items(c); return (
+          {asks.map((c, i) => { const l = items(c); return (
             <article key={c.id} className="card mk-ask">
               <button type="button" className="mk-ah" onClick={() => app.go('pr-person', { id: c.id }, { push: true })}><Avatar name={c.name} size="l" ch="ig" /><span className="grow"><b>{c.name}</b><small>{c.at}, {CITY[c.city]}</small></span><span className="r"><span className="code">{short(c.fans)}</span><small>follow</small></span></button>
               <p>“{PITCH[c.id]}”</p>
               <div className="row g8 mk-want">{l.map((p) => <span key={p.id}><Thumb p={p} size={46} /></span>)}<span className="grow"><b>{c.of} {c.of === 1 ? 'video' : 'videos'}</b> for {l.map((p) => p.title.toLowerCase()).join(' and ')}<small>Costs you Rs {fmt(worth(l) + SHIP)} with delivery</small></span></div>
-              <div className="row g8"><Btn grow icon={X} onClick={() => no(c)}>No</Btn><Btn grow kind="go" icon={Check} onClick={() => yes(c)}>Send it</Btn></div>
+              <div className="row g8"><Btn grow icon={X} onClick={() => no(c)}>No</Btn><Btn grow kind={i ? 'line' : 'go'} icon={Check} onClick={() => yes(c)}>Send it</Btn></div>
             </article>); })}
           {!asks.length && <Empty icon={Star} title="Nobody waits" action={<Btn to="pr-campaigns">Share your form</Btn>}>New people show up here when they fill in your form.</Empty>}</div>
         <div className="stack"><div className="sec"><h2 className="h">They have a parcel</h2></div><Search placeholder="Name or @name" value={q} onChange={setQ} />
@@ -86,7 +86,7 @@ export function PrPerson({ id = 'huma' }) {
             : <Card title={`${vids.length} of ${c.of} ${c.of === 1 ? 'video' : 'videos'}`} link={<Link onClick={addV}>Add</Link>}><div className="mk-vs">{vids.map((v, i) => <div key={i}><Pic p={v.p} ratio="9/16" play dur={v.t} /><small>{v.at}{v.views ? `, ${short(v.views)} views` : ''}</small></div>)}{Array.from({ length: Math.max(0, left) }, (_, i) => <div key={`l${i}`}><span className="mk-hole">{par?.at === 4 ? 'Still to come' : 'After the parcel arrives'}</span></div>)}</div></Card>}
         </div>
         <div className="stack">
-          {par && <Slip solo onOpen={() => app.go('order', { id: '61676' }, { push: true })}><div className="row between"><Code size={26}>#{par.o}</Code><Courier k={par.courier} /></div><div className="row g12 mt8"><City c={c.city} size={34} /><span className="grow"><b>{c.got}</b><span className="muted t-sm" style={{ display: 'block' }}>{par.t}. Cost you Rs {fmt(cost(c))}</span></span></div><Route at={par.at} tone="move" style={{ marginTop: 14 }} /></Slip>}
+          {par && <Slip solo onOpen={() => app.go('pr-orders', {}, { push: true })}><div className="row between"><Code size={26}>#{par.o}</Code><Courier k={par.courier} /></div><div className="row g12 mt8"><City c={c.city} size={34} /><span className="grow"><b>{c.got}</b><span className="muted t-sm" style={{ display: 'block' }}>{par.t}. Cost you Rs {fmt(cost(c))}</span></span></div><Route at={par.at} tone="move" style={{ marginTop: 14 }} /></Slip>}
           {!ask && !!vids.length && <Card title="What it brought"><p style={{ fontSize: 16.5 }}><b>{c.id === 'huma' ? '11 orders, Rs 24,600.' : 'Nothing yet.'}</b> Counted from the link in the video and the code HUMA10.</p></Card>}
           {!ask && left > 0 && par?.at === 4 && <div><div className="sec"><h2 className="h">This is what you send</h2></div><WaBubble body={text} /></div>}
           <Card title="Before"><p className="muted">{c.id === 'huma' ? '3 parcels since June, 5 of 6 videos. The last one brought 14 orders.' : ask ? 'First time they ask.' : 'First parcel.'}</p></Card>

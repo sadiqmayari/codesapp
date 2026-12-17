@@ -72,7 +72,7 @@ export function CommissionPlan() {
           {goal ? <p>{who} {team ? 'gets' : 'get'} {P('amt', 'How much', SUM)} {team ? '' : 'each '}when {team ? 'a month has' : 'they reach'} {P('goal', 'The goal', GOALS[v.who].map((x) => ({ id: x, label: fmt(x) })), 'In one month')} {sales ? <>orders <End>{P('at', 'When', AT)}</End></> : team ? <>parcels <End>{P('what', 'For what', ALLDO)}</End></> : 'packed parcels.'}{shared}</p>
             : <p>{who} {team ? 'gets' : 'get'} {P(r1, sales ? 'How much' : 'How much for one parcel', rates)} {sales && <>of {P('of', 'Of what', OF)} </>}{what}{steps && <> From {fmt(s1)} on it is <End m=",">{P(r2, `From ${fmt(s1)} on`, rates)}</End> from {fmt(s2)} on <End>{P(r3, `From ${fmt(s2)} on`, rates)}</End></>}{sales && <> If it comes back, <End>{P('back', 'If it comes back', BACK)}</End></>}{shared}</p>}
           {steps && <p className="pe-hint">The higher part counts only for what is above the step.</p>}
-          {sales && !goal && v.at !== 'done' && v.back === 'keep' && <Note tone="wait">You would pay commission for parcels that came back. In November that was 16 of 100.</Note>}
+          {sales && !goal && v.at !== 'done' && v.back === 'keep' && <Note tone="wait">You would pay commission for parcels that came back. In November that was 14 of 100.</Note>}
           {sales && !goal && v.of === 'extra' && <Note>The target is in the person&rsquo;s page. Hamza and Rabia did not reach it in November.</Note>}
         </section>
           <Card pad={false}>{!v.old && <div className="card-b" style={{ paddingTop: 16 }}><Choose label="Starts on" value={v.from} onChange={(x) => set({ from: x })} options={FROM} hint="December stays as it is. Approved months never change." /></div>}

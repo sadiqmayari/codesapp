@@ -26,7 +26,7 @@ export const MSGS = [
   { id: 'cart1', job: 'cart', t: 'You forgot something', b: 'Salam {First name}, your {Product} still waits in your bag.', k: ['Finish my order'], st: 'ok', pic: 'mug', use: 'Sent by itself after 30 minutes' },
   { id: 'cart2', job: 'cart', t: 'Can we help?', b: 'Is there a question about {Product}? Just answer here.', k: ['Finish my order'], st: 'ok', use: 'Sent by itself after 8 hours' },
   { id: 'cart3', job: 'cart', t: 'Last one, free delivery', b: 'We pay the delivery if you order {Product} today.', k: ['Finish my order'], st: 'ok' },
-  { id: 'winter', job: 'offer', t: 'Winter sale', b: 'Salam {First name}! Our winter sale starts on Friday at 8 pm. 15% off shawls and throws.', k: ['Open the sale'], st: 'ok', pic: 'shawl' },
+  { id: 'winter', job: 'offer', t: 'Winter sale', b: 'Salam {First name}! Our winter sale starts on Friday at 20:00. 15% off shawls and throws.', k: ['Open the sale'], st: 'ok', pic: 'shawl' },
   { id: 'stock', job: 'offer', t: 'Back in stock', b: '{Product} is back, {First name}. You asked us to tell you first.', k: ['Get mine'], st: 'ok', pic: 'throw' },
   { id: 'thanks', job: 'offer', t: 'Thank you, 10% for you', b: 'Thank you for being with us, {First name}. Your code {Code} takes 10% off until Sunday.', k: ['Use my code'], st: 'ok', pic: 'candle' },
   { id: 'ticket', job: 'help', t: 'We look into it', b: 'Sorry about that, {First name}. We look into it and answer today.', k: [], st: 'ok' },

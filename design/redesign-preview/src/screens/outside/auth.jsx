@@ -1,8 +1,8 @@
 /* Getting in: sign in, create a shop, forgotten password, new password,
    confirm the email, and the sign in page for agencies. */
 import { useState } from 'react';
-import { Mail, Undo2 } from 'lucide-react';
-import { Btn, Checks, Field, Money, Note, PickSheet, fmt, useApp } from '../../kit/index.jsx';
+import { ArrowRight, Undo2 } from 'lucide-react';
+import { Btn, Checks, Field, Mark, Money, Note, PickSheet, Slip, fmt, useApp, useTear } from '../../kit/index.jsx';
 import { PLANS } from '../profit/data.js';
 import { Auth, MAIL, Password, States, cx } from './frame.jsx';
 import { STEPS, Stage } from './journey.jsx';
@@ -15,12 +15,17 @@ const okMail = (v) => /^\S+@\S+\.\S+$/.test(v);
 /** A quiet line with one thing to tap in it. */
 const Aside = ({ children, label, ...go }) => { const app = useApp(); return <p className="ou-aside">{children} <button type="button" onClick={go.onClick || (() => app.go(go.to, go.p))}>{label}</button></p>; };
 
-/** The email we send, drawn as it arrives. Its button works in this preview. */
+/** Our paper on a table: the same slip is written, arrives by email and is filled in. */
+const Paper = ({ t, side, children, stub, torn }) => (
+  <div className="ou-desk"><Slip stub={stub} torn={torn}><div className="ou-ph"><Mark size={26} /><b>{t}</b><span>{side}</span></div>{children}</Slip></div>
+);
+
+/** The email we send, as a slip. Its stub is the button and tears off. */
 function Letter({ subject, children, button, to, p, mail, at = 'now' }) {
-  const app = useApp();
+  const app = useApp(); const [st, tear] = useTear();
   return (
-    <div className="ou-mail"><div className="row g8 t-sm muted"><Mail size={17} /><span className="grow cut">CodesApp to {mail || app.p.mail || ME}</span>{at}</div>
-      <b>{subject}</b><p>{children}</p>{button && <Btn kind="ink" size="sm" onClick={() => app.go(to, p)}>{button}</Btn>}</div>
+    <div className="ou-mail"><Paper t="CodesApp" side={`Email, ${at}`} torn={st('m').torn} stub={button && <button type="button" className="ou-tear" onClick={() => tear('m', () => app.go(to, p))}><b>{button}</b><ArrowRight size={24} /></button>}>
+      <small className="cut">To {mail || app.p.mail || ME}</small><strong>{subject}</strong><p>{children}</p></Paper></div>
   );
 }
 
@@ -143,7 +148,7 @@ export function Forgot({ mail: first = ME }) {
     <Auth title="Forgot your password?" sub="It happens. We send you a link to choose a new one." side={<SlipSide />}
       states={<States value="a" onChange={(x) => send(x === 'b')} items={[['a', 'Before sending'], ['b', 'After sending']]} />}
       foot={<Btn kind="go" full={!app.wide} disabled={!okMail(mail)} onClick={() => send(true)}>{okMail(mail) ? 'Send me the link' : 'Type your email'}</Btn>}>
-      <Field label="The email you sign in with" type="email" mode="email" value={mail} onChange={set} />
+      <Paper t="New password" side="1 of 2" stub={<span className="ou-note">The link comes to this address within a minute. It works once.</span>}><Field label="The email you sign in with" type="email" mode="email" value={mail} onChange={set} /></Paper>
       <Aside label="Back to sign in" to="login">Remembered it?</Aside>
     </Auth>
   );
@@ -159,10 +164,10 @@ export function Reset({ state = 'in' }) {
       foot={<Btn kind="go" full={!app.wide} to="forgot">Get a new link</Btn>}><Aside label="Back to sign in" to="login">Remembered it?</Aside></Auth>
   );
   return (
-    <Auth title="Choose a new password" sub={`For ${ME}. Other phones and laptops are signed out.`} side={<SlipSide />} states={states}
+    <Auth title="Choose a new password" sub="This is the other half of the slip. Other phones and laptops are signed out." side={<SlipSide />} states={states}
       foot={<Btn kind="go" full={!app.wide} disabled={left > 0} onClick={() => app.go('login', { notice: 'reset' })}>{left > 0 ? (pw ? `${left} more ${left === 1 ? 'character' : 'characters'}` : 'Type a new password') : 'Save and sign in'}</Btn>}>
-      <Password label="New password" value={pw} onChange={setPw} auto="new-password" />
-      <div className="ou-len" aria-hidden="true">{Array.from({ length: 8 }, (_, i) => <i key={i} className={cx(i < pw.length && 'on')} />)}</div>
+      <div className="ou-half"><Paper t="New password" side="2 of 2" stub={<div className="ou-fill"><Password label="New password" value={pw} onChange={setPw} auto="new-password" />
+        <div className="ou-len" aria-hidden="true">{Array.from({ length: 8 }, (_, i) => <i key={i} className={cx(i < pw.length && 'on')} />)}</div></div>}><small className="cut">For {ME}</small></Paper></div>
       <p className="ou-fine">At least 8 characters. Three words you can remember are better than one short word with signs in it.</p>
     </Auth>
   );

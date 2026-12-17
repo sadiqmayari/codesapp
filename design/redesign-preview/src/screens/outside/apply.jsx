@@ -1,8 +1,8 @@
 /* Two forms strangers fill in: a creator who wants to show a shop's products,
    and an agency that wants to bring its clients. */
 import { useState } from 'react';
-import { Check, ChevronLeft } from 'lucide-react';
-import { Btn, Checks, Chip, Choose, City, Field, Note, Pic, Seg, Screen, fmt, useApp } from '../../kit/index.jsx';
+import { Check, ChevronLeft, FileText } from 'lucide-react';
+import { Btn, Checks, Chip, Choose, City, Field, Note, Pic, Seg, Screen, Sheet, fmt, useApp } from '../../kit/index.jsx';
 import { CITY, PRODUCTS } from '../../data/shop.js';
 import { FORMS } from '../marketing/data.js';
 import { Auth, MAIL, Password, Pub, States, Top, cx } from './frame.jsx';
@@ -29,6 +29,20 @@ const ShopTop = ({ back }) => <header className="ou-shop">{back && <button type=
 /** A tick with its whole text as the target. */
 const Agree = ({ on, set, children }) => <button type="button" role="checkbox" aria-checked={on} className="ou-agree" onClick={() => set(!on)}><span className={cx('ck', on && 'on')}><Check size={17} strokeWidth={3.4} /></span><span className="grow">{children}</span></button>;
 
+const RULES = [
+  ['What you get', 'The products you picked, sent for free. They are yours to keep. No money is paid.'],
+  ['What you do', 'You post the videos you promised within 14 days after the parcel came, and you send the links.'],
+  ['Say that it was a gift', 'Write “gift” or “ad” under the video. People should know.'],
+  ['Be honest', 'Say what you think. Please tell the shop first when something is broken.'],
+  ['Your videos', 'Meher Lane may show them in ads and on its pages, also later. Your name stays on them.'],
+  ['If it does not work out', 'Write to the shop on WhatsApp. If you cannot make the videos, send the products back.'],
+  ['Your details', 'Used only for this. Ask the shop and they are deleted.'],
+];
+function RulesSheet({ onYes }) {
+  const app = useApp();
+  return <Sheet title="The terms, in short" sub="Between you and Meher Lane" foot={<Btn kind="ink" full onClick={() => { onYes(); app.close(); }}>I accept them</Btn>}><ol className="ou-terms">{RULES.map(([t, s]) => <li key={t}><b>{t}</b>{s}</li>)}</ol></Sheet>;
+}
+
 export function PrApply({ state = 'open' }) {
   const app = useApp(); const form = FORMS[0];
   const [st, go] = useState(state);
@@ -49,7 +63,7 @@ export function PrApply({ state = 'open' }) {
   if (st === 'open') return (
     <Pub className="ou-pr" top={<ShopTop />} foot={!app.wide && <Btn kind="go" full onClick={() => go('form')}>Yes, I want to take part</Btn>}>
       <div className="ou-w ou-pr-in">
-        <div><h1 className="ou-lead">Show our gifts, keep them</h1><p className="ou-p" style={{ marginTop: 12 }}>{form.t}. {form.say} Pick what you would like to show, we send it to you for free.</p>
+        <div><h1 className="ou-lead">Make 2 videos, keep the gifts</h1><p className="ou-p" style={{ marginTop: 12 }}>{form.t}. {form.say} Pick what you would like to show, we send it to you for free.</p>
           <ol className="ou-lines" style={{ marginTop: 22 }}><li><b>1</b><span><strong>You tell us about your page</strong>About 3 minutes, on your phone</span></li><li><b>2</b><span><strong>We choose and send a parcel</strong>You pay nothing at the door</span></li><li><b>3</b><span><strong>You post 2 or 3 videos</strong>In your own way, on your own page</span></li></ol>
           {app.wide && <div className="mt16"><Btn kind="go" onClick={() => go('form')}>Yes, I want to take part</Btn></div>}</div>
         <div className="ou-pr-pics">{shelf.slice(0, 4).map((p, i) => <Pic key={p.id} p={p} ratio={i % 3 ? '1/1' : '4/5'} round={6} />)}</div>
@@ -73,7 +87,8 @@ export function PrApply({ state = 'open' }) {
     { title: 'Last check', miss: !f.ads || !f.terms ? `Tick ${!f.ads && !f.terms ? 'both boxes' : 'the other box'}` : '',
       body: <><p className="ou-lead" style={{ fontSize: 38 }}>{f.n} videos for Meher Lane, from @{f.ig || 'you'}</p>
         <Agree on={f.ads} set={up('ads')}>I give Meher Lane lifetime access to run ads on the content I create for this collaboration.</Agree>
-        <Agree on={f.terms} set={up('terms')}>I have carefully read and accept all the terms and conditions.</Agree></> },
+        <Agree on={f.terms} set={up('terms')}>I have carefully read and accept all the terms and conditions.</Agree>
+        <div><Btn icon={FileText} onClick={() => app.open(<RulesSheet onYes={() => up('terms')(true)} />)}>Read the terms</Btn></div></> },
   ];
   return <Steps name="Meher Lane" steps={list} finish="Send to Meher Lane" onFinish={() => go('sent')} onLeave={() => go('open')} />;
 }

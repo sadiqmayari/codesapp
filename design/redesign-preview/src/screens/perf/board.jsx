@@ -34,7 +34,7 @@ export function Ladder({ rows, show, sub, unit = '', word = 'behind', me, onPick
 function Together({ wide }) {
   return (
     <Card title="Together in December">
-      <p className="pe-say sm">Of {ALL.ship} parcels sent, {ALL.back} came back. That is 16 of 100.</p>
+      <p className="pe-say sm">The four agents sent {ALL.ship} parcels, {ALL.back} came back.</p>
       <div className="mt12"><Split fmt={(v) => fmt(v)} parts={[{ label: 'Delivered', v: ALL.done, c: 'var(--c1)' }, { label: 'On the way', v: ALL.way, c: 'var(--c3)' }, { label: 'Came back', v: ALL.back, c: 'var(--c2)' }]} /></div>
       {wide && <p className="t-sm muted mt12">{ALL.made} orders created, {ALL.made - ALL.ship} of them not sent yet or cancelled.</p>}
     </Card>

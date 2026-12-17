@@ -17,7 +17,7 @@ export function MessageReport() {
       <div className="w2 mt12">
         <div className="stack">
           <section className="card hero-c"><span className="b6 muted">You answer in</span><div className="hero" style={{ marginTop: 4 }}>{TALK.median}<small style={{ marginLeft: 8 }}>min</small></div>
-            <p style={{ margin: '8px 0 14px', fontSize: 16.5 }}><b>After 9 pm it takes {TALK.night} minutes.</b> One in four customers writes then.</p>
+            <p style={{ margin: '8px 0 14px', fontSize: 16.5 }}><b>After 21:00 it takes {TALK.night} minutes.</b> One in four customers writes then.</p>
             <Columns data={HOURS.map(([l, v]) => ({ l: `${l}:00`, v }))} hi={7} h={120} ticks={1} fmt={(v) => `${v} min`} />
             <div className="mt12"><Btn size="sm" to="set-ai">Let the AI answer at night</Btn></div></section>
           <Card title="When customers write"><p style={{ margin: '0 0 8px', fontSize: 15.5 }}>Friday and Saturday evening, from 18:00 to midnight.</p>

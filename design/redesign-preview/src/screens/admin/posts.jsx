@@ -10,7 +10,7 @@ const NET = { li: 'LinkedIn', fb: 'Facebook', ig: 'Instagram', x: 'Twitter (X)',
 const Net = ({ k, size = 22 }) => (k === 'li' || k === 'x' ? <span className={cx('adm-net', `n-${k}`)} style={{ width: size, height: size, fontSize: Math.max(12, size * 0.56) }} aria-label={NET[k]}>{k === 'li' ? 'in' : 'X'}</span> : <Channel k={k === 'fb' ? 'fp' : k} size={size} />);
 
 const POSTS = [
-  { id: 'p1', at: 'Today, 18:30', on: ['li', 'fb', 'ig', 'x'], kind: 'num', big: '4 of 10', small: 'customers write between 7 and 11 in the evening', head: 'Your busiest hour starts when your team goes home',
+  { id: 'p1', at: 'Today, 18:30', on: ['li', 'fb', 'ig', 'x'], kind: 'num', big: '4 of 10', small: 'customers write between 19:00 and 23:00', head: 'Your busiest hour starts when your team goes home',
     text: 'We looked at all shops on CodesApp. Most customers do not write at noon. They write after dinner.\n\nIf nobody answers until morning, every third one has bought somewhere else.', short: 'Most customers write after dinner. Most shops answer the next morning.' },
   { id: 'p2', at: 'Thu 17 Dec, 18:30', on: ['li', 'fb', 'ig', 'tt'], kind: 'bars', big: 'One call', small: 'before sending', head: 'What one question saves', bars: [['Not asked', 24], ['Asked first', 11]],
     text: 'Of 100 parcels that go out without asking, 24 come back. If the shop asks first, only 11 do.\n\nOne WhatsApp message. That is all.', short: 'Ask before you send: 11 of 100 parcels come back instead of 24.' },
@@ -30,9 +30,9 @@ export function Art({ p, tall }) {
   );
 }
 const textOf = (p, k) => (k === 'x' ? p.short : `${p.head}\n\n${p.text}`);
-function Preview({ p, k, text, pic }) {
+function Preview({ p, k, text, pic, more }) {
   return (
-    <article className={cx('adm-post', `n-${k}`)}><header><span className="adm-post-m"><Mark size={24} /></span><span className="grow"><b>CodesApp</b><small>{k === 'li' ? 'Chats, orders and parcels on one page' : p.at}</small></span><Net k={k} /></header>
+    <article className={cx('adm-post', `n-${k}`)}><header><span className="adm-post-m"><Mark size={24} /></span><span className="grow"><b>CodesApp</b><small>{k === 'li' ? 'Chats, orders and parcels on one page' : p.at}</small></span><Net k={k} />{more}</header>
       {k === 'ig' || k === 'tt' ? <>{pic && <Art p={p} tall />}<div className="adm-post-t">{text.split('\n\n').map((x, i) => <p key={i}>{x}</p>)}</div></> : <><div className="adm-post-t">{text.split('\n\n').map((x, i) => <p key={i}>{x}</p>)}</div>{pic && <Art p={p} />}</>}</article>
   );
 }
@@ -58,9 +58,9 @@ function Queue() {
   return (
     <div className="w21"><div className="stack">
       <div className="adm-nets scroll-x" role="tablist" aria-label="Where">{p.on.map((x) => { const out = c.off?.includes(x); return <button type="button" role="tab" key={x} aria-selected={x === k && !out} className={out ? 'out' : ''} onClick={() => set(out ? { off: c.off.filter((y) => y !== x), k: x } : { k: x })}><Net k={x} />{NET[x]}</button>; })}</div>
-      <Preview p={p} k={k} text={text} pic={!c.nopic} />
-      <div className="row g4 wrap adm-acts"><Link icon={Pencil} onClick={() => app.open(<TextSheet p={p} k={k} text={text} on={(t) => set({ [`t${k}`]: t })} />)}>Text</Link><Link icon={Clock} onClick={() => app.open(<TimeSheet p={p} on={(x) => set({ at: x })} />)}>{p.at}</Link>{on.length > 1 && <Link onClick={() => set({ off: [...(c.off || []), k] })}>Not on {NET[k]}</Link>}<span className="grow" /><IconBtn icon={MoreVertical} label="More" onClick={menu} /></div>
-      <div className="adm-stick"><Btn kind="go" full icon={Send} onClick={() => say('yes', `Planned for ${p.at}`)}>Yes, {p.at.replace(', ', ' at ')}</Btn></div>
+      <Preview p={p} k={k} text={text} pic={!c.nopic} more={<IconBtn icon={MoreVertical} label="More" onClick={menu} />} />
+      <div className="row g4 wrap adm-acts"><Link icon={Pencil} onClick={() => app.open(<TextSheet p={p} k={k} text={text} on={(t) => set({ [`t${k}`]: t })} />)}>Text</Link><Link icon={Clock} onClick={() => app.open(<TimeSheet p={p} on={(x) => set({ at: x })} />)}>{p.at}</Link>{on.length > 1 && <Link onClick={() => set({ off: [...(c.off || []), k] })}>Not on {NET[k]}</Link>}</div>
+      <div className="adm-stick"><Btn kind="go" full icon={Send} onClick={() => say('yes', `Planned for ${p.at.replace('Today', 'today')}`)}>Yes, {p.at.replace(', ', ' at ').replace('Today', 'today')}</Btn></div>
     </div>
     <Card title="Waiting for you" pad={false}>{left.map((x) => <button type="button" key={x.id} className="adm-wq" aria-current={x.id === p.id ? 'true' : undefined} onClick={() => setAt(x.id)}><b>{x.head}</b><span className="row g4">{x.on.map((n) => <Net key={n} k={n} size={20} />)}<small>{ch[x.id]?.at || x.at}</small></span></button>)}</Card></div>
   );
