@@ -125,3 +125,39 @@ export function groupListings(listings: ListingForLink[]): LinkGroup[] {
     })
     .sort((a, b) => a.listingIds[0] - b.listingIds[0]);
 }
+
+// ── Push the item code into the store SKU ──────────────────────────────────
+
+export interface SkuPushListing {
+  id: number;
+  sku: string | null;
+  isBundle?: boolean;
+}
+
+export interface SkuPushPlan {
+  /** the SKU to write (trimmed item code) — null = item has no code */
+  target: string | null;
+  /** listings whose SKU is empty → filled */
+  fill: number[];
+  /** listings with a DIFFERENT SKU → overwritten (shown in the preview) */
+  overwrite: number[];
+  /** already equal (exact text) or bundles → untouched */
+  skip: number[];
+}
+
+/**
+ * Which store listings get the item code as their SKU. Exact-text compare
+ * (a case-only difference is still rewritten so the store matches exactly).
+ * Bundles are skipped: their SKU belongs to the bundle, not a physical item.
+ */
+export function skuPushPlan(itemCode: string | null | undefined, listings: SkuPushListing[]): SkuPushPlan {
+  const target = (itemCode ?? '').trim().slice(0, 160) || null;
+  const plan: SkuPushPlan = { target, fill: [], overwrite: [], skip: [] };
+  for (const l of listings) {
+    const cur = (l.sku ?? '').trim();
+    if (!target || l.isBundle || cur === target) plan.skip.push(l.id);
+    else if (!cur) plan.fill.push(l.id);
+    else plan.overwrite.push(l.id);
+  }
+  return plan;
+}

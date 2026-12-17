@@ -19,6 +19,7 @@ import {
   LocationDto,
   ResolveConflictDto,
   SetAvailableDto,
+  SkuPushDto,
   StoreScopedDto,
   UpdateItemDto,
   UpdateListingDto,
@@ -85,6 +86,17 @@ export class InventoryController {
   @Post('bulk')
   bulk(@CurrentUser() u: CU, @Body() dto: BulkDto) {
     return this.inventory.bulk(u.companyId, dto, u.userId);
+  }
+
+  /** Item code → store SKU: preview (nothing written), then queue the push. */
+  @Post('sku-push/preview')
+  skuPushPreview(@CurrentUser() u: CU, @Body() dto: SkuPushDto) {
+    return this.inventory.skuPushPreview(u.companyId, dto);
+  }
+
+  @Post('sku-push')
+  skuPush(@CurrentUser() u: CU, @Body() dto: SkuPushDto) {
+    return this.inventory.skuPush(u.companyId, dto, u.userId);
   }
 
   @Get('ledger')

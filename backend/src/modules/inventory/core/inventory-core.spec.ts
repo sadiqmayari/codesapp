@@ -8,7 +8,7 @@ import {
   suggestReorder,
 } from './stock-math';
 import { bundleCost, spreadLanded, unitCostOf, weightedAverage } from './cost-math';
-import { groupListings, normBarcode, normSku, titleKey } from './sku';
+import { groupListings, normBarcode, normSku, skuPushPlan, titleKey } from './sku';
 import { interpretWebhook, planPush } from './push-plan';
 import { resolveInventorySettings } from './settings';
 
@@ -138,5 +138,27 @@ describe('settings', () => {
     expect(s.targetCoverDays).toBe(30);
     expect(s.allowBackorder).toBe(true);
     expect(resolveInventorySettings(null).lowStockAlerts).toBe(true);
+  });
+});
+
+describe('sku push plan', () => {
+  it('fills empty, overwrites different, skips equal and bundles', () => {
+    const p = skuPushPlan(' AB-12 ', [
+      { id: 1, sku: null },
+      { id: 2, sku: '' },
+      { id: 3, sku: 'OLD-9' },
+      { id: 4, sku: 'AB-12' },
+      { id: 5, sku: 'ab-12' },
+      { id: 6, sku: 'X', isBundle: true },
+    ]);
+    expect(p.target).toBe('AB-12');
+    expect(p.fill).toEqual([1, 2]);
+    expect(p.overwrite).toEqual([3, 5]);
+    expect(p.skip).toEqual([4, 6]);
+  });
+  it('does nothing when the item has no code', () => {
+    const p = skuPushPlan('  ', [{ id: 1, sku: 'A' }, { id: 2, sku: null }]);
+    expect(p.target).toBeNull();
+    expect(p.skip).toEqual([1, 2]);
   });
 });

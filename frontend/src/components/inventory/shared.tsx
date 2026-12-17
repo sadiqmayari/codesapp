@@ -43,6 +43,7 @@ export function pushStateOf(ls: ItemListing[]): { state: 'error' | 'pending' | '
       [l.qtyPushStatus, l.qtyPushError],
       [l.pricePushStatus, l.pricePushError],
       [l.costPushStatus, l.costPushError],
+      [l.skuPushStatus ?? null, l.skuPushError ?? null],
       [l.productStatusPush, l.productStatusError],
     ] as const) {
       if (s === 'error') return { state: 'error', message: `${l.storeLabel}: ${e ?? 'push failed'}` };

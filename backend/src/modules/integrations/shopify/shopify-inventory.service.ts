@@ -8,7 +8,7 @@ import { runsBackground } from '../../../common/utils/process-role';
 import { InventoryLedgerService, INVENTORY_QUEUE } from '../../inventory/core/inventory-ledger.service';
 import { InventoryBatchService } from '../../inventory/core/inventory-batch.service';
 import { InventoryHoldsService } from '../../inventory/core/inventory-holds.service';
-import { groupListings, LinkSource, normBarcode, normSku, titleKey } from '../../inventory/core/sku';
+import { groupListings, LinkSource, normBarcode, normSku, skuPushPlan, titleKey } from '../../inventory/core/sku';
 import { planPush } from '../../inventory/core/push-plan';
 import { resolveInventorySettings } from '../../inventory/core/settings';
 import { ShopifyService } from './shopify.service';
@@ -37,6 +37,7 @@ export type InventoryJob =
   | { kind: 'publishProduct'; companyId: number; jobId: number }
   | { kind: 'pushPrice'; companyId: number; variantId: number }
   | { kind: 'pushCost'; companyId: number; itemId: number }
+  | { kind: 'pushSku'; companyId: number; itemId: number }
   // v3 — parcels move stock + freeze cost; holds; tracking
   | { kind: 'shipParcel'; companyId: number; shipmentId: number }
   | { kind: 'unshipParcel'; companyId: number; shipmentId: number }
@@ -158,6 +159,8 @@ export class ShopifyInventoryService implements OnModuleInit, OnModuleDestroy {
         return;
       case 'pushCost':
         return this.pushItemCost(job.companyId, job.itemId);
+      case 'pushSku':
+        return this.pushItemSku(job.companyId, job.itemId);
       case 'shipParcel':
         await this.batches.shipParcel(job.companyId, job.shipmentId);
         return;
@@ -1376,6 +1379,60 @@ export class ShopifyInventoryService implements OnModuleInit, OnModuleDestroy {
   }
 
   // ── Cost (item avg cost → every listing's cost-per-item) ─────────────────
+
+  /**
+   * Item code → SKU of every linked store listing (Shopify: productVariantsBulkUpdate
+   * inventoryItem.sku, needs write_products; Woo: product/variation sku). Each
+   * listing gets its own push status; one failing store never stops the others.
+   */
+  private async pushItemSku(companyId: number, itemId: number): Promise<void> {
+    const item = await this.prisma.inventoryItem.findFirst({ where: { id: itemId, company_id: companyId }, select: { item_code: true } });
+    const listings = await this.prisma.inventoryVariant.findMany({
+      where: { company_id: companyId, item_id: itemId, provider: { in: ['shopify', 'woocommerce'] } },
+      select: { id: true, sku: true, is_bundle: true, provider: true, shopify_store_id: true, shopify_variant_gid: true, product: { select: { shopify_product_gid: true } } },
+    });
+    const plan = skuPushPlan(item?.item_code, listings.map((l) => ({ id: l.id, sku: l.sku, isBundle: l.is_bundle })));
+    if (!plan.target) return;
+    const sku = plan.target;
+    const todo = new Set([...plan.fill, ...plan.overwrite]);
+    const mark = (id: number, status: string, error: string | null, newSku?: string) =>
+      this.prisma.inventoryVariant
+        .update({ where: { id }, data: { sku_push_status: status, sku_push_error: error ? error.slice(0, 500) : null, ...(newSku ? { sku: newSku } : {}) } })
+        .catch(() => undefined);
+    // listings that are already right: clear a stale pending chip
+    for (const l of listings) if (!todo.has(l.id)) await mark(l.id, 'ok', null);
+    let failed = 0;
+    for (const l of listings.filter((x) => todo.has(x.id))) {
+      try {
+        const productGid = l.product?.shopify_product_gid ?? '';
+        if (l.provider === 'woocommerce') {
+          const m = /^woo:\/\/\d+\/item\/(\d+)$/.exec(l.shopify_variant_gid);
+          const pm = /^woo:\/\/\d+\/product\/(\d+)$/.exec(productGid);
+          if (!m || !pm) { await mark(l.id, 'skipped', 'Not synced from the store yet — run a sync first.'); continue; }
+          const variationId = Number(m[1]) === Number(pm[1]) ? null : Number(m[1]);
+          await this.woo.setSku(companyId, l.shopify_store_id, Number(pm[1]), variationId, sku);
+        } else {
+          if (!productGid || !l.shopify_variant_gid) { await mark(l.id, 'skipped', 'Not synced from Shopify yet — run a sync first.'); continue; }
+          const api = await this.shopify.requireAdminApi(companyId, l.shopify_store_id);
+          const r = await this.gql<{ data?: { productVariantsBulkUpdate?: { userErrors: Array<{ message: string }> } }; errors?: Array<{ message: string }> }>(
+            api,
+            l.shopify_store_id,
+            `mutation($pid: ID!, $v: [ProductVariantsBulkInput!]!) { productVariantsBulkUpdate(productId: $pid, variants: $v) { userErrors { field message } } }`,
+            { pid: productGid, v: [{ id: l.shopify_variant_gid, inventoryItem: { sku } }] },
+          );
+          const e = [...(r.errors ?? []).map((x) => x.message), ...(r.data?.productVariantsBulkUpdate?.userErrors ?? []).map((x) => x.message)].join('; ');
+          if (e) throw new Error(`Shopify rejected the SKU: ${e}.${this.shopify.scopeHint(e, 'write_products')}`);
+        }
+        await mark(l.id, 'ok', null, sku);
+      } catch (err) {
+        failed++;
+        await mark(l.id, 'error', this.shopify.pushErrText(err));
+        this.logger.warn(`sku push listing ${l.id}: ${(err as Error).message}`);
+      }
+    }
+    this.ledger.emit(companyId, 'inventory.changed', { itemIds: [itemId], skuPush: true });
+    if (failed) this.logger.warn(`sku push item ${itemId}: ${failed} listing(s) failed`);
+  }
 
   private async pushItemCost(companyId: number, itemId: number): Promise<void> {
     const item = await this.prisma.inventoryItem.findFirst({ where: { id: itemId, company_id: companyId }, select: { avg_cost: true } });

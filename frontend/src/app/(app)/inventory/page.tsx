@@ -40,6 +40,7 @@ import {
 } from '@/lib/inventory';
 import { previewStatus, setProductStatus } from '@/lib/inventory-products';
 import { ItemSheet } from '@/components/inventory/item-sheet';
+import { SkuPushModal } from '@/components/inventory/sku-push-modal';
 import { BundleBadge, inputCls, itemName, money, parseMoney, PushChip, setInventoryCurrency, StockBadge, Thumb } from '@/components/inventory/shared';
 import { CountUp } from '@/components/motion/count-up';
 
@@ -98,6 +99,7 @@ export default function InventoryPage() {
   const [selected, setSelected] = useState<Set<string | number>>(new Set());
   const [bulk, setBulk] = useState<null | 'adjust' | 'category' | 'reorder'>(null);
   const [statusOpen, setStatusOpen] = useState(false);
+  const [skuIds, setSkuIds] = useState<number[] | null>(null);
   const [conflictsOpen, setConflictsOpen] = useState(false);
   const [sheetVersion, setSheetVersion] = useState(0);
   const limit = 50;
@@ -580,6 +582,9 @@ export default function InventoryPage() {
               >
                 Push now
               </Button>
+              <Button size="sm" variant="ghost" className="text-white hover:bg-white/10" onClick={() => setSkuIds(sel.map((s) => s.id))}>
+                Push item code as SKU
+              </Button>
             </>
           )}
         />
@@ -605,6 +610,16 @@ export default function InventoryPage() {
           void loadSummary();
         }}
         version={sheetVersion}
+      />
+
+      <SkuPushModal
+        open={!!skuIds}
+        itemIds={skuIds ?? []}
+        onClose={() => setSkuIds(null)}
+        onDone={() => {
+          setSelected(new Set());
+          void load(true);
+        }}
       />
 
       <BulkModal

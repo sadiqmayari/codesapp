@@ -32,6 +32,8 @@ export interface ItemListing {
   pricePushError: string | null;
   costPushStatus: string | null;
   costPushError: string | null;
+  skuPushStatus?: string | null;
+  skuPushError?: string | null;
 }
 
 export interface BundlePart {
@@ -173,6 +175,7 @@ export interface InventorySettings {
   reorderBudget: number;
   autoDraftPOs: boolean;
   backInStockTemplateId: number | null;
+  syncSkuFromItemCode: boolean;
 }
 
 export interface AvailabilityHit {
@@ -327,6 +330,22 @@ export const bulkInventory = (body: {
   reorderLevel?: number;
   track?: boolean;
 }) => apiFetch<{ updated: number }>('/inventory/bulk', { method: 'POST', body });
+
+/** Item code → store SKU. Scope = picked items, or every item with a code. */
+export interface SkuPushPreview {
+  items: number;
+  willChange: number;
+  fill: number;
+  overwriteCount: number;
+  overwrite: Array<{ itemId: number; title: string; store: string; from: string; to: string }>;
+  upToDate: number;
+  noCode: number;
+  noListing: number;
+}
+export const previewSkuPush = (body: { itemIds?: number[]; all?: boolean }) =>
+  apiFetch<SkuPushPreview>('/inventory/sku-push/preview', { method: 'POST', body });
+export const pushSkus = (body: { itemIds?: number[]; all?: boolean }) =>
+  apiFetch<{ queued: number }>('/inventory/sku-push', { method: 'POST', body });
 
 export async function listMovements(
   q: { itemId?: number; locationId?: number; reason?: string; from?: string; to?: string; page?: number; limit?: number },

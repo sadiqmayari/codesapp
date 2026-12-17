@@ -10,6 +10,7 @@ import { ADJUST_REASONS, buildable, daysCover, isMovementReason, limitingCompone
 import { unitCostOf } from './core/cost-math';
 import { resolveInventorySettings } from './core/settings';
 import { toCsv } from './core/csv';
+import { skuPushPlan } from './core/sku';
 
 export interface ItemFilters {
   storeId?: number;
@@ -84,7 +85,7 @@ export class InventoryService {
         < (SELECT COUNT(*) FROM shopify_stores ss WHERE ss.company_id = ${companyId} AND ss.status = 'active')`);
     } else if (f.status === 'attention') {
       parts.push(Prisma.sql`EXISTS (SELECT 1 FROM inventory_variants av WHERE av.item_id = i.id AND
-        (av.qty_push_status = 'error' OR av.price_push_status = 'error' OR av.cost_push_status = 'error'))`);
+        (av.qty_push_status = 'error' OR av.price_push_status = 'error' OR av.cost_push_status = 'error' OR av.sku_push_status = 'error'))`);
     } else if (f.status === 'untracked' || f.status === 'not_counted') {
       // v3: an item nobody counted yet — its number isn't trusted
       parts.push(Prisma.sql`i.counted_at IS NULL AND i.is_bundle = 0`);
@@ -175,7 +176,7 @@ export class InventoryService {
           id: true, item_id: true, shopify_store_id: true, provider: true, sku: true, price: true, compare_at_price: true,
           cost_price: true, shopify_unit_cost: true, link_source: true,
           qty_push_status: true, qty_push_error: true, price_push_status: true, price_push_error: true,
-          cost_push_status: true, cost_push_error: true,
+          cost_push_status: true, cost_push_error: true, sku_push_status: true, sku_push_error: true,
           product: { select: { id: true, status: true, status_push_status: true, status_push_error: true, shopify_product_gid: true, handle: true } },
           pushState: { select: { location_link_id: true, last_seen: true, status: true, link: { select: { location_id: true } } } },
         },
@@ -300,6 +301,8 @@ export class InventoryService {
             pricePushError: l.price_push_error,
             costPushStatus: l.cost_push_status,
             costPushError: l.cost_push_error,
+            skuPushStatus: l.sku_push_status,
+            skuPushError: l.sku_push_error,
           };
         }),
       };
@@ -349,7 +352,7 @@ export class InventoryService {
     const [attn] = await this.prisma.$queryRaw<Array<{ c: bigint }>>`
       SELECT COUNT(DISTINCT v.item_id) AS c FROM inventory_variants v
       WHERE v.company_id = ${companyId} AND v.item_id IS NOT NULL
-        AND (v.qty_push_status = 'error' OR v.price_push_status = 'error' OR v.cost_push_status = 'error')
+        AND (v.qty_push_status = 'error' OR v.price_push_status = 'error' OR v.cost_push_status = 'error' OR v.sku_push_status = 'error')
         ${storeId ? Prisma.sql`AND v.shopify_store_id = ${storeId}` : Prisma.empty}`;
     const conflicts = await this.conflicts(companyId);
     const company = await this.prisma.company.findUnique({ where: { id: companyId }, select: { inventory_v2_at: true } });
@@ -533,6 +536,10 @@ export class InventoryService {
       }
     }
     if (dto.track === true && !item.track) await this.ledger.queuePush(companyId, id);
+    if (data.item_code !== undefined && data.item_code && data.item_code !== item.item_code) {
+      const c = await this.prisma.company.findUnique({ where: { id: companyId }, select: { inventory_settings: true } });
+      if (resolveInventorySettings(c?.inventory_settings).syncSkuFromItemCode) await this.queueSkuPush(companyId, [id]);
+    }
     this.ledger.emit(companyId, 'inventory.changed', { itemIds: [id], edit: true });
     return this.getItem(companyId, id);
   }
@@ -841,6 +848,107 @@ export class InventoryService {
     }
     this.ledger.emit(companyId, 'inventory.changed', { itemIds: ok, bulk: dto.action });
     return { updated: ok.length };
+  }
+
+  // ── Item code → store SKU ────────────────────────────────────────────────
+
+  /** Items in scope: picked ids, or every live item with an item code. */
+  private async skuScope(companyId: number, dto: { itemIds?: number[]; all?: boolean }) {
+    const ids = [...new Set((dto.itemIds ?? []).map(Number).filter((x) => x > 0))].slice(0, 5000);
+    if (!dto.all && !ids.length) throw new BadRequestException('Select at least one item');
+    return this.prisma.inventoryItem.findMany({
+      where: { company_id: companyId, archived_at: null, ...(dto.all ? { item_code: { not: null } } : { id: { in: ids } }) },
+      select: { id: true, title: true, variant_title: true, item_code: true },
+      take: 20000,
+    });
+  }
+
+  private async skuListings(companyId: number, itemIds: number[]) {
+    if (!itemIds.length) return [];
+    return this.prisma.inventoryVariant.findMany({
+      where: { company_id: companyId, item_id: { in: itemIds }, provider: { in: ['shopify', 'woocommerce'] } },
+      select: { id: true, item_id: true, sku: true, is_bundle: true, shopify_store_id: true },
+    });
+  }
+
+  /** What "Push item code as SKU" would change — nothing is written. */
+  async skuPushPreview(companyId: number, dto: { itemIds?: number[]; all?: boolean }) {
+    const items = await this.skuScope(companyId, dto);
+    const listings = await this.skuListings(companyId, items.map((i) => i.id));
+    const stores = await this.prisma.shopifyStore.findMany({ where: { company_id: companyId }, select: { id: true, label: true, shop_domain: true } });
+    const storeName = new Map(stores.map((s) => [s.id, s.label || s.shop_domain]));
+    const byItem = new Map<number, typeof listings>();
+    for (const l of listings) byItem.set(l.item_id!, [...(byItem.get(l.item_id!) ?? []), l]);
+    let fill = 0, upToDate = 0, noCode = 0, noListing = 0;
+    const overwrite: Array<{ itemId: number; title: string; store: string; from: string; to: string }> = [];
+    let overwriteCount = 0;
+    for (const it of items) {
+      const ls = byItem.get(it.id) ?? [];
+      if (!it.item_code?.trim()) { noCode++; continue; }
+      if (!ls.length) { noListing++; continue; }
+      const plan = skuPushPlan(it.item_code, ls.map((l) => ({ id: l.id, sku: l.sku, isBundle: l.is_bundle })));
+      fill += plan.fill.length;
+      upToDate += plan.skip.length;
+      overwriteCount += plan.overwrite.length;
+      for (const lid of plan.overwrite) {
+        if (overwrite.length >= 200) break;
+        const l = ls.find((x) => x.id === lid)!;
+        overwrite.push({
+          itemId: it.id,
+          title: [it.title, it.variant_title].filter(Boolean).join(' · '),
+          store: storeName.get(l.shopify_store_id) ?? 'Store',
+          from: l.sku ?? '',
+          to: plan.target!,
+        });
+      }
+    }
+    return { items: items.length, fill, overwriteCount, overwrite, upToDate, noCode, noListing, willChange: fill + overwriteCount };
+  }
+
+  /** Queue the SKU push for the items in scope (worker does the store writes). */
+  async skuPush(companyId: number, dto: { itemIds?: number[]; all?: boolean }, actorUserId?: number) {
+    const items = (await this.skuScope(companyId, dto)).filter((i) => i.item_code?.trim());
+    const queued = await this.queueSkuPush(companyId, items.map((i) => i.id));
+    await this.prisma.auditLog
+      .create({
+        data: {
+          company_id: companyId,
+          user_id: actorUserId ?? null,
+          action: 'inventory.sku_push',
+          entity: 'inventory',
+          entity_id: null,
+          metadata: { items: queued, all: !!dto.all } as Prisma.InputJsonValue,
+        },
+      })
+      .catch(() => undefined);
+    return { queued };
+  }
+
+  /** Mark the listings that will change as pending and enqueue one job per item. */
+  async queueSkuPush(companyId: number, itemIds: number[]): Promise<number> {
+    if (!itemIds.length) return 0;
+    const [items, listings] = await Promise.all([
+      this.prisma.inventoryItem.findMany({ where: { company_id: companyId, id: { in: itemIds } }, select: { id: true, item_code: true } }),
+      this.skuListings(companyId, itemIds),
+    ]);
+    let n = 0;
+    const pending: number[] = [];
+    for (const it of items) {
+      const plan = skuPushPlan(it.item_code, listings.filter((l) => l.item_id === it.id).map((l) => ({ id: l.id, sku: l.sku, isBundle: l.is_bundle })));
+      const change = [...plan.fill, ...plan.overwrite];
+      if (!change.length) continue;
+      pending.push(...change);
+      await this.jobQueue.enqueue(INVENTORY_QUEUE, { kind: 'pushSku', companyId, itemId: it.id }, { dedupKey: `inv-sku:${it.id}`, maxAttempts: 2 });
+      n++;
+    }
+    for (let i = 0; i < pending.length; i += 500) {
+      await this.prisma.inventoryVariant.updateMany({
+        where: { company_id: companyId, id: { in: pending.slice(i, i + 500) } },
+        data: { sku_push_status: 'pending', sku_push_error: null },
+      });
+    }
+    if (n) this.ledger.emit(companyId, 'inventory.changed', { itemIds, skuPush: true });
+    return n;
   }
 
   // ── Ledger ───────────────────────────────────────────────────────────────

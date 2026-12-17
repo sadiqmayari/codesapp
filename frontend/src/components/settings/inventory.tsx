@@ -18,6 +18,7 @@ import {
   type InventorySettings,
 } from '@/lib/inventory';
 import { Rows, SettingRow, SettingsCard, SettingsPage, SettingsSkeleton } from './shared';
+import { SkuPushModal } from '@/components/inventory/sku-push-modal';
 
 const inputCls =
   'h-10 rounded-lg border border-line bg-surface px-3 text-sm text-ink focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20';
@@ -28,6 +29,7 @@ export function InventorySection() {
   const [locs, setLocs] = useState<InventoryLocation[] | null>(null);
   const [s, setS] = useState<InventorySettings | null>(null);
   const [newName, setNewName] = useState('');
+  const [skuAll, setSkuAll] = useState(false);
 
   useEffect(() => {
     getLocations().then(setLocs).catch(() => setLocs([]));
@@ -221,6 +223,16 @@ export function InventorySection() {
             </SettingRow>
           )}
         </Rows>
+      </SettingsCard>
+
+      <SettingsCard title="Store SKUs">
+        <Rows>
+          {toggle('syncSkuFromItemCode', 'Keep store SKU = item code', 'When you save an item code, CodesApp writes it as the SKU of that item in every linked Shopify / WooCommerce store, replacing the SKU there. To update a few items, select them on the Inventory board → Push item code as SKU.')}
+          <SettingRow title="Push every item code now" description="Writes each item's code as the SKU in all linked store listings. You'll see what changes before anything is written.">
+            <Button size="sm" variant="secondary" onClick={() => setSkuAll(true)}>Check and push…</Button>
+          </SettingRow>
+        </Rows>
+        <SkuPushModal open={skuAll} all onClose={() => setSkuAll(false)} />
       </SettingsCard>
 
       <SettingsCard title="Reordering and checks">

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { SkuPushModal } from './sku-push-modal';
 import { Download, Link2, Minus, Plus, RefreshCw, Unlink } from 'lucide-react';
 import { SideSheet } from '@/components/ui/side-sheet';
 import { Button } from '@/components/ui/button';
@@ -193,6 +194,7 @@ function StockTab({ item, onChanged }: { item: ItemDetail; onChanged: (d?: ItemD
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
   const [linkOpen, setLinkOpen] = useState(false);
+  const [skuOpen, setSkuOpen] = useState(false);
   const loc = item.locations.find((l) => l.id === locationId);
   const d = Number(delta);
   const validDelta = /^-?\d+$/.test(delta.trim()) && d !== 0;
@@ -348,6 +350,12 @@ function StockTab({ item, onChanged }: { item: ItemDetail; onChanged: (d?: ItemD
           >
             <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> Push now
           </Button>
+          {item.itemCode && !item.isBundle && (
+            <Button size="sm" variant="ghost" className="ml-2" onClick={() => setSkuOpen(true)}>
+              Push item code as SKU
+            </Button>
+          )}
+          <SkuPushModal open={skuOpen} itemIds={[item.id]} onClose={() => setSkuOpen(false)} onDone={() => onChanged()} />
         </div>
       </section>
 

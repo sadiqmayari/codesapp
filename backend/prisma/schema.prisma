@@ -1405,6 +1405,9 @@ model InventoryVariant {
   cost_push_error            String?   @db.VarChar(500)
   price_push_status          String?   @db.VarChar(12)
   price_push_error           String?   @db.VarChar(500)
+  // item code → store SKU push (pending|ok|error|skipped)
+  sku_push_status            String?   @db.VarChar(12)
+  sku_push_error             String?   @db.VarChar(500)
   // ── CodesApp-only fields (never sent to Shopify, survive every sync) ──
   item_code                  String?   @db.VarChar(80)
   alias                      String?   @db.VarChar(120)

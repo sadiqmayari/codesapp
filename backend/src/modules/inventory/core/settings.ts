@@ -36,6 +36,8 @@ export interface InventorySettings {
   autoDraftPOs: boolean;
   /** v3: message the waitlist automatically when stock comes back */
   backInStockTemplateId: number | null;
+  /** keep every store listing's SKU = the item code (pushed when the code is saved) */
+  syncSkuFromItemCode: boolean;
 }
 
 export const DEFAULT_INVENTORY_SETTINGS: InventorySettings = {
@@ -55,6 +57,7 @@ export const DEFAULT_INVENTORY_SETTINGS: InventorySettings = {
   reorderBudget: 0,
   autoDraftPOs: true,
   backInStockTemplateId: null,
+  syncSkuFromItemCode: false,
 };
 
 const clampInt = (v: unknown, lo: number, hi: number, def: number) => {
@@ -83,5 +86,6 @@ export function resolveInventorySettings(raw: unknown): InventorySettings {
     reorderBudget: Math.max(0, Math.min(1e11, Number(r.reorderBudget) || 0)),
     autoDraftPOs: bool(r.autoDraftPOs, d.autoDraftPOs),
     backInStockTemplateId: Number(r.backInStockTemplateId) > 0 ? Math.trunc(Number(r.backInStockTemplateId)) : null,
+    syncSkuFromItemCode: bool(r.syncSkuFromItemCode, d.syncSkuFromItemCode),
   };
 }

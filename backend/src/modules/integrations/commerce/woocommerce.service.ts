@@ -569,6 +569,13 @@ export class WooCommerceService implements CommerceProvider, OnModuleInit {
     });
   }
 
+  /** Set a product's / variation's SKU (Woo refuses a SKU another product already uses). */
+  async setSku(companyId: number, storeId: number, productId: number, variationId: number | null, sku: string): Promise<void> {
+    const api = await this.requireApi(companyId, storeId);
+    const path = variationId ? `products/${productId}/variations/${variationId}` : `products/${productId}`;
+    await this.request(api, 'PUT', path, undefined, { sku });
+  }
+
   /** CodesApp status → Woo (publish / draft / private + catalog visibility). */
   async setProductStatus(
     companyId: number,

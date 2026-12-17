@@ -114,6 +114,7 @@ export class InventorySettingsDto {
   @IsOptional() @Type(() => Number) @IsIn([90, 95, 98]) serviceLevel?: number;
   @IsOptional() @Type(() => Number) @IsNumber() @Min(0) @Max(MONEY_MAX) reorderBudget?: number;
   @IsOptional() @IsBoolean() autoDraftPOs?: boolean;
+  @IsOptional() @IsBoolean() syncSkuFromItemCode?: boolean;
   @IsOptional() @ValidateIf((_, v) => v !== null) @Type(() => Number) @IsInt() backInStockTemplateId?: number | null;
 }
 
@@ -128,4 +129,10 @@ export class WaitlistDto {
   @IsOptional() @IsInt() itemId?: number;
   @IsOptional() @IsInt() conversationId?: number;
   @IsOptional() @IsInt() contactId?: number;
+}
+
+/** Push item codes into the store SKUs: picked items, or every item with a code. */
+export class SkuPushDto {
+  @IsOptional() @IsArray() @ArrayMaxSize(5000) @IsInt({ each: true }) itemIds?: number[];
+  @IsOptional() @IsBoolean() all?: boolean;
 }
