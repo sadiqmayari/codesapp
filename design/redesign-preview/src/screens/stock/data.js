@@ -1,7 +1,7 @@
 /* Stock is time: everything here answers "until when does it last?".
    Day 0 is Wednesday 16 December 2026. */
 import { useShop } from '../../kit/index.jsx';
-import { PRODUCTS, prod } from '../../data/shop.js';
+import { PRODUCTS, addProduct, prod } from '../../data/shop.js';
 import { PACE, SUPPLIERS } from '../../data/facts.js';
 
 const WD = ['Wed', 'Thu', 'Fri', 'Sat', 'Sun', 'Mon', 'Tue'];
@@ -16,11 +16,20 @@ export const POS = [
   { id: '1031', sup: 'sindh', st: 'done', items: [['cushion', 200, 310], ['shawl', 100, 890]], ask: 'Mon 16 Nov', say: 'Arrived 30 Nov, all good', paid: 151000, freight: 2000 },
   { id: '1028', sup: 'small', st: 'done', items: [['soap', 250, 240], ['candle', 60, 460]], ask: 'Wed 11 Nov', say: 'Arrived 19 Nov, 4 candles broken', paid: 87600, freight: 800 },
 ];
-export const supplier = (id) => SUPPLIERS.find((s) => s.id === id);
-export const maker = (p) => SUPPLIERS.find((s) => s.makes.includes(p));
+/* `days` is what they promise, `takes` is what the last deliveries really took. Every plan counts with `takes`. */
+const TAKES = { sindh: 13, hala: 18, loom: 21, brass: 20, small: 8 };
+export const SUPS = SUPPLIERS.map((s) => ({ ...s, takes: TAKES[s.id] }));
+export const supplier = (id) => SUPS.find((s) => s.id === id);
+export const maker = (p) => SUPS.find((s) => s.makes.includes(p)) || SUPS.find((s) => s.id === 'loom');
+/** All orders at suppliers, the ones sent just now first. */
+export const allPos = (s) => [...(s.po || []), ...POS];
+export const addPos = (app, list) => put(app, (s) => { const n = 1047 + (s.po || []).length; return { po: [...list.map((o, i) => ({ id: String(n + i), st: 'asked', ask: 'today', say: 'Sent on WhatsApp just now', in: supplier(o.sup).takes, paid: 0, freight: 0, fresh: true, ...o })).reverse(), ...(s.po || [])] }; });
+export const dropPo = (app, id) => put(app, (s) => ({ po: (s.po || []).filter((o) => o.id !== id) }));
+/** A new product: for sale at once, first in the list. */
+export const addNew = (app, x) => { const id = `new${PRODUCTS.filter((p) => p.isNew).length + 1}`; addProduct({ ...x, id }); put(app, (s) => ({ added: [id, ...(s.added || [])], link: { ...s.link, [id]: x.both } })); return id; };
 export const poSum = (o) => o.items.reduce((a, [, n, c]) => a + n * c, 0) + o.freight;
 export const poPieces = (o) => o.items.reduce((a, [, n]) => a + n, 0);
-const coming = (id, got) => POS.flatMap((o) => (o.st === 'done' || got[o.id] ? [] : o.items.filter(([p]) => p === id).map(([, n]) => ({ n, in: o.in, po: o.id, st: o.st }))))[0];
+const coming = (id, s) => { const l = allPos(s).flatMap((o) => (o.st === 'done' || s.got?.[o.id] ? [] : o.items.filter(([p]) => p === id).map(([, n]) => ({ n, in: o.in, po: o.id, st: o.st })))).sort((a, b) => a.in - b.in); return l[0] && { ...l[0], sum: l.reduce((a, x) => a + x.n, 0) }; };
 
 export const LATE_PAY = 15;
 /* What the shops show. Both sell from one shelf, so there is one number. */
@@ -33,9 +42,9 @@ const BOTH = ['candle', 'soap', 'mug'];
 export const DISAGREE = { p: 'candle', lane: 58, kids: 52 };
 const inShops = (p, s) => [p.shop, ...((s.link?.[p.id] ?? BOTH.includes(p.id)) ? [other(p.shop)] : [])].map((id) => ({ id, st: s.status?.[`${p.id}:${id}`] || 'on', push: s.push?.[`${p.id}:${id}`] || (p.id === 'blocks' ? 'no' : 'ok') }));
 const build = (p, s) => {
-  const on = s.on?.[p.id] ?? p.on; const ready = on - p.held; const pace = PACE[p.id]; const next = coming(p.id, s.got || {});
-  const days = Math.max(0, ready / pace); const gap = next && next.in > days ? next.in - days : 0;
-  return { ...p, cat: s.cat?.[p.id] || CAT[p.id] || 'Home', shops: inShops(p, s), on, ready, pace, days, next, gap, until: ready <= 0 ? 'Sold out' : days < 1 ? 'Gone today' : `Until ${dayName(days)}`, sup: maker(p.id), tone: ready <= 0 ? 'stop' : days < 5 ? 'wait' : '' };
+  const on = s.on?.[p.id] ?? p.on; const ready = on - p.held; const pace = PACE[p.id] || 0; const next = coming(p.id, s);
+  const days = pace ? Math.max(0, ready / pace) : 99; const gap = next && next.in > days ? next.in - days : 0;
+  return { ...p, cat: s.cat?.[p.id] || CAT[p.id] || (p.isNew ? 'Clothes' : 'Home'), shops: inShops(p, s), on, ready, pace, days, next, gap, until: p.isNew ? 'Just added' : ready <= 0 ? 'Sold out' : days < 1 ? 'Gone today' : `Until ${dayName(days)}`, sup: maker(p.id), tone: p.isNew ? '' : ready <= 0 ? 'stop' : days < 5 ? 'wait' : '' };
 };
 /** Live view of every product. Changes made on one page show on all of them. */
 export function useStock() {
@@ -65,20 +74,20 @@ export function useKit() {
 export const gotPo = (app, id, came, marks = {}) => app.store.set((s) => ({ stk: { ...s.stk, marks: { ...s.stk?.marks, ...marks }, got: { ...s.stk?.got, [id]: true }, on: { ...s.stk?.on, ...Object.fromEntries(came.map(([p, n]) => [p, (s.stk?.on?.[p] ?? prod(p).on) + n])) } } }));
 
 /** Needs ordering now: what is here and on the way ends before a new delivery could come. */
-export const toOrder = (list) => list.filter((p) => (Math.max(0, p.ready) + (p.next?.n || 0)) / p.pace < p.sup.days + 3)
-  .map((p) => ({ ...p, want: Math.max(10, Math.round((p.pace * (p.sup.days + 21) - p.ready - (p.next?.n || 0)) / 10) * 10) }));
+export const toOrder = (list) => list.filter((p) => p.pace && (Math.max(0, p.ready) + (p.next?.sum || 0)) / p.pace < p.sup.takes + 3)
+  .map((p) => ({ ...p, want: Math.max(10, Math.round((p.pace * (p.sup.takes + 21) - p.ready - (p.next?.sum || 0)) / 10) * 10) }));
 export const worth = (list) => list.reduce((a, p) => a + p.on * p.cost, 0);
 
 /** Cost layers, oldest first. The last delivery is what the product costs now. */
-export const layers = (p) => (p.on < 20 ? [{ n: p.on, c: p.cost, at: '19 Nov' }] : [{ n: Math.round(p.on * 0.3), c: Math.round((p.cost * 0.94) / 10) * 10, at: '2 Nov' }, { n: p.on - Math.round(p.on * 0.3), c: p.cost, at: '30 Nov' }]).filter((x) => x.n > 0);
+export const layers = (p) => (p.isNew ? [{ n: p.on, c: p.cost, at: 'today' }] : p.on < 20 ? [{ n: p.on, c: p.cost, at: '19 Nov' }] : [{ n: Math.round(p.on * 0.3), c: Math.round((p.cost * 0.94) / 10) * 10, at: '2 Nov' }, { n: p.on - Math.round(p.on * 0.3), c: p.cost, at: '30 Nov' }]).filter((x) => x.n > 0);
 
 /* Newest first. `left` is the number on the shelf after the line. */
 export const LOG = [
-  { id: 1, p: 'mug', d: -1, t: 'Packed into #61676', who: 'Usman', at: '12:31', day: 'Today', k: 'sold' },
-  { id: 2, p: 'shawl', d: -1, t: 'Packed into #61676', who: 'Usman', at: '12:31', day: 'Today', k: 'sold' },
-  { id: 3, p: 'throw', d: 1, t: 'Came back in #61154, good again', who: 'Adeel', at: '11:48', day: 'Today', k: 'back' },
+  { id: 3, p: 'throw', d: 1, t: 'Came back in #61372, good again', who: 'Adeel', at: '11:48', day: 'Today', k: 'back' },
+  { id: 1, p: 'mug', d: -1, t: 'Packed into #61612', who: 'Tariq', at: '11:20', day: 'Today', k: 'sold' },
+  { id: 2, p: 'shawl', d: -1, t: 'Packed into #61612', who: 'Tariq', at: '11:20', day: 'Today', k: 'sold' },
+  { id: 5, p: 'cushion', d: -4, t: 'Packed into #61607', who: 'Shazia', at: '10:52', day: 'Today', k: 'sold' },
   { id: 4, p: 'candle', d: -1, t: 'Broken on the shelf', who: 'Usman', at: '10:20', day: 'Today', k: 'lost' },
-  { id: 5, p: 'cushion', d: -4, t: 'Packed into #61598', who: 'Tariq', at: '09:55', day: 'Today', k: 'sold' },
   { id: 6, p: 'tote', d: -2, t: 'Packed into #61571, the last two', who: 'Tariq', at: '17:40', day: 'Yesterday', k: 'sold' },
   { id: 7, p: 'kurta', d: -6, t: 'Sent to the Gulshan shop', who: 'Adeel', at: '16:05', day: 'Yesterday', k: 'move' },
   { id: 8, p: 'mug', d: -3, t: 'Counted: 3 fewer than written', who: 'Shazia', at: '13:30', day: 'Yesterday', k: 'count' },

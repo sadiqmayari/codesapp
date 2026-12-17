@@ -34,7 +34,7 @@ export function FixSheet({ p }) {
   const save = () => { const was = p.on; setOn(app, p.id, v); app.close(); app.toast(`${p.title}: ${v} on the shelf`, { undo: () => setOn(app, p.id, was) }); };
   return (
     <Sheet title="Change the number" sub={`${p.title}, ${p.variant}, shelf ${p.shelf}`} lead={<Thumb p={p} size={46} />} foot={<Btn kind="go" full disabled={!d} onClick={save}>{d ? `${d > 0 ? 'Add' : 'Take off'} ${Math.abs(d)}, then ${v} on the shelf` : 'Change the number first'}</Btn>}>
-      <div className="stack"><div className="st-fix"><span className="muted b6">On the shelf</span><Stepper v={v} set={set} /><span className="muted t-sm">{p.held} wait in orders, {v - p.held} to sell, {v - p.held > 0 ? `lasts until ${dayName((v - p.held) / p.pace)}` : 'nothing left'}</span></div>
+      <div className="stack"><div className="st-fix"><span className="muted b6">On the shelf</span><Stepper v={v} set={set} /><span className="muted t-sm">{p.held} wait in orders, {v - p.held} to sell, {p.isNew ? 'nothing sold yet' : v - p.held > 0 ? `lasts until ${dayName((v - p.held) / p.pace)}` : 'nothing left'}</span></div>
         <div><span className="lbl">Why?</span><Chips value={why} onChange={setWhy} items={[{ id: 'count', label: 'I counted' }, { id: 'in', label: 'New ones came' }, { id: 'broken', label: 'Broken' }, { id: 'lost', label: 'Lost' }, { id: 'gift', label: 'Gift' }]} /></div>
         <Note>Both shops get the new number in a few seconds.</Note></div>
     </Sheet>
@@ -56,11 +56,11 @@ function Catalogue() {
   const [f, setF] = useState('all'); const [shop, setShop] = useState('all'); const [q, setQ] = useState(''); const [find, setFind] = useState(false);
   const week = list.filter((p) => p.days < 5); const again = toOrder(list);
   const all = list.filter((p) => (shop === 'all' || p.shops.some((x) => x.id === shop)) && (cat === 'all' || p.cat === cat)).filter((p) => `${p.title} ${p.variant} ${p.sku} ${p.shelf}`.toLowerCase().includes(q.toLowerCase()));
-  const rows = all.filter((p) => f === 'all' || (f === 'week' && p.days < 5) || (f === 'slow' && p.days > 14)).sort((a, b) => a.days - b.days || a.ready - b.ready);
+  const rows = all.filter((p) => f === 'all' || (f === 'week' && p.days < 5) || (f === 'slow' && p.days > 14 && !p.isNew)).sort((a, b) => !!b.isNew - !!a.isNew || a.days - b.days || a.ready - b.ready);
   const open = (p) => app.go('stock-item', { id: p.id }, { push: true });
   const tools = [{ to: 'stock-alerts', label: 'Alerts', icon: Bell, n: 5, tone: 'stop' }, { to: 'reorder', label: 'Order again', icon: ShoppingCart, n: again.length }, { to: 'pos', label: 'Purchase orders', icon: ClipboardList }, { to: 'counts', label: 'Counts', icon: ClipboardCheck }, { to: 'transfers', label: 'Transfers', icon: ArrowLeftRight }, { to: 'suppliers', label: 'Suppliers', icon: Users }, { to: 'stock-history', label: 'History', icon: History }, { to: 'stock-report', label: 'What earns', icon: BarChart3 }];
   return (
-    <Screen head="orders" actions={<><IconBtn icon={Plus} label="New product" to="product-new" /><IconBtn icon={MoreVertical} label="More" onClick={() => app.open(<StockMenu n={list.length} onSelect={() => setSel([])} />)} /></>} foot={sel ? <ManyBar list={picked} done={() => setSel(null)} /> : <Btn kind="go" full icon={ShoppingCart} to="reorder">Order {again.length} products again</Btn>}>
+    <Screen head="orders" actions={<><IconBtn icon={Plus} label="New product" to="product-new" /><IconBtn icon={MoreVertical} label="More" onClick={() => app.open(<StockMenu n={list.length} onSelect={() => setSel([])} />)} /></>} foot={sel ? <ManyBar list={picked} done={() => setSel(null)} /> : (again.length ? <Btn kind="go" full icon={ShoppingCart} to="reorder">Order {again.length} {again.length === 1 ? 'product' : 'products'} again</Btn> : <Btn full icon={ShoppingCart} to="po-new">New order</Btn>)}>
       <Tools items={tools} />
       <section className="st-say"><p className="t-xl b8">{week.length} products run out this week.</p><p className="muted">Rs {short(worth(list))} lies on your shelves, at cost.</p></section>
       {!sel && (!agreed || missed.length > 0) && <Card pad={false}>
@@ -95,25 +95,25 @@ export function StockItem({ id }) {
 }
 function ItemPage({ id }) {
   const app = useApp(); const p = useItem(id); const marks = useShop((s) => s.stk?.marks?.[id]); const [view, setView] = useState('sold');
-  const log = ledger(useStock()).filter((x) => x.p === p.id); const lay = layers(p); const gone = p.ready <= 0;
+  const log = ledger(useStock()).filter((x) => x.p === p.id); const lay = layers(p); const fresh = p.isNew; const gone = p.ready <= 0 && !fresh;
   const week = [0.9, 1.1, 0.8, 1, 1.3, 1.4, 0.7].map((x, i) => ({ l: ['Thu', 'Fri', 'Sat', 'Sun', 'Mon', 'Tue', 'Wed'][i], v: Math.round(p.pace * x * (gone && i > 4 ? 0 : 1)) }));
   const more = <IconBtn icon={MoreVertical} label="More" onClick={() => app.open(<ActionSheet title={p.title} items={[{ label: 'Print shelf labels', icon: Printer, onClick: () => app.note('Print') }, { label: 'Send to the other shop', icon: ArrowLeftRight, to: 'transfers' }, { label: 'Change price or text', icon: Pencil, to: 'product-new' }, { label: 'See its ads', icon: Megaphone, to: 'ads' }]} />)} />;
   return (
     <Screen title={p.title} sub={`${p.variant}, ${p.sku}`} actions={more} foot={<div className="row g8"><Btn grow icon={Pencil} onClick={() => app.open(<FixSheet p={p} />)}>Change number</Btn><Btn grow kind="go" icon={ShoppingCart} to="po-new" p={{ p: p.id }}>Order more</Btn></div>}>
       <div className="w2">
         <div className="stack">
-          <section className={cx('card st-hero', p.tone)}><div className="row g16 top"><span className="st-pic"><Pic p={p} ratio="1/1" /></span><div className="grow"><span className="muted b6">{gone ? 'Sold out' : 'Lasts until'}</span><div className="st-big">{gone ? `${-p.ready} orders wait` : dayName(p.days)}</div><span className="t-sm">{p.next ? (p.next.in === 0 ? <><b>{p.next.n} stand at the door.</b> Count them in.</> : <><b>{p.next.n} come {dayName(p.next.in)}</b>{p.gap >= 1 ? `, ${Math.round(p.gap)} days without` : ''}</>) : <b>Nothing is ordered</b>}</span></div></div>
+          <section className={cx('card st-hero', p.tone)}><div className="row g16 top"><span className="st-pic"><Pic p={p} ratio="1/1" /></span><div className="grow"><span className="muted b6">{fresh ? 'New' : gone ? 'Sold out' : 'Lasts until'}</span><div className="st-big">{fresh ? 'For sale now' : gone ? `${-p.ready} orders wait` : dayName(p.days)}</div><span className="t-sm">{p.next ? (p.next.in === 0 ? <><b>{p.next.n} stand at the door.</b> Count them in.</> : <><b>{p.next.n} come {dayName(p.next.in)}</b>{p.gap >= 1 ? `, ${Math.round(p.gap)} days without` : ''}</>) : <b>{fresh ? 'After the first sales you see how long it lasts' : 'Nothing is ordered'}</b>}</span></div></div>
             <div className="st-lt"><Scale /><Life p={p} tall /></div>
             {p.next && <Btn size="sm" to="po" p={{ id: p.next.po }}>{p.next.in === 0 ? `Count ${p.next.n} in` : `Order ${p.next.po}`}</Btn>}</section>
           <section className="card st-sum"><div><Code size={44}>{p.on}</Code><span>on the shelf</span></div><i>−</i><div><Code size={44}>{p.held}</Code><span>for orders</span></div><i>=</i><div className={gone ? 'c-stop' : ''}><Code size={44}>{p.ready}</Code><span>to sell</span></div></section>
-          <Card title="Where it lies" pad={false}><Row lead={<Code size={34} w={52}>{p.shelf}</Code>} title="Main store" sub={p.on ? 'Counted yesterday' : 'The shelf is empty'} trail={<Code size={26}>{Math.max(0, p.on - (p.id === 'kurta' ? 6 : 0))}</Code>} still /><Row lead={<Code size={34} w={52}>G2</Code>} title="Gulshan shop" sub={p.id === 'kurta' ? 'On the road, arrives today' : 'None there'} trail={<Code size={26}>{p.id === 'kurta' ? 6 : 0}</Code>} to="transfers" chev />{marks && <Row title={marks.date ? `Best before ${marks.date}` : `Lot ${marks.lot}`} sub={`${marks.n} of the last delivery${marks.date && marks.lot ? `, lot ${marks.lot}` : ''}`} still />}</Card>
+          <Card title="Where it lies" pad={false}><Row lead={<Code size={34} w={52}>{p.shelf}</Code>} title="Main store" sub={p.on ? (fresh ? 'Counted today' : 'Counted yesterday') : 'The shelf is empty'} trail={<Code size={26}>{Math.max(0, p.on - (p.id === 'kurta' ? 6 : 0))}</Code>} still /><Row lead={<Code size={34} w={52}>G2</Code>} title="Gulshan shop" sub={p.id === 'kurta' ? 'On the road, arrives today' : 'None there'} trail={<Code size={26}>{p.id === 'kurta' ? 6 : 0}</Code>} to="transfers" chev />{marks && <Row title={marks.date ? `Best before ${marks.date}` : `Lot ${marks.lot}`} sub={`${marks.n} of the last delivery${marks.date && marks.lot ? `, lot ${marks.lot}` : ''}`} still />}</Card>
         </div>
         <div className="stack">
-          <Card title={`${p.pace.toFixed(0)} a day`} sub={`${p.sold} sold since 1 December`}><Columns data={week} h={104} hi={gone ? 4 : 5} ticks={1} fmt={(v) => `${v} pieces`} /></Card>
-          <Card title="Price and cost"><div className="st-price"><span><small>Sells for</small><Money v={p.price} size={30} /></span><span><small>Costs you</small><Money v={p.cost} size={30} /></span><span><small>You keep</small><Code size={30}>{Math.round((1 - p.cost / p.price) * 100)}%</Code></span></div>
-            {!!lay.length && <ul className="st-lay">{lay.map((x, i) => <li key={i}><i style={{ flex: x.n }} /><span><b>{x.n}</b> from {x.at} at Rs {fmt(x.c)}{i === 0 && lay.length > 1 ? ', sold first' : ''}</span></li>)}</ul>}</Card>
+          {!fresh && <Card title={`${p.pace.toFixed(0)} a day`} sub={`${p.sold} sold since 1 December`}><Columns data={week} h={104} hi={gone ? 4 : 5} ticks={1} fmt={(v) => `${v} pieces`} /></Card>}
+          <Card title="Price and cost"><div className="st-price"><span><small>Sells for</small><Money v={p.price} size={30} /></span><span><small>Costs you</small>{p.cost ? <Money v={p.cost} size={30} /> : <b>Not set</b>}</span><span><small>You keep</small>{p.cost ? <Code size={30}>{Math.round((1 - p.cost / p.price) * 100)}%</Code> : <b>Add the cost</b>}</span></div>
+            {!!lay.length && !!p.cost && <ul className="st-lay">{lay.map((x, i) => <li key={i}><i style={{ flex: x.n }} /><span><b>{x.n}</b> from {x.at} at Rs {fmt(x.c)}{i === 0 && lay.length > 1 ? ', sold first' : ''}</span></li>)}</ul>}</Card>
           <ShopsCard p={p} />
-          <Card title="What happened" link={<Link to="stock-history" p={{ p: p.id }}>All</Link>}><Seg value={view} onChange={setView} items={[{ id: 'sold', label: 'All' }, { id: 'in', label: 'Only in' }]} /><div className="mt12"><Timeline items={log.filter((x) => view === 'sold' || x.d > 0).map((x) => ({ t: `${x.d > 0 ? '+' : '−'}${Math.abs(x.d)}  ${x.t}`, s: `${x.day}, ${x.at}, ${x.who}` })).concat({ t: 'First count, 180 pieces', s: 'Sun 1 Nov, Adeel' })} /></div></Card>
+          <Card title="What happened" link={<Link to="stock-history" p={{ p: p.id }}>All</Link>}><Seg value={view} onChange={setView} items={[{ id: 'sold', label: 'All' }, { id: 'in', label: 'Only in' }]} /><div className="mt12"><Timeline items={log.filter((x) => view === 'sold' || x.d > 0).map((x) => ({ t: `${x.d > 0 ? '+' : '−'}${Math.abs(x.d)}  ${x.t}`, s: `${x.day}, ${x.at}, ${x.who}` })).concat(fresh ? { t: `First count, ${p.on} pieces`, s: `Today, just now, ${app.me.who}` } : { t: 'First count, 180 pieces', s: 'Sun 1 Nov, Adeel' })} /></div></Card>
         </div>
       </div>
     </Screen>
@@ -156,7 +156,7 @@ export function StockHistory({ p: pre }) {
 
 /* ------------------------------------------------------------- what earns */
 export function StockReport() {
-  const app = useApp(); const list = useStock();
+  const app = useApp(); const list = useStock().filter((p) => !p.isNew);
   const l = list.map((p) => ({ ...p, earn: p.sold * (p.price - p.cost), lie: p.on * p.cost })).sort((a, b) => b.earn - a.earn);
   const sum = l.reduce((a, p) => a + p.earn, 0); const sleep = l.filter((p) => p.days > 14); const top = l.slice(0, 4); const topE = top.reduce((a, p) => a + p.earn, 0);
   const slow = l.filter((p) => !top.includes(p) && p.days > 14); const weak = l.filter((p) => !top.includes(p) && !slow.includes(p) && p.earn < sum * 0.06); const steady = l.filter((p) => !top.includes(p) && !slow.includes(p) && !weak.includes(p));

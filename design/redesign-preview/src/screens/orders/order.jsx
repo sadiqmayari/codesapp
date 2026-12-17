@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { AlertTriangle, Archive, CheckCheck, ChevronDown, ChevronUp, Copy, FileText, MapPin, MessageCircle, MoreVertical, Package, Pencil, Phone, Plus, RotateCcw, Scissors, ShoppingBag, Smartphone, Ticket, Truck, Undo2, Wallet, X } from 'lucide-react';
-import { ActionSheet, Avatar, Barcode, Btn, Choose, Code, Collect, ConfirmSheet, Courier, Field, IconBtn, Link, Money, Note, PickSheet, Route, Row, STOPS, Screen, Search, Sheet, Stepper, Switch, Tabs, Tag, Thumb, fmt, useApp, useShop } from '../../kit/index.jsx';
-import { CITY, COURIERS, PRODUCTS, RATES, act, bestFor, due, order, patchOrder, prod } from '../../data/shop.js';
+import { ActionSheet, Avatar, Barcode, Btn, Choose, Code, Collect, ConfirmSheet, Courier, Field, IconBtn, Link, Money, Note, Options, PickSheet, Route, Row, STOPS, Screen, Search, Sheet, Stepper, Switch, Tabs, Tag, Thumb, fmt, useApp, useShop } from '../../kit/index.jsx';
+import { CITY, COURIERS, PRODUCTS, RATES, act, bestFor, chatOf, due, order, paidText, patchOrder, place, prod, who } from '../../data/shop.js';
 import { AdviceSheet, CourierSheet, LabelSheet, Scans, isOld, standing } from './board.jsx';
 import { bringBack, holder, putAway } from './state.js';
 import { OtherNumberSheet, askAgain, askCancel } from './tools.jsx';
@@ -49,8 +49,8 @@ export function OrderStub({ o, pane }) {
     say = <>{o.scan}. {o.ofd ? 'Arrives today.' : 'Usually 1 more day.'}</>; tone = o.tone;
     go = <><Btn icon={Phone} to="call" p={{ name: o.name, o: o.id }}>Call</Btn><Btn grow kind="ink" icon={MessageCircle} onClick={() => app.toast(`Tracking link sent to ${o.name}`)}>Send tracking link</Btn></>;
   } else if (o.lane === 'done') {
-    say = due(o) ? <><b>Rs {fmt(due(o))}</b> is with {c.name}. They usually pay in 9 days.</> : 'Delivered and paid. Nothing left to do.';
-    go = <><Btn grow icon={Ticket} to="ticket-new" p={{ o: o.id }}>Report a problem</Btn><Btn grow kind="ink" icon={MessageCircle} to="chat" p={{ id: o.chat || 'adnan' }}>Open chat</Btn></>;
+    say = due(o) ? <><b>Rs {fmt(due(o))}</b> is with {c.name}. They usually pay in 9 days.</> : `Delivered. ${paidText(o)}. Nothing left to do.`;
+    go = <><Btn grow icon={Ticket} to="ticket-new" p={{ o: o.id }}>Report a problem</Btn><Btn grow kind="ink" icon={MessageCircle} onClick={() => app.go('chat', { id: chatOf(app.store, o) })}>Open chat</Btn></>;
   } else if (o.kind === 'address') {
     tone = 'wait'; say = o.say;
     go = <><Btn icon={Phone} to="call" p={{ name: o.name, o: o.id }}>Call</Btn><Btn kind="go" grow icon={MapPin} to="order-edit" p={{ id: o.id, tab: 'address' }}>Fix the address</Btn></>;
@@ -78,14 +78,15 @@ const Sect = ({ title, link, children, flush }) => <section className={`osec ${f
 export function OrderTop({ o, big }) {
   const app = useApp();
   const s = standing(o);
-  const t = isOld(o) ? [] : (o.kind === 'address' && TIMES[o.was || 'book']) || (o.lane === 'done' && !o.track && TIMES.book) || TIMES[o.lane] || [];
+  const t = isOld(o) ? [] : (o.kind === 'address' && TIMES[o.was || 'book']) || (o.lane === 'done' && !o.track && TIMES.book) || (o.doneAt && [...TIMES.done.slice(0, 4), o.doneAt]) || TIMES[o.lane] || [];
   return (
     <div className="otop">
       <div className="row top g12">
         <span style={{ paddingTop: 2 }}><Code size={56}>{o.city}</Code></span>
         <div className="grow" style={{ paddingTop: 1 }}>
           <b className="b8 t-xl cut" style={{ display: 'block' }}>{o.name}</b>
-          <span className="muted t-md" style={{ display: 'block', lineHeight: 1.25 }}>{o.area}, {CITY[o.city]}</span>
+          <span className="muted t-md" style={{ display: 'block', lineHeight: 1.25 }}>{place(o)}</span>
+          {o.mode === 'paid' && <span className="c-go b6 t-sm" style={{ display: 'block' }}>{paidText(o)}</span>}
         </div>
         {o.lane === 'cancelled' ? <span className="r t-sm c-stop b7">Nothing<br />to collect</span> : <Collect big={big} v={o.mode === 'paid' ? o.total : due(o)} mode={['done', 'archived'].includes(o.lane) && o.mode !== 'paid' ? 'got' : o.mode} adv={o.adv} />}
       </div>
@@ -107,15 +108,16 @@ function Items({ o }) {
 }
 function Customer({ o }) {
   const app = useApp();
+  const w = who(o); const go = (to) => () => app.go(to, { id: chatOf(app.store, o) });
   return (
     <Sect title="Customer" flush>
-      <Row lead={<Avatar name={o.name} ch={o.nowa ? undefined : 'wa'} />} title={o.name} sub={o.risk ? <span className="c-wait b6">3 orders, 2 came back</span> : '3 orders, none came back · Rs 14,250 spent'} to="customer" p={{ id: o.chat || 'ayesha' }} />
+      <Row lead={<Avatar name={o.name} ch={o.nowa ? undefined : 'wa'} />} title={o.name} sub={w.back ? <span className="c-wait b6">{w.n} {w.n === 1 ? 'order' : 'orders'}, {w.back} came back</span> : w.n === 1 ? `First order${w.spent ? ` · Rs ${fmt(w.spent)} spent` : ''}` : `${w.n} orders, none came back${w.spent ? ` · Rs ${fmt(w.spent)} spent` : ''}`} onClick={go('customer')} />
       <div className="row g8" style={{ padding: '2px 16px 14px' }}>
-        <Btn size="sm" grow icon={MessageCircle} disabled={o.nowa} to="chat" p={{ id: o.chat || 'ayesha' }}>{o.nowa ? 'Not on WhatsApp' : 'Chat'}</Btn>
+        <Btn size="sm" grow icon={MessageCircle} disabled={o.nowa} onClick={go('chat')}>{o.nowa ? 'Not on WhatsApp' : 'Chat'}</Btn>
         <Btn size="sm" grow icon={Phone} to="call" p={{ name: o.name, o: o.id }}>Call</Btn>
       </div>
       <Row title={o.phone} sub="Phone" trail={<IconBtn sm icon={Copy} label="Copy phone" onClick={() => app.toast('Phone copied')} />} still />
-      <Row wrap title={<>House 41, Street 9<br />{o.area}, {CITY[o.city]}</>} sub={o.kind === 'address' ? <span className="c-wait b6">{o.say}</span> : 'Address'} trail={o.track || o.lock || ['archived', 'cancelled'].includes(o.lane) ? null : <IconBtn sm icon={Pencil} label="Edit address" to="order-edit" p={{ id: o.id, tab: 'address' }} />} still />
+      <Row wrap title={<>{o.street || w.street}<br />{place(o)}</>} sub={o.kind === 'address' ? <span className="c-wait b6">{o.say}</span> : 'Address'} trail={o.track || o.lock || ['archived', 'cancelled'].includes(o.lane) ? null : <IconBtn sm icon={Pencil} label="Edit address" to="order-edit" p={{ id: o.id, tab: 'address' }} />} still />
     </Sect>
   );
 }
@@ -131,14 +133,14 @@ function Delivery({ o }) {
 }
 function Extra({ o }) {
   const app = useApp();
-  const [tags, set] = useState(['Wedding gift', o.mode === 'adv' ? 'Advance' : 'Repeat buyer']);
+  const [tags, set] = useState(isOld(o) ? (who(o).n > 1 ? ['Repeat buyer'] : []) : ['Wedding gift', o.mode === 'adv' ? 'Advance' : 'Repeat buyer']);
   return (
     <Sect title="Tags and note">
       <div className="row wrap g8">
         {tags.map((t) => <button type="button" key={t} className="chip sm" onClick={() => { set(tags.filter((x) => x !== t)); app.toast(`Tag “${t}” removed`, { undo: () => set(tags) }); }}>{t} <X size={15} className="muted" /></button>)}
         <button type="button" className="chip sm" onClick={() => app.open(<PickSheet title="Add a tag" options={['Urgent', 'Call before delivery', 'Gift wrap', 'VIP']} onPick={(v) => { set([...new Set([...tags, v])]); app.close(); }} />)}><Plus size={16} /> Tag</button>
       </div>
-      <textarea className="inp" style={{ marginTop: 12, minHeight: 74, background: 'var(--inset)' }} defaultValue="Wants it before Friday, wedding on Saturday." aria-label="Note for the team" />
+      <textarea className="inp" style={{ marginTop: 12, minHeight: 74, background: 'var(--inset)' }} defaultValue={isOld(o) ? '' : 'Wants it before Friday, wedding on Saturday.'} placeholder="Nothing written" aria-label="Note for the team" />
     </Sect>
   );
 }
@@ -150,8 +152,8 @@ function MoneyTab({ o }) {
     <>
       <Sect title="What the customer pays">
         {line('Items', o.sub)}{o.off ? line('Discount', -o.off) : null}{line('Delivery', o.ship)}{line('Order total', o.total, 1)}
-        {o.mode === 'paid' ? line('Paid by card', -o.total) : adv ? line('Advance received', -adv) : null}
-        <div className="row between" style={{ marginTop: 10, padding: '12px 0 2px', boxShadow: '0 -1px 0 var(--line)' }}><b className="b8 t-lg">To collect at the door</b><Money v={o.mode === 'paid' ? 0 : o.total - adv} size={34} /></div>
+        {adv ? line('Advance received', -adv) : null}{o.mode === 'paid' && line(paidText(o), adv - o.total)}
+        <div className="row between" style={{ marginTop: 10, padding: '12px 0 2px', boxShadow: '0 -1px 0 var(--line)' }}><b className="b8 t-lg">{['done', 'archived'].includes(o.lane) ? 'Collected at the door' : 'To collect at the door'}</b><Money v={o.mode === 'paid' ? 0 : o.total - adv} size={34} /></div>
         {!o.track && o.mode !== 'paid' && !['archived', 'cancelled'].includes(o.lane) && <Btn full icon={Wallet} className="mt12" onClick={() => app.open(<AdvanceSheet o={o} adv={adv} onSave={(v) => { setAdv(v); patchOrder(app.store, o.id, { adv: v, mode: v ? 'adv' : 'cod' }); app.toast(v ? `Advance of Rs ${fmt(v)} saved` : 'Advance removed'); }} />)}>{adv ? 'Change the advance' : 'Record an advance'}</Btn>}
       </Sect>
       <Sect title="What the courier pays you">
@@ -166,15 +168,15 @@ function AdvanceSheet({ o, adv, onSave }) {
   const [v, set] = useState(String(adv || 1000));
   const n = +v.replace(/\D/g, '') || 0;
   return (
-    <Sheet title="Advance received" sub={`#${o.id} · total Rs ${fmt(o.total)}`} foot={<Btn kind="go" full disabled={n >= o.total} onClick={() => { app.close(); onSave(n); }}>Save · courier collects Rs {fmt(Math.max(0, o.total - n))}</Btn>}>
+    <Sheet title="Advance received" sub={`#${o.id} · total Rs ${fmt(o.total)}`} foot={<Btn kind="go" full disabled={n >= o.total} onClick={() => { app.close(); onSave(n); }}>{n >= o.total ? 'This is the full amount' : `Save · courier collects Rs ${fmt(o.total - n)}`}</Btn>}>
       <Field label="Amount" lead={<b>Rs</b>} mode="numeric" value={v} onChange={set} hint={n >= o.total ? 'This is the full amount. Mark the order as paid instead.' : 'Saved in CodesApp and on the Shopify order.'} />
       <div className="row g8 wrap">{[500, 1000, 1500, 2000].map((x) => <Btn key={x} size="sm" kind="soft" onClick={() => set(String(x))}>Rs {fmt(x)}</Btn>)}</div>
     </Sheet>
   );
 }
 function Activity({ o }) {
-  const [log, set] = useState([
-    ...(o.track ? [['Booked with ' + COURIERS[o.courier].name, 'Bilal · Mon 15:58', 'move']] : []),
+  const [log, set] = useState(isOld(o) ? [[o.say, o.when], ['Order confirmed', 'On WhatsApp, a few days before']] : [
+    ...(o.paidNow ? [[`Marked as ${paidText(o).toLowerCase()}`, `${o.paidNow} · just now`, 'go']] : []), ...(o.track ? [['Booked with ' + COURIERS[o.courier].name, 'Bilal · Mon 15:58', 'move']] : []),
     ['Customer tapped Confirm order', 'WhatsApp · 10:42', 'go'], ['Confirmation message read', '10:40'], ['Sana called, customer answered', '2 min · 10:38'], ['Order created from the chat', 'Sana · 10:36'],
   ]);
   const [v, setV] = useState('');
@@ -185,18 +187,29 @@ function Activity({ o }) {
     </Sect>
   );
 }
+/** "Paid" always asks how, and the answer shows wherever the order does. */
+function PaidSheet({ o }) {
+  const app = useApp(); const [how, set] = useState('cash');
+  const save = () => { const was = { mode: o.mode, paidBy: o.paidBy, paidNow: o.paidNow }; const x = { mode: 'paid', paidBy: how, paidNow: app.me.who }; patchOrder(app.store, o.id, x); app.close(); app.toast(`#${o.id}: ${paidText(x).toLowerCase()}`, { undo: () => patchOrder(app.store, o.id, was) }); };
+  return (
+    <Sheet title={`How did ${o.name.split(' ')[0]} pay?`} sub={`Rs ${fmt(due(o))} for #${o.id}`} foot={<Btn kind="go" full onClick={save}>Rs {fmt(due(o))} received</Btn>}>
+      <Options value={how} onChange={set} options={[{ id: 'cash', label: 'Cash', sub: 'In your hand, not with the courier' }, { id: 'bank', label: 'Bank', sub: 'A transfer, Easypaisa or JazzCash' }, { id: 'card', label: 'Card', sub: 'With a payment link' }]} />
+      <Note>{o.track ? `Tell ${COURIERS[o.courier].name} not to collect. ` : 'The courier collects nothing then. '}Shopify shows it as paid too.</Note>
+    </Sheet>
+  );
+}
 export function orderMenu(app, o) {
   const open = !o.track && ['confirm', 'book', 'problem'].includes(o.lane); const c = COURIERS[o.courier]?.name;
   const gone = o.lane === 'way' || o.lane === 'problem'; const over = o.lane === 'archived' || o.lane === 'cancelled';
   const undoTo = (x) => () => patchOrder(app.store, o.id, { ...o, ...x });
-  app.open(<ActionSheet title={`#${o.id}`} items={[
+  app.open(<ActionSheet title={`#${o.id}`} sub={`${o.name}, ${o.phone}`} items={[
     o.lane === 'confirm' && !o.nowa && { label: 'Ask again on WhatsApp', sub: o.sent ? `Last sent ${o.sent}` : undefined, icon: MessageCircle, onClick: () => askAgain(app, o) },
     o.lane === 'confirm' && { label: 'Send to another number', sub: o.nowa ? 'This one is not on WhatsApp' : undefined, icon: Smartphone, onClick: () => app.open(<OtherNumberSheet o={o} />) },
     o.lane === 'confirm' && { label: 'No answer', sub: 'Marks the order, keeps it here', icon: Phone, onClick: () => { patchOrder(app.store, o.id, { say: 'Called, no answer', tone: 'wait' }); app.toast('Marked: no answer'); } },
     (o.lane === 'confirm' || (o.lane === 'book' && !o.lock)) && { label: 'The address is wrong', sub: 'Holds the order until it is fixed', icon: MapPin, onClick: () => { patchOrder(app.store, o.id, { lane: 'problem', kind: 'address', was: o.lane, tone: 'wait', say: 'You marked the address as wrong' }); app.toast(`#${o.id} waits under “need help”`, { undo: undoTo({ kind: undefined, was: undefined }) }); } },
-    open && !o.lock && { label: 'Hand over without a courier', sub: 'Pickup or your own rider', icon: Package, onClick: () => { patchOrder(app.store, o.id, { lane: 'done', scan: 'Handed over without a courier', mode: 'paid', tone: undefined, kind: undefined }); app.toast(`#${o.id} is handed over and paid`, { undo: undoTo({ scan: o.scan }) }); } },
+    open && !o.lock && { label: 'Hand over without a courier', sub: 'Pickup or your own rider', icon: Package, onClick: () => { patchOrder(app.store, o.id, { lane: 'done', scan: 'Handed over without a courier', mode: 'paid', paidBy: o.mode === 'paid' ? o.paidBy : 'cash', tone: undefined, kind: undefined }); app.toast(`#${o.id} is handed over and paid`, { undo: undoTo({ scan: o.scan }) }); } },
     { label: 'Report a problem', icon: Ticket, to: 'ticket-new', p: { o: o.id } },
-    !over && o.lane !== 'done' && due(o) > 0 && { label: 'Mark as paid', icon: Wallet, onClick: () => app.open(<ConfirmSheet title={`Mark #${o.id} as paid?`} kind="go" no="Not yet" yes={`Rs ${fmt(due(o))} received`} onYes={() => { patchOrder(app.store, o.id, { mode: 'paid' }); app.toast('Marked as paid'); }}>The order is marked as paid in Shopify too.</ConfirmSheet>) },
+    !over && o.lane !== 'done' && due(o) > 0 && { label: 'Mark as paid', icon: Wallet, onClick: () => app.open(<PaidSheet o={o} />) },
     { label: 'Copy the order link', icon: Copy, onClick: () => app.toast('Link copied') },
     !over && !gone && !o.lock && { label: 'Archive', sub: 'Find it again under Archived', icon: Archive, onClick: () => { putAway(app.store, o); app.toast(`#${o.id} archived`, { undo: undoTo({ was: undefined, when: undefined }) }); } },
     o.lane === 'archived' && { label: 'Bring it back to the board', icon: Undo2, onClick: () => { bringBack(app.store, o); app.toast(`#${o.id} is open again`); } },
@@ -280,20 +293,25 @@ export function OrderEdit({ id = '61676', tab: t0 = 'items' }) {
   const [items, setItems] = useState(o.items);
   const [off, setOff] = useState(o.off || 0);
   const [city, setCity] = useState(o.city);
-  const [area, setArea] = useState(o.kind === 'address' ? '' : o.area);
+  const [area, setArea] = useState(o.area);
+  const st0 = o.street || who(o).street; const [street, setStreet] = useState(st0);
+  const bad = o.kind === 'address'; const pay = (t) => (o.mode === 'paid' || t <= o.adv ? 'nothing to collect' : `courier collects Rs ${fmt(t - o.adv)}`);
+  /* What the rider still needs, said field by field. */
+  const noStreet = bad && street === st0 && !/street|block|lane|road/i.test(street) && 'The street is missing, for example Street 4';
+  const noArea = bad && area === o.area && (!area ? 'The area is missing, for example Clifton Block 4' : /block|unit|\/\d/i.test(area) ? 'The rider could not find this. Add a shop or mosque nearby' : 'The block or sector is missing, for example Block C');
   const sub = items.reduce((a, [p, q]) => a + prod(p).price * q, 0);
   const ship = sub >= 6000 ? 0 : 250;
   const total = sub - off + ship;
-  const same = JSON.stringify(items) === JSON.stringify(o.items) && off === (o.off || 0) && city === o.city && area === (o.kind === 'address' ? '' : o.area);
+  const same = JSON.stringify(items) === JSON.stringify(o.items) && off === (o.off || 0) && city === o.city && area === o.area && street === st0;
   const set = (p, q) => setItems(items.map((x) => (x[0] === p ? [p, q] : x)).filter((x) => x[1] > 0));
   const save = () => {
-    const fix = o.kind === 'address' && area;
-    patchOrder(app.store, id, { items, off, sub, ship, total, city, area: area || o.area, courier: city === o.city ? o.courier : bestFor(city), ...(fix ? { lane: o.was || 'book', was: undefined, kind: undefined, tone: undefined, say: 'Address fixed just now' } : {}) });
-    app.back(); app.toast(fix ? (o.was === 'confirm' ? 'Address fixed. It waits for a yes' : 'Address fixed. Ready to book') : `Saved. Courier collects Rs ${fmt(total - o.adv)}`);
+    const fix = bad && area;
+    patchOrder(app.store, id, { items, off, sub, ship, total, city, street, area: area || o.area, courier: city === o.city ? o.courier : bestFor(city), ...(fix ? { lane: o.was || 'book', was: undefined, kind: undefined, tone: undefined, say: 'Address fixed just now' } : {}) });
+    app.back(); app.toast(fix ? (o.was === 'confirm' ? 'Address fixed. It waits for a yes' : 'Address fixed. Ready to book') : `Saved, ${pay(total)}`);
   };
   return (
     <Screen title="Edit order" sub={`#${o.id} · ${o.name}`} under={<Tabs value={tab} onChange={setTab} items={[{ id: 'items', label: 'Items' }, { id: 'address', label: 'Address' }]} />}
-      foot={<Btn kind="go" full disabled={same || !items.length} onClick={save}>{same ? 'Nothing changed yet' : <>Save · courier collects Rs {fmt(total - o.adv)}</>}</Btn>}>
+      foot={<Btn kind="go" full disabled={same || !items.length || (bad && !area.trim())} onClick={save}>{same ? (bad ? 'Add what is missing' : 'Nothing changed yet') : bad && !area.trim() ? 'Add the area' : `Save · ${pay(total)}`}</Btn>}>
       <div style={{ height: 8 }} />
       {tab === 'items' ? (
         <div className="w21">
@@ -317,10 +335,10 @@ export function OrderEdit({ id = '61676', tab: t0 = 'items' }) {
         </div>
       ) : (
         <div className="w2">
-          {o.kind === 'address' && <Note tone="wait"><b>{o.say}.</b> The courier needs at least a street and an area.</Note>}
+          {o.kind === 'address' && <Note tone="wait"><b>{o.say}.</b> Red is what the rider still needs. Ask {o.name.split(' ')[0]} on the chat or call.</Note>}
           <div className="card"><div className="card-b col g16" style={{ paddingTop: 16 }}>
             <Field label="Name" value={o.name} /><Field label="Phone" value={o.phone} mode="tel" />
-            <Field label="House and street" value="House 41, Street 9" /><Field label="Area" value={area} onChange={setArea} placeholder="For example Gulistan-e-Johar Block 10" hint={o.kind === 'address' && !area ? 'Missing. Ask on chat or call.' : undefined} />
+            <div className={noStreet ? 'od-red' : undefined}><Field label="House and street" value={street} onChange={setStreet} hint={noStreet || undefined} /></div><div className={noArea ? 'od-red' : undefined}><Field label="Area" value={area} onChange={setArea} hint={noArea || undefined} /></div>
             <Choose label="City" value={city} onChange={setCity} options={Object.entries(CITY).map(([k, v]) => ({ id: k, label: v, lead: <Code size={26}>{k}</Code>, trail: <span className="t-sm muted">{COURIERS[bestFor(k)].name} {RATES[k][bestFor(k)]}%</span> }))} hint={`Best courier here: ${COURIERS[bestFor(city)].name}, ${RATES[city][bestFor(city)]}% delivered`} />
           </div></div>
         </div>

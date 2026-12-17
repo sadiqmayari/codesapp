@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { Archive, CloudDownload, FileX, PackageSearch, RotateCcw, ScanLine, Truck, Undo2, X } from 'lucide-react';
 import { Btn, Chip, Chips, City, ConfirmSheet, DataList, Empty, Field, IconBtn, MonthGrid, Note, Options, Row, Screen, Search, Sheet, Tag, Toggle, WaBubble, fmt, useApp, useShop } from '../../kit/index.jsx';
-import { CITY, COURIERS, act, itemsText, order, patchOrder, trackNo } from '../../data/shop.js';
+import { CITY, COURIERS, act, itemsText, order, patchOrder, trackNo, who } from '../../data/shop.js';
 import { DAYS, NOF, PAYS, fits, ord, past, pastN, say, setOrd } from './state.js';
 
 /** Only in this preview: a situation you would otherwise have to wait for. */
@@ -86,7 +86,7 @@ const RESULT = {
   miss: (store) => {
     const s = store.get(); if (s.orders.some((o) => o.id === '61711')) return 'Nothing is missing';
     const like = order(s, '61709');
-    store.set({ orders: [{ ...like, id: '61711', age: '12 min', name: 'Areeba C.', city: 'SKT', area: 'Cantt', courier: 'leopards', items: [['candle', 2]], sub: 2900, ship: 250, off: 0, total: 3150, adv: 0, mode: 'cod', lane: 'confirm', shop: 'lane', phone: '0317 ••• 1711', tone: undefined, call: undefined, chat: undefined, say: 'Came in late from Shopify' }, ...s.orders] });
+    store.set({ orders: [{ ...like, id: '61711', age: '12 min', name: 'Areeba C.', city: 'SKT', area: 'Cantt', courier: 'leopards', street: undefined, paidBy: undefined, items: [['candle', 2]], sub: 2900, ship: 250, off: 0, total: 3150, adv: 0, mode: 'cod', lane: 'confirm', shop: 'lane', phone: who('Areeba C.').phone, tone: undefined, call: undefined, chat: undefined, say: 'Came in late from Shopify' }, ...s.orders] });
     return '1 was missing: #61711 now waits for a yes';
   },
   old: (store) => { store.set((s) => ({ more: { ...s.more, archived: s.more.archived + 214 } })); return '214 old orders are in, under Archived'; },
@@ -136,7 +136,7 @@ export function OtherNumberSheet({ o }) {
   const d = v.replace(/\D/g, ''); const ok = d.length >= 10; const mask = `${d.slice(0, 4)} ••• ${d.slice(-4)}`;
   const send = () => { patchOrder(app.store, o.id, { say: `Asked on ${mask} just now`, tone: undefined, nowa: undefined, ...(keep ? { phone: mask } : {}) }); app.close(); app.toast(`Question sent to ${mask}`); };
   return (
-    <Sheet title="Send to another number" sub={`#${o.id} · ${o.name} · ${o.phone}`} foot={<Btn kind="go" full disabled={!ok} onClick={send}>{ok ? `Send to ${mask}` : 'Type the number'}</Btn>}>
+    <Sheet title="Send to another number" sub={`#${o.id}, ${o.name}, now ${o.phone}`} foot={<Btn kind="go" full disabled={!ok} onClick={send}>{ok ? `Send to ${mask}` : 'Type the number'}</Btn>}>
       <Field label="WhatsApp number" mode="tel" value={v} onChange={set} placeholder="0300 1234567" hint={o.nowa ? 'The number on the order is not on WhatsApp.' : undefined} />
       <div className="card" style={{ boxShadow: 'none', background: 'var(--inset)' }}><Toggle title="Use it for this customer from now on" on={keep} set={setKeep} /></div>
       <WaBubble body={`Please confirm your order #${o.id}: ${itemsText(o)}, Rs ${fmt(o.total)} cash on delivery.`} buttons={['Confirm order', 'Cancel order']} />

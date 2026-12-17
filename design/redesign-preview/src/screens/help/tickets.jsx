@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Banknote, BarChart3, Check, CheckCheck, Download, Flag, ListChecks, MessageCircle, MoreVertical, PackagePlus, Phone, Plus, Repeat, SendHorizontal, Settings2, Tag as TagI, Truck, UserRound, X } from 'lucide-react';
 import { ActionSheet, Avatar, Btn, Card, Chip, Chips, City, Collect, Courier, Empty, Field, IconBtn, Link, Money, Note, Options, Pic, PickSheet, Ranked, Route, Row, Screen, Sheet, Slip, Tag, Thumb, Timeline, Toggle, WaBubble, fmt, useApp, useShop } from '../../kit/index.jsx';
-import { CITY, COURIERS, due, itemsText, prod } from '../../data/shop.js';
+import { CITY, COURIERS, due, itemsText, prod, who } from '../../data/shop.js';
 import { standing } from '../orders/board.jsx';
 import { ENDS, KINDS, TICKETS, WANT, isOpen, kind, leftText, orderOf, patchTix, tix } from './data.js';
 
@@ -11,7 +11,7 @@ export const toChat = (app, t) => {
   const c = app.store.get().chats.find((x) => x.name === t.name);
   if (c) return app.go('chat', { id: c.id });
   const id = `h-${t.name.split(' ')[0].toLowerCase()}`;
-  app.store.set((s) => ({ chats: [...s.chats, { id, name: t.name, city: t.city, ch: t.ch || 'wa', at: t.at || 'Today', wait: 0, unread: 0, win: t.said ? 20 : 0, by: t.who || 'Sana', order: t.o, buys: 1, back: 0, ltv: 0, last: t.said || 'Looked at the shop', msgs: t.said ? [{ by: 'c', t: t.said, at: '10:40' }] : t.items ? [{ by: 't', who: 'CodesApp', k: 'tpl', t: `Salam ${t.name.split(' ')[0]}, your ${prod(t.items[0][0]).title} still waits in your bag.`, at: t.ago, tick: 'read' }] : [] }] }));
+  app.store.set((s) => ({ chats: [...s.chats, { id, name: t.name, city: t.city, ch: t.ch || 'wa', at: t.at || 'Today', wait: 0, unread: 0, win: t.said ? 20 : 0, by: t.who || 'Sana', order: t.o, buys: who(t).n, back: who(t).back, ltv: who(t).spent, last: t.said || 'Looked at the shop', msgs: t.said ? [{ by: 'c', t: t.said, at: '10:40' }] : t.items ? [{ by: 't', who: 'CodesApp', k: 'tpl', t: `Salam ${t.name.split(' ')[0]}, your ${prod(t.items[0][0]).title} still waits in your bag.`, at: t.ago, tick: 'read' }] : [] }] }));
   return app.go('chat', { id });
 };
 const tone = (t) => (!isOpen(t) ? 'go' : t.st === 'wait' ? '' : t.left < 0 ? 'stop' : t.left < 6 ? 'wait' : '');
@@ -42,7 +42,7 @@ function RefundSheet({ t }) {
   const [how, setHow] = useState('bank');
   return (
     <Sheet title={`Rs ${fmt(t.back)} for ${t.name}`} sub="For the throw that came back" foot={<Btn kind="go" full onClick={() => { app.close(); patchTix(app.store, t.id, { st: 'done', end: 'money', took: '2 days', log: [[`Rs ${fmt(t.back)} sent back`, 'Just now'], ...t.log] }); app.toast(`Marked as paid back. ${t.name.split(' ')[0]} got a message`); }}>I sent Rs {fmt(t.back)}</Btn>}>
-      <Options value={how} onChange={setHow} options={[{ id: 'bank', label: 'Bank transfer', sub: 'Meezan, ••• 2207, Waleed K.' }, { id: 'wallet', label: 'Easypaisa or JazzCash', sub: '0333 ••• 4471' }, { id: 'credit', label: 'Towards the next order', sub: 'He agreed to this in the chat' }]} />
+      <Options value={how} onChange={setHow} options={[{ id: 'bank', label: 'Bank transfer', sub: 'Meezan, ••• 2207, Waleed K.' }, { id: 'wallet', label: 'Easypaisa or JazzCash', sub: who(t).phone }, { id: 'credit', label: 'Towards the next order', sub: 'He agreed to this in the chat' }]} />
       <Note>CodesApp does not move the money. Send it first, then tap the button so the ticket, the order and the money pages agree.</Note>
     </Sheet>
   );
@@ -60,11 +60,40 @@ export function EndSheet({ t, preset }) {
   );
 }
 
+/** What the customer photographed. Something broken shows its crack. */
+function Shot({ p, broken, ratio, children }) {
+  return (
+    <Pic p={prod(p)} ratio={ratio}>
+      {broken && <svg className="hp-crack" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Cracked"><path className="w" d="M58 22 49 35l9 7-13 13 8 7-10 17M49 35l-11-4M58 42l12-3M45 55l-12 4M53 62l10 5" /><path className="d" d="M58 22 49 35l9 7-13 13 8 7-10 17M49 35l-11-4M58 42l12-3M45 55l-12 4M53 62l10 5" /><path className="c" d="m66 78 7-4 3 6-7 3zM29 80l6-3 3 5-6 2z" /></svg>}
+      {children}
+    </Pic>
+  );
+}
+function OrderBit({ t }) {
+  const app = useApp(); const s = useShop(); const o = orderOf(s, t.o); if (!o) return null;
+  return (
+    <Slip onOpen={() => (s.orders.some((x) => x.id === o.id) ? app.go('order', { id: o.id }) : app.note(`Order #${o.id}`))} solo>
+      <span className="row g12"><City c={o.city} /><span className="grow"><span className="code" style={{ fontSize: 20 }}>#{o.id}</span><span className="t-sm muted cut" style={{ display: 'block' }}>{itemsText(o)}</span></span><Collect v={o.lane === 'done' ? o.total : due(o)} mode={o.lane === 'done' && o.mode !== 'paid' ? 'got' : o.mode} /></span>
+      <Route {...standing(o)} style={{ marginTop: 12 }} /><span className="row g8 t-sm" style={{ marginTop: 10 }}><Courier k={o.courier} /><span className="muted">{o.scan || o.say}</span></span>
+    </Slip>
+  );
+}
+/** The end of the chat, so nobody has to leave the ticket to know the tone. */
+function ChatBit({ t }) {
+  const app = useApp(); const s = useShop(); const c = s.chats.find((x) => x.name === t.name);
+  const told = t.log.map(([a, b]) => [/^(\S+) wrote “(.+)”$/.exec(a), b]).filter(([m]) => m).map(([m, b]) => ({ by: 't', who: m[1], t: m[2], at: b })).reverse();
+  const said = { by: 'c', t: t.said, at: t.at };
+  const had = (c?.msgs || []).filter((m) => m.t && m.by !== 'sys').slice(-3);
+  const l = [...(had.some((m) => m.t === t.said) ? had : [...had.slice(-2), said]), ...told.filter((m) => !had.some((x) => x.t === m.t))].slice(-4);
+  return (
+    <Card title="Last in the chat" link={<Link onClick={() => toChat(app, t)}>Open the chat</Link>}>
+      <div className="hp-msgs">{l.map((m, i) => <p key={i} className={m.by === 'c' ? 'c' : 't'}><span>{m.t}</span><i>{m.by === 'c' ? t.name.split(' ')[0] : m.who || 'AI'}, {m.at}</i></p>)}</div>
+    </Card>
+  );
+}
 /* ------------------------------------------------- one ticket, everywhere */
-export function TicketBody({ t }) {
+export function TicketBody({ t, apart }) {
   const app = useApp();
-  const s = useShop();
-  const o = orderOf(s, t.o);
   const [note, setNote] = useState('');
   const K = kind(t.kind);
   const add = () => { if (!note.trim()) return; patchTix(app.store, t.id, { log: [[`Note from you: ${note.trim()}`, 'Just now'], ...t.log] }); setNote(''); app.toast('Note added. Only your team sees it'); };
@@ -75,15 +104,12 @@ export function TicketBody({ t }) {
       <section className="card hp-said">
         <div className="row g8 wrap"><Tag tone={tone(t) || undefined}>{leftText(t)}</Tag>{t.high && <Tag tone="stop" icon={Flag}>Urgent</Tag>}{t.by === 'AI' && <Tag ai>AI opened it</Tag>}<span className="t-sm muted end nw">{t.at}</span></div>
         <blockquote>“{t.said}”</blockquote>
-        {t.photo && <button type="button" className="hp-ph" aria-label="Open the photo" onClick={() => app.open(<Sheet title={`Photo from ${t.name}`} sub={t.at}><Pic p={prod(t.photo[0])} ratio="1" /></Sheet>)}><Pic p={prod(t.photo[0])} ratio="4/3" /><span>Photo from {t.name.split(' ')[0]}</span></button>}
+        {t.photo && <button type="button" className="hp-ph" aria-label="Open the photo" onClick={() => app.open(<Sheet title={`Photo from ${t.name}`} sub={t.at}><Shot p={t.photo[0]} broken={t.kind === 'broken'} ratio="1" /></Sheet>)}><Shot p={t.photo[0]} broken={t.kind === 'broken'} ratio="4/3" /><span>Photo from {t.name.split(' ')[0]}</span></button>}
         <div className="row g8"><Avatar name={t.name} ch={t.ch} /><span className="grow"><b className="b7 cut" style={{ display: 'block' }}>{t.name}</b><span className="t-sm muted">{CITY[t.city]}</span></span><IconBtn paper icon={Phone} label={`Call ${t.name}`} to="call" p={{ name: t.name, o: t.o }} /><Btn icon={MessageCircle} onClick={() => toChat(app, t)}>Chat</Btn></div>
       </section>
       <div className="hp-set"><button type="button" onClick={give}><i>Who</i><b>{t.who || <span className="c-wait">Nobody yet</span>}</b></button><button type="button" onClick={what}><i>What</i><b>{K.label}</b></button><button type="button" onClick={() => { patchTix(app.store, t.id, { high: !t.high }); app.toast(t.high ? 'Answer within 48 hours' : 'Urgent: answer within 24 hours'); }}><i>Answer in</i><b>{t.high ? '24 hours' : '48 hours'}</b></button></div>
       {t.promised && isOpen(t) && <Note tone={t.left < 0 ? 'stop' : undefined}><b>Promised: </b>{t.promised}</Note>}
-      {o && <Slip onOpen={() => (s.orders.some((x) => x.id === o.id) ? app.go('order', { id: o.id }) : app.note(`Order #${o.id}`))} solo>
-        <span className="row g12"><City c={o.city} /><span className="grow"><span className="code" style={{ fontSize: 20 }}>#{o.id}</span><span className="t-sm muted cut" style={{ display: 'block' }}>{itemsText(o)}</span></span><Collect v={o.lane === 'done' ? o.total : due(o)} mode={o.lane === 'done' && o.mode !== 'paid' ? 'got' : o.mode} /></span>
-        <Route {...standing(o)} style={{ marginTop: 12 }} /><span className="row g8 t-sm" style={{ marginTop: 10 }}><Courier k={o.courier} /><span className="muted">{o.scan || o.say}</span></span>
-      </Slip>}
+      {!apart && <OrderBit t={t} />}
       <Card title="What happened" pad={false}>
         <div className="hp-note"><input className="inp" aria-label="A note for the team" placeholder="A note for the team" value={note} onInput={(e) => setNote(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} /><Btn disabled={!note.trim()} onClick={add}>Add</Btn></div>
         <div style={{ padding: '4px 16px 14px' }}><Timeline items={t.log.map(([a, b], i) => ({ t: a, s: b, tone: i === 0 && !isOpen(t) ? 'go' : undefined }))} /></div>
@@ -108,7 +134,7 @@ export function Ticket({ id = '318' }) {
   const t = tix(s).find((x) => x.id === id) || tix(s)[0];
   return (
     <Screen title={kind(t.kind).label} sub={`Ticket ${t.id}`} actions={<>{isOpen(t) && <Link onClick={() => others(app, t)}>Other ways</Link>}</>} foot={<TicketFoot t={t} />}>
-      <div className="hp-tk"><TicketBody t={t} /></div>
+      {app.wide ? <div className="hp-two"><div className="hp-tk"><TicketBody t={t} apart /></div><div className="hp-tk"><OrderBit t={t} /><ChatBit t={t} /></div></div> : <div className="hp-tk"><TicketBody t={t} /></div>}
     </Screen>
   );
 }
@@ -183,7 +209,7 @@ export function TicketNew({ o: oid }) {
         </div>
         {k && <div className="stack">
           <Card title="In their words"><Field label={last && txt === null ? 'Their last message' : 'What they said'} area={2} value={said} onChange={setTxt} placeholder={K.say} />
-            {things && it[0] && <button type="button" className="hp-att" aria-pressed={pic} onClick={() => setPic(!pic)}><Pic p={prod(it[0])} ratio="1" /><span className="grow"><b className="b7" style={{ display: 'block' }}>Photo from the chat</b><span className="t-sm muted">{pic ? 'Goes with the ticket' : 'Left out'}</span></span><span className={`hp-pk ${pic ? 'on' : ''}`}>{pic && <Check size={17} strokeWidth={3} />}</span></button>}</Card>
+            {things && it[0] && <button type="button" className="hp-att" aria-pressed={pic} onClick={() => setPic(!pic)}><Shot p={it[0]} broken={k === 'broken'} ratio="1" /><span className="grow"><b className="b7" style={{ display: 'block' }}>Photo from the chat</b><span className="t-sm muted">{pic ? 'Goes with the ticket' : 'Left out'}</span></span><span className={`hp-pk ${pic ? 'on' : ''}`}>{pic && <Check size={17} strokeWidth={3} />}</span></button>}</Card>
           <Card pad={false}><Toggle title="Urgent" sub={high ? 'Answer within 24 hours' : 'Off: answer within 48 hours'} on={high} set={setHigh} /><Toggle title={`Tell ${o.name.split(' ')[0]}`} sub="On WhatsApp, now" on={tell} set={setTell} />{tell && <div style={{ padding: '0 12px 12px' }}><WaBubble body={`Sorry about that, ${o.name.split(' ')[0]}. We look into it and answer ${high ? 'today' : 'by Friday'}. Your ticket is ${num}.`} /></div>}</Card>
         </div>}</div>
       )}

@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { ArrowLeftRight, Camera, Check, ClipboardCheck, ClipboardList, Keyboard, Plus, Star, Warehouse, X } from 'lucide-react';
 import { Btn, Card, Chips, Choose, Code, Field, IconBtn, Note, Options, Pic, Row, Screen, Search, Sheet, Stepper, Tag, Thumb, Tick, Toggle, Tools, Viewfinder, fmt, useApp, useStamp } from '../../kit/index.jsx';
 import { PRODUCTS, prod } from '../../data/shop.js';
-import { COUNTS, setOn, useStock } from './data.js';
+import { COUNTS, addNew, setOn, useStock } from './data.js';
 
 const cx = (...a) => a.filter(Boolean).join(' ');
 
@@ -78,7 +78,7 @@ export function Transfers() {
 }
 function MoveSheet({ onAdd }) {
   const stock = useStock().filter((p) => p.ready > 5); const [c, setC] = useState({}); const l = Object.entries(c).filter(([, n]) => n); const sum = l.reduce((a, [, n]) => a + n, 0);
-  return <Sheet title="Send to the Gulshan shop" sub="From the main store" flush foot={<Btn kind="go" full disabled={!sum} onClick={() => onAdd(l)}>{sum ? `Pack ${sum} pieces` : 'Pick what goes over'}</Btn>}>{stock.map((p) => <Row key={p.id} lead={<Thumb p={p} size={46} />} title={p.title} sub={`${p.ready} to sell, ${p.shelf}`} trail={<Stepper v={c[p.id] || 0} max={p.ready} set={(n) => setC({ ...c, [p.id]: n })} />} still />)}</Sheet>;
+  return <Sheet title="Send to the Gulshan shop" sub="From the main store" flush foot={<Btn kind="go" full disabled={!sum} onClick={() => onAdd(l)}>{sum ? `Pack ${sum} ${sum === 1 ? 'piece' : 'pieces'}` : 'Pick what goes over'}</Btn>}>{stock.map((p) => <Row key={p.id} lead={<Thumb p={p} size={46} />} title={p.title} sub={`${p.ready} to sell, ${p.shelf}`} trail={<Stepper v={c[p.id] || 0} max={p.ready} set={(n) => setC({ ...c, [p.id]: n })} />} still />)}</Sheet>;
 }
 
 /* ------------------------------------------------------------- new product */
@@ -91,7 +91,7 @@ export function ProductNew() {
   const miss = !pic ? 'Add a photo' : !f.t ? 'Give it a name' : !price ? 'Say what it costs' : !n ? 'Pick a shop' : '';
   const photo = pic ? <button type="button" className="st-ph" onClick={() => setPic(null)} aria-label="Take the photo out"><Pic p={p} ratio="4/3" /><X size={18} /></button> : <button type="button" className="drop st-cam" onClick={() => { setPic(1); setF({ ...f, t: f.t || 'Khaddar kurta' }); }}><Camera size={34} strokeWidth={1.7} /><b>Take a photo</b><span className="t-sm muted">The AI proposes a name and a text from it</span></button>;
   return (
-    <>{stamp}<Screen title="New product" sub={f.t || 'Start with a photo'} foot={<Btn kind="go" full disabled={!!miss} onClick={() => hit('For sale', () => { app.go('stock', {}, { replace: true }); app.toast(`${f.t} is in ${n === 2 ? 'both shops' : shops.lane ? 'Meher Lane' : 'Meher Kids'}`); })}>{miss || (n === 2 ? 'Put it in both shops' : `Put it in ${shops.lane ? 'Meher Lane' : 'Meher Kids'}`)}</Btn>}>
+    <>{stamp}<Screen title="New product" sub={f.t || 'Start with a photo'} foot={<Btn kind="go" full disabled={!!miss} onClick={() => hit('For sale', () => { const id = addNew(app, { title: f.t, variant: vars.length > 1 ? `${vars.length} kinds` : vars[0], price, cost, art: 'kurta', c: p.c, sku: `${shops.lane ? 'ML' : 'MK'}-NEW-${vars.length}`, on: pcs, shop: shops.lane ? 'lane' : 'kids', both: n === 2 }); app.go('stock-item', { id }, { replace: true }); app.toast(`${f.t} is in ${n === 2 ? 'both shops' : shops.lane ? 'Meher Lane' : 'Meher Kids'}`); })}>{miss || (n === 2 ? 'Put it in both shops' : `Put it in ${shops.lane ? 'Meher Lane' : 'Meher Kids'}`)}</Btn>}>
       <div className="w2"><div className="stack">{photo}
         <section className="card p16 stack"><Field label="Name" value={f.t} onChange={set('t')} placeholder="Khaddar kurta" /><div className="grid2"><Field label="Price" unit="Rs" mode="numeric" value={f.price} onChange={set('price')} placeholder="3,400" /><Field label="Costs you" unit="Rs" mode="numeric" value={f.cost} onChange={set('cost')} placeholder="1,300" /></div>{price > 0 && cost > 0 && <p className="t-sm"><b>You keep Rs {fmt(price - cost)}</b> of each, {Math.round((1 - cost / price) * 100)} of 100.</p>}
           <Field label="Text" area={3} value={f.text} onChange={set('text')} placeholder="What is it made of? How does it feel?" />{!f.text && pic && <button type="button" className="sug" style={{ margin: 0 }} onClick={() => set('text')(AI_TEXT)}><Tag ai>AI text</Tag><p>{AI_TEXT}</p><b>Use it</b></button>}</section></div>

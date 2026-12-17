@@ -1,5 +1,5 @@
 import { Ban, Banknote, Clock, Frown, HelpCircle, PackageMinus, Repeat, Shuffle, Unplug } from 'lucide-react';
-import { prod } from '../../data/shop.js';
+import { prod, who } from '../../data/shop.js';
 
 /** What can be wrong. `want` is the answer most people need for it. */
 export const KINDS = [
@@ -17,7 +17,7 @@ export const WANT = { send: 'Send the missing item', swap: 'New one out, old one
 export const ENDS = [
   { id: 'sent', label: 'Sent the missing item' }, { id: 'swap', label: 'Swapped for a new one' }, { id: 'money', label: 'Gave the money back' }, { id: 'told', label: 'Answered, nothing to send' }, { id: 'no', label: 'Said no, with a reason', icon: Ban },
 ];
-const old = (id, name, city, area, items, courier) => ({ id, name, city, area, street: '', items, courier, mode: 'cod', lane: 'done', scan: 'Delivered', phone: '0333 ••• 4471', shop: 'lane', age: '', total: items.reduce((a, [p, n]) => a + prod(p).price * n, 250) });
+const old = (id, name, city, area, items, courier) => ({ id, name, city, area, street: who(name).street, items, courier, mode: 'cod', lane: 'done', scan: 'Delivered', phone: who(name).phone, shop: 'lane', age: '', total: items.reduce((a, [p, n]) => a + prod(p).price * n, 250) });
 /** Orders older than the board shows. */
 export const OLD = [
   old('61402', 'Samreen I.', 'FSD', 'Madina Town', [['mug', 2]], 'trax'), old('61355', 'Waleed K.', 'GRW', 'Satellite Town', [['throw', 1]], 'leopards'),

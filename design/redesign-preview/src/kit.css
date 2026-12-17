@@ -329,7 +329,7 @@ textarea.inp{padding:12px 14px;min-height:96px;resize:none;line-height:1.4}
 .toast{position:absolute;left:12px;right:12px;bottom:calc(74px + var(--sab));z-index:60;display:flex;align-items:center;gap:8px;min-height:52px;padding:4px 6px 4px 16px;border-radius:var(--rc);background:var(--night);color:var(--on-night);font-weight:600;font-size:15px;box-shadow:var(--sh2);animation:up .26s var(--ease)}
 .toast button{min-height:44px;padding:0 14px;font-weight:800;color:var(--go);white-space:nowrap;border-radius:8px}
 .t-dark .toast,.toast{border:1px solid var(--night-line)}
-@container app (min-width:900px){.toast{left:auto;right:24px;bottom:24px;min-width:320px;max-width:440px}}
+@container app (min-width:900px){.toast{left:auto;right:24px;bottom:92px;min-width:320px;max-width:440px}}
 
 /* ---------- table ---------- */
 .tbl{width:100%;border-collapse:collapse;font-size:15px}

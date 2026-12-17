@@ -10,3 +10,21 @@
 @media (prefers-reduced-motion:reduce){.od-busy .spin{animation:none}}
 @container app (min-width:900px){.od-down{margin:12px 28px 0}.board .brow{align-items:flex-start}}
 .otab .tbl td,.otab .tbl th{padding-left:8px;padding-right:8px}.otab .tbl td:first-child,.otab .tbl th:first-child{padding-left:14px}.otab .tbl td:last-child,.otab .tbl th:last-child{padding:8px 14px 8px 18px}
+/* a courier we cannot log in to */
+.od-nogo{background:var(--inset)}.od-nogo>:first-child{filter:grayscale(1)}
+/* an answer that is missing in a form */
+.od-red .fld .inp{box-shadow:inset 0 0 0 2px var(--stop);background:var(--stop-tint)}.od-red .fld small{color:var(--stop-text);font-weight:600}
+/* slips in a long list: tighter, and the one solid green stays the page's main button */
+.od-slim .slip-b{padding:6px 14px 7px}.od-slim .slip-s{min-height:50px;padding-top:4px;padding-bottom:3px}
+.od-slim .slip .btn.go{background:var(--go-tint);color:var(--go-text)}
+@container app (max-width:899px){
+.od-up.fold{display:flex;align-items:center;gap:8px;padding:0 12px 4px;min-height:48px}
+.od-up.fold .stages{flex:1;padding:0}.od-up.fold .stages button{height:44px;padding:0;justify-content:center}
+.od-up.fold .stages button b{font-size:21px}.od-up.fold .stages button i,.od-up.fold .stages button::before,.od-up.fold .stages button::after{display:none}
+.od-up.fold .stages button span,.od-up.fold .od-w{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.od-up.fold .stages button[aria-selected=true]{flex-direction:row;gap:5px}.od-up.fold .stages button[aria-selected=true] span{position:static;width:auto;height:auto;clip-path:none;order:2;font-size:13px}
+.od-up.fold .stages button[aria-selected=true]::after{display:block;left:6px;right:6px;bottom:3px;height:3px;border-radius:2px;background:var(--ink)}
+.od-up.fold .stages{grid-template-columns:repeat(5,auto)}
+.od-up.fold .branch{margin:0;width:auto;gap:5px;padding:4px 10px}.od-up.fold .branch::before,.od-up.fold .branch>svg:last-child,.od-up.fold .od-down{display:none}
+}
+.od-nogo .li-s{color:var(--stop-text)}

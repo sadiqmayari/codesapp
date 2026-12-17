@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, CheckCheck, ChevronDown, FileText, MessageCircle, MoreVertical, Phone, Plus, Settings2, ShoppingCart } from 'lucide-react';
 import { ActionSheet, Avatar, Btn, Card, Chips, City, Courier, Empty, Field, IconBtn, Link, Money, Note, Options, Row, Screen, Sheet, Slip, Stepper, Tag, Thumb, fmt, useApp, useShop } from '../../kit/index.jsx';
-import { CITY, COURIERS, PRODUCTS, RATES, bestFor, prod, trackNo } from '../../data/shop.js';
+import { CITY, COURIERS, PRODUCTS, RATES, bestFor, prod, trackNo, who } from '../../data/shop.js';
 import { CourierSheet, LabelSheet } from '../orders/board.jsx';
 import { ProductSheet } from '../orders/order.jsx';
 import { CARTS, REPS, cartSum, orderOf, patchTix, reps, tix } from './data.js';
@@ -37,7 +37,7 @@ export function Replacements({ f: f0 = 'on' }) {
       <Chips items={[{ id: 'on', label: 'On the road', n: all.filter(F.on).length }, { id: 'late', label: 'Old one missing', n: gone.length }, { id: 'done', label: 'Both done' }]} value={f} onChange={setF} />
       {list.length ? <div className="hp-reps">{list.map((r) => (
         <Slip key={r.id} tone={r.late ? 'stop' : undefined} onOpen={() => app.open(<TrackRep r={r} />)} stub={r.late ? <><span className="grow t-sm b6 c-stop">{asked.includes(r.id) ? `Asked ${COURIERS[r.courier].name} just now` : `${r.late} days, old ${last(r.take[0][0])} still not here`}</span>{asked.includes(r.id) ? <CheckCheck size={21} className="c-go" /> : <><IconBtn sm paper icon={Phone} label={`Call ${r.name}`} to="call" p={{ name: r.name }} /><Btn size="sm" kind="ink" onClick={() => { setAsked([...asked, r.id]); app.toast(`${COURIERS[r.courier].name} is asked to pick it up`, { undo: () => setAsked(asked) }); }}>Ask {COURIERS[r.courier].name}</Btn></>}</>
-          : r.done ? <><CheckCheck size={20} className="c-go" /><span className="grow t-sm b6">Finished, the ticket is closed</span></> : <><Courier k={r.courier} /><span className="grow t-sm code" style={{ fontSize: 17, letterSpacing: '.03em' }}>{r.track}</span><Btn size="sm" icon={FileText} onClick={() => app.open(<LabelSheet o={{ ...r, id: r.id, items: r.give, total: 0, mode: 'cod', area: '', phone: '0333 ••• 4471', shop: 'lane' }} />)}>Label</Btn></>}>
+          : r.done ? <><CheckCheck size={20} className="c-go" /><span className="grow t-sm b6">Finished, the ticket is closed</span></> : <><Courier k={r.courier} /><span className="grow t-sm code" style={{ fontSize: 17, letterSpacing: '.03em' }}>{r.track}</span><Btn size="sm" icon={FileText} onClick={() => app.open(<LabelSheet o={{ ...r, id: r.id, items: r.give, total: 0, mode: 'cod', area: '', phone: who(r).phone, shop: 'lane' }} />)}>Label</Btn></>}>
           <span className="row g8"><span className="code" style={{ fontSize: 20 }}>#{r.id}</span>{!r.take && <Tag>Only the missing item</Tag>}</span>
           <span className="row g12" style={{ margin: '7px 0 12px' }}><City c={r.city} /><span className="grow"><b className="b7 cut" style={{ display: 'block', fontSize: 17, lineHeight: 1.2 }}>{r.name}</b><span className="t-sm muted cut" style={{ display: 'block' }}>{names(r.give).replace(/^./, (x) => x.toUpperCase())}</span></span><span className="collect"><i>COLLECT</i><Money v={r.cash || 0} size={25} /></span></span>
           <Lane items={r.give} at={r.out} say={r.outSay} />
@@ -57,7 +57,7 @@ export function ReplacementNew({ t: tid, o: oid, kind: k0 }) {
   const first = t?.item || o.items[0][0];
   const [k, setK] = useState(k0 || (t && ['missing'].includes(t.kind) ? 'send' : 'swap'));
   const [give, setGive] = useState([[first, 1]]); const [take, setTake] = useState([[first, 1]]);
-  const [cr, setCr] = useState(bestFor(o.city)); const [pay, setPay] = useState('0'); const [own, setOwn] = useState(''); const [adr, setAdr] = useState(`${o.street ? `${o.street}, ` : ''}${o.area}`); const [edit, setEdit] = useState(false);
+  const [cr, setCr] = useState(bestFor(o.city)); const [pay, setPay] = useState('0'); const [own, setOwn] = useState(''); const [adr, setAdr] = useState([o.street || who(o).street, o.area].filter(Boolean).join(', ')); const [edit, setEdit] = useState(false);
   const swap = k === 'swap';
   const val = (l) => l.reduce((a, [p, n]) => a + prod(p).price * n, 0);
   const diff = Math.max(0, val(give) - val(take));
@@ -75,7 +75,7 @@ export function ReplacementNew({ t: tid, o: oid, kind: k0 }) {
   const add = (l, f, title) => <Link onClick={() => app.open(<ProductSheet title={title} onPick={(p) => { app.close(); const id = p.id || p; if (!l.some((x) => x[0] === id)) f([...l, [id, 1]]); }} />)}><Plus size={17} /> Add</Link>;
   return (
     <Screen title="Send it right" sub={`${o.name}, order #${o.id}${t ? `, ticket ${t.id}` : ''}`}
-      foot={<Btn kind="go" full disabled={!ok} onClick={book}>{!give.length ? 'Add what goes out' : short ? `${prod(short[0]).title} is sold out` : swap && !take.length ? 'Add what comes back' : pay === 'own' && !cash ? 'Type the amount' : `Book · collect Rs ${fmt(cash)}${swap ? ` · bring back ${take.reduce((a, x) => a + x[1], 0)}${take.length === 1 ? ` ${last(take[0][0])}` : ''}` : ''}`}</Btn>}>
+      foot={<Btn kind="go" full disabled={!ok} onClick={book}>{!give.length ? 'Add what goes out' : short ? `${prod(short[0]).title} is sold out` : swap && !take.length ? 'Add what comes back' : pay === 'own' && !cash ? 'Type the amount' : `Book · ${cash ? `collect Rs ${fmt(cash)}` : 'nothing to collect'}${swap ? ` · bring back ${take.reduce((a, x) => a + x[1], 0)}${take.length === 1 ? ` ${last(take[0][0])}` : ''}` : ''}`}</Btn>}>
       <div className="hp-rn"><div className="stack">
         <Options cols value={k} onChange={setK} options={[{ id: 'send', label: 'Only the missing item', sub: 'Nothing comes back' }, { id: 'swap', label: 'New out, old back', sub: 'At the same door' }]} />
         <Card title="Goes out" pad={false} link={add(give, setGive, 'What goes out?')}>{lines(give, setGive)}{!give.length && <p className="muted" style={{ padding: '0 16px 16px' }}>Nothing yet.</p>}</Card>
@@ -99,7 +99,7 @@ export function Abandoned({ f: f0 = 'all' }) {
   const fit = { all: () => true, pay: (c) => /payment/.test(c.step), cost: (c) => /cost/.test(c.step), adr: (c) => /address/.test(c.step) }[f];
   const list = left.filter(fit); const hot = list.filter((c) => c.hot); const rest = list.filter((c) => !c.hot);
   const total = 61300;
-  const order = (c) => { const id = `cart-${c.id}`; if (!s.chats.some((x) => x.id === id)) app.store.set((x) => ({ chats: [...x.chats, { id, name: c.name, city: c.city, ch: 'wa', at: c.ago, wait: 0, unread: 0, win: 0, closed: true, buys: 0, back: 0, ltv: 0, last: 'Left a cart', msgs: [], draft: { name: c.name, phone: '0321 ••• 8842', street: '', area: '', city: c.city, items: c.items } }] })); app.go('new-order', { chat: id }); };
+  const order = (c) => { const id = `cart-${c.id}`; if (!s.chats.some((x) => x.id === id)) app.store.set((x) => ({ chats: [...x.chats, { id, name: c.name, city: c.city, ch: 'wa', at: c.ago, wait: 0, unread: 0, win: 0, closed: true, buys: 0, back: 0, ltv: 0, last: 'Left a cart', msgs: [], draft: { name: c.name, phone: who(c).phone, street: '', area: '', city: c.city, items: c.items } }] })); app.go('new-order', { chat: id }); };
   const hide = (c) => { app.store.set({ cartsGone: [...gone, c.id] }); app.toast(`No more reminders to ${c.name.split(' ')[0]}`, { undo: () => app.store.set({ cartsGone: gone }) }); };
   const dots = (c) => app.open(<ActionSheet title={c.name} items={[{ label: 'Open the chat', icon: MessageCircle, onClick: () => toChat(app, c) }, { label: 'Stop the reminders', sub: 'And take it off this list', icon: Check, onClick: () => hide(c) }]} />);
   const big = (c) => (
@@ -114,7 +114,7 @@ export function Abandoned({ f: f0 = 'all' }) {
     <Screen head="orders" actions={app.role === 'owner' ? <IconBtn icon={Settings2} label="Reminders" to="templates" /> : null}>
       <Chips items={[{ id: 'all', label: 'All', n: 14 - gone.length }, { id: 'cost', label: 'At delivery cost' }, { id: 'adr', label: 'At the address' }, { id: 'pay', label: 'At payment' }]} value={f} onChange={setF} />
       <div className="hp-cw">
-        <section className="card hp-won"><span className="t-sm b6">Waiting in carts</span><Money v={total - gone.reduce((a, id) => a + cartSum(CARTS.find((c) => c.id === id)), 0)} size={46} /><p className="t-sm"><b>37 people</b> came back this month and ordered for <b className="nw">Rs 142,600</b></p></section>
+        <section className="card hp-won"><span className="t-sm b6">Waiting in carts</span><Money v={total - gone.reduce((a, id) => a + cartSum(CARTS.find((c) => c.id === id)), 0)} size={46} /><p className="t-sm"><b>64 carts</b> came back in the last 30 days and brought <b className="nw">Rs 246,800</b></p></section>
         <div className="stack">
           {hot.length > 0 && <><h2 className="hp-h">Call now, they just left</h2><div className={`hp-hots ${hot.length > 1 ? 'two' : ''}`}>{hot.map(big)}</div></>}
           {rest.length > 0 && <><h2 className="hp-h">Earlier</h2><section className="card">{rest.map((c) => (

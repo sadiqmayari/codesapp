@@ -14,6 +14,11 @@
 .hp-tk{display:flex;flex-direction:column;gap:12px}
 .pane.hp-aside{flex:0 0 408px;background:var(--paper);--ground:var(--paper);padding:20px 20px 0;overflow:auto;scrollbar-width:thin;gap:14px}.hp-aside>*{flex:none}.hp-aside .slip{box-shadow:inset 0 0 0 1.5px var(--line);border-radius:var(--r)}.hp-aside .hp-said,.hp-aside .card{background:none;padding-inline:0}.hp-aside .hp-said{padding-top:2px}.hp-aside .card{border:0;box-shadow:none}.hp-aside .card .card-h,.hp-aside .hp-note{padding-inline:0}.hp-aside .hp-set button{background:var(--inset)}.hp-aside footer{margin-top:auto;position:sticky;bottom:0;background:var(--paper);padding:12px 0 18px;z-index:2}
 @container app (min-width:900px){.hp-tk{max-width:760px}.hp-t[aria-current]{outline:2.5px solid var(--ink);outline-offset:-2.5px}.hp-list{gap:10px}}
+/* the crack in a photo of something broken */
+.hp-crack{position:absolute;inset:0;width:100%;height:100%;z-index:1;fill:none;stroke-linejoin:round;stroke-linecap:round}.hp-crack .w{stroke:rgb(255 255 255/.75);stroke-width:2.6}.hp-crack .d{stroke:rgb(38 24 12);stroke-width:1.1}.hp-crack .c{fill:rgb(92 66 28);stroke:none}
+/* a ticket on a laptop: the order and the chat stand beside it */
+@container app (min-width:900px){.hp-two{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,380px);gap:18px;align-items:start;max-width:1180px}}
+.hp-msgs{display:flex;flex-direction:column;gap:10px}.hp-msgs p{max-width:88%;align-self:flex-start}.hp-msgs .t{align-self:flex-end;text-align:right}.hp-msgs span{display:inline-block;text-align:left;padding:9px 13px;border-radius:12px;background:var(--inset);line-height:1.35}.hp-msgs .t span{background:var(--go-tint)}.hp-msgs i{display:block;font-style:normal;font-size:13px;color:var(--muted);margin-top:3px}
 /* new ticket */
 .hp-of{display:flex;align-items:center;gap:12px;padding:12px 14px;text-align:left;width:100%}.hp-rn{display:flex;flex-direction:column;gap:12px}
 .hp-nar{max-width:640px}.hp-find{width:100%;min-height:56px;font-size:18px}

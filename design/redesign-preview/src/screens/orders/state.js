@@ -48,7 +48,8 @@ export const moveMany = (store, list, from, to, patch, rest = 0) => {
   return () => store.set({ orders, more, stuck });
 };
 
-const SHARE = { leopards: 0.39, tcs: 0.29, postex: 0.2, trax: 0.07, mnp: 0.05 };
+/* M&P is not here: its password expired, so nothing new goes with it. */
+const SHARE = { leopards: 0.41, tcs: 0.31, postex: 0.21, trax: 0.07 };
 /** n parcels, each with the best courier for its city. */
 export const shareOut = (n) => {
   let left = n;
@@ -61,6 +62,6 @@ export const unlisted = (s) => {
   Object.keys(w).forEach((k) => { if (d < 0) { const x = Math.min(w[k], -d); w[k] -= x; d += x; } });
   return w;
 };
-export const waitBy = (s) => { const w = unlisted(s); return Object.keys(SHARE).map((k) => [k, (w[k] || 0) + s.orders.filter((o) => o.lane === 'dispatch' && o.courier === k).length]).filter((x) => x[1] > 0); };
+export const waitBy = (s) => { const w = unlisted(s); return [...Object.keys(SHARE), 'mnp'].map((k) => [k, (w[k] || 0) + s.orders.filter((o) => o.lane === 'dispatch' && o.courier === k).length]).filter((x) => x[1] > 0); };
 /** The colleague who has an order open. Never shown as yourself. */
 export const holder = (app, o) => ((o?.lock || 'Bilal') === app.me.who ? 'Saad' : o?.lock || 'Bilal');

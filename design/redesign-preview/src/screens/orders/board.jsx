@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Archive, CheckCheck, ChevronDown, ChevronRight, FileText, Filter, ListChecks, Lock, MapPin, MessageCircle, MoreVertical, Package, Phone, RotateCcw, ScanLine, Search, Smartphone, Truck, Undo2, X } from 'lucide-react';
 import { ActionSheet, Btn, Chip, City, Code, Collect, ConfirmSheet, Courier, Empty, IconBtn, Link, Money, Note, Options, Pick, Route, Screen, Sheet, Slip, Stages, Tag, Tick, fmt, useApp, useHold, useShop, useTear } from '../../kit/index.jsx';
-import { CITY, COURIERS, RATES, act, bookable, due, itemsText, lane } from '../../data/shop.js';
+import { CITY, COURIERS, RATES, act, bookable, due, itemsText, lane, paidText, place, who } from '../../data/shop.js';
 import { OrderPane } from './order.jsx';
 import { NOF, SORT, fits, holder, moveMany, ord, say, setOrd, shareOut } from './state.js';
 import { AlsoSee, BoardMenu, BulkAdviceSheet, DownNote, FilterSheet, OtherNumberSheet, PastOrders } from './tools.jsx';
@@ -18,18 +18,25 @@ export const standing = (o) => {
 
 /* --------------------------------------------------------- courier choice */
 export function CourierSheet({ o, onPick }) {
+  const app = useApp();
   const r = RATES[o.city] || {};
-  const list = Object.entries(r).sort((a, b) => b[1] - a[1]);
+  const list = Object.entries(r).sort((a, b) => !!COURIERS[a[0]].bad - !!COURIERS[b[0]].bad || b[1] - a[1]);
   return (
     <Sheet title={`Courier for ${CITY[o.city]}`} sub="Share delivered, last 6 months" flush>
-      {list.map(([k, v], i) => (
+      {list.map(([k, v], i) => (COURIERS[k].bad ? (
+        <div key={k} className="li li-sep od-nogo">
+          <Courier k={k} big />
+          <span className="grow"><span className="li-t">{COURIERS[k].name}</span><span className="li-s c-stop b6" style={{ display: 'block' }}>{COURIERS[k].bad}</span></span>
+          {app.role === 'owner' ? <Link onClick={() => { app.close(); app.go('set-couriers'); }}>Fix it</Link> : <Link onClick={() => app.toast('Hina knows about it')}>Tell Hina</Link>}
+        </div>
+      ) : (
         <button type="button" key={k} className="li li-sep" aria-selected={k === o.courier} onClick={() => onPick(k)}>
           <Courier k={k} big />
           <span className="grow"><span className="li-t">{COURIERS[k].name}</span><span className="li-s" style={{ display: 'block' }}>about {COURIERS[k].days} days</span></span>
           {i === 0 && <Tag tone="go">Best here</Tag>}
           <span className="code" style={{ fontSize: 25, minWidth: 48, textAlign: 'right' }}>{v}%</span>
         </button>
-      ))}
+      )))}
     </Sheet>
   );
 }
@@ -45,13 +52,13 @@ export function AdviceSheet({ o, pick, onDone }) {
         { id: 'again', label: 'Try again', sub: 'They deliver on the next round', lead: <RotateCcw size={22} /> },
         { id: 'back', label: 'Return it', sub: 'The parcel comes back to your warehouse', lead: <Undo2 size={22} /> },
       ]} />
-      <label className="fld"><span>Note for the rider</span><textarea className="inp" rows={2} defaultValue={v === 'again' ? 'Customer is at home after 5 pm. Please call first.' : 'Customer does not want it any more.'} key={v} /></label>
+      <label className="fld"><span>Note for the rider</span><textarea className="inp" rows={2} defaultValue={v === 'again' ? 'Customer is at home after 17:00. Please call first.' : 'Customer does not want it any more.'} key={v} /></label>
     </Sheet>
   );
 }
 
 /* ------------------------------------------------------------------- slip */
-export function OrderSlip({ o, st, onAct, sel, onSel, picking }) {
+export function OrderSlip({ o, st, onAct, sel, onSel, picking, slim }) {
   const app = useApp();
   const hold = useHold(() => onSel?.());
   const s = standing(o);
@@ -83,10 +90,10 @@ export function OrderSlip({ o, st, onAct, sel, onSel, picking }) {
         {o.kind === 'back' && <Btn grow size="sm" onClick={() => app.open(<TrackSheet o={o} />)}>Track</Btn>}
       </span></div>;
   } else if (o.lane === 'done') {
-    stub = <><CheckCheck size={20} className="c-go" /><span className="grow t-sm b6">{o.scan}</span><span className="t-sm muted">{due(o) ? `Rs ${due(o).toLocaleString('en-US')} with ${c.name}` : 'Paid'}</span></>;
+    stub = <><CheckCheck size={20} className="c-go" /><span className="grow t-sm b6">{o.scan}</span><span className="t-sm muted">{due(o) ? `Rs ${due(o).toLocaleString('en-US')} with ${c.name}` : paidText(o)}</span></>;
   }
   return (
-    <div style={{ position: 'relative' }} className={o.lock ? 'od-locked' : undefined} {...hold}>
+    <div style={{ position: 'relative' }} className={[slim && 'od-slim', o.lock && 'od-locked'].filter(Boolean).join(' ') || undefined} {...hold}>
       <Slip stub={stub} tone={o.lane === 'problem' ? o.tone : undefined} torn={st?.torn} gone={st?.gone} sel={sel} onOpen={() => (picking ? onSel() : app.go('order', { id: o.id }))}>
         <span className="row g8" style={{ minHeight: 21 }}>
           <span className="code" style={{ fontSize: 20 }}>#{o.id}</span>
@@ -94,13 +101,13 @@ export function OrderSlip({ o, st, onAct, sel, onSel, picking }) {
           {o.risk && <Tag tone="wait" icon={AlertTriangle}>2 came back</Tag>}
           <span className={`t-sm end ${/day/.test(o.age) && (o.lane === 'confirm' || o.lane === 'book') ? 'c-wait b7' : 'muted'}`} style={picking ? { marginRight: 34 } : null}>{o.age}</span>
         </span>
-        <span className="row g12" style={{ marginTop: 7 }}>
+        <span className="row g12" style={{ marginTop: slim ? 3 : 7 }}>
           <City c={o.city} />
-          <span className="grow"><span className="b7 cut" style={{ display: 'block', fontSize: 17, lineHeight: 1.2 }}>{o.name}</span><span className="t-sm muted cut" style={{ display: 'block' }}>{o.area}, {CITY[o.city]}</span></span>
+          <span className="grow"><span className="b7 cut" style={{ display: 'block', fontSize: 17, lineHeight: 1.2 }}>{o.name}</span><span className="t-sm muted cut" style={{ display: 'block' }}>{place(o)}</span></span>
           <Collect v={o.mode === 'paid' ? o.total : due(o)} mode={o.lane === 'done' && o.mode !== 'paid' ? 'got' : o.mode} />
         </span>
-        <span className="t-sm cut" style={{ display: 'block', marginTop: 8 }}>{itemsText(o)}</span>
-        <Route {...s} style={{ marginTop: 9 }} />
+        <span className="row g8 t-sm" style={{ marginTop: slim ? 4 : 8 }}><span className="grow cut">{itemsText(o)}</span>{o.mode === 'paid' && <span className="c-go b6 nw">{paidText(o)}</span>}</span>
+        <Route {...s} style={{ marginTop: slim ? 6 : 9 }} />
       </Slip>
       {picking && !o.lock && <span style={{ position: 'absolute', top: 9, right: 13, zIndex: 3 }}><Tick round on={sel} set={onSel} label={`Select order ${o.id}`} /></span>}
     </div>
@@ -113,9 +120,9 @@ const SCANS = {
   '61544': [['Nobody picked up the phone', 'Gujranwala', 'Today 11:02'], ['Out for delivery', 'Gujranwala', 'Today 09:15'], ['Arrived', 'Gujranwala', 'Tue 06:40'], ['Picked up', 'Lahore', 'Fri 17:30'], ['Booked', 'CodesApp', 'Fri 16:12']],
 };
 /** Put away long ago: today's sample times would be wrong. */
-export const isOld = (o) => /^(7|9|1\d) days/.test(o.age);
+export const isOld = (o) => /^(7|9|\d\d+) days/.test(o.age);
 export function Scans({ o }) {
-  const list = SCANS[o.id] || (isOld(o) && [[o.lane === 'cancelled' ? 'Came back' : 'Delivered', CITY[o.city], o.when || `${o.age} ago`], ['Booked', 'CodesApp', '4 days before']]) || [[o.scan || 'Booked', CITY[o.city], 'Today 10:20'], ['Arrived', CITY[o.city], 'Today 05:40'], ['Picked up', 'Lahore', 'Mon 17:05'], ['Booked', 'CodesApp', 'Mon 15:58']];
+  const list = SCANS[o.id] || (isOld(o) && [[o.lane === 'cancelled' ? 'Came back' : 'Delivered', CITY[o.city], o.when || `${o.age} ago`], ['Booked', 'CodesApp', '4 days before']]) || (o.doneAt && [['Delivered', CITY[o.city], o.doneAt], ['Arrived', CITY[o.city], `${o.doneAt.slice(0, 3)} 05:40`], ['Picked up', 'Lahore', 'Sat 17:05'], ['Booked', 'CodesApp', 'Sat 14:00']]) || [[o.scan || 'Booked', CITY[o.city], 'Today 10:20'], ['Arrived', CITY[o.city], 'Today 05:40'], ['Picked up', 'Lahore', 'Mon 17:05'], ['Booked', 'CodesApp', 'Mon 15:58']];
   return <ol className="scans">{list.map((x, i) => <li key={i} className={i === 0 ? 'now' : ''} style={i === 0 && o.tone === 'stop' ? { '--c': 'var(--stop)' } : null}><b>{x[0]}</b><span>{x[1]} · {x[2]}</span></li>)}</ol>;
 }
 export function TrackSheet({ o }) {
@@ -137,7 +144,7 @@ export function LabelSheet({ o }) {
       <div className="lbl-p">
         <div className="row between"><Courier k={o.courier} big /><Code size={54}>{o.city}</Code></div>
         <div style={{ margin: '10px 0' }}><Barcode code={o.track || 'LE7740218900'} h={60} /></div>
-        <div className="row top between"><div><b style={{ fontSize: 18 }}>{o.name}</b><div>{o.area}</div><div>{CITY[o.city]}</div><div>{o.phone}</div></div><Collect big v={o.mode === 'paid' ? o.total : due(o)} mode={o.mode} adv={o.adv} /></div>
+        <div className="row top between"><div><b style={{ fontSize: 18 }}>{o.name}</b><div>{o.street || who(o).street}</div><div>{o.area}</div><div>{CITY[o.city]}</div><div>{o.phone}</div></div><Collect big v={o.mode === 'paid' ? o.total : due(o)} mode={o.mode} adv={o.adv} /></div>
         <div className="t-sm" style={{ marginTop: 10, color: '#56657A' }}>{itemsText(o)}</div>
       </div>
     </Sheet>
@@ -168,6 +175,13 @@ export function Board({ lane: start = 'book', show }) {
   const [prog, setProg] = useState(null);
   const [pane, setPane] = useState(null);
   const { f, shop, sort, down } = ord(s);
+  /* On a phone the stages fold to one line as soon as the list moves. */
+  const top = useRef(null); const [fold, setFold] = useState(false);
+  useEffect(() => {
+    const el = !app.wide && top.current?.closest('.scr')?.querySelector('[data-scroll]'); if (!el) { setFold(false); return undefined; }
+    const on = () => setFold((was) => (was ? el.scrollTop > 6 : el.scrollTop > 40 && el.scrollHeight - el.clientHeight > 220));
+    on(); el.addEventListener('scroll', on, { passive: true }); return () => el.removeEventListener('scroll', on);
+  }, [app.wide, at, f.show]);
   const put = (x) => setOrd(app.store, x);
   useEffect(() => { if (show) put({ f: { ...NOF, show } }); }, [show]);
   const n = (k) => lane(s, k);
@@ -249,11 +263,11 @@ export function Board({ lane: start = 'book', show }) {
   return (
     <Screen head="orders" foot={foot} className="board" aside={app.wide && pane && s.orders.some((o) => o.id === pane) ? <OrderPane id={pane} onClose={() => setPane(null)} /> : null}
       actions={<><IconBtn icon={Search} label="Search orders" to="search" />{app.wide && <IconBtn icon={ScanLine} label="Scan a parcel" to="search" p={{ scan: true }} />}<IconBtn icon={MoreVertical} label="More about orders" onClick={() => app.open(<BoardMenu />)} /></>}
-      under={<div>
+      under={<div ref={top} className={`od-up ${fold ? 'fold' : ''}`}>
         <Stages value={at} onChange={setLane} items={LANES.map((l) => ({ ...l, n: n(l.id) }))} />
         <div className="brow">{app.wide && filters}
           <button type="button" className="branch" aria-selected={at === 'problem'} onClick={() => setLane(at === 'problem' ? 'book' : 'problem')}>
-            <AlertTriangle size={19} strokeWidth={2.4} /><span className="grow">{n('problem')} need help {ask > 0 && <span className="b5">· couriers ask about {ask}</span>}</span>{at === 'problem' ? <X size={20} /> : <ChevronRight size={20} />}
+            <AlertTriangle size={19} strokeWidth={2.4} /><span className="grow"><b>{n('problem')}</b> <span className="od-w">need help {ask > 0 && <span className="b5">· couriers ask about {ask}</span>}</span></span>{at === 'problem' ? <X size={20} /> : <ChevronRight size={20} />}
           </button></div>
         {down && <DownNote />}
       </div>}>
@@ -261,7 +275,7 @@ export function Board({ lane: start = 'book', show }) {
       {!app.wide && filters}
       {sel && match > 1 && (picking || many > 1) && <div className="od-all"><span className="muted">{all ? `All ${match} are selected` : `${match} orders match`}</span><Link onClick={() => { setAll(!all); setSel([]); }}>{all ? 'Select none' : `Select all ${match}`}</Link></div>}
       {list.length ? (app.wide ? <OrderTable rows={list} onAct={onAct} sel={picked.map((o) => o.id)} flip={flip} at={at} st={st} pane={pane} open={setPane} />
-        : list.map((o) => <OrderSlip key={o.id} o={o} st={st(o.id)} onAct={onAct} picking={picking} sel={picked.includes(o)} onSel={() => (o.lock ? app.toast(`${holder(app, o)} is booking this one`) : flip(o.id))} />))
+        : list.map((o) => <OrderSlip key={o.id} slim o={o} st={st(o.id)} onAct={onAct} picking={picking} sel={picked.includes(o)} onSel={() => (o.lock ? app.toast(`${holder(app, o)} is booking this one`) : flip(o.id))} />))
         : text || shop !== 'all' ? <Empty icon={Filter} title="No order fits the filter" action={<Btn onClick={() => put({ f: NOF, shop: 'all' })}>Show all {n(at)}</Btn>}>{text || 'This shop has none here.'}</Empty>
           : <Empty icon={Truck} title="Nothing here">{at === 'book' ? `${n('confirm')} orders wait for the customer to confirm.` : 'You are up to date.'}</Empty>}
       {more > 0 && list.length > 0 && <Btn full onClick={() => app.note('More orders')}>Show {more} more</Btn>}
@@ -283,7 +297,7 @@ function OrderTable({ rows, onAct, sel, flip, at, st, pane, open }) {
             <td><span className="code" style={{ fontSize: 21 }}>#{o.id}</span><div className={`t-sm ${/day/.test(o.age) ? 'c-wait b7' : 'muted'}`}>{o.age}</div></td>
             <td><span className="row g12"><City c={o.city} size={30} /><span><b className="b7">{o.name}</b><div className="t-sm muted cut" style={{ maxWidth: 140 }}>{o.area}</div></span></span></td>
             {!pane && <td><div className="cut2 t-sm" style={{ minWidth: 150, maxWidth: 260 }}>{itemsText(o)}</div></td>}
-            <td className="r">{o.mode === 'paid' ? <Tag tone="go">Paid</Tag> : <Money v={due(o)} size={23} />}{o.adv ? <div className="t-sm muted">after advance</div> : null}</td>
+            <td className="r">{o.mode === 'paid' ? <Tag tone="go">{paidText(o)}</Tag> : <Money v={due(o)} size={23} />}{o.adv ? <div className="t-sm muted">after advance</div> : null}</td>
             <td onClick={(e) => e.stopPropagation()}>{at === 'confirm' ? <div className={`t-sm b6 ${o.tone ? `c-${o.tone}` : 'muted'}`} style={{ minWidth: 150 }}>{o.say}</div>
               : <button type="button" className="cpick" onClick={() => at === 'book' && app.open(<CourierSheet o={o} onPick={(k) => { app.close(); app.store.set((x) => ({ orders: x.orders.map((y) => (y.id === o.id ? { ...y, courier: k } : y)) })); }} />)}><Courier k={o.courier} />{at === 'book' && <><ChevronDown size={16} className="muted" /><b className="t-sm">{r}%</b></>}</button>}</td>
             {!pane && at !== 'confirm' && <td><div style={{ minWidth: at === 'book' ? 106 : 132 }}><Route {...standing(o)} /><div className={`t-sm ${o.tone ? `c-${o.tone}` : 'muted'}`} style={{ maxWidth: 200, marginTop: 4, lineHeight: 1.25 }}>{o.scan || o.say || 'Waits for a load sheet'}</div></div></td>}

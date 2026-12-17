@@ -61,7 +61,7 @@ export function Dispatch() {
               </div>
             ))}</div>
           ) : <Empty icon={CheckCheck} title="All parcels are on a sheet">New bookings show up here.</Empty>}
-          <Note>Trax and M&P come at 5 pm. Everything booked before 4:30 pm goes today.</Note>
+          <Note>Trax comes at 17:00. Everything booked before 16:30 goes today.</Note>
         </div>
         <div className="stack">
           <Card title="Made today and yesterday" pad={false} link={<Link onClick={() => app.open(<BringSheet />)}>Bring in</Link>}>
@@ -140,7 +140,7 @@ export function Pack({ open: o0 }) {
               <p>{ans.none ? (ans.track ? 'It is with the courier. Ask the dispatch lead.' : 'Look at the label again, or type the order number.') : <><b>#{ans.id} · {ans.name}</b><br />{ans.k === 'wait' ? `Put it on the ${COURIERS[ans.courier].name} pile.` : ans.confirm ? 'The customer has not said yes. Put the box aside.' : 'It has no courier label. Put the box aside and ask for the booking.'}</>}</p></div></div>
             {ans.k === 'stop' && !ans.none && <Btn size="sm" onClick={() => { app.toast(`Bilal knows that #${ans.id} waits on your table`); next(); }}>{ans.confirm ? 'Tell the order desk' : 'Ask Bilal to book it'}</Btn>}
           </div>}
-          <div className="row g16" style={{ padding: '14px 16px 4px' }}><Ring v={Math.round((s.packed / total) * 100)} size={62}>{s.packed}</Ring><span className="grow"><b className="b8 t-lg">{s.packed} packed today</b><br /><span className="muted">{s.toPack} left for the 5 pm pickup</span></span></div>
+          <div className="row g16" style={{ padding: '14px 16px 4px' }}><Ring v={Math.round((s.packed / total) * 100)} size={62}>{s.packed}</Ring><span className="grow"><b className="b8 t-lg">{s.packed} packed today</b><br /><span className="muted">{s.toPack} left for the 17:00 pickup</span></span></div>
           {o ? (
             <div style={{ padding: '8px 12px 14px' }}>
               <Slip solo>
@@ -172,9 +172,9 @@ function TypeSheet({ onGo }) {
 
 /* --------------------------------------------------------------- returns */
 const SCAN = [
-  { t: 'LE7740216120', o: '61402', name: 'Asma L.', c: 'leopards', items: [['shawl', 1]], why: 'Refused at the door' },
+  { t: 'LE7740216120', o: '61399', name: 'Asma L.', c: 'leopards', items: [['shawl', 1]], why: 'Refused at the door' },
   { t: 'PX2290455120', o: '61502', name: 'Sobia N.', c: 'postex', items: [['kurta', 1]], why: 'Refused at the door' },
-  { t: 'LE7740216488', o: '61433', name: 'Moiz A.', c: 'leopards', items: [['mug', 2], ['soap', 1]], why: 'Nobody home, 3 tries' },
+  { t: 'LE7740216488', o: '61428', name: 'Moiz A.', c: 'leopards', items: [['mug', 2], ['soap', 1]], why: 'Nobody home, 3 tries' },
   { t: 'TX501881977', o: '61398', name: 'Laiba K.', c: 'trax', items: [['cushion', 2]], why: 'Wrong address' },
   { t: 'LE7740216120', again: true },
   { t: '779014460702', bad: 'Delivered to Adnan Q. today. This is not a return.' },

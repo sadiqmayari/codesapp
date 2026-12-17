@@ -8,7 +8,7 @@ export const COURIERS = {
   tcs: { name: 'TCS', logo: 'tcs.png', owed: 1121400, oldest: 23, parcels: 268, rate: 87, days: 2.6, ages: [861400, 260000, 0, 0] },
   postex: { name: 'PostEx', logo: 'postex.png', dark: true, owed: 718500, oldest: 12, parcels: 181, rate: 81, days: 3.4, ages: [718500, 0, 0, 0] },
   trax: { name: 'Trax', logo: 'trax.png', owed: 421700, oldest: 41, parcels: 104, rate: 78, days: 3.9, ages: [0, 177700, 244000, 0] },
-  mnp: { name: 'M&P', logo: 'mnp.png', owed: 215000, oldest: 19, parcels: 57, rate: 80, days: 3.6, ages: [94100, 120900, 0, 0] },
+  mnp: { name: 'M&P', logo: 'mnp.png', owed: 215000, oldest: 19, parcels: 57, rate: 80, days: 3.6, bad: 'Password expired', ages: [94100, 120900, 0, 0] },
   rocket: { name: 'Rocket', logo: 'rocket.png', owed: 0, oldest: 0, parcels: 0, rate: 0, days: 0, off: true, ages: [0, 0, 0, 0] },
   rapidxpk: { name: 'RapidXpk', logo: 'rapidxpk.png', dark: true, owed: 0, oldest: 0, parcels: 0, rate: 0, days: 0, off: true, ages: [0, 0, 0, 0] },
   dex: { name: 'DEX', logo: 'dex.png', owed: 0, oldest: 0, parcels: 0, rate: 0, days: 0, off: true, ages: [0, 0, 0, 0] },
@@ -21,7 +21,8 @@ export const RATES = {
   GRW: { leopards: 83, tcs: 82, postex: 78, trax: 74, mnp: 71 }, HDD: { tcs: 83, postex: 81, leopards: 77, trax: 72, mnp: 70 }, BHV: { postex: 80, leopards: 78, tcs: 77, trax: 69, mnp: 71 },
   SGI: { leopards: 82, tcs: 79, postex: 74, trax: 71, mnp: 70 }, SKZ: { tcs: 71, leopards: 68, postex: 66, trax: 60, mnp: 62 }, ABT: { tcs: 85, leopards: 82, mnp: 79, postex: 73, trax: 70 },
 };
-export const bestFor = (city) => Object.entries(RATES[city] || RATES.LHE).sort((a, b) => b[1] - a[1])[0][0];
+/** The courier a new parcel goes with. One we cannot log in to is never picked. */
+export const bestFor = (city) => Object.entries(RATES[city] || RATES.LHE).filter(([k]) => !COURIERS[k].bad).sort((a, b) => b[1] - a[1])[0][0];
 
 export const PRODUCTS = [
   { id: 'shawl', title: 'Block-print shawl', variant: 'Indigo', price: 2450, cost: 890, art: 'shawl', c: ['#3B5BA5', '#E9E3D2'], sku: 'ML-SHW-IND', shelf: 'A3', on: 64, held: 9, sold: 118, shop: 'lane' },
@@ -38,15 +39,29 @@ export const PRODUCTS = [
   { id: 'blocks', title: 'Wooden blocks', variant: '24 pieces', price: 2750, cost: 1080, art: 'blocks', c: ['#C25B4E', '#4F8A8B'], sku: 'MK-BLK-24', shelf: 'E3', on: 5, held: 4, sold: 44, shop: 'kids' },
 ];
 export const prod = (id) => PRODUCTS.find((p) => p.id === id);
+/* One address and one phone per person. Known ones are written down, the rest
+   is made from the name, so it is the same on every screen. */
+const hash = (t) => [...t].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 99991, 7);
+const HOME = {
+  'Ayesha K.': ['House 41, Street 9', '0316 ••• 1676'], 'Hania W.': ['House 12, Street 4', '0301 ••• 4418'], 'Hira L.': ['House 12', '0302 ••• 1698'],
+  'Imran S.': ['Flat 6, Block 13D', '0345 ••• 1598'], 'Fatima R.': ['House 7, Street 22', '0321 ••• 1544'], 'Omar F.': ['Flat 302, Sea Breeze', '0333 ••• 1681'], 'Danish P.': ['House C-84', '0312 ••• 1688'],
+  'Adnan Q.': ['House 19, Street 30', '0334 ••• 1488'], 'Samreen I.': ['House 5, Street 11', '0345 ••• 7720'], 'Talha Y.': ['House 33, Street 2', '0313 ••• 2290'], 'Komal Z.': ['House 60, Street 17', '0302 ••• 6615'], 'Waleed K.': ['House 14, Street 6', '0333 ••• 4471'],
+};
+const home = (name) => { const h = hash(name); return HOME[name] || [`House ${3 + (h % 94)}, Street ${1 + (h % 27)}`, `03${h % 5}${(h >> 3) % 10} ••• ${1000 + ((h * 7) % 9000)}`]; };
 const O = (id, lane, age, name, city, area, items, x = {}) => {
   const sub = items.reduce((a, [p, q]) => a + prod(p).price * q, 0);
   const ship = sub >= 6000 ? 0 : 250;
   const off = x.off || 0;
   const total = sub - off + ship;
-  return { id, lane, age, name, city, area, items, sub, ship, off, total, mode: 'cod', adv: 0, shop: prod(items[0][0]).shop, phone: `03${id.slice(1, 3)} ••• ${id.slice(-4)}`, at: 'Today 10:42', ...x, courier: x.courier || bestFor(city) };
+  return { id, lane, age, name, city, area, items, sub, ship, off, total, mode: 'cod', adv: 0, shop: prod(items[0][0]).shop, phone: home(name)[1], at: 'Today 10:42', ...x, courier: x.courier || bestFor(city) };
 };
 /** What the courier collects at the door. */
 export const due = (o) => (o.mode === 'paid' ? 0 : o.total - (o.adv || 0));
+/** Area and city, for one line. */
+export const place = (o) => [o.area, CITY[o.city]].filter(Boolean).join(', ');
+/** How a paid order was paid. */
+export const PAID = { card: 'Paid by card', bank: 'Paid by bank', cash: 'Paid in cash' };
+export const paidText = (o) => PAID[o.paidBy || 'card'];
 export const itemsText = (o) => o.items.map(([p, q]) => `${q} × ${prod(p).title}`).join(', ');
 
 const ORDERS = [
@@ -71,7 +86,7 @@ const ORDERS = [
   O('61634', 'dispatch', '1 day', 'Rida S.', 'LHE', 'Gulberg III', [['mug', 4]], { courier: 'leopards', track: 'LE7740218841' }),
   O('61631', 'dispatch', '1 day', 'Faisal W.', 'SKT', 'Defence Road', [['kurta', 1]], { courier: 'leopards', track: 'LE7740218856' }),
   O('61629', 'dispatch', '1 day', 'Amna Z.', 'ISB', 'G-11/2', [['lamp', 1]], { courier: 'tcs', track: '779014462318' }),
-  O('61625', 'dispatch', '1 day', 'Yasir D.', 'KHI', 'PECHS Block 6', [['shawl', 1], ['tote', 1]], { courier: 'tcs', track: '779014462325' }),
+  O('61625', 'dispatch', '1 day', 'Yasir D.', 'KHI', 'PECHS Block 6', [['shawl', 1], ['candle', 1]], { courier: 'tcs', track: '779014462325' }),
   O('61620', 'dispatch', '1 day', 'Bushra E.', 'MUX', 'Gulgasht Colony', [['candle', 3]], { courier: 'postex', track: 'PX2290457713' }),
   /* with the courier */
   O('61598', 'way', '2 days', 'Imran S.', 'KHI', 'Gulshan-e-Iqbal 13D', [['throw', 1]], { courier: 'tcs', track: '779014461907', scan: 'Out for delivery, Karachi', ofd: true, chat: 'imran' }),
@@ -82,16 +97,16 @@ const ORDERS = [
   /* stuck */
   O('61544', 'problem', '5 days', 'Fatima R.', 'GRW', 'Satellite Town', [['shawl', 1], ['candle', 1]], { courier: 'leopards', track: 'LE7740217730', kind: 'advice', say: 'Nobody picked up the phone', tone: 'stop', chat: 'fatima' }),
   O('61539', 'problem', '5 days', 'Arslan B.', 'FSD', 'Peoples Colony', [['lamp', 1]], { courier: 'trax', track: 'TX501882014', kind: 'advice', say: 'Customer wants it on Friday', tone: 'stop' }),
-  O('61698', 'problem', '4 h', 'Hira L.', 'KHI', 'House 12', [['mug', 2], ['cushion', 2]], { kind: 'address', say: 'The address has no street or area', tone: 'wait' }),
+  O('61698', 'problem', '4 h', 'Hira L.', 'KHI', '', [['mug', 2], ['cushion', 2]], { kind: 'address', say: 'The address has no street or area', tone: 'wait' }),
   O('61533', 'problem', '6 days', 'Kashif U.', 'SKZ', 'Barrage Colony', [['throw', 1]], { courier: 'tcs', track: '779014460991', kind: 'tried', say: 'Tried once: door was locked', tone: 'wait' }),
   O('61502', 'problem', '8 days', 'Sobia N.', 'MUX', 'Shah Rukn-e-Alam', [['kurta', 1]], { courier: 'postex', track: 'PX2290455120', kind: 'back', say: 'Refused at the door. Coming back', tone: 'stop' }),
   /* done today */
   O('61488', 'done', '4 days', 'Adnan Q.', 'ISB', 'E-11/4', [['lamp', 1]], { courier: 'tcs', track: '779014460702', scan: 'Delivered 11:20', chat: 'adnan' }),
-  O('61479', 'done', '4 days', 'Mariam T.', 'LHE', 'Askari 11', [['shawl', 1], ['soap', 2]], { courier: 'leopards', track: 'LE7740216908', scan: 'Delivered 10:55' }),
-  O('61471', 'done', '5 days', 'Babar K.', 'RWP', 'Chaklala Scheme 3', [['pyjama', 2]], { courier: 'leopards', track: 'LE7740216855', scan: 'Delivered 10:31' }),
+  O('61479', 'done', '4 days', 'Mariam T.', 'LHE', 'Askari 11', [['shawl', 1], ['soap', 2]], { courier: 'leopards', track: 'LE7740216908', scan: 'Delivered Monday 14 Dec', doneAt: 'Mon 10:55' }),
+  O('61471', 'done', '5 days', 'Babar K.', 'RWP', 'Chaklala Scheme 3', [['pyjama', 2]], { courier: 'leopards', track: 'LE7740216855', scan: 'Delivered yesterday', doneAt: 'Tue 16:31' }),
 ];
 /* orders that exist but are not listed in the sample */
-const MORE = { confirm: 17, book: 35, dispatch: 33, way: 607, problem: 32, done: 85, archived: 18402, cancelled: 1211 };
+const MORE = { confirm: 17, book: 35, dispatch: 33, way: 607, problem: 32, done: 85, archived: 18400, cancelled: 1211 };
 /* out of the way: finished, or called off */
 const PAST = [
   O('61663', 'cancelled', '1 day', 'Tooba S.', 'RWP', 'Saddar', [['mug', 2]], { say: 'She cancelled on WhatsApp', when: 'Yesterday', by: 'Sana' }),
@@ -101,10 +116,12 @@ const PAST = [
   O('61361', 'cancelled', '11 days', 'Huda V.', 'MUX', 'Cantt', [['cushion', 2]], { courier: 'trax', track: 'TX501880912', say: 'Came back, refused at the door', when: 'Tue 15 Dec', by: 'Adeel' }),
   O('61351', 'archived', '12 days', 'Nazish P.', 'ISB', 'G-9/1', [['throw', 1], ['candle', 1]], { courier: 'tcs', track: '779014459077', say: 'Delivered, TCS paid you', when: 'Fri 4 Dec' }),
   O('61298', 'archived', '14 days', 'Owais R.', 'LHE', 'Garden Town', [['wallet', 1]], { say: 'Picked up in your shop, no courier', when: 'Wed 2 Dec' }),
+  O('60912', 'archived', '61 days', 'Ayesha K.', 'LHE', 'DHA Phase 5', [['cushion', 2]], { courier: 'leopards', track: 'LE7740198206', say: 'Delivered, Leopards paid you', when: 'Fri 16 Oct' }),
+  O('60104', 'archived', '114 days', 'Ayesha K.', 'LHE', 'DHA Phase 5', [['kurta', 1], ['mug', 2]], { courier: 'tcs', track: '779013988417', say: 'Delivered, TCS paid you', when: 'Mon 24 Aug' }),
 ];
 
 const CHATS = [
-  { id: 'ayesha', name: 'Ayesha K.', city: 'LHE', ch: 'wa', at: '12:38', wait: 18, unread: 2, by: 'Sana', order: '61676', win: 21, buys: 3, back: 0, ltv: 14250, add: ['mug', 1], last: 'Aur ek mug bhi add kar dein, same address',
+  { id: 'ayesha', name: 'Ayesha K.', city: 'LHE', ch: 'wa', at: '12:38', wait: 18, unread: 2, by: 'Sana', order: '61676', win: 21, buys: 3, back: 0, ltv: 7900, add: ['mug', 1], last: 'Aur ek mug bhi add kar dein, same address',
     msgs: [
       { by: 'c', t: 'Assalam o alaikum, indigo shawl available hai?', at: '10:21' },
       { by: 't', who: 'Sana', t: 'Wa alaikum salam! Yes, it is in stock. Rs 2,450, delivery Rs 250.', at: '10:24', tick: 'read' },
@@ -131,11 +148,11 @@ const CHATS = [
   { id: 'omar', name: 'Omar F.', city: 'KHI', ch: 'wa', at: '11:58', wait: 0, unread: 0, by: 'Sana', order: '61681', win: 20, buys: 2, back: 0, ltv: 21400, last: 'You: Payment received, thank you!', msgs: [{ by: 'c', t: 'کارڈ سے ادائیگی کر دی ہے', ur: 1, at: '11:49' }, { by: 't', who: 'Sana', t: 'Payment received, thank you!', at: '11:58', tick: 'read' }] },
   { id: 'danish', name: 'Danish P.', city: 'KHI', ch: 'wa', at: '11:40', wait: 76, unread: 1, order: '61688', win: 17, buys: 1, back: 1, ltv: 2700, last: 'Cancel order', msgs: [{ by: 't', who: 'CodesApp', k: 'tpl', t: 'Please confirm your order #61688: Brass table lamp, Rs 6,150 cash on delivery.', at: '05:31', tick: 'read' }, { by: 'c', k: 'btn', t: 'Cancel order', at: '11:40' }], ai: 'Is there a problem with the order? We can change the delivery day or the colour if that helps.' },
   { id: 'mahnoor', name: 'Mahnoor A.', city: 'LHE', ch: 'wa', at: '11:32', wait: 0, unread: 0, by: 'AI', order: '61712', win: 23, buys: 0, back: 0, ltv: 0, last: 'AI: Please confirm your order #61712', msgs: [{ by: 'ai', t: 'Please confirm your order #61712: 4 Ajrak cushion covers and an amber candle, cash on delivery.', at: '11:32', tick: 'sent' }] },
+  { id: 'adnan', name: 'Adnan Q.', city: 'ISB', ch: 'wa', at: '11:24', wait: 0, unread: 0, by: 'Nida', order: '61488', win: 15, buys: 5, back: 0, ltv: 33900, last: 'Lamp mil gaya, bohat khoobsurat hai', typed: 'Shukriya Adnan! Kya hum aap ki', msgs: [{ by: 'c', t: 'Lamp mil gaya, bohat khoobsurat hai', at: '11:24' }] },
   { id: 'rabail', name: 'Rabail M.', city: 'ISB', ch: 'fb', at: '11:15', wait: 101, unread: 2, win: 13, buys: 0, back: 0, ltv: 0, last: 'Do you ship to Bani Gala?', msgs: [{ by: 'c', t: 'Do you ship to Bani Gala?', at: '11:15' }], ai: 'Yes, we deliver to Bani Gala in 2 to 3 days. Delivery is Rs 250.' },
-  { id: 'adnan', name: 'Adnan Q.', city: 'ISB', ch: 'wa', at: '10:58', wait: 0, unread: 0, by: 'Nida', order: '61488', win: 15, buys: 5, back: 0, ltv: 33900, last: 'Lamp mil gaya, bohat khoobsurat hai', typed: 'Shukriya Adnan! Kya hum aap ki', msgs: [{ by: 'c', t: 'Lamp mil gaya, bohat khoobsurat hai', at: '10:58' }] },
   { id: 'samreen', name: 'Samreen I.', city: 'FSD', ch: 'wa', at: '10:44', wait: 0, unread: 0, by: 'Hamza', win: 11, buys: 2, back: 0, ltv: 7200, last: 'You: The rust throw is back in stock', msgs: [{ by: 'c', t: 'Rust throw kab aaye ga?', at: '10:31' }, { by: 't', who: 'Hamza', t: 'The rust throw is back in stock', at: '10:44', fail: 'WhatsApp was not reachable at 10:44' }] },
   { id: 'talha', name: 'Talha Y.', city: 'PEW', ch: 'wa', at: 'Yesterday', wait: 0, unread: 0, by: 'Nida', win: 0, buys: 1, back: 0, ltv: 3450, last: 'Thanks, will order next month', msgs: [{ by: 'c', t: 'Thanks, will order next month', at: 'Yesterday 09:14' }] },
-  { id: 'komal', name: 'Komal Z.', city: 'LHE', ch: 'ig', at: 'Yesterday', wait: 0, unread: 0, by: 'Rabia', win: 0, buys: 1, back: 0, ltv: 1990, last: 'You: Size chart attached', msgs: [{ by: 't', who: 'Rabia', t: 'Size chart attached', at: 'Yesterday 18:20', tick: 'read' }] },
+  { id: 'komal', name: 'Komal Z.', city: 'LHE', ch: 'ig', at: 'Yesterday', wait: 0, unread: 0, by: 'Rabia', win: 0, buys: 1, back: 0, ltv: 1990, last: 'You: Size chart attached', msgs: [{ by: 't', who: 'Rabia', t: 'Size chart attached', at: 'Yesterday 11:20', tick: 'read' }] },
 ];
 /* st: in · late · out (not in yet) · leave · absent · none (owner) */
 export const PEOPLE = [
@@ -161,7 +178,7 @@ export const staff = PEOPLE.filter((p) => p.st !== 'none');
 
 /* headline figures used on more than one screen */
 export const F = {
-  today: { net: 312480, gross: 386200, orders: 94, delta: 8, hours: [['12 am', 4200, 3100], ['2 am', 1200, 900], ['4 am', 0, 1500], ['6 am', 6800, 5200], ['8 am', 38400, 31200], ['10 am', 121300, 98700], ['12 pm', 140580, 88900], ['2 pm', null, 104300], ['4 pm', null, 96200], ['6 pm', null, 118400], ['8 pm', null, 132600], ['10 pm', null, 61200]] },
+  today: { net: 312480, gross: 386200, orders: 94, delta: 8, hours: [['00:00', 4200, 3100], ['02:00', 1200, 900], ['04:00', 0, 1500], ['06:00', 6800, 5200], ['08:00', 38400, 31200], ['10:00', 121300, 98700], ['12:00', 140580, 88900], ['14:00', null, 104300], ['16:00', null, 96200], ['18:00', null, 118400], ['20:00', null, 132600], ['22:00', null, 61200]] },
   month: { name: 'December', net: 6214000, target: 11500000, pace: 12040000, day: 16, days: 31 },
   owed: { total: 4118900, parcels: 1012, ages: [['0 to 15 days', 2486000], ['16 to 30', 1021600], ['31 to 60', 478300], ['Over 60', 133000]] },
   short: { total: 38150, n: 7 },
@@ -169,7 +186,29 @@ export const F = {
   pnl: { month: 'November 2026', gross: 13482000, disc: -1206000, returns: -1914000, net: 10362000, cogs: -3954000, courier: -842000, fees: -61000, ads: -1638000, adtax: -262000, pack: -148000, pay: -905000, rent: -412000, profit: 2140000, margin: 20.7, prev: 1874000, orders: 2986, back: 431 },
 };
 
-export const initShop = () => ({
+/** Everything about one customer: give an order, a ticket or a name.
+ *  n = orders so far, back = how many came back, spent = what they paid for and kept. */
+export const who = (o) => {
+  const name = typeof o === 'string' ? o : o.name; const [street, phone] = home(name); const h = hash(name);
+  const c = CHATS.find((x) => x.name === name);
+  const risk = name === 'Hassan G.'; const before = risk ? 2 : h % 4 === 0 ? 2 : h % 3 === 0 ? 1 : 0; const back = risk ? 2 : 0;
+  const got = ORDERS.concat(PAST).filter((x) => x.name === name && ['done', 'archived'].includes(x.lane)).reduce((a, x) => a + x.total, 0);
+  const past = Array.from({ length: before - back }, (_, i) => PRODUCTS[(h + i * 5) % PRODUCTS.length].price + 250).reduce((a, v) => a + v, 0);
+  return { name, street, phone, n: c ? Math.max(1, c.buys) : before + 1, back: c ? c.back : back, spent: c ? c.ltv : past + got };
+};
+/** The chat of a customer, made on the spot when there was none. */
+export const chatOf = (store, o) => {
+  const c = store.get().chats.find((x) => x.name === o.name); if (c) return c.id;
+  const id = `w-${o.name.toLowerCase().replace(/[^a-z]/g, '')}`; const w = who(o);
+  store.set((s) => ({ chats: [...s.chats, { id, name: o.name, city: o.city, ch: 'wa', at: 'Yesterday', wait: 0, unread: 0, win: 0, closed: true, order: o.id, buys: w.n, back: w.back, ltv: w.spent, last: 'Order message sent', msgs: [{ by: 't', who: 'CodesApp', k: 'tpl', t: `Please confirm your order #${o.id}: ${itemsText(o)}.`, at: 'Yesterday', tick: 'read' }] }] }));
+  return id;
+};
+
+/* A product made in the preview lives until the preview starts again. */
+export const addProduct = (x) => { PRODUCTS.unshift({ held: 0, sold: 0, shelf: 'B2', isNew: true, ...x }); };
+const clean = () => { for (let i = PRODUCTS.length - 1; i >= 0; i -= 1) if (PRODUCTS[i].isNew) PRODUCTS.splice(i, 1); };
+
+export const initShop = () => (clean(), {
   orders: ORDERS.map((o) => ({ ...o })),
   more: { ...MORE }, past: PAST.map((o) => ({ ...o })),
   hold: 3, /* somebody is booking these right now, one of them is in the sample */
