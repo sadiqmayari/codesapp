@@ -1,11 +1,13 @@
 /* Sample data for people pages. Agrees with data/shop.js and data/facts.js. Invented. */
 
+import { who } from '../../data/shop.js';
+
 /* ---------------------------------------------------------------- people */
 /* buys = orders they kept · ltv = rupees kept · back = parcels that came back
    days = days since the last order · p = products they kept · neu = first wrote in December */
 const C = (id, name, city, ch, x = {}) => ({ id, name, city, ch, buys: 0, ltv: 0, back: 0, days: null, p: [], tags: [], phone: '0300 ••• 0000', ...x });
 export const PEOPLE_LIST = [
-  C('ayesha', 'Ayesha K.', 'LHE', 'wa', { phone: '0361 ••• 1676', buys: 3, ltv: 14250, days: 0, p: ['shawl', 'mug', 'kurta', 'cushion'], tags: ['Wedding'], wrote: '2 min ago', open: 21 }),
+  C('ayesha', 'Ayesha K.', 'LHE', 'wa', { phone: '0316 ••• 1676', buys: 3, ltv: 7900, days: 0, p: ['shawl', 'mug', 'kurta', 'cushion'], tags: ['Wedding'], wrote: '2 min ago', open: 21 }),
   C('imran', 'Imran S.', 'KHI', 'wa', { phone: '0345 ••• 1598', buys: 1, ltv: 4100, days: 2, p: ['throw'], wrote: '9 min ago', open: 19 }),
   C('fatima', 'Fatima R.', 'GRW', 'wa', { phone: '0321 ••• 1544', buys: 4, ltv: 18600, back: 1, days: 5, p: ['shawl', 'candle'], tags: ['Wedding'], wrote: '20 min ago', open: 23 }),
   C('hania', 'Hania W.', 'LHE', 'ig', { phone: '0301 ••• 4418', neu: true, wrote: '28 min ago', open: 22 }),
@@ -26,6 +28,14 @@ export const PEOPLE_LIST = [
   C('shahzad', 'Shahzad N.', 'GRW', 'wa', { phone: '0307 ••• 9943', buys: 1, ltv: 2550, days: 45, p: ['mug', 'candle'], wrote: '1 Nov' }),
   C('hafsa', 'Hafsa J.', 'LHE', 'wa', { phone: '0323 ••• 6608', buys: 4, ltv: 26700, days: 29, p: ['lamp', 'mug', 'candle'], wrote: '18 Nov' }),
 ];
+/* the same number everywhere, except for the pairs below that are about numbers */
+PEOPLE_LIST.forEach((c) => { if (!['samreen', 'hafsa', 'waleed', 'rabail'].includes(c.id)) c.phone = who(c.name).phone; });
+export const phoneOf = (name) => PEOPLE_LIST.find((c) => c.name === name)?.phone || who(name).phone;
+/** A person made from a name and a city, for lists longer than the sample. */
+const CHS = ['wa', 'wa', 'ig', 'wa', 'fb', 'wa'];
+export const mk = (name, city, i) => C(`p-${name.toLowerCase().replace(/[^a-z]/g, '')}`, name, city, CHS[i % 6], { phone: `03${(i * 7) % 40 + 10} ••• ${1000 + (i * 1373) % 9000}`, buys: 1 + (i * 5) % 3, ltv: 1450 + (i * 2650) % 9800, days: 12 + (i * 9) % 70, p: [['shawl'], ['mug'], ['lamp', 'candle'], ['kurta']][i % 4], wrote: `${1 + (i * 7) % 28} Nov` });
+/** What “Show more” loads. */
+export const MORE_PEOPLE = [['Lubna E.', 'KHI'], ['Asif N.', 'LHE'], ['Mahira C.', 'KHI'], ['Saad U.', 'LHE'], ['Anum P.', 'KHI'], ['Rizwan T.', 'RWP'], ['Sidra M.', 'FSD'], ['Haris J.', 'ISB'], ['Nimra A.', 'LHE'], ['Faisal B.', 'MUX'], ['Zainab H.', 'KHI'], ['Kashif R.', 'GRW'], ['Iqra S.', 'LHE'], ['Moiz D.', 'KHI'], ['Laiba N.', 'ISB'], ['Yasir W.', 'SKT'], ['Areeba F.', 'LHE'], ['Junaid G.', 'RWP'], ['Sehrish O.', 'KHI'], ['Bilquis K.', 'HDD']].map(([n, c], i) => mk(n, c, i));
 /** Who is in an automatic group. The same rule as the sentence beside it. */
 export const inGroup = {
   vip: (c) => c.ltv > 24000, repeat: (c) => c.buys >= 2, once: (c) => c.buys === 1, risk: (c) => c.buys >= 2 && c.days >= 62, new: (c) => c.neu, never: (c) => !c.buys,

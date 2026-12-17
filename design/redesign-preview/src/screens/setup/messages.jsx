@@ -63,11 +63,11 @@ export function Abandoned() {
       <div style={{ opacity: on[i] ? 1 : 0.999 }}><Bub m={msg(x.id)} b={i === 2 ? GIFT[gift].b : undefined} x={{ Product: 'stoneware mug', Code: 'WAPAS' }} pic={i ? null : prod('mug')} /></div>
       <p className="su-sent in" style={{ paddingTop: 12 }}>Goes out <Val t="How long after they left?" v={at(i)} isNew={at(i) !== d.saved[keys[i]]} set={(v) => d.set({ [keys[i]]: v })} options={H(opt[i])} /> after they left.</p>
       {i === 2 && <p className="su-sent in">You give <Val t="What do you give?" v={gift} set={(g) => { const o = gift; setGift(g); app.toast(g === 'none' ? 'No gift any more' : 'The gift is changed', { undo: () => setGift(o) }); }} options={Object.entries(GIFT).map(([id, g]) => ({ id, label: g.l }))} dot="." /></p>}
-      <Row still title={on[i] ? `${x.back} came back` : 'Off'} sub={on[i] ? `Of ${fmt(x.sent)} sent` : `It brought ${x.back} orders in December`} trail={<Money v={x.rs} size={21} tone={on[i] ? 'go' : undefined} />} />
+      <Row still title={on[i] ? `${x.back} came back` : 'Off'} sub={on[i] ? `Of ${fmt(x.sent)} sent` : `It brought ${x.back} orders in 30 days`} trail={<Money v={x.rs} size={21} tone={on[i] ? 'go' : undefined} />} />
     </Card>); };
   return (
     <Page title="Left carts" sub="Put in the bag, never ordered" className="su-broad" foot={d.bar}>
-      <Say tone={n ? '' : 'wait'} t={n ? `${back} carts came back in December, Rs ${fmt(rs)}.` : 'Left carts stay left.'} s={n ? `From 412 people who left their phone number. ${['', 'One message goes', 'Two messages go', 'Three messages go'][n]} out, and they stop the moment somebody orders or answers.` : 'Turn on at least the first message. It brings back the most.'} />
+      <Say tone={n ? '' : 'wait'} t={n ? `${back} carts came back in the last 30 days, Rs ${fmt(rs)}.` : 'Left carts stay left.'} s={n ? `From 412 people who left their phone number. ${['', 'One message goes', 'Two messages go', 'Three messages go'][n]} out, and they stop the moment somebody orders or answers.` : 'Turn on at least the first message. It brings back the most.'} />
       <div className="su-time" role={app.wide ? undefined : 'tablist'}>{CART.map((x, i) => app.wide ? <div key={x.id} className={on[i] ? '' : 'off'}><b className="code">{label(at(i))}</b><span>{on[i] ? `${x.back} came back` : 'Off'}</span></div> : <button type="button" key={x.id} role="tab" aria-selected={sel === i} className={on[i] ? '' : 'off'} onClick={() => setSel(i)}><b className="code">{label(at(i))}</b><span>{on[i] ? `${x.back} came back` : 'Off'}</span></button>)}</div>
       {app.wide ? <div className="su-three">{CART.map((x, i) => <Body key={x.id} i={i} />)}</div> : <Body i={sel} key={sel} />}
       <Note>{night}</Note>

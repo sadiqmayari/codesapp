@@ -202,3 +202,28 @@
 .su-page .card-h:has(.t-sm){padding-top:14px}
 .su-sent+.su-sent,.su-sent+p+.su-sent{margin-top:8px}
 .su-sent+p.muted{margin-top:6px}
+
+/* a courier nobody can book right now */
+.su-grid th.offc .cm{opacity:.45;filter:grayscale(1)}.su-grid td button.offc{background:repeating-linear-gradient(135deg,var(--inset) 0 5px,var(--paper) 5px 10px);color:var(--muted);font-weight:500}
+.su-rank.offc .cm,.su-rank.offc .meter{opacity:.45;filter:grayscale(1)}.su-rank.offc{cursor:not-allowed}
+/* connected apps, drawn as wires into one plate */
+.su-wire{position:relative;padding:16px 10px 8px 16px;display:grid;--wy:38px}
+.su-hub{display:flex;align-items:center;gap:11px;width:max-content;padding:8px 14px 8px 8px;margin-left:-4px;border-radius:10px;background:var(--night);color:var(--on-night);position:relative;z-index:1;margin-bottom:4px}.su-hub b{font-size:17px}
+.su-w{position:relative;display:flex;align-items:flex-start;gap:12px;padding:15px 6px 13px 44px;text-align:left;min-height:76px;width:100%}
+.su-w b{display:block;font-size:16.500px;line-height:1.25}.su-w .t-sm{display:block;line-height:1.35}.su-w .su-live{margin-top:3px}
+/* trunk, then a branch that bends to the plug */
+.su-w::before{content:'';position:absolute;left:13px;top:-6px;bottom:-6px;width:3px;background:var(--go)}
+.su-w:last-child::before{bottom:calc(100% - 22px)}
+.su-w>i{position:absolute;left:13px;top:14px;width:27px;height:24px;border:solid var(--go);border-width:0 0 3px 3px;border-radius:0 0 0 13px}
+.su-w>i::after{content:'';position:absolute;right:-5px;bottom:-6px;width:9px;height:9px;border-radius:50%;background:var(--go)}
+.su-w:not(.on)::before{background:repeating-linear-gradient(var(--perf) 0 5px,transparent 5px 10px)}.su-w:not(.on)>i{border-color:var(--perf);border-style:dashed}.su-w:not(.on)>i::after{background:var(--paper);box-shadow:0 0 0 2.5px var(--perf)}
+.su-w:not(.on)>svg,.su-w:not(.on)>.su-plate{filter:grayscale(1);opacity:.75}
+.su-w:hover b{text-decoration:underline;text-underline-offset:3px}
+@container app (min-width:900px){
+  .su-wire{grid-template-columns:1fr 1fr;padding:22px 24px 18px;column-gap:0}
+  .su-hub{grid-column:1/-1;justify-self:center;margin:0 0 4px}
+  .su-w:nth-child(odd){padding-left:56px;padding-right:0}.su-w:nth-child(even){padding-right:56px;padding-left:0;flex-direction:row-reverse;text-align:right}
+  .su-w:nth-child(even) .su-live{justify-content:flex-end}
+  .su-w:nth-child(odd)::before{left:-1.5px}.su-w:nth-child(odd)>i{left:-1.500px;width:48px}
+  .su-w:nth-child(even)::before{display:none}.su-w:nth-child(even)>i{left:auto;right:-1.5px;width:48px;border-width:0 3px 3px 0;border-radius:0 0 13px 0}.su-w:nth-child(even)>i::after{right:auto;left:-5px}
+}

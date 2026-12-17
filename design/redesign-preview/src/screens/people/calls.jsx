@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { CheckCheck, Clock, MessageCircle, Mic, MicOff, Pencil, Phone, PhoneCall, PhoneIncoming, PhoneMissed, PhoneOff, PhoneOutgoing, Search, Volume2 } from 'lucide-react';
 import { Avatar, Btn, Card, Chips, City, Code, Collect, Empty, IconBtn, Money, Note, Route, Row, Screen, Search as Find, Sheet, Slip, Thumb, useApp, useShop } from '../../kit/index.jsx';
-import { CITY, act, chat, due, itemsText, patchOrder, prod } from '../../data/shop.js';
+import { CITY, act, chat, due, itemsText, patchOrder, prod, who } from '../../data/shop.js';
 import { standing } from '../orders/board.jsx';
 import { CALLS, CALLS_Y, PEOPLE_LIST } from './data.js';
 
@@ -137,7 +137,7 @@ export function Call({ name = 'Shahid N.', o: oid = name === 'Shahid N.' ? '6170
               <button type="button" key={k} className={`pp-an ${i === 0 ? 'go' : ''}`} onClick={() => end(k)}><I size={26} strokeWidth={2.2} /><b>{t}</b><span>{sub}</span></button>
             ))}
           </div>
-          <label className="fld"><span>Note for the team</span><textarea className="inp" rows={3} value={note} placeholder="For example: wants it after 5 pm" onInput={(e) => setNote(e.target.value)} /></label>
+          <label className="fld"><span>Note for the team</span><textarea className="inp" rows={3} value={note} placeholder="For example: wants it after 17:00" onInput={(e) => setNote(e.target.value)} /></label>
           {o && <MiniOrder o={o} />}
         </div>
       </Screen>
@@ -157,7 +157,7 @@ export function Call({ name = 'Shahid N.', o: oid = name === 'Shahid N.' ? '6170
           <Slip stub={<><span className="grow b6">{o.mode === 'paid' ? 'Already paid' : 'To pay at the door'}</span><Collect v={o.mode === 'paid' ? o.total : due(o)} mode={o.mode} /></>}>
             <span className="row between"><Code size={22}>#{o.id}</Code><span className={`t-sm b7 ${o.tone ? `c-${o.tone}` : 'muted'}`}>{o.say || o.scan}</span></span>
             <span className="pp-items">{o.items.map(([p, q]) => <span key={p} className="row g12"><Thumb p={prod(p)} size={42} /><span className="grow"><b className="b7">{q} × {prod(p).title}</b><span className="t-sm muted" style={{ display: 'block' }}>{prod(p).variant}</span></span><Money v={prod(p).price * q} size={21} /></span>)}</span>
-            <span className="row top g12 pp-adr"><City c={o.city} size={34} /><span className="grow">House 41, Street 9<br />{o.area}, {CITY[o.city]}</span></span>
+            <span className="row top g12 pp-adr"><City c={o.city} size={34} /><span className="grow">{who(o).street}<br />{o.area}, {CITY[o.city]}</span></span>
           </Slip>
         ) : <Note>{first} has no order yet. {person ? `Last message: “${chat(s, person.id).last}”` : 'You can make one while you talk.'}</Note>}
         {talk && <textarea className="inp pp-note" rows={2} value={note} placeholder="Write while you talk" aria-label="Note" onInput={(e) => setNote(e.target.value)} />}

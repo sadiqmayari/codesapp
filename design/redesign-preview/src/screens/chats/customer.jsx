@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { BadgeCheck, Ban, ChevronRight, Copy, Image, Mail, MapPin, MessageCircle, MoreVertical, Pencil, Phone, Plus, ShoppingBag, Ticket, X } from 'lucide-react';
 import { ActionSheet, Avatar, Btn, Card, Channel, Chip, Choose, City, Code, Collect, Field, IconBtn, Link, Money, Note, Options, PickSheet, Route, Row, Screen, Seg, Sheet, Stepper, Tabs, Tag, Thumb, Toggle, fmt, useApp, useShop } from '../../kit/index.jsx';
-import { CITY, COURIERS, RATES, act, bestFor, chat, order, prod } from '../../data/shop.js';
+import { CITY, COURIERS, RATES, act, bestFor, chat, order, prod, who } from '../../data/shop.js';
+import { phoneOf } from '../people/data.js';
 import { STOPS } from '../../kit/index.jsx';
 import { standing } from '../orders/board.jsx';
 import { ProductSheet } from '../orders/order.jsx';
@@ -18,7 +19,8 @@ export function CustomerBody({ c, pane }) {
   const orders = (
     <>
       {o && <Row lead={<City c={o.city} size={28} />} title={<>#{o.id} · {STOPS[standing(o).at]}</>} trail={<Money v={o.total} size={21} />} to="order" p={{ id: o.id }}><Route {...standing(o)} style={{ marginTop: 6, maxWidth: 190 }} /></Row>}
-      {c.buys > 1 && OLD.map((x) => <Row key={x.id} lead={<City c={c.city} size={28} />} title={<>#{x.id} · Delivered</>} sub={`${x.t} · ${x.when}`} trail={<Money v={x.v} size={21} />} to="order" p={{ id: '61479' }} />)}
+      {c.id !== 'ayesha' && c.buys > 1 && <Row title={`${c.buys} earlier orders`} sub={c.back ? `${c.back} came back` : 'Nothing came back'} trail={<Money v={c.ltv} size={21} />} to="orders" />}
+      {c.id === 'ayesha' && OLD.map((x) => <Row key={x.id} lead={<City c={c.city} size={28} />} title={<>#{x.id} · Delivered</>} sub={`${x.t} · ${x.when}`} trail={<Money v={x.v} size={21} />} to="order" p={{ id: x.id }} />)}
       {!o && !c.buys && <p className="muted" style={{ padding: '4px 16px 16px' }}>No orders yet.</p>}
     </>
   );
@@ -41,16 +43,38 @@ export function CustomerBody({ c, pane }) {
         <div className="row wrap g8" style={{ padding: '0 16px 18px' }}>{shopTags.map((t) => <button type="button" key={t} className="chip sm" onClick={() => setShopTags(shopTags.filter((x) => x !== t))}>{t} <X size={15} className="muted" /></button>)}<button type="button" className="chip sm" onClick={() => app.open(<PickSheet title="Add a tag in Shopify" options={['newsletter', 'wholesale', 'black list']} onPick={(v) => { setShopTags([...new Set([...shopTags, v])]); app.close(); }} />)}><Plus size={16} /> Tag</button></div>
       </div>}
       {tab === 'd' && <div>
-        <Row title="0361 ••• 1676" sub="Phone" trail={<IconBtn sm icon={Copy} label="Copy" onClick={() => app.toast('Phone copied')} />} still />
-        <Row title="House 41, Street 9, DHA Phase 5" sub={CITY[c.city]} wrap trail={<IconBtn sm icon={Pencil} label="Edit" />} still />
+        <Row title={phoneOf(c.name)} sub="Phone" trail={<IconBtn sm icon={Copy} label="Copy" onClick={() => app.toast('Phone copied')} />} still />
+        <Row title={c.buys || o ? [who(c.name).street, o?.area].filter(Boolean).join(', ') : 'No address yet'} sub={CITY[c.city]} wrap trail={<IconBtn sm icon={Pencil} label="Edit" to={o ? 'order-edit' : 'new-order'} p={o ? { id: o.id } : { chat: c.id }} />} still />
         <Row title="Add an email" sub="For the invoice" icon={Mail} onClick={() => app.open(<EmailSheet name={c.name} />)} />
         <Row title="Came from" val="Ad: Winter shawls" still /><Row title="Also writes on" trail={<span className="row g6"><Channel k="wa" /><Channel k="ig" /></span>} still />
         <Toggle title="May get offers" sub="Turns off by itself when they write STOP" on />
-        <Row title="Full profile" sub="Every chat, order, call and ticket in one line of time" to="contacts" />
+        {!app.wide && <Row title="Everything on one receipt" sub="Chats, orders, calls and tickets, day by day" onClick={() => app.open(<Sheet title={c.name} sub="From the first message to now"><Roll c={c} /></Sheet>)} />}
       </div>}
-      {tab === 'n' && <div style={{ padding: 16 }} className="col g12"><div className="mnote" style={{ margin: 0, maxWidth: 'none' }}><span><b>Sana</b> Wedding on Saturday. Wants it before Friday.<small>Today 10:38</small></span></div><div className="mnote" style={{ margin: 0, maxWidth: 'none' }}><span><b>Hamza</b> Prefers a call after 5 pm.<small>18 October</small></span></div><Btn icon={Plus} full>Write a note</Btn></div>}
+      {tab === 'n' && <div style={{ padding: 16 }} className="col g12"><div className="mnote" style={{ margin: 0, maxWidth: 'none' }}><span><b>Sana</b> Wedding on Saturday. Wants it before Friday.<small>Today 10:38</small></span></div><div className="mnote" style={{ margin: 0, maxWidth: 'none' }}><span><b>Hamza</b> Prefers a call after 17:00.<small>18 October</small></span></div><Btn icon={Plus} full to="chat" p={{ id: c.id }}>Write a note in the chat</Btn></div>}
       {tab === 'm' && <div className="grid3" style={{ padding: 16 }}>{['shawl', 'lamp', 'mug', 'cushion'].map((p) => <Thumb key={p} p={prod(p)} size={104} />)}</div>}
     </div>
+  );
+}
+/** One line of time: the whole story with this customer, printed like a receipt. */
+export function Roll({ c }) {
+  const app = useApp(); const s = useShop(); const o = c.order && s.orders.find((x) => x.id === c.order);
+  const last = [...c.msgs].reverse().find((m) => m.by === 'c' && (m.t || m.text)); const told = c.msgs.find((m) => m.by === 'c' && m.t);
+  const day = /Yesterday|\d [A-Z]/.test(c.at || '') ? c.at.replace(/ \d\d:.*/, '') : 'Today';
+  const hm = (x) => (/\d\d:\d\d/.exec(x || '') || [''])[0];
+  const G = [[day, [
+    last && [hm(last.at) || 'now', c.msgs.length > 2 ? `Wrote ${c.msgs.filter((m) => m.by === 'c').length} times` : 'Wrote to you', `“${last.t || last.text}”`, null, 'chat', { id: c.id }],
+    c.id === 'ayesha' && ['10:42', 'Confirmed the order', 'With the button on WhatsApp', null, 'order', { id: '61676' }],
+    c.id === 'ayesha' && ['10:38', 'Sana called', '2 min 04, wedding on Saturday', null, 'calls', {}],
+    o && [hm(o.msgAt) || (c.id === 'ayesha' ? '10:36' : ''), `Order #${o.id}`, o.items.map(([p, q]) => `${q} × ${prod(p).title}`).join(', '), o.total, 'order', { id: o.id }],
+    told && told !== last && [hm(told.at), 'First message', `“${told.t}”`, null, 'chat', { id: c.id }],
+  ].filter(Boolean)]];
+  if (c.id === 'ayesha') G.push(['October', [['18', 'Hamza wrote a note', 'Prefers a call after 17:00', null, 'customer', { id: c.id }], ['16', 'Delivered by Leopards', 'Paid the rider', null, 'order', { id: '60912' }], ['13', 'Order #60912', OLD[0].t, OLD[0].v, 'order', { id: '60912' }]]], ['August', [['24', 'Delivered by TCS', 'Paid the rider', null, 'order', { id: '60104' }], ['21', 'Order #60104', OLD[1].t, OLD[1].v, 'order', { id: '60104' }], ['21', 'Came from an ad', '“Winter shawls”, on Facebook', null, 'campaign', {}]]]);
+  else if (c.buys) G.push(['Before', [['', `${c.buys} order${c.buys > 1 ? 's' : ''} kept`, c.back ? `${c.back} came back` : 'Nothing came back', c.ltv, 'orders', {}]]]);
+  return (
+    <div className="rollw"><div className="roll"><div className="row between base"><h3>{c.name}</h3><span className="t-sm muted">{CITY[c.city]}</span></div>
+      {G.map(([g, l]) => <div key={g}><h4>{g}</h4>{l.map(([t, a, b, v, to, p], i) => <button type="button" key={i} onClick={() => { app.close(); app.go(to, p); }}><span className="code">{t}</span><span><b className="b7">{a}</b><span className="t-sm muted" style={{ display: 'block' }}>{b}</span></span>{v ? <Money v={v} size={19} /> : <span />}</button>)}</div>)}
+      <div className="sum"><b className="b8">Kept so far</b><Money v={c.ltv} size={32} /></div>
+    </div></div>
   );
 }
 export function CustomerPage({ id = 'ayesha' }) {
@@ -59,7 +83,7 @@ export function CustomerPage({ id = 'ayesha' }) {
   const c = chat(s, id);
   return (
     <Screen title="Customer" sub={c.name} flush paper actions={<IconBtn icon={MoreVertical} label="More" onClick={() => app.open(<ActionSheet title={c.name} items={[{ label: 'Open a ticket', icon: Ticket, to: 'ticket-new' }, { label: 'Merge with another contact' }, { label: 'Stop offers', icon: Ban }, { label: 'Block', tone: 'stop', icon: X }]} />)} />}>
-      <div style={app.wide ? { maxWidth: 760 } : null}><CustomerBody c={c} /></div>
+      {app.wide ? <div className="ct-2"><CustomerBody c={c} /><Roll c={c} /></div> : <CustomerBody c={c} />}
     </Screen>
   );
 }
@@ -107,7 +131,7 @@ export function NewOrder({ chat: cid, stamp: st0 }) {
   const app = useApp();
   const s = useShop();
   const c = cid ? chat(s, cid) : null;
-  const d = c?.draft || (c ? { name: c.name, phone: '0361 ••• 1676', street: 'House 41, Street 9', area: 'DHA Phase 5', city: c.city, items: c.add ? [c.add] : [] } : { name: '', phone: '', street: '', area: '', city: 'LHE', items: [] });
+  const d = c?.draft || (c ? { name: c.name, phone: phoneOf(c.name), street: c.buys ? who(c.name).street : '', area: s.orders.find((x) => x.name === c.name)?.area || '', city: c.city, items: c.add ? [c.add] : [] } : { name: '', phone: '', street: '', area: '', city: 'LHE', items: [] });
   const cart = String(cid || '').startsWith('cart-'); const ai = !!c && !cart;
   const [items, setItems] = useState(d.items);
   const [name, setName] = useState(d.name); const [area, setArea] = useState(d.area); const [city, setCity] = useState(d.city);

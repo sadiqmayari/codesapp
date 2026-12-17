@@ -1,7 +1,7 @@
 /* Shops, connecting one, other apps, and what developers get. */
 import { useState } from 'react';
-import { MoreVertical, Plus, RefreshCw, Send, ShieldCheck } from 'lucide-react';
-import { ActionSheet, Btn, Card, Channel, Checks, Chips, Choose, ConfirmSheet, Field, IconBtn, Link, Note, Options, Row, Sheet, Tag, Tick, Wizard, useApp } from '../../kit/index.jsx';
+import { CreditCard, Ghost, MoreVertical, Plus, RefreshCw, Send, ShieldCheck } from 'lucide-react';
+import { ActionSheet, Btn, Card, Channel, Checks, Chips, Choose, ConfirmSheet, Field, IconBtn, Link, Mark, Note, Options, Row, Sheet, Tag, Tick, Wizard, useApp } from '../../kit/index.jsx';
 import { SALES } from '../../data/facts.js';
 import { Can, Copy, Dev, Live, Page, Plate, Say, cx } from './bits.jsx';
 
@@ -31,7 +31,7 @@ export function Stores() {
       <Say t={list.length === 2 ? 'Both shops send their orders.' : 'Your shop sends its orders.'} s="Your plan has room for one more." />
       <div className={list.length > 1 ? 'w2' : 'stack'}>{list.map((x) => (
         <button type="button" key={x.id} className="card su-num" onClick={() => app.open(<ShopSheet x={x} drop={() => drop(x)} />)}>
-          <span className="row g12"><Plate>{x.on[0]}</Plate><span className="grow"><b className="t-lg b8" style={{ display: 'block', lineHeight: 1.2 }}>{x.n}</b><span className="t-sm muted">{x.on}</span></span><Live>Works</Live></span>
+          <span className="row g12"><Channel k={x.id === 'lane' ? 'shopify' : 'woo'} size={44} /><span className="grow"><b className="t-lg b8" style={{ display: 'block', lineHeight: 1.2 }}>{x.n}</b><span className="t-sm muted">{x.on}</span></span><Live>Works</Live></span>
           <dl><div><dt>Last order</dt><dd>Today {x.last}</dd></div><div><dt>In December</dt><dd>{x.o.toLocaleString('en-US')} orders</dd></div></dl>
           <span className="su-cans" style={{ marginTop: 13 }}>{x.can.map(([t, y]) => <Can key={t} ok={!!y}>{t}</Can>)}</span>
         </button>))}</div>
@@ -62,7 +62,7 @@ export function StoreConnect() {
   const test = () => { setSt(1); setTimeout(() => setSt(2), app.still ? 0 : 1200); };
   return (
     <Wizard title="Add a shop" finish="Show my shops" onFinish={() => { app.go('set-stores', {}, { replace: true }); app.toast(`${f.n || 'Your shop'} is connected`); }} steps={[
-      { title: 'Which shop?', ok: f.n.length > 1 && f.url.length > 3, why: f.n.length > 1 ? 'Type the address' : 'Type a name and the address', body: <><Options value={k} onChange={(v) => { setK(v); setT([]); }} options={[{ id: 'shopify', label: 'Shopify', sub: 'About 4 minutes', lead: <Plate>S</Plate> }, { id: 'woo', label: 'WooCommerce', sub: 'WordPress, about 3 minutes', lead: <Plate>W</Plate> }]} /><Field label="Name your team sees" value={f.n} onChange={s('n')} placeholder="Meher Home" /><Field label="Address of the shop" value={f.url} onChange={s('url')} placeholder={h.ph} /></> },
+      { title: 'Which shop?', ok: f.n.length > 1 && f.url.length > 3, why: f.n.length > 1 ? 'Type the address' : 'Type a name and the address', body: <><Options value={k} onChange={(v) => { setK(v); setT([]); }} options={[{ id: 'shopify', label: 'Shopify', sub: 'About 4 minutes', lead: <Channel k="shopify" size={44} /> }, { id: 'woo', label: 'WooCommerce', sub: 'WordPress, about 3 minutes', lead: <Channel k="woo" size={44} /> }]} /><Field label="Name your team sees" value={f.n} onChange={s('n')} placeholder="Meher Home" /><Field label="Address of the shop" value={f.url} onChange={s('url')} placeholder={h.ph} /></> },
       { title: `Open ${h.l}`, next: 'Done, next', body: <Card className="su-how"><div className="stack">{h.one}</div></Card> },
       { title: 'Say what it may do', ok: t.length === 3, why: `Tick all three in ${h.l}`, body: <Card><div className="stack">{h.win}<div>{h.tick.map((x, i) => <button type="button" key={x} className="li" style={{ paddingInline: 0 }} onClick={() => setT((l) => (l.includes(i) ? l.filter((y) => y !== i) : [...l, i]))}><Tick label={x} on={t.includes(i)} set={() => setT((l) => (l.includes(i) ? l.filter((y) => y !== i) : [...l, i]))} /><span className="grow b6">{x}</span></button>)}</div></div></Card> },
       { title: 'Copy two codes', ok: f.a.length > 3 && f.b.length > 3, why: f.a.length > 3 ? `Paste the ${h.b.toLowerCase()}` : `Paste the ${h.a}`, body: <><Card><div className="stack">{h.key}<Field label={h.a} value={f.a} onChange={s('a')} placeholder="Paste it here" /><Field label={h.b} value={f.b} onChange={s('b')} type="password" placeholder="Paste it here" /></div></Card><Note icon={ShieldCheck}>We lock both away. Nobody can read them later.</Note></> },
@@ -74,14 +74,15 @@ export function StoreConnect() {
 /* -------------------------------------------------------- other apps */
 const M = ({ k, t }) => (k ? <Channel k={k} size={44} /> : <Plate>{t}</Plate>);
 const APPS = [
-  { id: 'shopify', n: 'Shopify', t: 'S', s: 'Orders, products and stock of Meher Lane', on: 1, last: 'Last order 12:34', to: 'set-stores' },
-  { id: 'woo', n: 'WooCommerce', t: 'W', s: 'Orders, products and stock of Meher Kids', on: 1, last: 'Last order 11:58', to: 'set-stores' },
-  { id: 'drive', n: 'Google Drive', t: 'D', s: 'Keeps every photo and video of Content', on: 1, last: 'Last file Tue 15 Dec, 1.2 GB used', can: ['Make one folder called CodesApp', 'Put your photos and videos in it'], not: 'It cannot see any other file of yours.' },
+  { id: 'shopify', n: 'Shopify', k: 'shopify', s: 'Orders, products and stock of Meher Lane', on: 1, last: 'Last order 12:34', to: 'set-stores' },
+  { id: 'woo', n: 'WooCommerce', k: 'woo', s: 'Orders, products and stock of Meher Kids', on: 1, last: 'Last order 11:58', to: 'set-stores' },
+  { id: 'drive', n: 'Google Drive', k: 'drive', s: 'Keeps every photo and video of Content', on: 1, last: 'Last file Tue 15 Dec, 1.2 GB used', can: ['Make one folder called CodesApp', 'Put your photos and videos in it'], not: 'It cannot see any other file of yours.' },
   { id: 'meta', n: 'Meta ads', k: 'fp', s: 'What ads cost and what they sell', on: 1, last: 'Spend read at 12:20', can: ['Read what ads cost', 'Change budgets when you press Publish'], not: 'Nothing on your ads changes by itself.', to: 'ads-connect' },
-  { id: 'tt', n: 'TikTok', k: 'tt', s: 'Ads and comments under them', can: ['Read what ads cost', 'Answer and hide comments'], not: 'It cannot post in your name.' },
-  { id: 'gg', n: 'Google Ads', k: 'gg', s: 'Search and shopping ads beside the others', can: ['Read what ads cost', 'Change budgets when you press Publish'], not: 'It does not see your Gmail.' },
-  { id: 'pf', n: 'PayFast', t: 'P', s: 'Matches card payouts with your orders', can: ['Read payouts and their fees'], not: 'It cannot move money.' },
-  { id: 'yt', n: 'YouTube', k: 'yt', s: 'Views and comments of your videos', can: ['Read views', 'Answer and hide comments'], not: 'It cannot delete a video.' },
+  { id: 'tt', n: 'TikTok', k: 'tt', s: 'Ads and comments under them', on: 1, last: 'Comment read at 12:31', can: ['Read what ads cost', 'Answer and hide comments'], not: 'It cannot post in your name.' },
+  { id: 'gg', n: 'Google Ads', k: 'gg', s: 'Search and shopping ads beside the others', on: 1, last: 'Spend read at 12:20', can: ['Read what ads cost', 'Change budgets when you press Publish'], not: 'It does not see your Gmail.' },
+  { id: 'pf', n: 'PayFast', t: <CreditCard size={23} />, s: 'Matches card payouts with your orders', on: 1, last: 'Last payout Mon 14 Dec', can: ['Read payouts and their fees'], not: 'It cannot move money.' },
+  { id: 'yt', n: 'YouTube', k: 'yt', s: 'Views and comments of your videos', on: 1, last: 'Comment read at 12:34', can: ['Read views', 'Answer and hide comments'], not: 'It cannot delete a video.' },
+  { id: 'snap', n: 'Snapchat', t: <Ghost size={23} />, s: 'What ads cost there, beside the others', can: ['Read what ads cost'], not: 'It cannot post or write in your name.' },
 ];
 function AppSheet({ x, on, flip }) {
   const app = useApp(); const [busy, setBusy] = useState(false);
@@ -101,8 +102,11 @@ export function Connections() {
   return (
     <Page title="Connected apps" sub="Other services that work with CodesApp">
       <Say t={`${a.length} apps are connected, all of them work.`} s="WhatsApp, Facebook and couriers have their own pages." />
-      <Card title="Working" pad={false}>{a.map((x) => <Row key={x.id} lead={<M {...x} />} wrap title={x.n} sub={x.s} onClick={() => open(x)}><span className="t-sm" style={{ display: 'block', marginTop: 3 }}><Live>{x.last || 'Connected just now'}</Live></span></Row>)}</Card>
-      {b.length > 0 && <Card title="You can add" pad={false}>{b.map((x) => <div className="li lead" key={x.id}><M {...x} /><span className="grow"><span className="li-t" style={{ display: 'block' }}>{x.n}</span><span className="li-s" style={{ display: 'block' }}>{x.s}</span></span><Btn size="sm" onClick={() => open(x)}>Connect</Btn></div>)}</Card>}
+      <section className="card su-wire" aria-label="Connected apps">
+        <div className="su-hub"><Mark size={34} /><b>CodesApp</b></div>
+        {[...a, ...b].map((x) => { const yes = on.includes(x.id); return (
+          <button type="button" key={x.id} className={cx('su-w', yes && 'on')} onClick={() => open(x)}><i aria-hidden="true" /><M {...x} /><span className="grow"><b>{x.n}</b><span className="t-sm muted">{x.s}</span>{yes ? <span className="t-sm"><Live>{x.last || 'Connected just now'}</Live></span> : <span className="t-sm b7">Connect</span>}</span></button>); })}
+      </section>
       <Card pad={false}><Row title="Something of your own" sub="A developer can listen to what happens here" to="set-webhooks" /></Card>
     </Page>
   );

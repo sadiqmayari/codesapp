@@ -206,7 +206,7 @@ function Rail() {
   return (
     <aside className="rail" aria-label="Main">
       <div className="rail-logo"><Mark size={30} /><b style={{ font: '800 19px Manrope', letterSpacing: '-.03em' }}>codes<span style={{ color: 'var(--go)' }}>app</span></b></div>
-      <button className="btn go sm" style={{ margin: '0 0 10px' }} onClick={() => app.open(<CreateSheet />)}><Plus size={19} /> New</button>
+      <button className="btn sm rail-new" onClick={() => app.open(<CreateSheet />)}><Plus size={19} /> New</button>
       <button className="rl" aria-current={app.id === app.home ? 'page' : undefined} onClick={() => app.go('home')}>
         {(() => { const I = app.me.bar[0].icon; return <I size={20} />; })()} {app.me.bar[0].label}
       </button>
@@ -277,9 +277,10 @@ export function HeadTabs({ place, children }) {
   const list = sectionsFor(place, app.role);
   const on = app.def.section || app.id;
   const ref = useRef(null);
+  const fade = () => ref.current?.classList.toggle('mv', ref.current.scrollLeft > 6);
   useLayoutEffect(() => {
     const el = ref.current?.querySelector('[aria-current=page]');
-    if (el && ref.current) ref.current.scrollLeft = el.offsetLeft - 16;
+    if (el && ref.current) { ref.current.scrollLeft = el.offsetLeft - 16; fade(); }
   }, [on]);
   if (app.wide) {
     const x = list.find((i) => i.id === on);
@@ -287,7 +288,7 @@ export function HeadTabs({ place, children }) {
   }
   return (
     <header className="hd ht">
-      <div className="ht-l" ref={ref} role="tablist">
+      <div className="ht-l" ref={ref} role="tablist" onScroll={fade}>
         {list.map((x) => (
           <button key={x.id} role="tab" aria-current={x.id === on ? 'page' : undefined} onClick={() => app.go(x.id)}>
             {x.label}{x.id !== on && count(s, x.n) ? <sup>{count(s, x.n)}</sup> : null}

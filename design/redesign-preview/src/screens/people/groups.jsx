@@ -3,7 +3,7 @@ import { ChevronDown, Pencil, Plus, SendHorizontal, SlidersHorizontal, X } from 
 import { Avatar, Btn, Card, Choose, Field, IconBtn, Note, PickSheet, Screen, Sheet, Tag, Thumb, Toggle, fmt, useApp } from '../../kit/index.jsx';
 import { CITY, PRODUCTS, prod } from '../../data/shop.js';
 import { CONTACTS, SALES, SEGMENTS } from '../../data/facts.js';
-import { LAST_SENT, PEOPLE_LIST } from './data.js';
+import { LAST_SENT, PEOPLE_LIST, MORE_PEOPLE, mk } from './data.js';
 import { GroupBody, openPerson } from './contacts.jsx';
 
 /* ------------------------------------------------------------- all groups */
@@ -70,15 +70,14 @@ export function SegmentEdit({ from }) {
   const stop = Math.round(n * 0.026);
   const fit = PEOPLE_LIST.filter((c) => c.buys >= +t && (p === 'any' || c.p.includes(p)) && (w === 'any' || (w === 'khilhe' ? ['KHI', 'LHE'].includes(c.city) : c.city === w)) && (c.days ?? 0) >= +q && (!x.includes('good') || !c.back) && (!x.includes('wed') || c.tags.includes('Wedding')));
   /* the sample holds twenty people, so the rest of the five are typical ones */
-  const FILL = [['Lubna E.', 'KHI'], ['Asif N.', 'LHE'], ['Mahira C.', 'KHI'], ['Saad U.', 'LHE'], ['Anum P.', 'KHI']];
-  const five = [...fit.map((c) => ({ id: c.id, name: c.name, c })), ...FILL.map(([nm, c], i) => ({ id: `f${i}`, name: nm, city: w === 'any' || w === 'khilhe' ? c : w }))].slice(0, Math.min(5, n));
+  const five = [...fit.map((c) => ({ id: c.id, name: c.name, c })), ...MORE_PEOPLE.filter((c) => w === 'any' || (w === 'khilhe' ? ['KHI', 'LHE'].includes(c.city) : c.city === w)).concat(MORE_PEOPLE.map((c, i) => mk(c.name, w === 'any' || w === 'khilhe' ? 'LHE' : w, i))).map((c) => ({ id: c.id, name: c.name, c }))].filter((c, i, a) => a.findIndex((y) => y.name === c.name) === i).slice(0, Math.min(5, n));
   const auto = `${p === 'any' ? 'Buyers' : `${prod(p).title}`}${w === 'any' ? '' : `, ${w === 'khilhe' ? 'KHI and LHE' : CITY[w]}`}`;
   const title = name ?? (src && !src.auto ? src.name : auto);
   const blank = (list, v, set, ttl) => <button type="button" className="pp-bl" onClick={() => app.open(<PickSheet title={ttl} value={v} options={list.map(([id, label]) => ({ id, label: label[0].toUpperCase() + label.slice(1), lead: ttl === 'Who bought' && id !== 'any' ? <Thumb p={prod(id)} size={40} /> : undefined }))} onPick={(k) => { set(k); app.close(); }} />)}>{get(list, v)[1]}</button>;
   const more = Object.keys(XTRA).filter((k) => !x.includes(k));
   return (
     <Screen title={src && !src.auto ? 'Change a group' : 'New group'} sub={src ? (src.auto ? `A copy of “${src.name}”` : src.name) : 'Tap the underlined words'}
-      foot={<Btn kind="go" full disabled={!n || !title.trim()} onClick={() => { app.back(); app.toast(`“${title}” saved with ${fmt(n)} people`, { to: 'broadcast-new', p: {}, toLabel: 'Message them' }); }}>{!n ? 'Nobody fits yet' : !title.trim() ? 'Give it a name' : `Save group of ${fmt(n)} people`}</Btn>}>
+      foot={<Btn kind="go" full disabled={!n || !title.trim()} onClick={() => { app.back(); app.toast(`“${title}” saved with ${fmt(n)} people`, { to: 'broadcast-new', p: { group: { id: from && src && !src.auto ? from : 'own', name: title, n: n - stop } }, toLabel: 'Message them' }); }}>{!n ? 'Nobody fits yet' : !title.trim() ? 'Give it a name' : `Save group of ${fmt(n)} people`}</Btn>}>
       <div className="pp-se">
         <section className="card pp-sent">
           <p>People in {blank(WHERE, w, setW, 'People in')} who bought {blank(WHAT, p, setP, 'Who bought')} {blank(TIMES, t, setT, 'How often')}{q === '0' ? <> in {blank(QUIET, q, setQ, 'Quiet for at least')}</> : <> and nothing in the last {blank(QUIET, q, setQ, 'Quiet for at least')}</>}{x.map((k) => <span key={k}>, and <button type="button" className="pp-bl rm" aria-label={`Take out: ${XTRA[k][0]}`} onClick={() => setX(x.filter((y) => y !== k))}>{XTRA[k][0]} <X size={17} strokeWidth={2.6} /></button></span>)}.</p>
@@ -87,7 +86,7 @@ export function SegmentEdit({ from }) {
         <section className="card pp-hits" aria-live="polite">
           <div className="row base g12"><span className="hero">{fmt(n)}</span><span className="t-lg b7">{n === 1 ? 'person' : 'people'} now</span></div>
           {stop > 0 && <p className="t-sm muted">{stop} of them said STOP and get no offers</p>}
-          <div className="pp-names">{five.map((c) => <button type="button" key={c.id} onClick={() => (c.c ? openPerson(app, c.c) : app.note('Customer page'))}><Avatar name={c.name} size="s" /><span className="cut">{c.name}</span></button>)}</div>
+          <div className="pp-names">{five.map((c) => <button type="button" key={c.id} onClick={() => openPerson(app, c.c)}><Avatar name={c.name} size="s" /><span className="cut">{c.name}</span></button>)}</div>
         </section>
         <section className="card">
           <div className="p16" style={{ paddingBottom: 4 }}><Field label="Name of the group" value={title} onChange={setName} trail={<Pencil size={18} className="muted" />} /></div>

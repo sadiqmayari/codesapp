@@ -21,3 +21,18 @@
 .ct-no{align-self:flex-end;display:flex;align-items:center;gap:6px;min-height:44px;margin:-2px 0 -6px;color:var(--stop-text);font-weight:700;font-size:14.5px}
 .ct-pin{display:flex;align-items:center;gap:7px;padding:10px 16px 4px;color:var(--muted);font-size:14px;font-weight:600}
 .ct-cut{min-height:44px;margin:-8px 0 -12px;padding-right:14px;color:var(--ink);font-weight:700;font-size:14.5px;text-decoration:underline;text-decoration-color:var(--perf);text-underline-offset:3px}
+
+/* a chat whose day is over ends in a slip */
+.ct-end{align-self:center;width:min(100%,360px);margin:14px 0 6px;border-radius:var(--r);filter:drop-shadow(0 1.5px 2.5px rgb(var(--shade)/.14))}
+.ct-end-b{position:relative;background:var(--paper);border-radius:var(--r) var(--r) 0 0;padding:13px 16px 14px}.ct-end-b>b{display:block;font-size:18px;line-height:1.25;max-width:215px}
+.ct-end-s{position:relative;background:var(--paper);border-radius:0 0 var(--r) var(--r);display:flex;align-items:center;gap:10px;padding:12px 12px 11px 16px;-webkit-mask:radial-gradient(circle at 0 0,transparent 7px,#000 7.5px) left/51% 100% no-repeat,radial-gradient(circle at 100% 0,transparent 7px,#000 7.5px) right/51% 100% no-repeat;mask:radial-gradient(circle at 0 0,transparent 7px,#000 7.5px) left/51% 100% no-repeat,radial-gradient(circle at 100% 0,transparent 7px,#000 7.5px) right/51% 100% no-repeat}
+.ct-end-s::before{content:'';position:absolute;left:13px;right:13px;top:0;height:3px;background:radial-gradient(circle,var(--perf) 1.5px,transparent 1.7px) 0 0/8px 3px repeat-x}
+.ct-shut{position:absolute;right:13px;top:17px;font:800 23px/1 var(--fc);text-transform:uppercase;letter-spacing:.04em;color:var(--muted);border:3px solid currentColor;border-radius:6px;padding:5px 9px 6px;transform:rotate(7deg)}
+/* everything about one customer on one receipt */
+.ct-2{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:36px;align-items:start;padding-right:36px}.ct-2>.cust{max-width:720px}
+.roll{background:var(--paper);color:var(--ink);padding:24px 22px 26px;margin:18px 0 30px;filter:drop-shadow(0 2px 5px rgb(var(--shade)/.2));--z:8px;-webkit-mask:conic-gradient(from 135deg at top,#0000,#000 1deg 89deg,#0000 90deg) top/16px 51% repeat-x,conic-gradient(from -45deg at bottom,#0000,#000 1deg 89deg,#0000 90deg) bottom/16px 51% repeat-x;mask:conic-gradient(from 135deg at top,#0000,#000 1deg 89deg,#0000 90deg) top/16px 51% repeat-x,conic-gradient(from -45deg at bottom,#0000,#000 1deg 89deg,#0000 90deg) bottom/16px 51% repeat-x}
+.rollw{filter:drop-shadow(0 1px 1px rgb(var(--shade)/.16)) drop-shadow(0 4px 10px rgb(var(--shade)/.14))}
+.roll h3{font:800 25px/1 var(--fc);text-transform:uppercase;letter-spacing:.03em}.roll h4{font:700 17px/1 var(--fc);letter-spacing:.03em;text-transform:uppercase;color:var(--muted);margin:20px 0 4px;padding-top:15px;background:radial-gradient(circle,var(--perf) 1.5px,transparent 1.7px) 0 0/8px 3px repeat-x}
+.roll button,.roll .rl1{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:10px;width:100%;min-height:46px;padding:8px 0;text-align:left;align-items:baseline;line-height:1.3}
+.roll .code{font-size:19px}.roll button:hover b{text-decoration:underline;text-underline-offset:3px}
+.roll .sum{display:flex;justify-content:space-between;align-items:baseline;margin-top:16px;padding-top:14px;box-shadow:0 -2px 0 var(--ink)}

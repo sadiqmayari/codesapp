@@ -105,7 +105,7 @@ export const SUPPLIERS = [
 export const PACE = { shawl: 7.4, kurta: 4.6, cushion: 10.2, mug: 8.9, lamp: 1.3, soap: 6, tote: 5.5, wallet: 2.4, throw: 3.3, candle: 4.2, pyjama: 5.1, blocks: 2.8 };
 
 /* ------------------------------------------------------------- your plan */
-export const PLAN = { name: 'Growth', price: 15000, next: '9 January', contacts: [12480, 15000], people: [15, 20], templates: [20, 30], ai: { answers: 1940, rs: 4120, cap: 10000 } };
+export const PLAN = { name: 'Growth', price: 15000, next: '9 January', contacts: [12480, 15000], people: [16, 20], templates: [20, 30], ai: { answers: 1940, rs: 4120, cap: 10000 } };
 
 /* -------------------------------------------- cash, 1 to 16 December */
 /* in 5,831,300 − out 3,244,300 = 2,587,000 more in the bank than on 1 December.

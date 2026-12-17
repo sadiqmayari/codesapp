@@ -106,14 +106,14 @@ export function Calling() {
 }
 
 /* --------------------------------------------- facebook and instagram */
-const ACC = [{ id: 'f1', k: 'fp', n: 'Meher Lane', s: 'Facebook page', last: '11:15' }, { id: 'i1', k: 'ig', n: '@meherlane', s: 'Instagram', last: '12:12', bad: true }, { id: 'f2', k: 'fp', n: 'Meher Kids', s: 'Facebook page', last: 'Yesterday' }, { id: 'i2', k: 'ig', n: '@meherkids', s: 'Instagram', last: 'Yesterday' }];
+const ACC = [{ id: 'f1', k: 'fp', n: 'Meher Lane', s: 'Facebook page', last: '11:15' }, { id: 'i1', k: 'ig', n: '@meherlane', s: 'Instagram', last: '12:12' }, { id: 'f2', k: 'fp', n: 'Meher Kids', s: 'Facebook page', last: 'Yesterday' }, { id: 'i2', k: 'ig', n: '@meherkids', s: 'Instagram', last: 'Yesterday', bad: true }];
 export function Meta() {
   const app = useApp(); const [bad, setBad] = useState(true); const [busy, setBusy] = useState(false); const [on, setOn] = useState({ f1: true, i1: true, f2: true, i2: true }); const [gone, setGone] = useState(false);
-  const fix = () => { setBusy(true); setTimeout(() => { setBusy(false); setBad(false); app.toast('Comments are back. 5 new ones came in', { to: 'comments' }); }, app.still ? 0 : 1100); };
+  const fix = () => { setBusy(true); setTimeout(() => { setBusy(false); setBad(false); app.toast('Comments are back. 2 new ones came in', { to: 'comments' }); }, app.still ? 0 : 1100); };
   if (gone) return <Page title="Facebook and Instagram" foot={<Btn kind="go" full onClick={() => { setGone(false); app.toast('Connected again'); }}><Channel k="fp" size={24} /> Connect with Facebook</Btn>}><Say t="Nothing is connected." s="Messages and comments from Facebook and Instagram do not come in. Connect them and they land beside your WhatsApp chats." /></Page>;
   return (
     <Page title="Facebook and Instagram" sub="2 pages, 2 Instagram accounts">
-      {bad ? <Say tone="stop" t="Comments of @meherlane do not come in." s="Since yesterday, 18:05. Somebody took back one permission at Facebook. Messages and posts still work." action={<Btn kind="go" busy={busy} onClick={fix}>{busy ? 'Waiting for Facebook' : 'Give the permission back'}</Btn>} />
+      {bad ? <Say tone="stop" t="Comments of @meherkids do not come in." s="Since yesterday, 18:05. Somebody took back one permission at Facebook. Messages and posts still work." action={<Btn kind="go" busy={busy} onClick={fix}>{busy ? 'Waiting for Facebook' : 'Give the permission back'}</Btn>} />
         : <Say t="Everything comes in." s="Messages, comments and posts of both shops. Last one at 12:12." />}
       <Card title="Pages and accounts" pad={false}>{ACC.map((x) => { const b = bad && x.bad; return (
         <div className="su-acc" key={x.id}><div className="row g12"><Channel k={x.k} size={44} /><span className="grow"><b style={{ display: 'block', lineHeight: 1.25 }}>{x.n}</b><span className="t-sm muted">{on[x.id] ? `${x.s}, last ${x.last.toLowerCase()}` : `${x.s}, off`}</span></span><Switch label={x.n} on={on[x.id]} set={(v) => { setOn((o) => ({ ...o, [x.id]: v })); app.toast(v ? `${x.n} is on` : `${x.n} is off`, { undo: () => setOn((o) => ({ ...o, [x.id]: !v })) }); }} /></div>
@@ -122,7 +122,7 @@ export function Meta() {
       <Card pad={false}><Row title="Add a page" sub="Choose it in the Facebook window" onClick={() => app.note('Facebook window')} /><Row title="Comments" sub="Answer and hide them" to="comments" /><Row title="Posts" sub="Plan for both at once" to="posts" /></Card>
       <Note>Facebook and Instagram let you answer for 24 hours after the last message of a customer. After that you wait until they write again.</Note>
       <Dev sub="Permissions, address for Meta">
-        {['Read and answer messages', 'Read and answer comments', 'Publish posts', 'See the list of pages'].map((t, i) => <div className="su-copy" key={t}><span className="grow b6">{t}</span>{bad && i === 1 ? <Tag tone="stop">Missing on @meherlane</Tag> : <Live>Allowed</Live>}</div>)}
+        {['Read and answer messages', 'Read and answer comments', 'Publish posts', 'See the list of pages'].map((t, i) => <div className="su-copy" key={t}><span className="grow b6">{t}</span>{bad && i === 1 ? <Tag tone="stop">Missing on @meherkids</Tag> : <Live>Allowed</Live>}</div>)}
         <Copy label="Address for Meta (webhook)" v="https://your-codesapp/webhooks/meta/••••" hint="The same as for WhatsApp" />
         <div className="mt12"><Btn kind="stop" size="sm" onClick={() => app.open(<ConfirmSheet title="Disconnect Facebook and Instagram?" yes="Disconnect all four" onYes={() => setGone(true)}>Messages and comments stop coming in, planned posts do not go out. Old chats stay.</ConfirmSheet>)}>Disconnect</Btn></div>
       </Dev>

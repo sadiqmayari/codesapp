@@ -3,7 +3,7 @@ import { Ban, Check, Copy, Download, FileUp, ListChecks, MessageCircle, MoreVert
 import { ActionSheet, Avatar, Btn, Card, Chip, Choose, Empty, Field, IconBtn, Link, Money, Note, Pick, PickSheet, Row, Screen, Search as Find, Sheet, Tag, Tick, Toggle, Tools, fmt, useApp, useShop } from '../../kit/index.jsx';
 import { CITY } from '../../data/shop.js';
 import { CONTACTS, SEGMENTS } from '../../data/facts.js';
-import { LAST_SENT, PEOPLE_LIST, inGroup } from './data.js';
+import { LAST_SENT, MORE_PEOPLE, PEOPLE_LIST, inGroup } from './data.js';
 
 /** Opens the one customer page. People who never had a chat get an empty one first. */
 export const openPerson = (app, c) => {
@@ -73,11 +73,11 @@ export function Contacts({ seg, pick }) {
   const app = useApp();
   const [g, setG] = useState(seg || null);
   const [q, setQ] = useState(''); const [city, setCity] = useState('any'); const [buys, setBuys] = useState('any'); const [sort, setSort] = useState('wrote');
-  const [sel, setSel] = useState(pick ? ['mehreen', 'noreen'] : null); const [whole, setWhole] = useState(false); const [gone, setGone] = useState([]); const [tags, setTags] = useState({});
+  const [sel, setSel] = useState(pick ? ['mehreen', 'noreen'] : null); const [whole, setWhole] = useState(false); const [gone, setGone] = useState([]); const [more20, setMore20] = useState(false); const [tags, setTags] = useState({});
   const group = SEGMENTS.find((x) => x.id === g);
   const manage = app.role === 'owner';
   const d = q.replace(/\D/g, '').replace(/^(92|0)/, '');
-  const list = PEOPLE_LIST.filter((c) => !gone.includes(c.id) && (!g || inGroup[g]?.(c)) && (city === 'any' || c.city === city) && ({ any: true, yes: c.buys, no: !c.buys, back: c.back }[buys])
+  const list = (more20 || q ? [...PEOPLE_LIST, ...MORE_PEOPLE] : PEOPLE_LIST).filter((c) => !gone.includes(c.id) && (!g || inGroup[g]?.(c)) && (city === 'any' || c.city === city) && ({ any: true, yes: c.buys, no: !c.buys, back: c.back }[buys])
     && (!q || c.name.toLowerCase().includes(q.toLowerCase()) || (d && c.phone.replace(/\D/g, '').includes(d)) || CITY[c.city].toLowerCase().startsWith(q.toLowerCase())))
     .sort((a, b) => ({ wrote: 0, ltv: b.ltv - a.ltv, days: (b.days ?? -1) - (a.days ?? -1), name: a.name.localeCompare(b.name) }[sort]));
   const clean = !q && city === 'any' && buys === 'any';
@@ -112,11 +112,10 @@ export function Contacts({ seg, pick }) {
           <td><Tick on={!!sel?.includes(c.id)} label={`Pick ${c.name}`} set={() => flip(c.id)} /></td>
           <td><span className="row g12"><Avatar name={c.name} ch={c.ch} /><span><span className="row g8"><b className="b7 nw">{c.name}</b>{c.stop ? <Tag tone="stop">No offers</Tag> : tagsOf(c).map((t) => <Tag key={t}>{t}</Tag>)}</span><div className="t-sm muted num nw">{CITY[c.city]} · {c.phone}</div></span></span></td>
           <td className="t-sm muted nw">{c.wrote}</td><td className="r"><span className="code" style={{ fontSize: 22 }}>{c.buys || ''}</span>{c.back > 0 && <div className="t-sm c-wait b6 nw">{c.back} came back</div>}</td><td className="r">{c.ltv ? <Money v={c.ltv} size={21} /> : <span className="muted t-sm">Nothing yet</span>}</td></tr>)}</tbody></table></div>}
-      {list.length > 0 && clean && total > list.length && <div className="c p8"><Link onClick={() => app.note('More people')}>Show more of {fmt(total)}</Link></div>}
+      {list.length > 0 && clean && total > list.length && <div className="c p8">{more20 ? <span className="t-sm muted">{list.length} of {fmt(total)}. Search finds the rest.</span> : <Link onClick={() => setMore20(true)}>Show more of {fmt(total)}</Link>}</div>}
     </div>
   ) : (
     <>
-      <Find placeholder="Name, phone or city" value={q} onChange={setQ} />
       {lines}
       {none || <Card pad={false}>{list.map((c) => (
         <button type="button" key={c.id} className="li lead" aria-selected={picking ? sel.includes(c.id) : undefined} onClick={() => (picking ? flip(c.id) : openPerson(app, c))}>
@@ -125,7 +124,7 @@ export function Contacts({ seg, pick }) {
           {c.ltv ? <span className="r"><Money v={c.ltv} size={20} />{c.back > 0 && <span className="t-sm c-wait b6 nw" style={{ display: 'block' }}>{c.back} back</span>}</span> : null}
         </button>
       ))}</Card>}
-      {list.length > 0 && clean && total > list.length && <Btn full onClick={() => app.note('More people')}>Show more of {fmt(total)}</Btn>}
+      {list.length > 0 && clean && total > list.length && (more20 ? <p className="t-sm muted c p8">{list.length} of {fmt(total)}. Search finds the rest.</p> : <Btn full onClick={() => setMore20(true)}>Show more of {fmt(total)}</Btn>)}
     </>
   );
   const groups = (
@@ -141,7 +140,9 @@ export function Contacts({ seg, pick }) {
   ) : null;
   return (
     <Screen head="chats" foot={foot || null} actions={<><IconBtn icon={UserPlus} label="New contact" onClick={() => app.open(<NewSheet />)} />{manage && <IconBtn icon={MoreVertical} label="More" onClick={() => app.open(<ActionSheet title="Contacts" items={[{ label: 'Download everyone', sub: 'With the filters you set', icon: Download, onClick: () => app.note('Download') }, { label: 'Removed contacts', icon: RotateCcw, onClick: () => setTimeout(() => app.open(<GoneSheet />), 0) }, { label: 'How groups work', icon: Settings2, to: 'segments' }]} />)} />}</>}>
-      {manage && !picking && !group && <Tools items={[{ to: 'duplicates', label: 'Saved twice', icon: Copy, n: 3 }, { to: 'import-contacts', label: 'Import', icon: FileUp }]} />}
+      {!app.wide && <Find placeholder="Name, phone or city" value={q} onChange={setQ} />}
+      {!picking && !group && !q && <Faces />}
+      {manage && app.wide && !picking && !group && <Tools items={[{ to: 'duplicates', label: 'Saved twice', icon: Copy, n: 3 }, { to: 'import-contacts', label: 'Import', icon: FileUp }]} />}
       {app.wide ? (
         <div className="pp-cw"><div className="stack">{groups}<StopCard /></div><div className="stack">{head || <div className="pp-gh"><div className="grow"><h2><span className="code">{fmt(CONTACTS.all)}</span> people</h2><p className="muted">{fmt(CONTACTS.bought)} bought from you, {fmt(CONTACTS.newMonth)} are new this month</p></div></div>}{people}</div></div>
       ) : (
@@ -151,9 +152,18 @@ export function Contacts({ seg, pick }) {
           {!group && <div className="pp-gh sm"><div className="grow"><h2><span className="code">{fmt(clean ? CONTACTS.all : list.length)}</span> {clean ? 'people' : list.length === 1 ? 'person' : 'people'}</h2></div></div>}
           {people}
           {!picking && !group && clean && <StopCard />}
+          {!picking && !group && clean && manage && <Card pad={false}><Row icon={Copy} title="3 people are saved twice" sub="Put their chats and orders together" to="duplicates" /><Row icon={FileUp} title="Bring a list" sub="From Excel or another app" to="import-contacts" /></Card>}
         </>
       )}
     </Screen>
+  );
+}
+/** Three people worth a tap today, so the page is about somebody. */
+function Faces() {
+  const app = useApp(); const get = (id) => PEOPLE_LIST.find((c) => c.id === id);
+  return (
+    <div className="pp-faces">{[['ayesha', 'Wrote last', () => '2 min ago'], ['usama', 'Slips away', (c) => `Quiet for ${c.days} days`], ['noreen', 'Spent the most', (c) => `Rs ${fmt(c.ltv)}`]].map(([id, t, s]) => { const c = get(id); return (
+      <button type="button" key={id} className="card" onClick={() => openPerson(app, c)}><span className="t-sm muted b6">{t}</span><Avatar name={c.name} size="l" ch={c.ch} /><b className="cut">{c.name}</b><span className="t-sm">{s(c)}</span></button>); })}</div>
   );
 }
 function StopCard() {

@@ -45,7 +45,7 @@ export const SETTINGS = [
     { id: 'bots', label: 'Keyword replies', v: '4 on', icon: Zap },
   ] },
   { label: 'Connections', items: [
-    { id: 'set-connections', label: 'Connected apps', v: '4', icon: Plug },
+    { id: 'set-connections', label: 'Connected apps', v: '8', icon: Plug },
     { id: 'set-webhooks', label: 'Webhooks', v: '2', icon: Webhook },
   ] },
 ];

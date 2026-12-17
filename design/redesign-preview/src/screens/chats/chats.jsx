@@ -58,7 +58,7 @@ export function ChatList({ on, open }) {
       <div className="crs">
         {list.map((c) => <SwipeRow key={c.id} actions={[{ label: c.unread ? 'Read' : 'Unread', icon: MailOpen, onClick: () => flip(c) }, { label: c.pin ? 'Unpin' : 'Pin', icon: Pin, tone: 'ink', onClick: () => pin(c) }, { label: 'Close', icon: Check, tone: 'go', onClick: () => done(c) }]}><ChatRow c={c} on={c.id === on} open={() => open(c.id)} menu={() => menu(c)} /></SwipeRow>)}
         {!list.length && (nf ? <Empty icon={Filter} title="No chat fits" action={<Btn onClick={() => { setCh(null); setWho(null); setLab(null); }}>Show all again</Btn>}>Take a filter off to see more.</Empty> : <Empty icon={CheckCheck} title={f === 'later' ? 'Nothing kept for later' : 'Nobody is waiting'}>{f === 'later' ? 'Hold a chat and choose “Keep for later”.' : 'New messages land here first.'}</Empty>)}
-        {f === 'wait' && list.length > 0 && <p className="t-sm muted c" style={{ padding: '16px 24px 24px' }}>{Math.max(0, waiting(s) - list.length)} more are with other agents.<br />Hold a chat to pin, close or hand it over.</p>}
+        {f === 'wait' && list.length > 0 && <p className="t-sm muted c" style={{ padding: '16px 24px 24px' }}>{Math.max(0, waiting(s) - list.length)} more are with other agents.{!app.wide && <><br />Hold a chat to pin, close or hand it over.</>}</p>}
       </div>
     </>
   );
@@ -165,6 +165,21 @@ function OrderStrip({ c }) {
     </div>
   );
 }
+/* What was said before the day ended, for the two chats that are closed. */
+const BEFORE = {
+  talha: [{ by: 'c', t: 'Kurta mil gaya, fitting bohat achi hai', at: '08:52' }, { by: 't', who: 'Nida', t: 'So good to hear, Talha! This one came in new for winter.', at: '09:06', tick: 'read' }, { by: 't', who: 'Nida', k: 'img', p: 'throw', t: 'Khaddar throw, Rs 3,850', at: '09:06', tick: 'read' }],
+  komal: [{ by: 'c', t: 'Pyjama 6 saal ke liye konsa size?', at: '11:02' }, { by: 't', who: 'Rabia', t: 'Size 6 to 7. I send you the chart.', at: '11:19', tick: 'read' }],
+};
+const END = { talha: ['Nida', 'today 09:14', 'He said “next month”', 'throw', 'Tue 5 January'], komal: ['Rabia', 'today 11:02', 'She asked for a size, then was quiet', 'pyjama', 'Friday'] };
+/** The day is over: who answered, what they liked, and a day to write again. */
+function EndSlip({ c }) {
+  const app = useApp(); const [set, setSet] = useState(false); const [by, when, said, p, day] = END[c.id]; const x = prod(p);
+  return (
+    <div className="ct-end"><div className="ct-end-b"><span className="ct-shut" aria-hidden="true">Closed</span><span className="t-sm muted">The free day ended {when}</span><b>{said}</b>
+      <span className="row g12 mt8"><Thumb p={x} size={44} /><span className="grow t-sm">Liked the {x.title.toLowerCase()}<br /><span className="muted">{by} answered every message</span></span></span></div>
+      <div className="ct-end-s"><span className="grow b6">{set ? `You hear from us on ${day}` : `Write again on ${day}?`}</span><Btn size="sm" onClick={() => { setSet(!set); if (!set) app.toast(`We remind you on ${day}`, { undo: () => setSet(false) }); }}>{set ? 'Not any more' : 'Remind me'}</Btn></div></div>
+  );
+}
 export function Thread({ id, info, tray: tray0 }) {
   const app = useApp();
   const s = useShop();
@@ -212,14 +227,16 @@ export function Thread({ id, info, tray: tray0 }) {
       {find != null && <div className="ct-find"><Search size={20} className="muted" /><input autoFocus={!app.still} value={find} aria-label="Search in this chat" placeholder="Word or price" onInput={(e) => setFind(e.target.value)} /><small>{find ? (hits ? `${hits} found` : 'Nothing') : ''}</small><IconBtn icon={X} label="Close the search" onClick={() => setFind(null)} /></div>}
       <OrderStrip c={c} />
       <div className="msgs" ref={box}>
-        <div className="mday">Today</div>
+        <div className="mday">{closed ? 'Yesterday' : 'Today'}</div>
+        {closed && !find && (BEFORE[c.id] || []).map((m, i) => <Msg key={`b${i}`} i={-1} m={m} c={c} onReply={() => {}} again={i > 0 && BEFORE[c.id][i - 1].by === m.by} />)}
         {c.labels?.length > 0 && <div className="ct-lb">{c.labels.map((x) => <Tag key={x}>{x}</Tag>)}</div>}
         {c.msgs.map((m, i) => <Msg key={i} i={i} m={m} c={c} q={find ? find.toLowerCase() : ''} onReply={(x) => { setQuote(x); ta.current?.focus(); }} again={i > 0 && c.msgs[i - 1].by === m.by && c.msgs[i - 1].who === m.who && m.by !== 'sys' && c.msgs[i - 1].k !== 'order'} />)}
+        {closed && END[c.id] && <EndSlip c={c} />}
         {typing && <div className="mw"><div className="mb"><span className="dots"><i /><i /><i /></span></div></div>}
         {add && <button type="button" className="mdo" onClick={() => { const o = order(s, c.order); const items = o.items.some((x) => x[0] === add[0]) ? o.items.map((x) => (x[0] === add[0] ? [x[0], x[1] + add[1]] : x)) : [...o.items, add]; const sub = items.reduce((a, [p, q]) => a + prod(p).price * q, 0); const ship = sub >= 6000 ? 0 : 250; patchOrder(app.store, o.id, { items, sub, ship, total: sub + ship }); app.toast(`Mug added. Courier collects Rs ${fmt(sub + ship)}`, { undo: () => patchOrder(app.store, o.id, { items: o.items, sub: o.sub, ship: o.ship, total: o.total }) }); }}><Thumb p={prod(add[0])} size={40} /><span className="grow"><b className="b7">Add 1 more mug to #{c.order}</b><span className="t-sm muted" style={{ display: 'block' }}>Asked for at 12:38 · {prod(add[0]).on - prod(add[0]).held} in stock</span></span><Plus size={22} /></button>}
         {c.draft && !c.order && <button type="button" className="mdo" onClick={() => app.go('new-order', { chat: c.id })}><Thumb p={prod(c.draft.items[0][0])} size={40} /><span className="grow"><b className="b7">Create the order from this chat</b><span className="t-sm muted" style={{ display: 'block' }}>1 × {prod(c.draft.items[0][0]).title} to {CITY[c.draft.city]}</span></span><ChevronRight size={22} /></button>}
       </div>
-      {c.blocked ? <div className="ft"><p className="t-sm" style={{ padding: '0 4px 9px', fontSize: 15 }}><b>{c.name} is blocked.</b> Nothing arrives and nothing goes out.</p><Btn full onClick={() => app.store.set((x) => ({ chats: x.chats.map((y) => (y.id === c.id ? { ...y, blocked: false } : y)) }))}>Unblock</Btn></div> : closed ? (
+      {closed && !c.blocked && c.ch !== 'wa' ? <div className="ft"><p className="t-sm" style={{ padding: '0 4px 9px', fontSize: 15 }}><b>{CHN[c.ch]} lets you answer for 24 hours.</b> You can write here again when {c.name.split(' ')[0]} writes.</p><Btn kind="ink" full icon={MessageCircle} onClick={() => app.go('chat-new', { n: c.name })}>Write on WhatsApp</Btn></div> : c.blocked ? <div className="ft"><p className="t-sm" style={{ padding: '0 4px 9px', fontSize: 15 }}><b>{c.name} is blocked.</b> Nothing arrives and nothing goes out.</p><Btn full onClick={() => app.store.set((x) => ({ chats: x.chats.map((y) => (y.id === c.id ? { ...y, blocked: false } : y)) }))}>Unblock</Btn></div> : closed ? (
         <div className="ft"><p className="t-sm" style={{ padding: '0 4px 9px', fontSize: 15 }}><b>The free 24 hours are over.</b> A template opens the chat again. WhatsApp charges for it.</p><Btn kind="ink" full icon={FileText} onClick={() => app.open(<TemplateSheet c={c} />)}>Send a template</Btn></div>
       ) : (
         <div className="cmp">

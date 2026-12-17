@@ -62,7 +62,7 @@ export function Couriers({ open }) {
 }
 
 /* ------------------------------------------------------ city by city */
-const START = { KHI: 'postex', LHE: 'leopards', ISB: 'tcs', RWP: 'leopards', FSD: 'trax', MUX: 'leopards', PEW: 'mnp', HDD: 'tcs', SKT: 'leopards', GRW: 'trax', UET: 'tcs' };
+const START = { KHI: 'postex', LHE: 'leopards', ISB: 'tcs', RWP: 'leopards', FSD: 'trax', MUX: 'leopards', PEW: 'postex', HDD: 'tcs', SKT: 'leopards', GRW: 'trax', UET: 'tcs' };
 const BIG = SALES.cities.map((c) => c[0]).filter((c) => START[c]); const SMALL = ['SGI', 'BHV', 'SKZ', 'ABT'];
 const N_OF = Object.fromEntries(SALES.cities.map((c) => [c[0], c[2]]));
 const FULL = { ...START, ...Object.fromEntries(SMALL.map((c) => [c, bestFor(c)])) };
@@ -74,14 +74,14 @@ function RankSheet({ c, k, pick }) {
   return (
     <Sheet title={CITY[c]} sub={N_OF[c] ? `${N_OF[c]} orders in December` : 'A few orders a month'} flush foot={<Btn kind="go" full disabled={v === k} onClick={() => { pick(v); app.close(); }}>{v === k ? `${name} goes there today` : `Send ${CITY[c]} with ${name}`}</Btn>}>
       <p className="t-sm muted" style={{ padding: '0 18px 8px' }}>How many of 100 parcels arrive</p>
-      <div role="radiogroup">{list.map(([id, r], i) => <button type="button" key={id} role="radio" aria-checked={v === id} className="su-rank" onClick={() => set(id)}><Courier k={id} /><span><b className="row g8">{COURIERS[id].name}{id === k ? <Tag>Today</Tag> : i === 0 ? <Tag tone="move">Best</Tag> : null}</b><span className="meter" style={{ marginTop: 6 }}><i style={{ width: `${r}%` }} /></span></span><span className="code">{r}</span></button>)}</div>
+      <div role="radiogroup">{list.map(([id, r], i) => <button type="button" key={id} role="radio" aria-checked={v === id} disabled={id === 'mnp'} className={cx('su-rank', id === 'mnp' && 'offc')} onClick={() => set(id)}><Courier k={id} /><span><b className="row g8">{COURIERS[id].name}{id === k ? <Tag>Today</Tag> : i === 0 ? <Tag tone="move">Best</Tag> : id === 'mnp' ? <Tag tone="stop">Password expired</Tag> : null}</b><span className="meter" style={{ marginTop: 6 }}><i style={{ width: `${r}%` }} /></span></span><span className="code">{r}</span></button>)}</div>
       <p className="t-sm muted" style={{ padding: '12px 18px 4px' }}>From your own parcels, 3 weeks to 6 months old. Younger ones are still on the road.</p>
     </Sheet>
   );
 }
 function ManySheet({ pick }) {
   const app = useApp(); const [cs, setCs] = useState([]); const [k, setK] = useState('tcs'); const tg = (c) => setCs((l) => (l.includes(c) ? l.filter((x) => x !== c) : [...l, c]));
-  return <Sheet title="Several cities at once" size="wide" foot={<Btn kind="go" full disabled={!cs.length} onClick={() => { pick(cs, k); app.close(); }}>{cs.length ? `Give ${cs.length} ${cs.length === 1 ? 'city' : 'cities'} to ${COURIERS[k].name}` : 'Pick the cities'}</Btn>}><div className="row wrap g8">{[...BIG, ...SMALL].map((c) => <Chip key={c} on={cs.includes(c)} onClick={() => tg(c)}>{CITY[c]}</Chip>)}</div><Options cols value={k} onChange={setK} options={MINE.map((id) => ({ id, label: COURIERS[id].name }))} /></Sheet>;
+  return <Sheet title="Several cities at once" size="wide" foot={<Btn kind="go" full disabled={!cs.length} onClick={() => { pick(cs, k); app.close(); }}>{cs.length ? `Give ${cs.length} ${cs.length === 1 ? 'city' : 'cities'} to ${COURIERS[k].name}` : 'Pick the cities'}</Btn>}><div className="row wrap g8">{[...BIG, ...SMALL].map((c) => <Chip key={c} on={cs.includes(c)} onClick={() => tg(c)}>{CITY[c]}</Chip>)}</div><Options cols value={k} onChange={setK} options={MINE.filter((id) => id !== 'mnp').map((id) => ({ id, label: COURIERS[id].name }))} /></Sheet>;
 }
 export function Cities() {
   const app = useApp(); const [map, setMap] = useState(FULL); const [auto, setAuto] = useState(false); const [all, setAll] = useState(false);
@@ -90,6 +90,7 @@ export function Cities() {
   const put = (x, t) => { const o = map; const wasAuto = auto; if (auto) setMap({ ...real, ...x }); else setMap((m) => ({ ...m, ...x })); setAuto(false); app.toast(t, { undo: () => { setMap(o); setAuto(wasAuto); } }); };
   const one = (c) => app.open(<RankSheet c={c} k={real[c]} pick={(k) => put({ [c]: k }, `${CITY[c]} goes with ${COURIERS[k].name}`)} />);
   const list = all ? [...BIG, ...SMALL] : BIG; const ordered = app.wide ? [...BIG, ...SMALL] : [...list].sort((a, b) => worth.includes(b) - worth.includes(a));
+  const lock = () => app.toast('M&P cannot be booked, its password expired', { to: 'set-couriers', toLabel: 'Fix it' });
   const menu = () => app.open(<ActionSheet title="Courier per city" items={[{ label: 'Change several at once', icon: MapPin, onClick: () => setTimeout(() => app.open(<ManySheet pick={(cs, k) => put(Object.fromEntries(cs.map((c) => [c, k])), `${cs.length} cities go with ${COURIERS[k].name}`)} />), 0) }, { label: 'Read from Excel', icon: Upload, onClick: () => app.note('File') }, { label: 'Save as Excel', icon: Download, onClick: () => app.note('Download') }]} />);
   return (
     <Page title="Courier per city" sub="Who brings what where" className="su-broad" actions={<IconBtn icon={MoreVertical} label="More" onClick={menu} />}
@@ -98,7 +99,7 @@ export function Cities() {
       <Card pad={false}><Toggle title="Always the best one" sub="Changes by itself when a courier gets better. Off: you choose" on={auto} set={(v) => { setAuto(v); app.toast(v ? 'The best courier, always' : 'You choose again', { undo: () => setAuto(!v) }); }} /></Card>
       {app.wide ? (
         <Card title="Parcels that arrive, of 100" sub="Framed: who goes there today. Underlined: the best" pad={false} link={<Link onClick={() => menu()}>Several at once</Link>}>
-          <table className="su-grid"><thead><tr><th>City</th><th style={{ textAlign: 'right' }}>Orders</th>{MINE.map((k) => <th key={k}><Courier k={k} /></th>)}</tr></thead><tbody>{ordered.map((c) => <tr key={c}><td className="c"><span className="code">{c}</span><span className={worth.includes(c) ? 'b7' : ''}>{CITY[c]}</span></td><td className="c num" style={{ textAlign: 'right' }}>{N_OF[c] || 'few'}</td>{MINE.map((k) => { const r = RATES[c][k]; return <td key={k}><button type="button" aria-pressed={real[c] === k} aria-label={`${CITY[c]} with ${COURIERS[k].name}, ${r} of 100`} className={bestFor(c) === k ? 'best' : ''} style={{ '--s': Math.max(0, (r - 56) * 1.25) }} onClick={() => (real[c] === k ? app.toast(`${COURIERS[k].name} goes there today`) : put({ [c]: k }, `${CITY[c]} goes with ${COURIERS[k].name}`))}>{r}</button></td>; })}</tr>)}</tbody></table>
+          <table className="su-grid"><thead><tr><th>City</th><th style={{ textAlign: 'right' }}>Orders</th>{MINE.map((k) => <th key={k} className={k === 'mnp' ? 'offc' : ''}><Courier k={k} /></th>)}</tr></thead><tbody>{ordered.map((c) => <tr key={c}><td className="c"><span className="code">{c}</span><span className={worth.includes(c) ? 'b7' : ''}>{CITY[c]}</span></td><td className="c num" style={{ textAlign: 'right' }}>{N_OF[c] || 'few'}</td>{MINE.map((k) => { const r = RATES[c][k]; if (k === 'mnp') return <td key={k}><button type="button" className="offc" aria-label={`M&P, password expired, ${r} of 100`} onClick={lock}>{r}</button></td>; return <td key={k}><button type="button" aria-pressed={real[c] === k} aria-label={`${CITY[c]} with ${COURIERS[k].name}, ${r} of 100`} className={bestFor(c) === k ? 'best' : ''} style={{ '--s': Math.max(0, (r - 56) * 1.25) }} onClick={() => (real[c] === k ? app.toast(`${COURIERS[k].name} goes there today`) : put({ [c]: k }, `${CITY[c]} goes with ${COURIERS[k].name}`))}>{r}</button></td>; })}</tr>)}</tbody></table>
           <p className="t-sm muted su-tail">Tap a number to send that city with that courier. From your own parcels, 3 weeks to 6 months old.</p>
         </Card>
       ) : (
@@ -108,7 +109,7 @@ export function Cities() {
           <div className="li" style={{ paddingLeft: 6 }}><Link onClick={() => setAll(!all)}>{all ? 'Hide smaller cities' : '4 smaller cities, all with their best one'}</Link></div>
         </Card>
       )}
-      <Note>M&P is in the list, but nobody can book it until its password is new.</Note>
+      <Note tone="stop" action={<Btn size="sm" to="set-couriers">Fix it</Btn>}><b>M&P is grey.</b> Its password expired on Monday, so no city can go with it.</Note>
     </Page>
   );
 }

@@ -50,11 +50,11 @@ img,svg{display:block;flex:none}
 /* bottom bar: a short route line with a stop at the place you are in */
 .bar{flex:none;position:relative;z-index:5;display:grid;grid-template-columns:repeat(5,1fr);background:var(--paper);height:calc(64px + var(--sab));padding-bottom:var(--sab)}
 .bar::before{content:'';position:absolute;left:0;right:0;top:0;height:2px;background:var(--line)}
-.bar-stop{position:absolute;top:-5px;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 3px var(--paper);transition:left .28s var(--ease);z-index:1}
+.bar-stop{position:absolute;top:0;width:28px;height:4px;margin-left:-14px;border-radius:0 0 4px 4px;background:var(--ink);transition:left .28s var(--ease);z-index:1}
 .bar button{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:12px;font-weight:600;color:var(--muted);min-width:0}
 .bar button[aria-current=page]{color:var(--ink);font-weight:800}
-.bar .mid i{display:grid;place-items:center;width:54px;height:46px;border-radius:12px;background:var(--go);color:var(--on-go);transition:transform .15s,background .15s}
-.bar .mid:active i{transform:scale(.94);background:var(--go-press)}
+.bar .mid i{display:grid;place-items:center;width:54px;height:46px;border-radius:12px;background:var(--ink);color:var(--paper);transition:transform .15s}
+.bar .mid:active i{transform:scale(.94)}
 .bar em,.n{font:800 14px/18px var(--fc);font-style:normal;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--ink);color:var(--paper);text-align:center;font-variant-numeric:tabular-nums}
 .bar em{position:absolute;top:7px;left:calc(50% + 5px);box-shadow:0 0 0 2px var(--paper)}
 .n.go{background:var(--go);color:var(--on-go)}.n.wait{background:var(--wait);color:#0E1A2B}.n.stop{background:var(--stop-text);color:var(--paper)}.n.quiet{background:var(--line);color:var(--ink)}
@@ -73,6 +73,7 @@ img,svg{display:block;flex:none}
 }
 .rail-logo{display:flex;align-items:center;gap:8px;padding:4px 8px 12px}
 .rail button.rl{display:flex;align-items:center;gap:11px;min-height:44px;padding:0 10px;border-radius:8px;font-weight:600;font-size:15.5px;color:var(--on-night-2);width:100%}
+.rail .rail-new{margin:0 0 10px;background:var(--night-2);color:var(--on-night);box-shadow:inset 0 0 0 1.5px var(--night-line)}.rail .rail-new:hover{background:var(--night-line)}
 .rail button.rl:hover{color:var(--on-night);background:var(--night-2)}
 .rail button.rl[aria-current=page]{color:var(--on-night);background:var(--night-2);font-weight:700}
 .rail button.rl .n{margin-left:auto;background:var(--night-line);color:var(--on-night)}
@@ -353,6 +354,8 @@ textarea.inp{padding:12px 14px;min-height:96px;resize:none;line-height:1.4}
 /* header that switches sections */
 .hd.ht{padding:6px 4px 6px 0;gap:0}
 .ht-l{flex:1;min-width:0;display:flex;align-items:baseline;overflow-x:auto;scrollbar-width:none;padding:0 18px 0 11px;gap:6px;-webkit-mask:linear-gradient(90deg,#000 calc(100% - 22px),transparent);mask:linear-gradient(90deg,#000 calc(100% - 22px),transparent)}
+.ht-l{scroll-snap-type:x proximity;scroll-padding-left:16px}.ht-l button{scroll-snap-align:start}
+.ht-l.mv{-webkit-mask:linear-gradient(90deg,transparent 2px,#000 20px,#000 calc(100% - 22px),transparent);mask:linear-gradient(90deg,transparent 2px,#000 20px,#000 calc(100% - 22px),transparent)}
 .ht-l::-webkit-scrollbar{display:none}
 .ht-l button{flex:none;min-width:44px;height:48px;padding:0 5px;text-align:center;font-size:17px;font-weight:600;color:var(--muted);letter-spacing:-.005em}
 .ht-l button[aria-current=page]{font-size:26px;font-weight:800;color:var(--ink);letter-spacing:-.02em}
@@ -588,7 +591,7 @@ textarea.inp{padding:12px 14px;min-height:96px;resize:none;line-height:1.4}
 .setb{max-width:760px;width:100%;display:flex;flex-direction:column;gap:inherit}
 
 /* the one main button is a button, not a wall, on a laptop */
-@container app (min-width:900px){.scr>.ft>.btn.full{display:flex;width:auto;min-width:300px;max-width:520px;margin-left:auto;padding:0 28px}.scr>.ft:not(.stub){background:transparent;box-shadow:none;padding-top:4px;padding-bottom:20px}.setw .scr>.ft>.btn.full{margin-left:0}}
+@container app (min-width:900px){.scr>.ft>.btn.full{display:flex;width:auto;min-width:300px;max-width:520px;margin-left:auto;padding:0 28px}.setw .scr>.ft>.btn.full{margin-left:0}}
 /* the same next to a side panel, and for the stub of an order */
 @container app (min-width:900px){.scr:has(>:not(.hd) .opane)>:not(.hd) .ft>.btn.full{display:flex;width:auto;min-width:300px;max-width:520px;margin-left:auto;padding:0 28px}.scr .ft .stub-in{display:flex;align-items:center;gap:24px}.scr .ft .stub-in>p{flex:1;min-width:0;padding:0!important}.scr .ft .stub-in>.row{flex:none;width:auto}.scr .ft .stub-in .btn.grow{flex:none;min-width:190px}}
 @container app (min-width:900px){.scr>.ft:has(>.btn~.btn),.scr>.ft>.row:has(>.btn~.btn){justify-content:flex-end}.scr>.ft:has(>.btn~.btn)>.btn.grow,.scr>.ft>.row:has(>.btn~.btn)>.btn.grow{flex:0 1 340px}}

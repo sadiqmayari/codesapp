@@ -46,3 +46,7 @@
 .pp-know{padding:14px 8px 14px 16px;display:flex;flex-direction:column;gap:10px}
 .pp-wa{display:flex;flex-direction:column;gap:8px}.pp-wa .wabg{padding:4px 2px}.pp-wa>p{padding:0 4px}
 @container app (min-width:900px){.pp-cn{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:28px;max-width:980px;align-items:start}}
+
+.pp-faces{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.pp-faces .card{display:flex;flex-direction:column;align-items:center;gap:7px;padding:12px 6px 13px;text-align:center;line-height:1.2}.pp-faces b{max-width:100%;font-weight:800}.pp-faces .av{margin:3px 0 2px}
+@container app (min-width:900px){.pp-faces{gap:16px}.pp-faces .card{display:grid;grid-template-columns:auto minmax(0,1fr);text-align:left;column-gap:16px;row-gap:2px;justify-items:start;align-content:center;padding:14px 18px}.pp-faces .av{grid-row:1/4;margin:0}}
