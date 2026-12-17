@@ -77,7 +77,7 @@ export function SegmentEdit({ from }) {
   const more = Object.keys(XTRA).filter((k) => !x.includes(k));
   return (
     <Screen title={src && !src.auto ? 'Change a group' : 'New group'} sub={src ? (src.auto ? `A copy of “${src.name}”` : src.name) : 'Tap the underlined words'}
-      foot={<Btn kind="go" full disabled={!n || !title.trim()} onClick={() => { app.back(); app.toast(`“${title}” saved with ${fmt(n)} people`, { to: 'broadcast-new', p: { group: { id: from && src && !src.auto ? from : 'own', name: title, n: n - stop } }, toLabel: 'Message them' }); }}>{!n ? 'Nobody fits yet' : !title.trim() ? 'Give it a name' : `Save group of ${fmt(n)} people`}</Btn>}>
+      foot={<Btn kind="go" full disabled={!n || !title.trim()} onClick={() => { app.back(); app.toast(`“${title}” saved with ${fmt(n)} people`, { to: 'broadcast-new', p: { group: { id: from && src && !src.auto ? from : 'own', name: title, n } }, toLabel: 'Message them' }); }}>{!n ? 'Nobody fits yet' : !title.trim() ? 'Give it a name' : `Save group of ${fmt(n)} people`}</Btn>}>
       <div className="pp-se">
         <section className="card pp-sent">
           <p>People in {blank(WHERE, w, setW, 'People in')} who bought {blank(WHAT, p, setP, 'Who bought')} {blank(TIMES, t, setT, 'How often')}{q === '0' ? <> in {blank(QUIET, q, setQ, 'Quiet for at least')}</> : <> and nothing in the last {blank(QUIET, q, setQ, 'Quiet for at least')}</>}{x.map((k) => <span key={k}>, and <button type="button" className="pp-bl rm" aria-label={`Take out: ${XTRA[k][0]}`} onClick={() => setX(x.filter((y) => y !== k))}>{XTRA[k][0]} <X size={17} strokeWidth={2.6} /></button></span>)}.</p>
