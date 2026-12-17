@@ -2002,17 +2002,27 @@ model ProductPublishJob {
 // details. The PR manager decides whether to send a PR package — a 0-amount
 // Shopify order (100% discount, marked paid) tagged "PR".
 model PrCampaign {
-  id           Int      @id @default(autoincrement())
-  company_id   Int
-  name         String   @db.VarChar(160)
+  id                Int       @id @default(autoincrement())
+  company_id        Int
+  name              String    @db.VarChar(160)
   // URL slug used in pr.codentra.pk/<tenant>/<slug>. Unique per company.
-  slug         String?  @db.VarChar(80)
-  intro        String?  @db.Text // shown on the public form
-  terms        String?  @db.Text // terms & conditions shown above the consent
-  public_token String   @unique @db.VarChar(40)
-  active       Boolean  @default(true)
-  created_at   DateTime @default(now())
-  updated_at   DateTime @updatedAt
+  slug              String?   @db.VarChar(80)
+  intro             String?   @db.Text // shown on the public form
+  terms             String?   @db.Text // terms & conditions shown above the consent
+  public_token      String    @unique @db.VarChar(40)
+  active            Boolean   @default(true)
+  // Verified-applications rules (pr-rules.ts). allowed_countries = ISO-2 list
+  // (null/[] = the tenant's own country); strict_location blocks visitors whose
+  // Cloudflare country is outside it (else only flagged).
+  allowed_countries Json?
+  strict_location   Boolean   @default(false)
+  min_followers     Int?
+  max_submissions   Int?
+  closes_at         DateTime?
+  // PR person verified creators' WhatsApp chats are assigned to (null = least busy).
+  assign_user_id    Int?
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
 
   company     Company        @relation(fields: [company_id], references: [id])
   submissions PrSubmission[]
@@ -2040,8 +2050,19 @@ model PrSubmission {
   // Full structured questionnaire answers (category, video types, about,
   // why-collaborate, content plan, videos count, address parts, consents).
   form_data          Json?
-  // new | approved | declined | sent
+  // unverified (waiting for the WhatsApp code) | new | approved | declined | sent
   status             String    @default("new") @db.VarChar(16)
+  // WhatsApp proof: the creator sends verify_code from their own number; the
+  // sender (verified_phone) is the real WhatsApp number.
+  verify_code        String?   @unique @db.VarChar(12)
+  verified_at        DateTime?
+  verified_phone     String?   @db.VarChar(40)
+  phone_country      String?   @db.VarChar(2)
+  ip_country         String?   @db.VarChar(2)
+  ip                 String?   @db.VarChar(45)
+  // PrFlag[] review hints (pr-rules.ts)
+  flags              Json?
+  conversation_id    Int?
   decided_by_user_id Int?
   decided_at         DateTime?
   shopify_order_gid  String?   @db.VarChar(64)
@@ -2059,6 +2080,7 @@ model PrSubmission {
 
   @@index([company_id, status])
   @@index([campaign_id])
+  @@index([campaign_id, verified_phone])
   @@index([influencer_id])
   @@map("pr_submissions")
 }

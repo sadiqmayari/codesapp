@@ -1,6 +1,24 @@
 import { apiFetch } from '@/lib/api';
 
-export type PrSubmissionStatus = 'new' | 'approved' | 'declined' | 'sent';
+export type PrSubmissionStatus = 'unverified' | 'new' | 'approved' | 'declined' | 'sent';
+
+/** Review hints set by the server (backend modules/pr/pr-rules.ts). */
+export type PrFlag =
+  | 'phone_changed'
+  | 'location_outside'
+  | 'location_unknown'
+  | 'low_followers'
+  | 'repeat_no_show'
+  | 'blacklisted';
+
+export const PR_FLAG_META: Record<PrFlag, { label: string; hint: string; cls: string }> = {
+  phone_changed: { label: 'Other WhatsApp', hint: 'Confirmed from a different number than the one typed', cls: 'bg-amber-100 text-amber-800' },
+  location_outside: { label: 'Outside area', hint: 'Applied from outside the campaign countries', cls: 'bg-red-100 text-red-700' },
+  location_unknown: { label: 'Location unknown', hint: 'Could not read where they applied from', cls: 'bg-gray-100 text-gray-600' },
+  low_followers: { label: 'Low followers', hint: 'Below the campaign minimum (self-reported)', cls: 'bg-amber-100 text-amber-800' },
+  repeat_no_show: { label: 'Past no-show', hint: 'Did not post for an earlier package', cls: 'bg-red-100 text-red-700' },
+  blacklisted: { label: 'Blacklisted', hint: 'On your blacklist', cls: 'bg-red-600 text-white' },
+};
 
 export type OutcomeStatus = 'pending' | 'posted' | 'no_show';
 export type InfluencerStatus = 'active' | 'vip' | 'blacklisted';
@@ -54,6 +72,22 @@ export interface PrCampaign {
   updated_at: string;
   _count?: { submissions: number };
   company_public_slug?: string | null;
+  allowed_countries?: string[] | null;
+  strict_location?: boolean;
+  min_followers?: number | null;
+  max_submissions?: number | null;
+  closes_at?: string | null;
+  assign_user_id?: number | null;
+}
+
+/** Verified-applications rules a campaign can carry. */
+export interface CampaignRules {
+  allowedCountries?: string[] | null;
+  strictLocation?: boolean;
+  minFollowers?: number | null;
+  maxSubmissions?: number | null;
+  closesAt?: string | null;
+  assignUserId?: number | null;
 }
 
 export interface PrSubmission {
@@ -82,6 +116,13 @@ export interface PrSubmission {
   created_at: string;
   campaign?: { id: number; name: string };
   videos?: PrVideo[];
+  verified_at?: string | null;
+  verified_phone?: string | null;
+  phone_country?: string | null;
+  ip_country?: string | null;
+  flags?: PrFlag[] | null;
+  conversation_id?: number | null;
+  influencer?: { id: number; status: InfluencerStatus; packages_count: number } | null;
 }
 
 export interface PrInfluencer {
@@ -124,12 +165,12 @@ export function createCampaign(body: {
   name: string;
   intro?: string;
   terms?: string;
-}): Promise<PrCampaign> {
+} & CampaignRules): Promise<PrCampaign> {
   return apiFetch<PrCampaign>('/pr/campaigns', { method: 'POST', body });
 }
 export function updateCampaign(
   id: number,
-  body: { name?: string; intro?: string; terms?: string; active?: boolean },
+  body: { name?: string; intro?: string; terms?: string; active?: boolean } & CampaignRules,
 ): Promise<PrCampaign> {
   return apiFetch<PrCampaign>(`/pr/campaigns/${id}`, { method: 'PATCH', body });
 }
@@ -138,15 +179,57 @@ export function deleteCampaign(id: number): Promise<unknown> {
 }
 
 // ── Submissions ────────────────────────────────────────────────────────────────
-export function listSubmissions(filter?: {
-  campaignId?: number;
-  status?: string;
-}): Promise<PrSubmission[]> {
+export interface SubmissionPage {
+  rows: PrSubmission[];
+  total: number;
+  page: number;
+  limit: number;
+}
+
+export function listSubmissions(
+  filter?: {
+    campaignId?: number;
+    status?: string;
+    q?: string;
+    flag?: string;
+    page?: number;
+    limit?: number;
+  },
+  signal?: AbortSignal,
+): Promise<SubmissionPage> {
   const q = new URLSearchParams();
   if (filter?.campaignId) q.set('campaignId', String(filter.campaignId));
   if (filter?.status && filter.status !== 'all') q.set('status', filter.status);
+  if (filter?.q?.trim()) q.set('q', filter.q.trim());
+  if (filter?.flag) q.set('flag', filter.flag);
+  if (filter?.page) q.set('page', String(filter.page));
+  if (filter?.limit) q.set('limit', String(filter.limit));
   const qs = q.toString();
-  return apiFetch<PrSubmission[]>(`/pr/submissions${qs ? `?${qs}` : ''}`);
+  return apiFetch<SubmissionPage>(`/pr/submissions${qs ? `?${qs}` : ''}`, { signal });
+}
+
+/** A verified creator's WhatsApp chat (PR staff: only theirs). */
+export interface PrChat {
+  conversationId: number;
+  submissionId: number;
+  influencerName: string;
+  instagram: string | null;
+  phone: string | null;
+  status: PrSubmissionStatus;
+  campaign: { id: number; name: string } | null;
+  lastMessage: string | null;
+  lastMessageAt: string | null;
+  unread: number;
+  windowOpen: boolean;
+  assignedTo: { id: number; name: string } | null;
+}
+
+export function listPrChats(): Promise<PrChat[]> {
+  return apiFetch<PrChat[]>('/pr/chats');
+}
+
+export function listPrTeam(): Promise<{ id: number; name: string; role: string }[]> {
+  return apiFetch('/pr/team');
 }
 export interface ManualSubmissionInput {
   campaignId: number;
@@ -337,6 +420,7 @@ export const SUBMISSION_STATUS_META: Record<
   PrSubmissionStatus,
   { label: string; cls: string }
 > = {
+  unverified: { label: 'Waiting for WhatsApp', cls: 'bg-gray-100 text-gray-600' },
   new: { label: 'New', cls: 'bg-blue-100 text-blue-700' },
   approved: { label: 'Approved', cls: 'bg-green-100 text-green-700' },
   declined: { label: 'Declined', cls: 'bg-gray-200 text-gray-600' },

@@ -16,6 +16,16 @@ export const HR_ADMIN = ['owner', 'admin', 'hr_manager'] as const;
 export const INBOX_ROLES = ['owner', 'admin', 'agent'] as const;
 
 /**
+ * PR staff. They may open ONLY the WhatsApp chats assigned to them (verified
+ * creators from the PR form) — never the pool, never the inbox list.
+ */
+export const PR_CHAT_ROLES = ['pr_manager', 'creative_executive', 'social_media_executive'] as const;
+
+export function isPrChatRole(role: string | null | undefined): boolean {
+  return !!role && (PR_CHAT_ROLES as readonly string[]).includes(role);
+}
+
+/**
  * Roles locked to one module (+ Team + Settings → Profile/Security). They must
  * never reach inbox/contacts/broadcasts/bots/templates through the API.
  */

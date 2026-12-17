@@ -31,6 +31,7 @@ import { ShopifyService } from '../integrations/shopify/shopify.service';
 import { canonContactPhone, phoneVariants } from '../../common/utils/contact-phone';
 import { MetaSocialService } from './meta-social/meta-social.service';
 import { CoexistenceService } from './coexistence/coexistence.service';
+import { PrVerifyService } from './pr-verify.service';
 import { isCoexistField, parseCoexistChange } from './coexistence/coexist-parse';
 
 /** Exact (case-insensitive) consent keywords — WhatsApp marketing opt-out. */
@@ -190,6 +191,7 @@ export class MetaWebhookService implements OnModuleInit {
     private readonly metaSocial: MetaSocialService,
     private readonly ticketHooks: TicketHooksService,
     private readonly coexistence: CoexistenceService,
+    private readonly prVerify: PrVerifyService,
   ) {}
 
   onModuleInit(): void {
@@ -940,6 +942,13 @@ export class MetaWebhookService implements OnModuleInit {
       content: textContent,
       mediaUrl,
     });
+
+    // PR form proof: "My PR code: PR-7K3Q9" from the creator's own number
+    // verifies their application and hands the chat to the PR team. No bot or
+    // AI answers it.
+    if (messageType === 'text' && (await this.prVerify.onInbound(companyId, convo.id, msg.from, textContent))) {
+      return;
+    }
 
     // Fire bots. For an order-template Confirm/Cancel tap we still run the bot
     // engine but flag it (isOrderDecision): keyword bots fire (so the tenant's

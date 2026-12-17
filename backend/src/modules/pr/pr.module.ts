@@ -5,6 +5,7 @@ import { PrController } from './pr.controller';
 import { PublicPrController } from './public-pr.controller';
 import { PrService } from './pr.service';
 import { PublicPrService } from './public-pr.service';
+import { PrMaintenanceService } from './pr-maintenance.service';
 
 /**
  * PR module — influencer outreach. AuthModule provides the JWT guard;
@@ -15,6 +16,6 @@ import { PublicPrService } from './public-pr.service';
 @Module({
   imports: [AuthModule, ShopifyModule],
   controllers: [PrController, PublicPrController],
-  providers: [PrService, PublicPrService],
+  providers: [PrService, PublicPrService, PrMaintenanceService],
 })
 export class PrModule {}

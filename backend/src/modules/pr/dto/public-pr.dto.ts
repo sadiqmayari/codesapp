@@ -2,6 +2,7 @@ import { Type } from 'class-transformer';
 import {
   IsArray,
   IsBoolean,
+  IsEmail,
   IsIn,
   IsInt,
   IsOptional,
@@ -26,8 +27,10 @@ export class PrAddressDto {
 /** Influencer-submitted data on the public form (redesigned questionnaire). */
 export class PublicPrSubmitDto {
   @IsString() @MinLength(1) @MaxLength(160) influencerName!: string;
-  @IsString() @MinLength(3) @MaxLength(255) email!: string;
+  @IsEmail({}, { message: 'Please enter a valid email.' }) @MaxLength(255) email!: string;
   @IsString() @MinLength(5) @MaxLength(40) phone!: string;
+  /** ISO-2 picked next to the phone (reads a local 0300… number). */
+  @IsOptional() @IsString() @MaxLength(2) phoneCountry?: string;
   @IsString() @MinLength(2) @MaxLength(255) instagram!: string;
 
   @IsOptional() @IsString() @MaxLength(255) tiktok?: string;
@@ -56,4 +59,9 @@ export class PublicPrSubmitDto {
 
   @IsBoolean() adsConsent!: boolean;
   @IsBoolean() termsConsent!: boolean;
+
+  /** Honeypot — hidden from people; a bot fills it. */
+  @IsOptional() @IsString() @MaxLength(200) website?: string;
+  /** When the page was opened (ms); a submit seconds later is a script. */
+  @IsOptional() @IsInt() startedAt?: number;
 }

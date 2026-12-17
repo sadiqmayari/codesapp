@@ -23,21 +23,14 @@ import {
   UpdateVideoDto,
 } from './dto/pr.dto';
 import { influencerKey, slugify } from './pr.util';
+import { InfluencerSeed, upsertInfluencerRow } from './pr-influencer';
+import { isoOfCanonPhone, parseCountries } from './pr-rules';
+import { countryIsoOf } from '../../common/utils/registry-phone';
+import { canonContactPhone } from '../../common/utils/contact-phone';
+import { Prisma } from '@prisma/client';
+import { PR_CHAT_ROLES } from '../../common/auth/roles';
 import { clampQuery } from '../../common/utils/search';
 import { phoneSearchDigits } from '../../common/utils/contact-phone';
-
-/** Shape the influencer upsert reads from (submission or send). */
-type InfluencerSeed = {
-  influencer_name?: string;
-  name?: string;
-  phone?: string | null;
-  email?: string | null;
-  city?: string | null;
-  address?: string | null;
-  instagram?: string | null;
-  tiktok?: string | null;
-  follower_count?: number | null;
-};
 
 @Injectable()
 export class PrService {
@@ -100,7 +93,64 @@ export class PrService {
         intro: dto.intro ?? null,
         terms: dto.terms ?? null,
         public_token: crypto.randomBytes(18).toString('base64url'),
+        ...(await this.campaignRules(companyId, dto)),
       },
+    });
+  }
+
+  /** Verified-applications settings from a create/update dto (only fields sent). */
+  private async campaignRules(
+    companyId: number,
+    dto: {
+      allowedCountries?: string[] | null;
+      strictLocation?: boolean;
+      minFollowers?: number | null;
+      maxSubmissions?: number | null;
+      closesAt?: string | null;
+      assignUserId?: number | null;
+    },
+  ): Promise<Record<string, unknown>> {
+    const data: Record<string, unknown> = {};
+    if (dto.allowedCountries !== undefined) {
+      const list = parseCountries(dto.allowedCountries ?? []);
+      data.allowed_countries = list.length ? list : Prisma.DbNull;
+    }
+    if (dto.strictLocation !== undefined) data.strict_location = dto.strictLocation;
+    if (dto.minFollowers !== undefined) data.min_followers = dto.minFollowers || null;
+    if (dto.maxSubmissions !== undefined) data.max_submissions = dto.maxSubmissions || null;
+    if (dto.closesAt !== undefined) {
+      const d = dto.closesAt ? new Date(dto.closesAt) : null;
+      if (d && Number.isNaN(d.getTime())) throw new BadRequestException('Closing date is not valid');
+      data.closes_at = d;
+    }
+    if (dto.assignUserId !== undefined) {
+      if (dto.assignUserId) {
+        const u = await this.prisma.user.findFirst({
+          where: {
+            id: dto.assignUserId,
+            company_id: companyId,
+            status: 'active',
+            role: { in: ['owner', 'admin', 'agent', ...PR_CHAT_ROLES] as never },
+          },
+          select: { id: true },
+        });
+        if (!u) throw new BadRequestException('Pick an active PR team member');
+      }
+      data.assign_user_id = dto.assignUserId || null;
+    }
+    return data;
+  }
+
+  /** PR staff a verified creator's chat can be handed to (campaign editor). */
+  listPrTeam(companyId: number) {
+    return this.prisma.user.findMany({
+      where: {
+        company_id: companyId,
+        status: 'active',
+        role: { in: ['owner', 'admin', ...PR_CHAT_ROLES] as never },
+      },
+      select: { id: true, name: true, role: true },
+      orderBy: { name: 'asc' },
     });
   }
 
@@ -119,6 +169,7 @@ export class PrService {
     if (dto.intro !== undefined) data.intro = dto.intro;
     if (dto.terms !== undefined) data.terms = dto.terms;
     if (dto.active !== undefined) data.active = dto.active;
+    Object.assign(data, await this.campaignRules(companyId, dto));
     // Only churn the slug when explicitly provided (keep URLs stable on rename).
     if (dto.slug !== undefined) {
       data.slug = await this.uniqueSlug(companyId, dto.slug, id);
@@ -129,6 +180,8 @@ export class PrService {
   async deleteCampaign(companyId: number, id: number) {
     await this.getCampaign(companyId, id);
     await this.prisma.$transaction([
+      // Videos first: pr_videos → pr_submissions is RESTRICT (delete used to 500).
+      this.prisma.prVideo.deleteMany({ where: { company_id: companyId, submission: { campaign_id: id } } }),
       this.prisma.prSubmission.deleteMany({ where: { campaign_id: id } }),
       this.prisma.prCampaign.delete({ where: { id } }),
     ]);
@@ -136,22 +189,128 @@ export class PrService {
   }
 
   // ─── Submissions ──────────────────────────────────────────────────────────────
-  listSubmissions(
+  /**
+   * Submissions, newest first, paged + searchable. Unverified rows (still
+   * waiting for the WhatsApp code) are hidden unless asked for.
+   */
+  async listSubmissions(
     companyId: number,
-    filter: { campaignId?: number; status?: string },
+    filter: { campaignId?: number; status?: string; q?: string; flag?: string; page?: number; limit?: number },
   ) {
-    return this.prisma.prSubmission.findMany({
-      where: {
-        company_id: companyId,
-        ...(filter.campaignId ? { campaign_id: filter.campaignId } : {}),
-        ...(filter.status ? { status: filter.status } : {}),
-      },
-      orderBy: { created_at: 'desc' },
-      include: {
+    const page = Math.max(1, filter.page || 1);
+    const limit = Math.min(100, Math.max(1, filter.limit || 30));
+    const q = clampQuery(filter.q);
+    const handle = q.replace(/^@+/, '');
+    const pd = phoneSearchDigits(q);
+    const where: Prisma.PrSubmissionWhereInput = {
+      company_id: companyId,
+      ...(filter.campaignId ? { campaign_id: filter.campaignId } : {}),
+      ...(filter.status && filter.status !== 'all'
+        ? { status: filter.status }
+        : { status: { not: 'unverified' } }),
+      ...(filter.flag === 'verified'
+        ? { verified_at: { not: null } }
+        : filter.flag === 'flagged'
+          ? { NOT: [{ flags: { equals: Prisma.DbNull } }, { flags: { equals: [] } }] }
+          : filter.flag
+            ? { flags: { array_contains: filter.flag } }
+            : {}),
+      ...(q
+        ? {
+            OR: [
+              { influencer_name: { contains: q } },
+              { instagram: { contains: handle || q } },
+              { tiktok: { contains: handle || q } },
+              { email: { contains: q } },
+              { city: { contains: q } },
+              { phone: { contains: q } },
+              ...(pd ? [{ phone: { contains: pd } }, { verified_phone: { contains: pd } }] : []),
+            ],
+          }
+        : {}),
+    };
+    const [rows, total] = await Promise.all([
+      this.prisma.prSubmission.findMany({
+        where,
+        orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
+        skip: (page - 1) * limit,
+        take: limit,
+        include: {
+          campaign: { select: { id: true, name: true } },
+          videos: { orderBy: { created_at: 'asc' } },
+          influencer: { select: { id: true, status: true, packages_count: true } },
+        },
+      }),
+      this.prisma.prSubmission.count({ where }),
+    ]);
+    return { rows, total, page, limit };
+  }
+
+  /**
+   * Verified creators' WhatsApp chats. PR staff see only the chats assigned to
+   * them; owners/admins see every PR chat.
+   */
+  async listChats(companyId: number, viewer: { userId: number; role: string }) {
+    const subs = await this.prisma.prSubmission.findMany({
+      where: { company_id: companyId, conversation_id: { not: null } },
+      orderBy: { verified_at: 'desc' },
+      take: 300,
+      select: {
+        id: true,
+        influencer_name: true,
+        instagram: true,
+        status: true,
+        conversation_id: true,
+        verified_phone: true,
         campaign: { select: { id: true, name: true } },
-        videos: { orderBy: { created_at: 'asc' } },
       },
     });
+    const ids = [...new Set(subs.map((s) => s.conversation_id as number))];
+    if (!ids.length) return [];
+    const privileged = viewer.role === 'owner' || viewer.role === 'admin';
+    const convos = await this.prisma.conversation.findMany({
+      where: {
+        id: { in: ids },
+        company_id: companyId,
+        deleted_at: null,
+        ...(privileged ? {} : { assigned_user_id: viewer.userId }),
+      },
+      select: {
+        id: true,
+        last_message: true,
+        last_message_at: true,
+        unread_count: true,
+        window_expires_at: true,
+        assigned_user: { select: { id: true, name: true } },
+      },
+    });
+    const byId = new Map(convos.map((c) => [c.id, c]));
+    const seen = new Set<number>();
+    const out: Array<Record<string, unknown>> = [];
+    for (const s of subs) {
+      const c = byId.get(s.conversation_id as number);
+      if (!c || seen.has(c.id)) continue;
+      seen.add(c.id);
+      out.push({
+        conversationId: c.id,
+        submissionId: s.id,
+        influencerName: s.influencer_name,
+        instagram: s.instagram,
+        phone: s.verified_phone,
+        status: s.status,
+        campaign: s.campaign,
+        lastMessage: c.last_message,
+        lastMessageAt: c.last_message_at,
+        unread: c.unread_count,
+        windowOpen: !!c.window_expires_at && c.window_expires_at.getTime() > Date.now(),
+        assignedTo: c.assigned_user,
+      });
+    }
+    return out.sort(
+      (a, b) =>
+        new Date((b.lastMessageAt as Date | null) ?? 0).getTime() -
+        new Date((a.lastMessageAt as Date | null) ?? 0).getTime(),
+    );
   }
 
   async getSubmission(companyId: number, id: number) {
@@ -380,57 +539,19 @@ export class PrService {
     seed: InfluencerSeed,
     opts: { bumpPackage?: boolean } = {},
   ): Promise<number | null> {
-    const key = influencerKey(seed);
-    if (!key) return null;
-    const name = (seed.name || seed.influencer_name || 'Influencer').trim();
-
-    const existing = await this.prisma.prInfluencer.findUnique({
-      where: { company_id_dedup_key: { company_id: companyId, dedup_key: key } },
+    return upsertInfluencerRow(this.prisma, companyId, seed, {
+      ...opts,
+      iso: await this.tenantIso(companyId),
     });
+  }
 
-    if (!existing) {
-      const created = await this.prisma.prInfluencer.create({
-        data: {
-          company_id: companyId,
-          dedup_key: key,
-          name,
-          phone: seed.phone ?? null,
-          email: seed.email ?? null,
-          city: seed.city ?? null,
-          address: seed.address ?? null,
-          instagram: seed.instagram ?? null,
-          tiktok: seed.tiktok ?? null,
-          follower_count: seed.follower_count ?? null,
-          packages_count: opts.bumpPackage ? 1 : 0,
-          last_package_at: opts.bumpPackage ? new Date() : null,
-        },
-      });
-      return created.id;
-    }
-
-    // Fill only blanks; respect manual edits.
-    const fill: Record<string, unknown> = {};
-    const maybe = (field: keyof InfluencerSeed, col: string) => {
-      const val = seed[field];
-      if (val != null && val !== '' && (existing as any)[col] == null) {
-        fill[col] = val;
-      }
-    };
-    maybe('phone', 'phone');
-    maybe('email', 'email');
-    maybe('city', 'city');
-    maybe('address', 'address');
-    maybe('instagram', 'instagram');
-    maybe('tiktok', 'tiktok');
-    maybe('follower_count', 'follower_count');
-    if (opts.bumpPackage) {
-      fill.packages_count = { increment: 1 };
-      fill.last_package_at = new Date();
-    }
-    if (Object.keys(fill).length) {
-      await this.prisma.prInfluencer.update({ where: { id: existing.id }, data: fill });
-    }
-    return existing.id;
+  /** The tenant's ISO-2 country (from companies.default_country_code). */
+  async tenantIso(companyId: number): Promise<string> {
+    const c = await this.prisma.company.findUnique({
+      where: { id: companyId },
+      select: { default_country_code: true },
+    });
+    return countryIsoOf(c?.default_country_code);
   }
 
   listInfluencers(
@@ -612,12 +733,12 @@ export class PrService {
       throw new BadRequestException('A package was already sent for this submission');
     }
 
-    const company = await this.prisma.company.findUnique({
-      where: { id: companyId },
-      select: { default_country_code: true },
-    });
+    // Ship to the creator's country: picked in the modal, else the country of
+    // their (verified) WhatsApp number, else the tenant's own country.
+    const iso = await this.tenantIso(companyId);
+    const shipPhone = s.verified_phone || canonContactPhone(s.phone, iso) || s.phone;
     const countryCode =
-      dto.countryCode || (company?.default_country_code ? 'PK' : 'PK');
+      dto.countryCode || s.phone_country || (shipPhone ? isoOfCanonPhone(shipPhone) : null) || iso;
 
     const provider = await this.commerce.forStore(companyId, dto.storeId);
     const order = await provider.createOrder(
@@ -628,7 +749,7 @@ export class PrService {
           quantity: li.quantity,
         })),
         customerName: s.influencer_name,
-        phone: s.phone ?? undefined,
+        phone: shipPhone ? `+${String(shipPhone).replace(/\D/g, '')}` : undefined,
         email: s.email ?? undefined,
         address1: s.address ?? undefined,
         city: s.city ?? undefined,

@@ -29,7 +29,7 @@ import { AddNoteDto } from './dto/add-note.dto';
 import { SendMessageDto } from './dto/send-message.dto';
 import { ListConversationsDto } from './dto/list-conversations.dto';
 import { PinConversationDto, ReorderPinsDto, RestorePinsDto } from './dto/pins.dto';
-import { INBOX_ROLES } from '../../common/auth/roles';
+import { INBOX_ROLES, PR_CHAT_ROLES } from '../../common/auth/roles';
 
 // Every authenticated request carries the full identity (see JwtStrategy) — we
 // need role + userId (not just companyId) to enforce the pool-model RBAC.
@@ -61,7 +61,7 @@ export class InboxController {
   }
 
   @Get('conversations/:id')
-  @Roles(...INBOX_ROLES, 'fulfillment')
+  @Roles(...INBOX_ROLES, 'fulfillment', ...PR_CHAT_ROLES)
   get(@CurrentUser() user: ReqUser, @Param('id', ParseIntPipe) id: number) {
     return this.inboxService.getConversation(
       user.companyId,
@@ -190,7 +190,7 @@ export class InboxController {
   }
 
   @Get('conversations/:id/messages')
-  @Roles(...INBOX_ROLES, 'fulfillment')
+  @Roles(...INBOX_ROLES, 'fulfillment', ...PR_CHAT_ROLES)
   async messages(
     @CurrentUser() user: ReqUser,
     @Param('id', ParseIntPipe) id: number,
@@ -229,7 +229,7 @@ export class InboxController {
   }
 
   @Post('conversations/:id/send')
-  @Roles(...INBOX_ROLES, 'fulfillment')
+  @Roles(...INBOX_ROLES, 'fulfillment', ...PR_CHAT_ROLES)
   async send(
     @CurrentUser() user: ReqUser,
     @Param('id', ParseIntPipe) id: number,
@@ -372,7 +372,7 @@ export class InboxController {
   }
 
   @Post('conversations/:id/mark-read')
-  @Roles(...INBOX_ROLES, 'fulfillment')
+  @Roles(...INBOX_ROLES, 'fulfillment', ...PR_CHAT_ROLES)
   async markRead(
     @CurrentUser() user: ReqUser,
     @Param('id', ParseIntPipe) id: number,

@@ -49,7 +49,7 @@ import {
   SendMessageType,
 } from './dto/send-message.dto';
 import { ListConversationsDto, ConversationListStatus } from './dto/list-conversations.dto';
-import { INBOX_ROLES, isPrivileged as isPrivilegedRole } from '../../common/auth/roles';
+import { INBOX_ROLES, PR_CHAT_ROLES, isPrChatRole, isPrivileged as isPrivilegedRole } from '../../common/auth/roles';
 
 const DEFAULT_PAGE_SIZE = 20;
 const MAX_MESSAGES_PER_PAGE = 50;
@@ -859,6 +859,11 @@ export class InboxService implements OnModuleInit {
     }
     const isPrivileged = isPrivilegedRole(viewer.role);
     if (isPrivileged) return;
+    // PR staff: only chats assigned to them (never the shared pool).
+    if (isPrChatRole(viewer.role)) {
+      if (convo.assigned_user_id !== viewer.userId) throw new NotFoundException('Conversation not found');
+      return;
+    }
     if (
       convo.assigned_user_id !== null &&
       convo.assigned_user_id !== viewer.userId
@@ -909,8 +914,9 @@ export class InboxService implements OnModuleInit {
         isPrivilegedRole(viewer.role);
       if (
         !isPrivileged &&
-        convo.assigned_user_id !== null &&
-        convo.assigned_user_id !== viewer.userId
+        ((convo.assigned_user_id !== null && convo.assigned_user_id !== viewer.userId) ||
+          // PR staff never open pool chats.
+          (isPrChatRole(viewer.role) && convo.assigned_user_id !== viewer.userId))
       ) {
         throw new NotFoundException('Conversation not found');
       }
@@ -932,14 +938,15 @@ export class InboxService implements OnModuleInit {
     await this.requireConversation(companyId, id);
 
     if (userId !== null) {
-      // Only someone who can open the inbox: a chat assigned to a finance /
-      // creative / HR user disappeared for every agent.
+      // Only someone who can open the chat: inbox roles, or PR staff (they
+      // reach their assigned creator chats from the PR page). A chat assigned
+      // to a finance / HR user disappeared for every agent.
       const user = await this.prisma.user.findFirst({
         where: {
           id: userId,
           company_id: companyId,
           status: 'active',
-          role: { in: [...INBOX_ROLES] as never },
+          role: { in: [...INBOX_ROLES, ...PR_CHAT_ROLES] as never },
         },
         select: { id: true },
       });

@@ -19,6 +19,7 @@ import { WsJwtGuard } from './ws-jwt.guard';
 import { MetaSocialService } from './meta-social/meta-social.service';
 import { MetaSocialController } from './meta-social/meta-social.controller';
 
+import { PrVerifyService } from './pr-verify.service';
 @Module({
   imports: [
     AuthModule,
@@ -45,6 +46,7 @@ import { MetaSocialController } from './meta-social/meta-social.controller';
     WsJwtGuard,
     MetaSocialService,
     CoexistenceService,
+    PrVerifyService,
   ],
   exports: [InboxService, InboxGateway, MetaClientService, MetaSocialService],
 })

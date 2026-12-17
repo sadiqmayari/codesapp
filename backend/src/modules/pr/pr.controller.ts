@@ -77,12 +77,34 @@ export class PrController {
     @CurrentUser() user: CU,
     @Query('campaignId') campaignId?: string,
     @Query('status') status?: string,
+    @Query('q') q?: string,
+    @Query('flag') flag?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
   ) {
     await this.pr.assertEnabled(user.companyId);
     return this.pr.listSubmissions(user.companyId, {
       campaignId: campaignId ? Number(campaignId) : undefined,
       status,
+      q,
+      flag,
+      page: page ? Number(page) : undefined,
+      limit: limit ? Number(limit) : undefined,
     });
+  }
+
+  /** Verified creators' WhatsApp chats (PR staff: only theirs). */
+  @Get('chats')
+  async listChats(@CurrentUser() user: CU) {
+    await this.pr.assertEnabled(user.companyId);
+    return this.pr.listChats(user.companyId, { userId: user.userId, role: user.role });
+  }
+
+  /** People a campaign's creator chats can be assigned to. */
+  @Get('team')
+  async listTeam(@CurrentUser() user: CU) {
+    await this.pr.assertEnabled(user.companyId);
+    return this.pr.listPrTeam(user.companyId);
   }
 
   @Post('submissions')

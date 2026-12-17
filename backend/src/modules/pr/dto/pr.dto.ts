@@ -34,6 +34,37 @@ export class CreatePrCampaignDto {
   @IsString()
   @MaxLength(8000)
   terms?: string;
+  // ── Verified-applications rules ──
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(60)
+  @IsString({ each: true })
+  @MaxLength(2, { each: true })
+  allowedCountries?: string[] | null;
+
+  @IsOptional()
+  @IsBoolean()
+  strictLocation?: boolean;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  minFollowers?: number | null;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  maxSubmissions?: number | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  closesAt?: string | null;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  assignUserId?: number | null;
 }
 
 export class UpdatePrCampaignDto {
@@ -61,6 +92,37 @@ export class UpdatePrCampaignDto {
   @IsOptional()
   @IsBoolean()
   active?: boolean;
+  // ── Verified-applications rules ──
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(60)
+  @IsString({ each: true })
+  @MaxLength(2, { each: true })
+  allowedCountries?: string[] | null;
+
+  @IsOptional()
+  @IsBoolean()
+  strictLocation?: boolean;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  minFollowers?: number | null;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  maxSubmissions?: number | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  closesAt?: string | null;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  assignUserId?: number | null;
 }
 
 export class DecideSubmissionDto {

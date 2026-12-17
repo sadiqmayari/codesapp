@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 interface FormInfo {
   campaignName: string;
@@ -8,6 +8,17 @@ interface FormInfo {
   terms: string | null;
   companyName: string;
   logoUrl: string | null;
+  allowedCountries?: { iso: string; name: string; dial: string | null }[];
+  /** Why the campaign can't take applications now (closed / full), else null. */
+  closed?: string | null;
+}
+
+/** Step 2 after submit: the code the creator sends on WhatsApp. */
+interface Verify {
+  code: string;
+  waNumber: string | null;
+  waLink: string | null;
+  expiresInHours: number;
 }
 
 type State = 'loading' | 'ready' | 'notfound' | 'done';
@@ -47,6 +58,8 @@ const emptyForm = {
   addrStreet: '',
   addrLandmark: '',
   addrCity: '',
+  phoneCountry: '',
+  website: '', // honeypot — hidden from people
   adsConsent: false,
   termsConsent: false,
 };
@@ -61,6 +74,8 @@ export function PrApplyForm({ apiPath }: { apiPath: string }) {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [form, setForm] = useState({ ...emptyForm });
+  const [verify, setVerify] = useState<Verify | null>(null);
+  const openedAt = useRef(Date.now());
   const set = (patch: Partial<typeof emptyForm>) => setForm((f) => ({ ...f, ...patch }));
 
   const base = () => (typeof window !== 'undefined' ? window.location.origin : '');
@@ -70,7 +85,9 @@ export function PrApplyForm({ apiPath }: { apiPath: string }) {
       const res = await fetch(`${base()}${apiPath}`);
       if (!res.ok) return setState('notfound');
       const body = await res.json();
-      setInfo(body?.data ?? body);
+      const data: FormInfo = body?.data ?? body;
+      setInfo(data);
+      setForm((f) => ({ ...f, phoneCountry: f.phoneCountry || data.allowedCountries?.[0]?.iso || '' }));
       setState('ready');
     } catch {
       setState('notfound');
@@ -94,7 +111,7 @@ export function PrApplyForm({ apiPath }: { apiPath: string }) {
     const required: [boolean, string][] = [
       [!!form.influencerName.trim(), 'Please enter your full name.'],
       [!!form.email.trim(), 'Please enter your email.'],
-      [!!form.phone.trim(), 'Please enter your phone / WhatsApp.'],
+      [!!form.phone.trim(), 'Please enter your WhatsApp number.'],
       [!!form.instagram.trim(), 'Please paste your Instagram profile link.'],
       [!!form.followersText.trim(), 'Please enter your follower count.'],
       [!!form.category, 'Please select a category.'],
@@ -120,6 +137,7 @@ export function PrApplyForm({ apiPath }: { apiPath: string }) {
         influencerName: form.influencerName.trim(),
         email: form.email.trim(),
         phone: form.phone.trim(),
+        phoneCountry: form.phoneCountry || undefined,
         instagram: form.instagram.trim(),
         tiktok: form.tiktok.trim() || undefined,
         followersText: form.followersText.trim(),
@@ -140,17 +158,28 @@ export function PrApplyForm({ apiPath }: { apiPath: string }) {
         },
         adsConsent: form.adsConsent,
         termsConsent: form.termsConsent,
+        website: form.website || undefined,
+        startedAt: openedAt.current,
       };
       const res = await fetch(`${base()}${apiPath}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
+      const body = await res.json().catch(() => null);
       if (!res.ok) {
-        setError('Something went wrong. Please check your answers and try again.');
+        // The server says what is wrong (country, duplicate, closed, too many tries).
+        const msg = Array.isArray(body?.message) ? body.message[0] : body?.message;
+        setError(
+          typeof msg === 'string' && msg
+            ? msg
+            : 'Something went wrong. Please check your answers and try again.',
+        );
         setSubmitting(false);
         return;
       }
+      const data = body?.data ?? body;
+      setVerify(data?.verify ?? null);
       setState('done');
     } catch {
       setError('Something went wrong. Please try again.');
@@ -176,24 +205,76 @@ export function PrApplyForm({ apiPath }: { apiPath: string }) {
   if (state === 'done') {
     return (
       <Shell logo={info?.logoUrl} company={info?.companyName}>
-        <div className="text-center py-10">
-          <div className="mx-auto mb-4 w-12 h-12 rounded-full bg-green-100 flex items-center justify-center text-green-600 text-2xl">
-            ✓
+        {verify ? (
+          <div className="text-center py-6">
+            <p className="text-xs font-semibold uppercase tracking-wide text-pink-600">Last step</p>
+            <h1 className="text-lg font-semibold mt-1">Confirm on WhatsApp</h1>
+            <p className="text-gray-600 mt-2 text-sm">
+              Send this code from <b>your own WhatsApp number</b> to {info?.companyName || 'the brand'}.
+              Your application only reaches the team after we get it.
+            </p>
+            <div className="my-5 inline-block rounded-xl border-2 border-dashed border-pink-300 bg-pink-50 px-6 py-3 font-mono text-2xl font-bold tracking-widest text-pink-700 select-all">
+              {verify.code}
+            </div>
+            {verify.waLink ? (
+              <a
+                href={verify.waLink}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="block w-full py-2.5 rounded-lg bg-[#25D366] text-white font-medium hover:opacity-90"
+              >
+                Send code on WhatsApp
+              </a>
+            ) : null}
+            {verify.waNumber && (
+              <p className="text-xs text-gray-500 mt-3">
+                Or send it yourself to +{verify.waNumber}
+              </p>
+            )}
+            <p className="text-xs text-gray-400 mt-3">
+              The code works for {verify.expiresInHours} hours. We will reply on WhatsApp to confirm.
+            </p>
           </div>
-          <h1 className="text-lg font-semibold">Thank you!</h1>
-          <p className="text-gray-500 mt-1 text-sm">
-            Your application has been submitted. The team will reach out if you&apos;re selected.
-          </p>
+        ) : (
+          <div className="text-center py-10">
+            <div className="mx-auto mb-4 w-12 h-12 rounded-full bg-green-100 flex items-center justify-center text-green-600 text-2xl">
+              ✓
+            </div>
+            <h1 className="text-lg font-semibold">Thank you!</h1>
+            <p className="text-gray-500 mt-1 text-sm">
+              Your application has been submitted. The team will reach out if you&apos;re selected.
+            </p>
+          </div>
+        )}
+      </Shell>
+    );
+  }
+
+  if (info?.closed) {
+    return (
+      <Shell logo={info.logoUrl} company={info.companyName}>
+        <div className="text-center py-10">
+          <h1 className="text-lg font-semibold">{info.campaignName}</h1>
+          <p className="text-gray-500 mt-2 text-sm">{info.closed}</p>
         </div>
       </Shell>
     );
   }
+
+  const countries = info?.allowedCountries ?? [];
+  const dial = countries.find((c) => c.iso === form.phoneCountry)?.dial;
 
   return (
     <Shell logo={info?.logoUrl} company={info?.companyName} wide>
       <h1 className="text-xl font-semibold">{info?.campaignName}</h1>
       {info?.intro && (
         <p className="text-sm text-gray-600 mt-1 whitespace-pre-wrap">{info.intro}</p>
+      )}
+      {countries.length > 0 && (
+        <p className="text-xs text-gray-500 mt-2">
+          Open to creators in {countries.map((c) => c.name).join(', ')}. You will confirm with a
+          code on WhatsApp.
+        </p>
       )}
 
       <form onSubmit={submit} className="mt-5 space-y-5">
@@ -206,8 +287,28 @@ export function PrApplyForm({ apiPath }: { apiPath: string }) {
             <F label="Email *">
               <In type="email" value={form.email} onChange={(v) => set({ email: v })} />
             </F>
-            <F label="Phone / WhatsApp *">
-              <In value={form.phone} onChange={(v) => set({ phone: v })} />
+            <F label="WhatsApp number *">
+              <div className="flex gap-1.5">
+                {countries.length > 1 ? (
+                  <select
+                    value={form.phoneCountry}
+                    onChange={(e) => set({ phoneCountry: e.target.value })}
+                    className="border border-gray-300 rounded-lg px-1.5 py-2 text-sm bg-white"
+                    aria-label="Country"
+                  >
+                    {countries.map((c) => (
+                      <option key={c.iso} value={c.iso}>
+                        {c.iso} {c.dial ? `+${c.dial}` : ''}
+                      </option>
+                    ))}
+                  </select>
+                ) : dial ? (
+                  <span className="flex items-center rounded-lg border border-gray-200 bg-gray-50 px-2 text-sm text-gray-600">
+                    +{dial}
+                  </span>
+                ) : null}
+                <In type="tel" value={form.phone} onChange={(v) => set({ phone: v })} />
+              </div>
             </F>
           </div>
           <F label="Instagram profile link * (paste the link, not just the handle)">
@@ -323,13 +424,26 @@ export function PrApplyForm({ apiPath }: { apiPath: string }) {
           </label>
         </Section>
 
+        {/* Honeypot: hidden from people, bots fill it. */}
+        <div aria-hidden="true" style={{ position: 'absolute', left: '-9999px', width: 1, height: 1, overflow: 'hidden' }}>
+          <label>
+            Website
+            <input
+              tabIndex={-1}
+              autoComplete="off"
+              value={form.website}
+              onChange={(e) => set({ website: e.target.value })}
+            />
+          </label>
+        </div>
+
         {error && <p className="text-sm text-red-600">{error}</p>}
         <button
           type="submit"
           disabled={submitting}
           className="w-full py-2.5 rounded-lg bg-pink-600 text-white font-medium hover:bg-pink-700 disabled:opacity-50"
         >
-          {submitting ? 'Submitting…' : 'Submit application'}
+          {submitting ? 'Submitting…' : 'Continue'}
         </button>
       </form>
     </Shell>

@@ -21,6 +21,8 @@ import {
   Search,
   Package,
   RefreshCw,
+  MessageCircle,
+  ShieldCheck,
 } from 'lucide-react';
 import { useToast } from '@/components/toast';
 import { Modal, ConfirmDialog } from '@/components/ui/modal';
@@ -43,7 +45,11 @@ import {
   createManualSubmission,
   ManualSubmissionInput,
   publicFormUrl,
+  PR_FLAG_META,
+  PrFlag,
 } from '@/lib/pr';
+import { PrChats, ChatSheet } from '@/components/pr/pr-chats';
+import { CampaignRulesModal } from '@/components/pr/campaign-rules-modal';
 import {
   ContactOrder,
   orderDisplayStatus,
@@ -59,10 +65,19 @@ import { InfluencersTab } from '@/components/pr/influencers-tab';
 import { VideoManager } from '@/components/pr/video-manager';
 import { CountUp } from '@/components/motion/count-up';
 
-type Tab = 'submissions' | 'orders' | 'campaigns' | 'influencers';
-const STATUS_FILTERS = ['all', 'new', 'approved', 'sent', 'declined'];
+type Tab = 'submissions' | 'chats' | 'orders' | 'campaigns' | 'influencers';
+const STATUS_FILTERS = ['all', 'new', 'approved', 'sent', 'declined', 'unverified'];
+const STATUS_FILTER_LABEL: Record<string, string> = { unverified: 'Waiting for WhatsApp' };
+const FLAG_FILTERS: { value: string; label: string }[] = [
+  { value: '', label: 'All' },
+  { value: 'verified', label: 'WhatsApp confirmed' },
+  { value: 'flagged', label: 'Has a warning' },
+  ...(Object.keys(PR_FLAG_META) as PrFlag[]).map((f) => ({ value: f, label: PR_FLAG_META[f].label })),
+];
+const PAGE_SIZE = 30;
 const TAB_LABEL: Record<Tab, string> = {
   submissions: 'Submissions',
+  chats: 'Chats',
   orders: 'PR Orders',
   campaigns: 'Campaigns',
   influencers: 'Influencers',
@@ -95,7 +110,7 @@ export default function PrPage() {
       </div>
 
       <div className="flex gap-1.5 mb-5 flex-wrap">
-        {(['submissions', 'orders', 'campaigns', 'influencers'] as Tab[]).map((t) => (
+        {(['submissions', 'chats', 'orders', 'campaigns', 'influencers'] as Tab[]).map((t) => (
           <button
             key={t}
             onClick={() => setTab(t)}
@@ -112,6 +127,8 @@ export default function PrPage() {
 
       {tab === 'submissions' ? (
         <Submissions toast={toast} />
+      ) : tab === 'chats' ? (
+        <PrChats toast={toast} />
       ) : tab === 'orders' ? (
         <PrOrders toast={toast} />
       ) : tab === 'campaigns' ? (
@@ -133,32 +150,29 @@ function Submissions({ toast }: { toast: ReturnType<typeof useToast> }) {
   const [sendFor, setSendFor] = useState<PrSubmission | null>(null);
   const [trackOrder, setTrackOrder] = useState<ContactOrder | null>(null);
   const [addOpen, setAddOpen] = useState(false);
-  // Search (name / phone in any format / email / handles / order #) + a
-  // campaign filter. The submissions list is loaded whole (not paginated), so
-  // filtering it client-side is complete.
+  const [chatFor, setChatFor] = useState<PrSubmission | null>(null);
+  // Server-side search (name / phone in any format / @handle / email / city),
+  // campaign + warning filters and paging — the list can be thousands long.
   const [query, setQuery] = useState('');
+  const [debounced, setDebounced] = useState('');
   const [campaignId, setCampaignId] = useState('');
+  const [flag, setFlag] = useState('');
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [campaignOptions, setCampaignOptions] = useState<[number, string][]>([]);
   const loadSeq = useRef(0);
-  const campaignOptions = useMemo(() => {
-    const m = new Map<number, string>();
-    rows.forEach((r) => r.campaign && m.set(r.campaign.id, r.campaign.name));
-    return Array.from(m.entries()).sort((a, b) => a[1].localeCompare(b[1]));
-  }, [rows]);
-  const shown = useMemo(() => {
-    const q = query.trim().toLowerCase().replace(/^@+/, '');
-    const qd = query.replace(/[^0-9]/g, '');
-    const tail = qd.length >= 9 ? qd.slice(-10) : '';
-    return rows.filter((r) => {
-      if (campaignId && String(r.campaign_id) !== campaignId) return false;
-      if (!q) return true;
-      const hay = [r.influencer_name, r.email, r.instagram, r.tiktok, r.order_name, r.phone]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase();
-      if (hay.includes(q)) return true;
-      return !!tail && (r.phone ?? '').replace(/[^0-9]/g, '').endsWith(tail);
-    });
-  }, [rows, query, campaignId]);
+  const shown = rows;
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebounced(query), 300);
+    return () => clearTimeout(t);
+  }, [query]);
+  useEffect(() => setPage(1), [debounced, campaignId, flag, status]);
+  useEffect(() => {
+    listCampaigns()
+      .then((cs) => setCampaignOptions(cs.map((c) => [c.id, c.name] as [number, string])))
+      .catch(() => undefined);
+  }, []);
 
   const load = useCallback(async () => {
     const my = ++loadSeq.current;
@@ -168,21 +182,30 @@ function Submissions({ toast }: { toast: ReturnType<typeof useToast> }) {
       // PR orders in one pass. Orders are best-effort — a failure never blocks
       // the list.
       const [subs, orders] = await Promise.all([
-        listSubmissions({ status }),
+        listSubmissions({
+          status,
+          q: debounced,
+          campaignId: campaignId ? Number(campaignId) : undefined,
+          flag: flag || undefined,
+          page,
+          limit: PAGE_SIZE,
+        }),
         listPrOrders().catch(() => [] as PrOrderRow[]),
       ]);
-      if (my !== loadSeq.current) return; // superseded by a newer status tab
-      setRows(subs);
+      if (my !== loadSeq.current) return; // superseded by a newer request
+      setRows(subs.rows);
+      setTotal(subs.total);
       setOrdersBySub(
         Object.fromEntries(orders.map((o) => [o.submissionId, o])),
       );
     } catch (e) {
+      if (my !== loadSeq.current) return;
       toast.error(e instanceof ApiError ? e.userMessage : 'Failed to load submissions');
     } finally {
-      setLoading(false);
+      if (my === loadSeq.current) setLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status]);
+  }, [status, debounced, campaignId, flag, page]);
 
   useEffect(() => {
     load();
@@ -215,7 +238,7 @@ function Submissions({ toast }: { toast: ReturnType<typeof useToast> }) {
                   : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
               }`}
             >
-              {f}
+              {STATUS_FILTER_LABEL[f] ?? f}
             </button>
           ))}
         </div>
@@ -244,19 +267,24 @@ function Submissions({ toast }: { toast: ReturnType<typeof useToast> }) {
             onChange={setCampaignId}
           />
         )}
+        <FilterSelect label="Check" value={flag} options={FLAG_FILTERS} onChange={setFlag} />
+        {!loading && total > 0 && (
+          <span className="text-xs text-gray-500 ml-auto">{total.toLocaleString()} found</span>
+        )}
       </div>
 
       {loading ? (
         <div className="flex justify-center py-16 text-gray-400">
           <Loader2 className="animate-spin" />
         </div>
-      ) : shown.length === 0 && (query.trim() || campaignId || status !== 'all') ? (
+      ) : shown.length === 0 && (query.trim() || campaignId || flag || status !== 'all') ? (
         <NoResults
           query={query}
           noun="submissions"
           onClear={() => {
             setQuery('');
             setCampaignId('');
+            setFlag('');
             setStatus('all');
           }}
         />
@@ -278,9 +306,39 @@ function Submissions({ toast }: { toast: ReturnType<typeof useToast> }) {
               onDecide={(d) => decide(s, d)}
               onTrack={(o) => setTrackOrder(o)}
               onChanged={load}
+              onChat={s.conversation_id ? () => setChatFor(s) : undefined}
             />
           ))}
+          {total > PAGE_SIZE && (
+            <div className="flex items-center justify-center gap-3 pt-2 text-sm">
+              <button
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                disabled={page <= 1}
+                className="px-3 py-1.5 rounded-lg border border-gray-200 disabled:opacity-40"
+              >
+                Previous
+              </button>
+              <span className="text-gray-500">
+                Page {page} of {Math.ceil(total / PAGE_SIZE)}
+              </span>
+              <button
+                onClick={() => setPage((p) => p + 1)}
+                disabled={page * PAGE_SIZE >= total}
+                className="px-3 py-1.5 rounded-lg border border-gray-200 disabled:opacity-40"
+              >
+                Next
+              </button>
+            </div>
+          )}
         </div>
+      )}
+
+      {chatFor?.conversation_id && (
+        <ChatSheet
+          conversationId={chatFor.conversation_id}
+          title={chatFor.influencer_name}
+          onClose={() => setChatFor(null)}
+        />
       )}
 
       {sendFor && (
@@ -321,8 +379,10 @@ function SubmissionCard({
   onDecide,
   onTrack,
   onChanged,
+  onChat,
 }: {
   s: PrSubmission;
+  onChat?: () => void;
   order: PrOrderRow | null;
   busy: boolean;
   toast: ReturnType<typeof useToast>;
@@ -374,6 +434,30 @@ function SubmissionCard({
                     {s.campaign.name}
                   </span>
                 )}
+                {s.verified_at && (
+                  <span
+                    className="text-xs px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 inline-flex items-center gap-1"
+                    title={`Confirmed from WhatsApp +${s.verified_phone ?? ''}`}
+                  >
+                    <ShieldCheck size={12} /> WhatsApp confirmed
+                  </span>
+                )}
+                {(s.influencer?.packages_count ?? 0) > 0 && (
+                  <span className="text-xs px-1.5 py-0.5 rounded-full bg-violet-50 text-violet-700">
+                    {s.influencer!.packages_count} earlier package{s.influencer!.packages_count > 1 ? 's' : ''}
+                  </span>
+                )}
+                {(s.flags ?? []).map((f) =>
+                  PR_FLAG_META[f] ? (
+                    <span
+                      key={f}
+                      title={PR_FLAG_META[f].hint}
+                      className={cn('text-xs px-1.5 py-0.5 rounded-full', PR_FLAG_META[f].cls)}
+                    >
+                      {PR_FLAG_META[f].label}
+                    </span>
+                  ) : null,
+                )}
               </div>
 
               {/* stat strip */}
@@ -418,7 +502,15 @@ function SubmissionCard({
 
             {/* actions */}
             <div className="flex flex-col items-end gap-1.5 shrink-0">
-              {s.status !== 'sent' && (
+              {onChat && (
+                <button
+                  onClick={onChat}
+                  className="px-3 py-1.5 text-sm rounded-lg border border-emerald-300 text-emerald-700 hover:bg-emerald-50 flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <MessageCircle size={15} /> Chat
+                </button>
+              )}
+              {s.status !== 'sent' && s.status !== 'unverified' && (
                 <button
                   onClick={onSend}
                   className="px-3 py-1.5 text-sm rounded-lg bg-pink-600 text-white font-medium hover:bg-pink-700 flex items-center gap-1.5 whitespace-nowrap"
@@ -1128,6 +1220,7 @@ function Campaigns({ toast }: { toast: ReturnType<typeof useToast> }) {
   const [busy, setBusy] = useState(false);
   const [copiedId, setCopiedId] = useState<number | null>(null);
   const [delId, setDelId] = useState<number | null>(null);
+  const [rulesFor, setRulesFor] = useState<PrCampaign | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -1227,8 +1320,22 @@ function Campaigns({ toast }: { toast: ReturnType<typeof useToast> }) {
                     {c._count?.submissions ?? 0} submissions · created {fmtDate(c.created_at)}
                     {!c.active && ' · inactive'}
                   </p>
+                  <p className="text-xs text-gray-500 mt-1">
+                    Open to: {(c.allowed_countries ?? []).length ? c.allowed_countries!.join(', ') : 'your country'}
+                    {c.strict_location && ' (strict)'}
+                    {c.min_followers ? ` · min ${c.min_followers.toLocaleString()} followers` : ''}
+                    {c.max_submissions ? ` · stops at ${c.max_submissions}` : ''}
+                    {c.closes_at ? ` · closes ${fmtDate(c.closes_at)}` : ''}
+                  </p>
                 </div>
                 <div className="flex gap-1.5 shrink-0">
+                  <button
+                    onClick={() => setRulesFor(c)}
+                    className="px-2.5 py-1.5 text-sm rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-50"
+                    title="Countries, limits, closing date"
+                  >
+                    Who can apply
+                  </button>
                   <button
                     onClick={() => copy(c)}
                     className="px-2.5 py-1.5 text-sm rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-50 flex items-center gap-1.5"
@@ -1316,6 +1423,18 @@ function Campaigns({ toast }: { toast: ReturnType<typeof useToast> }) {
         </div>
       </Modal>
 
+      {rulesFor && (
+        <CampaignRulesModal
+          campaign={rulesFor}
+          toast={toast}
+          onClose={() => setRulesFor(null)}
+          onSaved={() => {
+            setRulesFor(null);
+            load();
+          }}
+        />
+      )}
+
       <ConfirmDialog
         open={delId != null}
         title="Delete campaign?"
@@ -1329,3 +1448,4 @@ function Campaigns({ toast }: { toast: ReturnType<typeof useToast> }) {
     </div>
   );
 }
+

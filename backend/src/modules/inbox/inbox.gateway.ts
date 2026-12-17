@@ -12,7 +12,7 @@ import {
 import { Server, Socket } from 'socket.io';
 import { WsJwtGuard } from './ws-jwt.guard';
 import { PrismaService } from '../../prisma/prisma.service';
-import { INBOX_ROLES, isPrivileged as isPrivilegedRole } from '../../common/auth/roles';
+import { INBOX_ROLES, isPrChatRole, isPrivileged as isPrivilegedRole } from '../../common/auth/roles';
 
 /**
  * Events that carry chat content or chat state. They go to the company's INBOX
@@ -289,7 +289,8 @@ export class InboxGateway implements OnGatewayConnection, OnGatewayDisconnect {
     const conversationId = Number(rawId);
     if (!Number.isInteger(conversationId) || conversationId <= 0) return null;
     const role: string = client.data.role;
-    if (!isInboxRole(role) && !(allowFulfillment && role === 'fulfillment')) return null;
+    const prStaff = allowFulfillment && isPrChatRole(role);
+    if (!isInboxRole(role) && !(allowFulfillment && role === 'fulfillment') && !prStaff) return null;
     const companyId: number = client.data.companyId;
     const userId: number = client.data.userId;
     const key = `${companyId}:${conversationId}:${userId}`;
@@ -303,7 +304,10 @@ export class InboxGateway implements OnGatewayConnection, OnGatewayDisconnect {
       .catch(() => null);
     const ok =
       !!convo &&
-      (isPrivilegedRole(role) || convo.assigned_user_id === null || convo.assigned_user_id === userId);
+      (isPrivilegedRole(role) ||
+        convo.assigned_user_id === userId ||
+        // PR staff only see chats assigned to them, never the pool.
+        (convo.assigned_user_id === null && !prStaff));
     if (this.accessMemo.size > 5000) this.accessMemo.clear();
     this.accessMemo.set(key, { ok, assigned: convo?.assigned_user_id ?? null, exp: Date.now() + 30_000 });
     return ok ? { conversationId, assigned: convo?.assigned_user_id ?? null } : null;
