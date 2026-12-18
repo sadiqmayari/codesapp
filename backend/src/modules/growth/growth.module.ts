@@ -81,6 +81,6 @@ import { GrowthTargetService } from './services/growth-target.service';
     GrowthTargetService,
   ],
   // Growth Lab (modules/growth-lab) reads numbers and changes ads through these.
-  exports: [GrowthExploreService, GrowthQueryService, GrowthOpportunityService, GrowthTargetService, AdManageService, AdCreateService, AdAccountsService],
+  exports: [GrowthExploreService, GrowthRulesService, GrowthPlaybooksService, GrowthQueryService, GrowthOpportunityService, GrowthTargetService, AdManageService, AdCreateService, AdAccountsService],
 })
 export class GrowthModule {}

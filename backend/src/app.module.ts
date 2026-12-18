@@ -48,6 +48,7 @@ import { ContentModule } from './modules/content/content.module';
 import { PrModule } from './modules/pr/pr.module';
 import { InventoryModule } from './modules/inventory/inventory.module';
 import { GrowthModule } from './modules/growth/growth.module';
+import { McpModule } from './modules/mcp/mcp.module';
 import { AppController } from './app.controller';
 
 @Module({
@@ -104,6 +105,7 @@ import { AppController } from './app.controller';
     PrModule,
     InventoryModule,
     GrowthModule,
+    McpModule,
   ],
   controllers: [AppController],
 })

@@ -4716,3 +4716,21 @@ model GrowthPlaybookRun {
   @@index([playbook_id])
   @@map("growth_playbook_runs")
 }
+
+/// CodesApp MCP server: personal access tokens (only the sha256 is stored). Scope read | publish.
+model McpToken {
+  id            Int       @id @default(autoincrement())
+  company_id    Int
+  user_id       Int
+  name          String    @db.VarChar(80)
+  token_hash    String    @unique @db.VarChar(64)
+  hint          String    @db.VarChar(8)
+  scope         String    @default("read") @db.VarChar(12)
+  last_used_at  DateTime? @db.DateTime(3)
+  expires_at    DateTime? @db.DateTime(3)
+  revoked_at    DateTime? @db.DateTime(3)
+  created_at    DateTime  @default(now()) @db.DateTime(3)
+
+  @@index([company_id])
+  @@map("mcp_tokens")
+}

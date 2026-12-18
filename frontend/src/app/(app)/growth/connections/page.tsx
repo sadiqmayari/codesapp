@@ -13,6 +13,7 @@ import { GoogleG } from '@/components/growth/google-g';
 import { Panel } from '@/components/growth/ui';
 import { WriteAccessPanel } from '@/components/growth/manage/write-access';
 import { MetaAdsConnect } from '@/components/growth/meta-ads-connect';
+import { ClaudeConnector } from '@/components/growth/claude-connector';
 
 const LOGO: Record<string, [string, string]> = { meta: ['M', '#1877f2'], google: ['G', '#ea4335'], tiktok: ['T', '#111827'], snap: ['S', '#eab308'] };
 const ID_HELP: Record<string, string> = {
@@ -333,6 +334,8 @@ export default function GrowthConnectionsPage() {
           if (c) void run(`ytdel${c.id}`, () => growthApi.youtubeDisconnect(c.id), 'Channel disconnected');
         }}
       />
+
+      <ClaudeConnector />
 
       <ConfirmDialog
         open={!!confirm}
