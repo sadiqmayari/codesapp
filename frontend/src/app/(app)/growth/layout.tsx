@@ -20,11 +20,12 @@ const TABS: Array<[string, string]> = [
   ['/growth/customers', 'Customers'],
   ['/growth/forecast', 'Forecast'],
   ['/growth/rules', 'Rules'],
+  ['/growth/playbooks', 'Playbooks'],
   ['/growth/activity', 'Activity'],
   ['/growth/connections', 'Connections'],
 ];
 
-const NO_ATTRIBUTION = new Set(['/growth/youtube', '/growth/customers', '/growth/forecast', '/growth/connections', '/growth/activity', '/growth/rules', '/growth/campaigns/new']);
+const NO_ATTRIBUTION = new Set(['/growth/youtube', '/growth/customers', '/growth/forecast', '/growth/connections', '/growth/activity', '/growth/rules', '/growth/playbooks', '/growth/campaigns/new']);
 
 function Shortcuts() {
   const { filters, set, setAskOpen } = useGrowth();

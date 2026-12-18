@@ -4674,3 +4674,45 @@ model GrowthRuleEvent {
   @@index([rule_id])
   @@map("growth_rule_events")
 }
+
+/// Growth playbooks: a saved routine of report/rule steps (explore/playbooks.ts), run on a schedule or on demand.
+model GrowthPlaybook {
+  id            Int       @id @default(autoincrement())
+  company_id    Int
+  name          String    @db.VarChar(120)
+  text          String    @db.Text
+  steps         Json
+  schedule      Json
+  store_id      Int?
+  notify_email  Boolean   @default(false)
+  enabled       Boolean   @default(true)
+  template_key  String?   @db.VarChar(40)
+  last_run_at   DateTime? @db.DateTime(3)
+  last_error    String?   @db.VarChar(500)
+  created_by    Int?
+  created_at    DateTime  @default(now()) @db.DateTime(3)
+  updated_at    DateTime  @updatedAt @db.DateTime(3)
+
+  @@index([company_id])
+  @@map("growth_playbooks")
+}
+
+/// One run of a playbook: every step's table, one combined proposal, a summary.
+model GrowthPlaybookRun {
+  id              Int       @id @default(autoincrement())
+  company_id      Int
+  playbook_id     Int
+  started_at      DateTime  @default(now()) @db.DateTime(3)
+  finished_at     DateTime? @db.DateTime(3)
+  trigger         String    @default("schedule") @db.VarChar(12)
+  summary         String?   @db.Text
+  steps           Json
+  proposal        Json?
+  status          String    @default("open") @db.VarChar(12)
+  handled_by      Int?
+  handled_at      DateTime? @db.DateTime(3)
+
+  @@index([company_id, started_at])
+  @@index([playbook_id])
+  @@map("growth_playbook_runs")
+}

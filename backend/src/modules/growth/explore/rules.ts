@@ -28,6 +28,10 @@ export interface RuleSpec {
   model: string;
   win: number;
   action: RuleAction;
+  /** Playbook report steps: top N rows (default 10); rules keep every match. */
+  limit?: number;
+  /** Playbook report steps: order (default = worst first by the first condition, else the first metric, high → low). */
+  sort?: { metric: string; dir: 'asc' | 'desc' };
 }
 
 export class RuleError extends Error {}
@@ -41,12 +45,12 @@ export const MAX_MATCHES = 25;
 const LEVEL_DIMS = AD_DIMS.filter((d) => d !== 'platform') as Array<'campaign' | 'adset' | 'ad'>;
 
 /** Validate + normalise. Throws RuleError with a plain message. */
-export function normalizeRule(raw: unknown): RuleSpec {
+export function normalizeRule(raw: unknown, opts: { allowNoConditions?: boolean } = {}): RuleSpec {
   const r = (raw ?? {}) as Record<string, unknown>;
   const periodDays = Math.floor(Number(r.periodDays));
   if (!Number.isFinite(periodDays) || periodDays < 1 || periodDays > 90) throw new RuleError('The look-back window must be 1 to 90 days');
   const having = Array.isArray(r.having) ? (r.having as ExploreHaving[]) : [];
-  if (!having.length) throw new RuleError('A rule needs at least one condition (for example ROAS below 1.2)');
+  if (!having.length && !opts.allowNoConditions) throw new RuleError('A rule needs at least one condition (for example ROAS below 1.2)');
   const by = [...new Set((Array.isArray(r.by) ? r.by : []).map(String))] as Dim[];
   if (by.length > 2) throw new RuleError('A rule can split by at most 2 things');
   const metrics = [...new Set((Array.isArray(r.metrics) ? r.metrics : []).map(String))].slice(0, 6);
@@ -63,6 +67,8 @@ export function normalizeRule(raw: unknown): RuleSpec {
   } else if (a.type === 'alert' || a.type == null) {
     action = { type: 'alert' };
   } else throw new RuleError('Action must be alert, pause or scale');
+  if (!having.length && action.type !== 'alert') throw new RuleError('A step that pauses or changes budgets needs a condition');
+  if (!having.length && !metrics.length) throw new RuleError('A report step needs at least one number to show');
 
   const spec: RuleSpec = {
     periodDays,
@@ -74,6 +80,9 @@ export function normalizeRule(raw: unknown): RuleSpec {
     win: (WINDOWS_X as readonly number[]).includes(Number(r.win)) ? Number(r.win) : 28,
     action,
   };
+  if (r.limit != null) spec.limit = Math.min(50, Math.max(1, Math.floor(Number(r.limit)) || 10));
+  const sort = r.sort as { metric?: unknown; dir?: unknown } | undefined;
+  if (sort && METRICS_X[String(sort.metric)]) spec.sort = { metric: String(sort.metric), dir: sort.dir === 'asc' ? 'asc' : 'desc' };
   // The Explore validator checks metric ids, dims, filters and source compatibility.
   try {
     const n = normalizeSpec(toExploreSpec(spec, '2026-01-31'));
@@ -102,8 +111,8 @@ export function toExploreSpec(spec: RuleSpec, today: string, storeId?: number): 
     filters: spec.filters,
     having: spec.having,
     // Worst first: "below" conditions sort ascending, "above" descending.
-    sort: first ? { metric: first.metric, dir: first.op === '<' || first.op === '<=' ? 'asc' : 'desc' } : undefined,
-    limit: 200,
+    sort: spec.sort ?? (first ? { metric: first.metric, dir: first.op === '<' || first.op === '<=' ? 'asc' : 'desc' } : { metric: metrics[0], dir: 'desc' }),
+    limit: spec.limit ?? (spec.having.length ? 200 : 10),
     model: spec.model,
     win: spec.win,
     compare: 'none',
@@ -158,6 +167,11 @@ function fmtValue(metric: string, v: number): string {
 export function describeRule(spec: RuleSpec): string {
   const what = spec.by.length ? `each ${spec.by.map((d) => DIM_LABEL[d].toLowerCase()).join(' × ')}` : 'the whole store';
   const conds = spec.having.map((h) => `${METRICS_X[h.metric]?.label ?? h.metric} ${OP[h.op]} ${fmtValue(h.metric, h.value)}`).join(' and ');
+  const days0 = spec.periodDays === 1 ? 'today' : `the last ${spec.periodDays} days`;
+  if (!spec.having.length) {
+    const s = spec.sort ?? { metric: spec.metrics[0], dir: 'desc' };
+    return `Top ${spec.limit ?? 10} ${spec.by.length ? spec.by.map((d) => DIM_LABEL[d].toLowerCase()).join(' × ') : 'store'} rows over ${days0} by ${METRICS_X[s.metric]?.label ?? s.metric} (${s.dir === 'asc' ? 'lowest' : 'highest'} first), showing ${spec.metrics.map((m) => METRICS_X[m]?.label ?? m).join(', ')}.`;
+  }
   const filt = spec.filters.map((f) => `${f.exclude ? 'not ' : ''}${DIM_LABEL[f.dim].toLowerCase()} ${f.values.slice(0, 3).join(', ')}${f.values.length > 3 ? '…' : ''}`).join('; ');
   const act =
     spec.action.type === 'pause' ? `suggest pausing it` :

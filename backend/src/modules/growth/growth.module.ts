@@ -28,6 +28,7 @@ import { GrowthOpportunityService } from './services/growth-opportunity.service'
 import { GrowthAiService } from './services/growth-ai.service';
 import { GrowthExploreService } from './services/growth-explore.service';
 import { GrowthRulesService } from './services/growth-rules.service';
+import { GrowthPlaybooksService } from './services/growth-playbooks.service';
 import { CapiService } from './services/capi.service';
 import { MariaDbStore } from './store/mariadb.store';
 import { ClickHouseStore } from './store/clickhouse.store';
@@ -69,6 +70,7 @@ import { GrowthTargetService } from './services/growth-target.service';
     GrowthAiService,
     GrowthExploreService,
     GrowthRulesService,
+    GrowthPlaybooksService,
     CapiService,
     MariaDbStore,
     ClickHouseStore,

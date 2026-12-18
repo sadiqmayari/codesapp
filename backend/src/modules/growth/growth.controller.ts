@@ -30,6 +30,10 @@ import {
   UpdateRuleDto,
   RuleEventsQueryDto,
   RuleEventStatusDto,
+  CompilePlaybookDto,
+  CreatePlaybookDto,
+  UpdatePlaybookDto,
+  PlaybookRunsQueryDto,
   ConnectAdAccountDto,
   GoogleAuthUrlDto,
   GoogleConnectDto,
@@ -48,6 +52,7 @@ import { GoogleOAuthService } from './platforms/google/google-oauth.service';
 import { YoutubeService } from './services/youtube.service';
 import { GrowthExploreService } from './services/growth-explore.service';
 import { GrowthRulesService } from './services/growth-rules.service';
+import { GrowthPlaybooksService } from './services/growth-playbooks.service';
 import { ExploreSpec, catalogText, DIMENSIONS, DIM_LABEL, METRICS_X } from './explore/explore';
 import { TikTokOAuthService } from './platforms/tiktok/tiktok-oauth.service';
 import { MetaAdsOAuthService } from './platforms/meta/meta-oauth.service';
@@ -78,6 +83,7 @@ export class GrowthController {
     private readonly youtube: YoutubeService,
     private readonly explorer: GrowthExploreService,
     private readonly rules: GrowthRulesService,
+    private readonly playbooks: GrowthPlaybooksService,
   ) {}
 
   // ── Monthly net sales target + coach ───────────────────────────────────────
@@ -200,6 +206,52 @@ export class GrowthController {
   @Post('rules/:id/run')
   runRule(@CurrentUser() u: U, @Param('id', ParseIntPipe) id: number) {
     return this.rules.runNow(u.companyId, id);
+  }
+
+  // ── Playbooks (saved routines of report/rule steps) ───────────────────────
+  @Get('playbooks/templates')
+  playbookTemplates() {
+    return this.playbooks.templates();
+  }
+
+  @Post('playbooks/compile')
+  compilePlaybook(@CurrentUser() u: U, @Body() dto: CompilePlaybookDto) {
+    return this.playbooks.compile(u.companyId, u.userId, dto.text);
+  }
+
+  @Get('playbooks')
+  listPlaybooks(@CurrentUser() u: U) {
+    return this.playbooks.list(u.companyId);
+  }
+
+  @Post('playbooks')
+  createPlaybook(@CurrentUser() u: U, @Body() dto: CreatePlaybookDto) {
+    return this.playbooks.create(u.companyId, u.userId, dto);
+  }
+
+  @Get('playbooks/runs')
+  playbookRuns(@CurrentUser() u: U, @Query() q: PlaybookRunsQueryDto) {
+    return this.playbooks.runs(u.companyId, q);
+  }
+
+  @Patch('playbooks/runs/:id')
+  playbookRunStatus(@CurrentUser() u: U, @Param('id', ParseIntPipe) id: number, @Body() dto: RuleEventStatusDto) {
+    return this.playbooks.setRunStatus(u.companyId, u.userId, id, dto.status);
+  }
+
+  @Patch('playbooks/:id')
+  updatePlaybook(@CurrentUser() u: U, @Param('id', ParseIntPipe) id: number, @Body() dto: UpdatePlaybookDto) {
+    return this.playbooks.update(u.companyId, id, dto);
+  }
+
+  @Delete('playbooks/:id')
+  deletePlaybook(@CurrentUser() u: U, @Param('id', ParseIntPipe) id: number) {
+    return this.playbooks.remove(u.companyId, id);
+  }
+
+  @Post('playbooks/:id/run')
+  runPlaybook(@CurrentUser() u: U, @Param('id', ParseIntPipe) id: number) {
+    return this.playbooks.runNow(u.companyId, id);
   }
 
   @Post('ask')

@@ -576,3 +576,70 @@ export const growthRulesApi = {
   events: (status?: string) => apiFetch<{ open: number; rows: RuleEvent[] }>('/growth/rules/events', { params: status ? { status } : {} }),
   setEvent: (id: number, status: RuleEvent['status']) => apiFetch<{ ok: boolean }>(`/growth/rules/events/${id}`, { method: 'PATCH', body: { status } }),
 };
+
+/** Growth playbooks — saved routines of report/rule steps, run on a schedule or on demand. */
+export type PlaybookSchedule = { every: 'manual' } | { every: 'daily'; hour: number } | { every: 'weekly'; dow: number; hour: number };
+export interface PlaybookStep {
+  title: string;
+  spec: RuleSpec;
+  described: string;
+}
+export interface Playbook {
+  id: number;
+  name: string;
+  text: string;
+  steps: PlaybookStep[];
+  schedule: PlaybookSchedule;
+  scheduleText: string;
+  storeId: number | null;
+  notifyEmail: boolean;
+  enabled: boolean;
+  templateKey: string | null;
+  lastRunAt: string | null;
+  lastError: string | null;
+  createdAt: string;
+}
+export interface PlaybookTemplate {
+  key: string;
+  name: string;
+  schedule: PlaybookSchedule;
+  scheduleText: string;
+  text: string;
+}
+export interface PlaybookRunStep {
+  title: string;
+  described: string;
+  isRule: boolean;
+  action: string;
+  matched: number;
+  result: ExploreResult | null;
+  error?: string;
+}
+export interface PlaybookRun {
+  id: number;
+  playbookId: number;
+  playbookName: string;
+  startedAt: string;
+  finishedAt: string | null;
+  trigger: 'manual' | 'schedule';
+  summary: string | null;
+  steps: PlaybookRunStep[];
+  proposal: AskProposal | null;
+  status: 'open' | 'published' | 'dismissed';
+  handledAt: string | null;
+}
+
+export const growthPlaybooksApi = {
+  templates: () => apiFetch<PlaybookTemplate[]>('/growth/playbooks/templates'),
+  compile: (text: string) => apiFetch<{ name: string; steps: PlaybookStep[]; skipped: string[] }>('/growth/playbooks/compile', { method: 'POST', body: { text } }),
+  list: () => apiFetch<Playbook[]>('/growth/playbooks'),
+  create: (body: { name: string; text: string; steps: Array<{ title: string; spec: RuleSpec }>; schedule: PlaybookSchedule; storeId?: number | null; notifyEmail: boolean; templateKey?: string }) =>
+    apiFetch<Playbook>('/growth/playbooks', { method: 'POST', body }),
+  update: (id: number, body: Partial<{ name: string; enabled: boolean; schedule: PlaybookSchedule; notifyEmail: boolean }>) =>
+    apiFetch<Playbook>(`/growth/playbooks/${id}`, { method: 'PATCH', body }),
+  remove: (id: number) => apiFetch<{ ok: boolean }>(`/growth/playbooks/${id}`, { method: 'DELETE' }),
+  run: (id: number) => apiFetch<{ runId: number; summary: string; changes: number } | null>(`/growth/playbooks/${id}/run`, { method: 'POST' }),
+  runs: (q: { playbookId?: number; status?: string } = {}) =>
+    apiFetch<PlaybookRun[]>('/growth/playbooks/runs', { params: Object.fromEntries(Object.entries(q).filter(([, v]) => v != null).map(([k, v]) => [k, String(v)])) }),
+  setRun: (id: number, status: PlaybookRun['status']) => apiFetch<{ ok: boolean }>(`/growth/playbooks/runs/${id}`, { method: 'PATCH', body: { status } }),
+};

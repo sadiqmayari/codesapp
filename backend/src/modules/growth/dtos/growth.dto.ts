@@ -395,3 +395,72 @@ export class RuleEventStatusDto {
   @IsIn(['open', 'published', 'dismissed'])
   status!: string;
 }
+
+/** POST /growth/playbooks/compile — the AI turns a routine into steps (validated by explore/playbooks.ts). */
+export class CompilePlaybookDto {
+  @IsString()
+  @MinLength(8)
+  @MaxLength(3000)
+  text!: string;
+}
+
+export class CreatePlaybookDto {
+  @IsString()
+  @MaxLength(120)
+  name!: string;
+
+  @IsString()
+  @MaxLength(3000)
+  text!: string;
+
+  @IsArray()
+  @ArrayMaxSize(8)
+  steps!: Array<Record<string, unknown>>;
+
+  @IsObject()
+  schedule!: Record<string, unknown>;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  storeId?: number | null;
+
+  @IsOptional()
+  @IsBoolean()
+  notifyEmail?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  templateKey?: string;
+}
+
+export class UpdatePlaybookDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  name?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  enabled?: boolean;
+
+  @IsOptional()
+  @IsObject()
+  schedule?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsBoolean()
+  notifyEmail?: boolean;
+}
+
+export class PlaybookRunsQueryDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  playbookId?: number;
+
+  @IsOptional()
+  @IsIn(['open', 'published', 'dismissed'])
+  status?: string;
+}
