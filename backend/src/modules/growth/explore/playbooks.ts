@@ -142,7 +142,7 @@ export const PLAYBOOK_TEMPLATES: Array<{ key: string; name: string; schedule: Pl
     text:
       '1. Ads with ROAS below 1 that spent at least 3,000 in the last 7 days — suggest pausing them.\n' +
       '2. Campaigns with ROAS above 2.5 and at least 20 attributed orders in the last 7 days — suggest raising their budget 20%.\n' +
-      '3. Top 10 ads by ROAS in the last 7 days, showing spend, attributed orders and ROAS.\n' +
+      '3. Top 10 ads by ROAS in the last 7 days among ads that spent at least 3,000, showing spend, attributed orders and ROAS.\n' +
       '4. Cities with a return rate above 25% and at least 20 orders in the last 14 days.',
   },
   {
@@ -170,7 +170,7 @@ export const PLAYBOOK_TEMPLATES: Array<{ key: string; name: string; schedule: Pl
     schedule: { every: 'weekly', dow: 4, hour: 9 },
     text:
       '1. Ads with frequency above 3 and link CTR below 1% in the last 7 days that spent at least 2,000 — alert me.\n' +
-      '2. Top 10 ads by hook rate in the last 7 days, showing hook rate, link CTR and spend.\n' +
+      '2. Top 10 ads by hook rate in the last 7 days among ads that spent at least 2,000, showing hook rate, link CTR and spend.\n' +
       '3. Ads with ROAS below 0.8 and frequency above 2.5 in the last 14 days — suggest pausing them.',
   },
 ];

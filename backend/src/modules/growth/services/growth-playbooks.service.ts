@@ -86,7 +86,7 @@ export class GrowthPlaybooksService implements OnModuleInit, OnModuleDestroy {
           'You turn a store owner\'s routine (a list of things to check about their ads and sales) into JSON playbook steps that code runs on a schedule. ' +
           'One step per thing they listed, in their order, max 8. Each step has a short title and a RuleSpec. ' +
           'A REPORT step ("top 10 ads by ROAS", "show spend and net sales") has "having": [] , "action": {"type":"alert"}, "limit" (default 10) and optional "sort":{"metric","dir"}. ' +
-          'A RULE step has conditions in "having"; pause → action pause + by ["ad"|"adset"|"campaign"]; budget → action scale + by ["campaign"]; anything else → alert. ' +
+          'A "top N … among …" step is a report WITH conditions: put the filter in "having" and keep "limit" + "sort". A RULE step has conditions in "having"; pause → action pause + by ["ad"|"adset"|"campaign"]; budget → action scale + by ["campaign"]; anything else → alert. ' +
           'ROAS = "roas" (net after returns ÷ spend); "platformRoas" only when they mean what Meta/TikTok report. If no period is given use 7 days. ' +
           'If a step can\'t be expressed, leave it out and say why in "skipped".\n' +
           `${ruleSchemaText()} Optional extra keys for report steps: "limit":1-50, "sort":{"metric":id,"dir":"asc|desc"}.\n${catalogText()}`,
