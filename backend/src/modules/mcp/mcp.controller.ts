@@ -44,7 +44,7 @@ export class McpEndpointController {
   ) {}
 
   @Post()
-  async rpc(@Req() req: Request, @Res() res: Response) {
+  async rpc(@Req() req: Request, @Res() res: Response): Promise<void> {
     let ctx;
     try {
       ctx = await this.mcp.authenticate(req.headers.authorization);
@@ -54,9 +54,11 @@ export class McpEndpointController {
         // RFC 9728: tells OAuth clients (claude.ai) where to find the authorization server.
         const meta = `${this.oauth.origin()}/.well-known/oauth-protected-resource/api/mcp`;
         res.setHeader('WWW-Authenticate', `Bearer realm="codesapp", error="invalid_token", resource_metadata="${meta}"`);
-        return res.status(401).json(rpcError(null, RPC.INVALID_REQUEST, msg));
+        res.status(401).json(rpcError(null, RPC.INVALID_REQUEST, msg));
+        return;
       }
-      return res.status(429).json(rpcError(null, RPC.INVALID_REQUEST, msg));
+      res.status(429).json(rpcError(null, RPC.INVALID_REQUEST, msg));
+      return;
     }
     const body = req.body as unknown;
     const one = async (m: unknown) => {
@@ -70,26 +72,37 @@ export class McpEndpointController {
       }
     };
     if (Array.isArray(body)) {
-      if (!body.length) return res.status(400).json(rpcError(null, RPC.INVALID_REQUEST, 'Empty batch'));
+      if (!body.length) {
+        res.status(400).json(rpcError(null, RPC.INVALID_REQUEST, 'Empty batch'));
+        return;
+      }
       const out = (await Promise.all(body.slice(0, 20).map(one))).filter(Boolean);
-      return out.length ? res.status(200).json(out) : res.status(202).end();
+      if (out.length) res.status(200).json(out);
+      else res.status(202).end();
+      return;
     }
-    if (body == null || typeof body !== 'object') return res.status(400).json(rpcError(null, RPC.PARSE, 'Send one JSON-RPC message as JSON'));
+    if (body == null || typeof body !== 'object') {
+      res.status(400).json(rpcError(null, RPC.PARSE, 'Send one JSON-RPC message as JSON'));
+      return;
+    }
     const out = await one(body);
-    return out ? res.status(200).json(out) : res.status(202).end();
+    if (out) res.status(200).json(out);
+    else res.status(202).end();
   }
 
   /** No server-initiated stream: this server answers every request directly. */
   @Get()
-  stream(@Res() res: Response) {
+  stream(@Res() res: Response): void {
     res.setHeader('Allow', 'POST');
-    return res.status(405).json({ error: 'This MCP server does not open an event stream. POST JSON-RPC messages.' });
+    res.status(405).json({
+      error: 'This MCP server does not open an event stream. POST JSON-RPC messages.',
+    });
   }
 
   @Delete()
-  end(@Res() res: Response) {
+  end(@Res() res: Response): void {
     res.setHeader('Allow', 'POST');
-    return res.status(405).json({ error: 'Stateless server — there is no session to end.' });
+    res.status(405).json({ error: 'Stateless server — there is no session to end.' });
   }
 }
 

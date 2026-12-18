@@ -34,18 +34,26 @@ const params = (q: AuthorizeQueryDto): AuthorizeParams => ({
   resource: q.resource,
 });
 
-/** OAuth errors in RFC 6749 shape (never the app envelope), no caching. */
-function send(res: Response, fn: () => Promise<unknown>) {
+/**
+ * OAuth answers in RFC 6749 shape (never the app envelope), no caching.
+ * Resolves to void on purpose: returning the express `res` from a @Res()
+ * handler makes the global serializer walk it and break the socket.
+ */
+async function send(res: Response, fn: () => Promise<unknown>, okStatus = 200): Promise<void> {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('Pragma', 'no-cache');
   res.setHeader('Access-Control-Allow-Origin', '*');
-  return fn().then(
-    (out) => res.status(200).json(out),
-    (e) => {
-      if (e instanceof OAuthError) return res.status(e.status).json({ error: e.code, error_description: e.message });
-      return res.status(500).json({ error: 'server_error', error_description: 'Something went wrong' });
-    },
-  );
+  try {
+    const out = await fn();
+    res.status(okStatus).json(out);
+  } catch (e) {
+    if (e instanceof OAuthError) res.status(e.status).json({ error: e.code, error_description: e.message });
+    else
+      res.status(500).json({
+        error: 'server_error',
+        error_description: 'Something went wrong',
+      });
+  }
 }
 
 /** Public OAuth endpoints (machine-to-machine): registration, token, revocation. */
@@ -56,25 +64,20 @@ export class McpOAuthPublicController {
   @Post('register')
   @UseGuards(RateLimitGuard)
   @RateLimit('oauth-register', 20, 3600)
-  register(@Req() req: Request, @Res() res: Response) {
-    res.setHeader('Cache-Control', 'no-store');
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    return this.oauth.register(req.body).then(
-      (out) => res.status(201).json(out),
-      (e) => (e instanceof OAuthError ? res.status(400).json({ error: e.code, error_description: e.message }) : res.status(500).json({ error: 'server_error' })),
-    );
+  register(@Req() req: Request, @Res() res: Response): Promise<void> {
+    return send(res, () => this.oauth.register(req.body), 201);
   }
 
   @Post('token')
   @UseGuards(RateLimitGuard)
   @RateLimit('oauth-token', 120, 600)
-  token(@Req() req: Request, @Res() res: Response) {
+  token(@Req() req: Request, @Res() res: Response): Promise<void> {
     return send(res, () => this.oauth.token((req.body ?? {}) as Record<string, unknown>));
   }
 
   @Post('revoke')
   @HttpCode(200)
-  revoke(@Req() req: Request, @Res() res: Response) {
+  revoke(@Req() req: Request, @Res() res: Response): Promise<void> {
     return send(res, () => this.oauth.revoke((req.body ?? {}) as Record<string, unknown>));
   }
 }
