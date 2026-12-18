@@ -20,7 +20,7 @@ export interface CompetitorInput {
   active?: boolean;
 }
 
-type SnapProduct = { title: string; handle: string; price: number | null; compareAt: number | null; createdAt: string | null };
+export type SnapProduct = { title: string; handle: string; price: number | null; compareAt: number | null; createdAt: string | null };
 
 const clean = (v: unknown, n: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : null);
 const domainOf = (v: string | null) => {
@@ -75,12 +75,12 @@ export class GlRadarService {
     };
   }
 
-  async create(companyId: number, i: CompetitorInput) {
+  async create(companyId: number, i: CompetitorInput, source?: 'manual' | 'discovered') {
     const d = this.data(i);
     if (!d.name) throw new BadRequestException('Name is required');
     const n = await this.prisma.glCompetitor.count({ where: { company_id: companyId } });
     if (n >= 15) throw new BadRequestException('Track at most 15 competitors');
-    return this.prisma.glCompetitor.create({ data: { company_id: companyId, ...d } });
+    return this.prisma.glCompetitor.create({ data: { company_id: companyId, ...d, ...(source ? { source } : {}) } });
   }
 
   async update(companyId: number, id: number, i: CompetitorInput) {
@@ -92,9 +92,14 @@ export class GlRadarService {
 
   async remove(companyId: number, id: number) {
     await this.get(companyId, id);
+    const productIds = (await this.prisma.ciProduct.findMany({ where: { company_id: companyId, competitor_id: id }, select: { id: true } })).map((p) => p.id);
     await this.prisma.$transaction([
       this.prisma.glCompetitorAd.deleteMany({ where: { company_id: companyId, competitor_id: id } }),
       this.prisma.glCompetitorSnapshot.deleteMany({ where: { company_id: companyId, competitor_id: id } }),
+      this.prisma.ciProductPoint.deleteMany({ where: { company_id: companyId, product_id: { in: productIds } } }),
+      this.prisma.ciProduct.deleteMany({ where: { company_id: companyId, competitor_id: id } }),
+      this.prisma.ciEvent.deleteMany({ where: { company_id: companyId, competitor_id: id } }),
+      this.prisma.ciDaily.deleteMany({ where: { company_id: companyId, competitor_id: id } }),
       this.prisma.glCompetitor.delete({ where: { id } }),
     ]);
     return { ok: true };
@@ -119,51 +124,69 @@ export class GlRadarService {
   async check(companyId: number, id: number, tenantCapCents = 0) {
     const c = await this.get(companyId, id);
     const errors: string[] = [];
-    if (c.fb_page && this.library.available() && (await this.gen.providerOn('adlibrary'))) {
-      try {
-        await this.gen.assertBudget(companyId, this.library.microsPerCall, tenantCapCents);
-        let pageId = /^\d{5,}$/.test(c.fb_page) ? c.fb_page : (c.fb_page.match(/facebook\.com\/(?:profile\.php\?id=)?(\d{5,})/)?.[1] ?? null);
-        if (!pageId) {
-          const hits = await this.library.searchPage(c.fb_page.replace(/^https?:\/\/(www\.)?facebook\.com\//, '').replace(/\/$/, ''));
-          await this.gen.record(companyId, 'adlibrary', 'search', 1, this.library.microsPerCall);
-          pageId = hits[0]?.pageId ?? null;
-          if (pageId) await this.prisma.glCompetitor.update({ where: { id }, data: { fb_page: pageId } });
-        }
-        if (pageId) {
-          const ads = await this.library.pageAds(pageId);
-          await this.gen.record(companyId, 'adlibrary', 'ads', 1, this.library.microsPerCall);
-          const seen = new Set<string>();
-          for (const a of ads) {
-            seen.add(a.id);
-            const media = { images: a.images, videos: a.videos, thumbs: a.thumbs } as Prisma.InputJsonValue;
-            await this.prisma.glCompetitorAd.upsert({
-              where: { company_id_provider_ad_id: { company_id: companyId, provider_ad_id: a.id } },
-              create: { company_id: companyId, competitor_id: id, provider_ad_id: a.id, body: a.body, title: a.title?.slice(0, 255) ?? null, cta: a.cta?.slice(0, 64) ?? null, link: a.link?.slice(0, 500) ?? null, media, started_at: a.startedAt, active: a.active },
-              update: { body: a.body, title: a.title?.slice(0, 255) ?? null, media, active: a.active, last_seen: new Date() },
-            });
-          }
-          // Ads that vanished from the library stopped running.
-          await this.prisma.glCompetitorAd.updateMany({ where: { company_id: companyId, competitor_id: id, active: true, provider_ad_id: { notIn: [...seen] } }, data: { active: false } });
-        }
-      } catch (e) {
-        errors.push(`Ads: ${(e as Error).message}`);
-      }
-    }
+    const ads = await this.checkAds(companyId, id, tenantCapCents);
+    if (ads.error) errors.push(`Ads: ${ads.error}`);
     if (c.shopify_domain) {
       try {
         const products = await this.storeProducts(c.shopify_domain);
-        const day = new Date().toISOString().slice(0, 10);
-        await this.prisma.glCompetitorSnapshot.upsert({
-          where: { company_id_competitor_id_day: { company_id: companyId, competitor_id: id, day } },
-          create: { company_id: companyId, competitor_id: id, day, products: products as unknown as Prisma.InputJsonValue },
-          update: { products: products as unknown as Prisma.InputJsonValue },
-        });
+        await this.writeSnapshot(companyId, id, products);
       } catch (e) {
         errors.push(`Store: ${(e as Error).message}`);
       }
     }
     await this.prisma.glCompetitor.update({ where: { id }, data: { last_checked_at: new Date(), last_error: errors.join(' · ').slice(0, 500) || null } });
     return { ok: errors.length === 0, errors };
+  }
+
+  /**
+   * Pull one competitor's ads from the ad library (paid, metered). Shared with
+   * Competitor intel. Returns what happened; never throws.
+   */
+  async checkAds(companyId: number, id: number, tenantCapCents = 0): Promise<{ ran: boolean; seen: number; error: string | null }> {
+    const c = await this.get(companyId, id);
+    if (!c.fb_page || !this.library.available() || !(await this.gen.providerOn('adlibrary'))) return { ran: false, seen: 0, error: null };
+    try {
+      await this.gen.assertBudget(companyId, this.library.microsPerCall, tenantCapCents);
+      let pageId = /^\d{5,}$/.test(c.fb_page) ? c.fb_page : (c.fb_page.match(/facebook\.com\/(?:profile\.php\?id=)?(\d{5,})/)?.[1] ?? null);
+      if (!pageId) {
+        const hits = await this.library.searchPage(c.fb_page.replace(/^https?:\/\/(www\.)?facebook\.com\//, '').replace(/\/$/, ''));
+        await this.gen.record(companyId, 'adlibrary', 'search', 1, this.library.microsPerCall);
+        pageId = hits[0]?.pageId ?? null;
+        if (pageId) await this.prisma.glCompetitor.update({ where: { id }, data: { fb_page: pageId } });
+      }
+      if (!pageId) return { ran: true, seen: 0, error: 'Facebook page not found in the ad library' };
+      const ads = await this.library.pageAds(pageId);
+      await this.gen.record(companyId, 'adlibrary', 'ads', 1, this.library.microsPerCall);
+      const seen = new Set<string>();
+      for (const a of ads) {
+        seen.add(a.id);
+        const media = { images: a.images, videos: a.videos, thumbs: a.thumbs } as Prisma.InputJsonValue;
+        await this.prisma.glCompetitorAd.upsert({
+          where: { company_id_provider_ad_id: { company_id: companyId, provider_ad_id: a.id } },
+          create: { company_id: companyId, competitor_id: id, provider_ad_id: a.id, body: a.body, title: a.title?.slice(0, 255) ?? null, cta: a.cta?.slice(0, 64) ?? null, link: a.link?.slice(0, 500) ?? null, media, started_at: a.startedAt, ended_at: a.endedAt, active: a.active },
+          update: { body: a.body, title: a.title?.slice(0, 255) ?? null, media, active: a.active, ended_at: a.endedAt, last_seen: new Date() },
+        });
+      }
+      // Ads that vanished from the library stopped running.
+      await this.prisma.glCompetitorAd.updateMany({
+        where: { company_id: companyId, competitor_id: id, active: true, provider_ad_id: { notIn: [...seen] } },
+        data: { active: false, ended_at: new Date() },
+      });
+      return { ran: true, seen: seen.size, error: null };
+    } catch (e) {
+      return { ran: true, seen: 0, error: (e as Error).message.slice(0, 300) };
+    }
+  }
+
+  /** The daily product snapshot the weekly brief compares (also written by Competitor intel). */
+  async writeSnapshot(companyId: number, id: number, products: SnapProduct[]) {
+    const day = new Date().toISOString().slice(0, 10);
+    const json = products.slice(0, 400) as unknown as Prisma.InputJsonValue;
+    await this.prisma.glCompetitorSnapshot.upsert({
+      where: { company_id_competitor_id_day: { company_id: companyId, competitor_id: id, day } },
+      create: { company_id: companyId, competitor_id: id, day, products: json },
+      update: { products: json },
+    });
   }
 
   private async storeProducts(domain: string): Promise<SnapProduct[]> {
@@ -185,11 +208,13 @@ export class GlRadarService {
   /** What changed per competitor since the previous snapshot (new products, price moves, sales). */
   async changes(companyId: number) {
     const comps = await this.prisma.glCompetitor.findMany({ where: { company_id: companyId, active: true } });
-    const out: Array<{ competitor: string; newProducts: string[]; priceDrops: string[]; onSale: number; activeAds: number; longRunners: number; sampleCopy: string[] }> = [];
+    const out: Array<{ competitor: string; newProducts: string[]; priceDrops: string[]; onSale: number; activeAds: number; longRunners: number; sampleCopy: string[]; sellingFast: string[] }> = [];
     for (const c of comps) {
-      const [snaps, ads] = await Promise.all([
+      const [snaps, ads, fast] = await Promise.all([
         this.prisma.glCompetitorSnapshot.findMany({ where: { company_id: companyId, competitor_id: c.id }, orderBy: { day: 'desc' }, take: 2 }),
         this.prisma.glCompetitorAd.findMany({ where: { company_id: companyId, competitor_id: c.id, active: true }, orderBy: { started_at: 'asc' }, take: 40 }),
+        // Competitor intel (when on) knows which products are selling fast.
+        this.prisma.ciProduct.findMany({ where: { company_id: companyId, competitor_id: c.id, removed_at: null, momentum: { in: ['hot', 'rising'] } }, orderBy: { est_high_7d: 'desc' }, take: 5, select: { title: true } }),
       ]);
       const cur = (snaps[0]?.products ?? []) as unknown as SnapProduct[];
       const prev = (snaps[1]?.products ?? []) as unknown as SnapProduct[];
@@ -211,6 +236,7 @@ export class GlRadarService {
         activeAds: ads.length,
         longRunners: long.length,
         sampleCopy: long.slice(0, 3).map((a) => (a.body ?? a.title ?? '').replace(/\s+/g, ' ').slice(0, 220)),
+        sellingFast: fast.map((f) => f.title),
       });
     }
     return out;
@@ -223,7 +249,7 @@ export class GlRadarService {
     const ctx = await this.ctxSvc.load(companyId);
     const lines = changes.map(
       (c) =>
-        `${c.competitor}: ${c.activeAds} live ads (${c.longRunners} running 30+ days), ${c.onSale} products on sale${c.newProducts.length ? `, new: ${c.newProducts.join(', ')}` : ''}${c.priceDrops.length ? `, price drops: ${c.priceDrops.join('; ')}` : ''}${c.sampleCopy.length ? `\n  long-running ad copy: ${c.sampleCopy.map((x) => `"${x}"`).join(' | ')}` : ''}`,
+        `${c.competitor}: ${c.activeAds} live ads (${c.longRunners} running 30+ days), ${c.onSale} products on sale${c.newProducts.length ? `, new: ${c.newProducts.join(', ')}` : ''}${c.priceDrops.length ? `, price drops: ${c.priceDrops.join('; ')}` : ''}${c.sellingFast.length ? `, selling fast: ${c.sellingFast.join(', ')}` : ''}${c.sampleCopy.length ? `\n  long-running ad copy: ${c.sampleCopy.map((x) => `"${x}"`).join(' | ')}` : ''}`,
     );
     const r = await this.brain.json<{ summary: string; moves: Array<{ title: string; why: string; role: string }> }>({
       companyId,

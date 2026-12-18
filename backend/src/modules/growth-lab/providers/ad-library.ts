@@ -27,6 +27,8 @@ export interface AdLibraryProvider {
   searchPage(query: string): Promise<Array<{ pageId: string; name: string }>>;
   /** Ads of one Facebook Page (newest first). */
   pageAds(pageId: string, country?: string): Promise<LibraryAd[]>;
+  /** Ads matching a keyword in one country (competitor discovery). */
+  searchAds(query: string, country?: string): Promise<Array<LibraryAd & { pageId: string | null; pageName: string | null }>>;
 }
 
 const toDate = (v: unknown): Date | null => {
@@ -64,33 +66,64 @@ export class ScrapeCreatorsAdLibrary implements AdLibraryProvider {
   }
 
   async pageAds(pageId: string, country = 'PK') {
-    const j = (await this.get(`/v1/facebook/adLibrary/company/ads?pageId=${encodeURIComponent(pageId)}&country=${encodeURIComponent(country)}`)) as Record<string, unknown>;
+    const j = (await this.get(`/v1/facebook/adLibrary/company/ads?pageId=${encodeURIComponent(pageId)}&country=${encodeURIComponent(country)}`)) as Record<
+      string,
+      unknown
+    >;
     const list = (j.results ?? j.ads ?? j.data ?? []) as Array<Record<string, unknown>>;
-    return list.slice(0, 100).map((a): LibraryAd => {
-      const snap = (a.snapshot ?? {}) as Record<string, unknown>;
-      const body = snap.body as { text?: string } | string | undefined;
-      const images = ((snap.images ?? []) as Array<Record<string, unknown>>).map((i) => s(i.original_image_url) ?? s(i.resized_image_url)).filter((x): x is string => !!x);
-      const vids = (snap.videos ?? []) as Array<Record<string, unknown>>;
-      const cards = (snap.cards ?? []) as Array<Record<string, unknown>>;
-      for (const c of cards) {
-        const u = s(c.original_image_url) ?? s(c.resized_image_url);
-        if (u) images.push(u);
-      }
-      return {
-        id: String(a.ad_archive_id ?? a.adArchiveID ?? a.id ?? ''),
-        body: typeof body === 'string' ? body : s(body?.text),
-        title: s(snap.title),
-        cta: s(snap.cta_text),
-        link: s(snap.link_url),
-        images: images.slice(0, 6),
-        videos: vids.map((v) => s(v.video_sd_url) ?? s(v.video_hd_url)).filter((x): x is string => !!x).slice(0, 2),
-        thumbs: vids.map((v) => s(v.video_preview_image_url)).filter((x): x is string => !!x).slice(0, 2),
-        startedAt: toDate(a.start_date ?? a.startDate),
-        endedAt: toDate(a.end_date ?? a.endDate),
-        active: (a.is_active ?? a.isActive) !== false,
-      };
-    }).filter((a) => a.id);
+    return list
+      .slice(0, 100)
+      .map((a) => mapAd(a))
+      .filter((a) => a.id);
   }
+
+  async searchAds(query: string, country = 'PK') {
+    const j = (await this.get(`/v1/facebook/adLibrary/search/ads?query=${encodeURIComponent(query)}&country=${encodeURIComponent(country)}`)) as Record<
+      string,
+      unknown
+    >;
+    const list = (j.searchResults ?? j.results ?? j.ads ?? j.data ?? []) as Array<Record<string, unknown>>;
+    return list
+      .slice(0, 60)
+      .map((a) => {
+        const snap = (a.snapshot ?? {}) as Record<string, unknown>;
+        return { ...mapAd(a), pageId: s(String(a.page_id ?? a.pageId ?? snap.page_id ?? '')), pageName: s(a.page_name ?? a.pageName ?? snap.page_name) };
+      })
+      .filter((a) => a.id);
+  }
+}
+
+function mapAd(a: Record<string, unknown>): LibraryAd {
+  const snap = (a.snapshot ?? {}) as Record<string, unknown>;
+  const body = snap.body as { text?: string } | string | undefined;
+  const images = ((snap.images ?? []) as Array<Record<string, unknown>>)
+    .map((i) => s(i.original_image_url) ?? s(i.resized_image_url))
+    .filter((x): x is string => !!x);
+  const vids = (snap.videos ?? []) as Array<Record<string, unknown>>;
+  const cards = (snap.cards ?? []) as Array<Record<string, unknown>>;
+  for (const c of cards) {
+    const u = s(c.original_image_url) ?? s(c.resized_image_url);
+    if (u) images.push(u);
+  }
+  return {
+    id: String(a.ad_archive_id ?? a.adArchiveID ?? a.id ?? ''),
+    body: typeof body === 'string' ? body : s(body?.text),
+    title: s(snap.title),
+    cta: s(snap.cta_text),
+    link: s(snap.link_url),
+    images: images.slice(0, 6),
+    videos: vids
+      .map((v) => s(v.video_sd_url) ?? s(v.video_hd_url))
+      .filter((x): x is string => !!x)
+      .slice(0, 2),
+    thumbs: vids
+      .map((v) => s(v.video_preview_image_url))
+      .filter((x): x is string => !!x)
+      .slice(0, 2),
+    startedAt: toDate(a.start_date ?? a.startDate),
+    endedAt: toDate(a.end_date ?? a.endDate),
+    active: (a.is_active ?? a.isActive) !== false,
+  };
 }
 
 export function makeAdLibrary(provider: string | undefined, key: string | undefined): AdLibraryProvider {

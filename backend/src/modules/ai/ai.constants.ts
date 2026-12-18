@@ -153,7 +153,8 @@ export type AiFeature =
   | 'inventory'
   | 'creative'
   | 'growth_lab'
-  | 'growth_rules';
+  | 'growth_rules'
+  | 'competitor_intel';
 
 /**
  * RAG embeddings (OpenAI). Used independently of the active TEXT provider

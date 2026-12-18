@@ -125,8 +125,10 @@ export class GlWorkerService implements OnModuleInit, OnModuleDestroy {
           if (p.wallet.enabled) await this.once(`wallet:${co}:${c.today}`, day, () => this.enqueue({ kind: 'wallet', companyId: co }, `gl:wallet:${co}:${c.today}`, 20 * 60_000));
         }
         // Competitors: each one once a day; brief the day before the plan; review on Sunday.
+        // With Competitor intel on, that module reads the competitors (more often) — don't pay for the ads twice.
         const comps = await this.prisma.glCompetitor.findMany({ where: { company_id: co, active: true }, select: { id: true } });
-        for (const comp of comps) {
+        const intelOn = await this.features.enabled(co, 'competitor_intel').catch(() => false);
+        for (const comp of intelOn ? [] : comps) {
           await this.once(`radar:${comp.id}:${c.today}`, 36 * 3600, async () => {
             await this.jobs.enqueue(GL_RADAR_QUEUE, { kind: 'competitor', companyId: co, competitorId: comp.id } satisfies GlRadarJob, { dedupKey: `gl:radar:${comp.id}`, maxAttempts: 1 });
           });

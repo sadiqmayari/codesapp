@@ -1,6 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
+import { useAuth } from '@/context/auth-context';
 import { Plus, Radar, RefreshCw, Trash2 } from 'lucide-react';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -29,6 +31,8 @@ const EMPTY = { name: '', fb_page: '', ig_handle: '', tiktok_handle: '', website
 
 export function CompetitorsTab({ adLibrary }: { adLibrary: boolean }) {
   const toast = useToast();
+  const { user } = useAuth();
+  const intelOn = !!user?.company?.modules?.competitor_intel;
   const [rows, setRows] = useState<Competitor[] | null>(null);
   const [brief, setBrief] = useState<Awaited<ReturnType<typeof getBrief>>>(null);
   const [edit, setEdit] = useState<(typeof EMPTY & { id?: number }) | null>(null);
@@ -80,6 +84,14 @@ export function CompetitorsTab({ adLibrary }: { adLibrary: boolean }) {
 
   return (
     <div className="space-y-4">
+      {intelOn && (
+        <Link href="/competitors" className="flex items-center justify-between gap-3 rounded-xl border border-violet-200 bg-violet-50 px-4 py-3 text-sm text-violet-900 hover:bg-violet-100">
+          <span>
+            <strong>Competitor intel</strong> tracks these competitors in depth: products selling fast, price history, ad strength, head-to-head and market view.
+          </span>
+          <span className="shrink-0 font-semibold">Open →</span>
+        </Link>
+      )}
       <Card>
         <CardHeader
           title={<span className="inline-flex items-center gap-1.5"><Radar className="h-4 w-4 text-violet-600" /> This week’s competitor brief</span>}

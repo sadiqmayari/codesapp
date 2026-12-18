@@ -23,6 +23,7 @@ export type AiTask =
   | 'growth_brief'
   | 'growth_ask'
   | 'growth_rules'
+  | 'competitor_intel'
   | 'growth_lab_plan'
   | 'growth_lab_draft'
   | 'creative'
@@ -139,6 +140,17 @@ export const AI_TASKS: AiTaskDef[] = [
     sample: {
       system: 'Turn the store owner\'s rule into one sentence that says exactly what will be checked and what happens. Plain words.',
       user: 'Pause any ad with ROAS under 1.2 after Rs 5,000 spend in the last 7 days.',
+    },
+  },
+  {
+    key: 'competitor_intel',
+    label: 'Competitor intel — explain a competitor ad, weekly summary',
+    group: 'Growth',
+    defaultTier: 'fast',
+    features: ['competitor_intel'],
+    sample: {
+      system: 'You explain in plain words why a competitor\'s ad is working: hook, angle, offer, format. Patterns only.',
+      user: 'Ad copy: "Winter sale is LIVE — flat 40% off all shawls. Cash on delivery across Pakistan." Running 64 days, 11 copies.',
     },
   },
   {

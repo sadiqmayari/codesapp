@@ -75,6 +75,68 @@ export class McpService {
     private readonly accounts: AdAccountsService,
   ) {}
 
+  private async competitors(co: number, competitorId?: number) {
+    if (!(await this.feature.enabled(co, 'competitor_intel'))) throw new BadRequestException('Competitor intel is not switched on for this workspace');
+    const comps = await this.prisma.glCompetitor.findMany({
+      where: { company_id: co, ...(competitorId ? { id: competitorId } : {}) },
+      orderBy: { name: 'asc' },
+    });
+    if (competitorId && !comps.length) throw new BadRequestException('Competitor not found');
+    const ids = comps.map((c) => c.id);
+    const since = new Date(Date.now() - 45 * 86_400_000).toISOString().slice(0, 10);
+    const [daily, events] = await Promise.all([
+      this.prisma.ciDaily.findMany({ where: { company_id: co, competitor_id: { in: ids }, day: { gte: since } }, orderBy: { day: 'desc' } }),
+      this.prisma.ciEvent.findMany({
+        where: { company_id: co, competitor_id: competitorId ?? { in: ids } },
+        orderBy: { at: 'desc' },
+        take: competitorId ? 40 : 25,
+      }),
+    ]);
+    const latest = (id: number, k: 'store' | 'ads' | 'offers' | 'social') => daily.find((d) => d.competitor_id === id && d[k])?.[k] ?? null;
+    const names = new Map(comps.map((c) => [c.id, c.name]));
+    const out: Record<string, unknown> = {
+      note: 'Sales figures are estimates from public stock movement; competitor ad spend is never public (ad strength = days running + copies).',
+      competitors: comps.map((c) => ({
+        id: c.id,
+        name: c.name,
+        website: c.website,
+        store: latest(c.id, 'store'),
+        ads: latest(c.id, 'ads'),
+        offers: latest(c.id, 'offers'),
+        social: latest(c.id, 'social'),
+        lastRead: c.ci_store_at,
+      })),
+      recentChanges: events.map((e) => ({ competitor: names.get(e.competitor_id) ?? null, kind: e.kind, what: e.title, at: e.at })),
+    };
+    if (competitorId) {
+      const [products, ads] = await Promise.all([
+        this.prisma.ciProduct.findMany({
+          where: { company_id: co, competitor_id: competitorId, removed_at: null },
+          orderBy: { est_high_7d: 'desc' },
+          take: 40,
+        }),
+        this.prisma.glCompetitorAd.findMany({ where: { company_id: co, competitor_id: competitorId, active: true }, orderBy: { strength: 'desc' }, take: 10 }),
+      ]);
+      out.products = products.map((p) => ({
+        title: p.title,
+        price: p.price == null ? null : Number(p.price),
+        wasPrice: p.compare_at == null ? null : Number(p.compare_at),
+        momentum: p.momentum,
+        estSold7d: `${p.est_low_7d}-${p.est_high_7d}`,
+        inStock: p.available_variants > 0,
+      }));
+      out.strongestAds = ads.map((a) => ({
+        copy: (a.body ?? a.title ?? '').slice(0, 300),
+        label: a.label,
+        strength: a.strength,
+        copies: a.copies,
+        startedAt: a.started_at,
+        breakdown: a.tags,
+      }));
+    }
+    return out;
+  }
+
   // ── auth ───────────────────────────────────────────────────────────────────
   async authenticate(authHeader: string | undefined): Promise<McpCtx> {
     const raw = bearerFrom(authHeader);
@@ -206,6 +268,12 @@ export class McpService {
         inputSchema: { type: 'object', properties: { playbookId: { type: 'integer', description: 'Only this playbook\'s reports' } } },
       },
       {
+        name: 'get_competitors', title: 'Competitors', readOnly: true,
+        description:
+          'Competitor intel (needs the Competitor intel module): tracked competitors with their store size, products on sale, products selling fast (ESTIMATES from public stock movement), live/proven ads, offers and social followers, plus recent changes. Pass competitorId for one competitor\'s products and strongest ads.',
+        inputSchema: { type: 'object', properties: { competitorId: { type: 'integer', description: 'One competitor in detail' } } },
+      },
+      {
         name: 'run_playbook', title: 'Run a playbook',
         description: 'Runs a saved playbook now and returns its report (summary, every step\'s table, suggested changes). Nothing on the ads changes; the report is also saved in CodesApp.',
         inputSchema: { type: 'object', properties: { playbookId: { type: 'integer' } }, required: ['playbookId'] },
@@ -303,6 +371,8 @@ export class McpService {
           reports: runs.map((r) => ({ id: r.id, playbook: r.playbookName, at: r.startedAt, summary: r.summary, status: r.status, hasSuggestedChange: !!r.proposal })),
         };
       }
+      case 'get_competitors':
+        return this.competitors(co, Number(a.competitorId) || undefined);
       case 'run_playbook': {
         const id = Number(a.playbookId);
         if (!Number.isInteger(id)) throw new BadRequestException('playbookId is required');

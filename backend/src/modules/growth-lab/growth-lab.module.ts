@@ -27,8 +27,8 @@ import { GlReviewService } from './services/gl-review.service';
 import { GlWorkerService } from './services/gl-worker.service';
 
 /**
- * Growth Lab — the AI marketing team for tenants. LEAF module (nothing
- * imports it except BillingModule's lazy invoice hook via GlGenMeteringService).
+ * Growth Lab — the AI marketing team for tenants. Imported only by
+ * CompetitorIntelModule (+ BillingModule's lazy invoice hook via GlGenMeteringService).
  */
 @Module({
   imports: [AuthModule, AiModule, OgModule, GrowthModule, BroadcastsModule, SocialPublishModule, ShopifyModule],
@@ -53,5 +53,7 @@ import { GlWorkerService } from './services/gl-worker.service';
     GlReviewService,
     GlWorkerService,
   ],
+  // Competitor intel builds on the radar, metering and AI pieces.
+  exports: [GlRadarService, GlGenMeteringService, GlProfileService, GrowthLabService],
 })
 export class GrowthLabModule {}

@@ -16,6 +16,7 @@ import {
   BarChart3,
   TrendingUp,
   FlaskConical,
+  Radar,
   Trophy,
   CreditCard,
   LifeBuoy,
@@ -140,6 +141,7 @@ export function buildNav(user: AuthUser | null): NavSection[] {
       items: [
         ...(isOwnerAdmin && has('growth') ? [{ href: '/growth', label: 'Growth', icon: TrendingUp }] : []),
         ...(isOwnerAdmin && has('growth_lab') ? [{ href: '/growth-lab', label: 'Growth Lab', icon: FlaskConical }] : []),
+        ...(isOwnerAdmin && has('competitor_intel') ? [{ href: '/competitors', label: 'Competitors', icon: Radar }] : []),
         { href: '/templates', label: 'Templates', icon: FileText },
         { href: '/broadcasts', label: 'Broadcasts', icon: Megaphone },
         { href: '/bots', label: 'Bots', icon: Bot },
@@ -186,6 +188,7 @@ const NAV_PERMS: Record<string, string[]> = {
   '/broadcasts': ['broadcasts.send', 'chats.all'],
   '/growth': ['growth.view'],
   '/growth-lab': ['growth.view'],
+  '/competitors': ['growth.view'],
   '/analytics': ['money.view'],
   '/pnl': ['pnl.view'],
   '/inventory': ['stock.manage'],
@@ -241,6 +244,7 @@ const OWNER_ONLY_PATHS = [
   '/pnl',
   '/growth',
   '/growth-lab',
+  '/competitors',
   '/orders/analytics',
   '/orders/agents',
   '/orders/attribution',
@@ -303,6 +307,7 @@ export function lockedAccessFor(role: string | undefined): LockedAccess | null {
 /** Route prefix → the super-admin module grant it needs. */
 export const MODULE_ROUTES: { prefix: string; module: string; label: string }[] = [
   { prefix: '/growth-lab', module: 'growth_lab', label: 'Growth Lab' },
+  { prefix: '/competitors', module: 'competitor_intel', label: 'Competitor intel' },
   { prefix: '/growth', module: 'growth', label: 'Growth' },
   { prefix: '/inventory', module: 'inventory', label: 'Inventory' },
   { prefix: '/content/posts', module: 'social_publish', label: 'Facebook & Instagram posts' },

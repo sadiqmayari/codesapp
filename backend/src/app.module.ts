@@ -34,6 +34,7 @@ import { SalesAgentModule } from './modules/sales-agent/sales-agent.module';
 import { AgenciesModule } from './modules/agencies/agencies.module';
 import { CreativeStudioModule } from './modules/creative-studio/creative-studio.module';
 import { GrowthLabModule } from './modules/growth-lab/growth-lab.module';
+import { CompetitorIntelModule } from './modules/competitor-intel/competitor-intel.module';
 import { AiModule } from './modules/ai/ai.module';
 import { GamificationModule } from './modules/gamification/gamification.module';
 import { PerformanceModule } from './modules/performance/performance.module';
@@ -91,6 +92,7 @@ import { AppController } from './app.controller';
     AgenciesModule,
     CreativeStudioModule,
     GrowthLabModule,
+    CompetitorIntelModule,
     AiModule,
     GamificationModule,
     PerformanceModule,

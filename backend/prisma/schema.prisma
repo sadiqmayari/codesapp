@@ -422,6 +422,8 @@ model Company {
   ai_admin_cap_cents                Int?
   // Growth Lab creative generation monthly ceiling (cents, USD); null = platform default.
   gl_gen_cap_cents                  Int?
+  /// Competitor intel settings (read only via competitor-intel/ci-math.ts resolveCiSettings).
+  ci_settings                       Json?
   // ── Feature Governance Framework (2026-06) ────────────────────────────────
   // Super-admin per-tenant force-on/off map { "<feature>": "on" | "off" },
   // resolved by FeatureService ABOVE the tenant flag (the authority layer).
@@ -4575,6 +4577,14 @@ model GlCompetitor {
   active          Boolean   @default(true)
   last_checked_at DateTime?
   last_error      String?   @db.VarChar(500)
+  /// Competitor intel: logo, where the row came from, per-source check stamps.
+  logo            String?   @db.VarChar(500)
+  source          String    @default("manual") @db.VarChar(16)
+  ci_store_at     DateTime?
+  ci_site_at      DateTime?
+  ci_ads_at       DateTime?
+  ci_social_at    DateTime?
+  ci_error        String?   @db.VarChar(500)
   created_at      DateTime  @default(now())
   updated_at      DateTime  @updatedAt
 
@@ -4597,6 +4607,17 @@ model GlCompetitorAd {
   first_seen     DateTime  @default(now())
   last_seen      DateTime  @default(now())
   active         Boolean   @default(true)
+  /// Competitor intel: same-creative key, hook, strength 0-100 + label, AI breakdown, swipe-file save.
+  ended_at       DateTime?
+  creative_key   String?   @db.VarChar(32)
+  hook           String?   @db.VarChar(80)
+  copies         Int       @default(1)
+  versions       Int       @default(1)
+  strength       Int?
+  label          String?   @db.VarChar(12)
+  tags           Json?
+  breakdown      String?   @db.Text
+  saved_at       DateTime?
   created_at     DateTime  @default(now())
   updated_at     DateTime  @updatedAt
 
@@ -4768,4 +4789,112 @@ model OAuthCode {
   created_at     DateTime  @default(now()) @db.DateTime(3)
 
   @@map("oauth_codes")
+}
+
+/// Competitor intel: one row per competitor store product (public /products.json).
+model CiProduct {
+  id                 Int       @id @default(autoincrement())
+  company_id         Int
+  competitor_id      Int
+  handle             String    @db.VarChar(191)
+  title              String    @db.VarChar(255)
+  product_type       String?   @db.VarChar(128)
+  vendor             String?   @db.VarChar(128)
+  image              String?   @db.VarChar(500)
+  tags               Json?
+  price              Decimal?  @db.Decimal(14, 2)
+  max_price          Decimal?  @db.Decimal(14, 2)
+  compare_at         Decimal?  @db.Decimal(14, 2)
+  variants           Int       @default(0)
+  available_variants Int       @default(0)
+  inventory          Int?
+  shop_created_at    DateTime?
+  shop_updated_at    DateTime?
+  first_seen         DateTime  @default(now())
+  last_seen          DateTime  @default(now())
+  removed_at         DateTime?
+  momentum           String    @default("unknown") @db.VarChar(12)
+  bumps_7d           Int       @default(0)
+  est_low_7d         Int       @default(0)
+  est_high_7d        Int       @default(0)
+  est_basis          String    @default("activity") @db.VarChar(10)
+  created_at         DateTime  @default(now())
+  updated_at         DateTime  @updatedAt
+
+  @@unique([company_id, competitor_id, handle], map: "ci_products_handle_key")
+  @@index([company_id, competitor_id], map: "ci_products_competitor_idx")
+  @@map("ci_products")
+}
+
+/// Competitor intel: one reading of a product when it changed or its stock moved.
+model CiProductPoint {
+  id                 BigInt   @id @default(autoincrement())
+  company_id         Int
+  product_id         Int
+  at                 DateTime @default(now())
+  price              Decimal? @db.Decimal(14, 2)
+  compare_at         Decimal? @db.Decimal(14, 2)
+  available_variants Int      @default(0)
+  inventory          Int?
+  bumped             Boolean  @default(false)
+
+  @@index([product_id, at], map: "ci_product_points_product_idx")
+  @@index([company_id, at], map: "ci_product_points_company_idx")
+  @@map("ci_product_points")
+}
+
+/// Competitor intel: the change log (new products, price moves, sales, ads, offers).
+model CiEvent {
+  id            Int       @id @default(autoincrement())
+  company_id    Int
+  competitor_id Int
+  kind          String    @db.VarChar(24)
+  product_id    Int?
+  ad_id         Int?
+  title         String    @db.VarChar(255)
+  data          Json?
+  alert         Boolean   @default(false)
+  at            DateTime  @default(now())
+
+  @@index([company_id, at], map: "ci_events_company_at_idx")
+  @@index([company_id, competitor_id, at], map: "ci_events_competitor_idx")
+  @@map("ci_events")
+}
+
+/// Competitor intel: one row per competitor per day — store stats, offers, tools, social.
+model CiDaily {
+  id            Int      @id @default(autoincrement())
+  company_id    Int
+  competitor_id Int
+  day           String   @db.VarChar(10)
+  store         Json?
+  offers        Json?
+  tech          Json?
+  social        Json?
+  ads           Json?
+  created_at    DateTime @default(now())
+  updated_at    DateTime @updatedAt
+
+  @@unique([company_id, competitor_id, day], map: "ci_daily_day_key")
+  @@map("ci_daily")
+}
+
+/// Competitor intel: competitors suggested by auto-discovery.
+model CiSuggestion {
+  id         Int      @id @default(autoincrement())
+  company_id Int
+  key        String   @db.VarChar(191)
+  name       String   @db.VarChar(191)
+  fb_page    String?  @db.VarChar(64)
+  website    String?  @db.VarChar(255)
+  reason     String   @db.VarChar(255)
+  sample     Json?
+  score      Int      @default(0)
+  status     String   @default("new") @db.VarChar(10)
+  created_at DateTime @default(now())
+  updated_at DateTime @updatedAt
+
+  @@unique([company_id, key], map: "ci_suggestions_key")
+  @@index([company_id, status], map: "ci_suggestions_status_idx")
+  @@map("ci_suggestions")
 }
