@@ -3,6 +3,8 @@ import { AuthModule } from '../auth/auth.module';
 import { GrowthModule } from '../growth/growth.module';
 import { McpEndpointController, McpTokensController } from './mcp.controller';
 import { McpService } from './mcp.service';
+import { McpOAuthService } from './mcp-oauth.service';
+import { McpOAuthConsentController, McpOAuthPublicController } from './mcp-oauth.controller';
 
 /**
  * CodesApp MCP server (LEAF: imports Growth). Lets a tenant use their store's
@@ -11,7 +13,7 @@ import { McpService } from './mcp.service';
 @Module({
   imports: [AuthModule, GrowthModule],
   // Token routes first: `mcp/tokens` must not be swallowed by the bare `mcp` routes.
-  controllers: [McpTokensController, McpEndpointController],
-  providers: [McpService],
+  controllers: [McpTokensController, McpOAuthConsentController, McpOAuthPublicController, McpEndpointController],
+  providers: [McpService, McpOAuthService],
 })
 export class McpModule {}

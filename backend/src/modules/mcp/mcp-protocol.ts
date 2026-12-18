@@ -29,7 +29,7 @@ export function hashToken(token: string): string {
 /** Bearer value from an Authorization header (null when missing / not ours). */
 export function bearerFrom(header: string | undefined | null): string | null {
   const m = /^Bearer\s+(\S+)$/i.exec(String(header ?? '').trim());
-  if (!m || !m[1].startsWith(TOKEN_PREFIX) || m[1].length > 100) return null;
+  if (!m || !(m[1].startsWith(TOKEN_PREFIX) || m[1].startsWith('ca_oat_')) || m[1].length > 100) return null;
   return m[1];
 }
 

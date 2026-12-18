@@ -37,9 +37,17 @@ export default function LoginPage() {
   const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
   const [resent, setResent] = useState(false);
 
+  // Where to go after signing in: only the MCP OAuth consent page may be a
+  // `next` target (an allow-list, so ?next= can never become an open redirect).
+  const afterLogin = () => {
+    const next = new URLSearchParams(window.location.search).get('next') ?? '';
+    return next.startsWith('/oauth/authorize?') || next === '/oauth/authorize' ? next : '/dashboard';
+  };
+
   // Already signed in (silent refresh restored the session) → go straight in.
   useEffect(() => {
-    if (!loading && user) router.replace('/dashboard');
+    if (!loading && user) router.replace(afterLogin());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading, user, router]);
 
   const {
@@ -53,7 +61,7 @@ export default function LoginPage() {
     setUnverifiedEmail(null);
     try {
       await login(form.email, form.password);
-      router.push('/dashboard');
+      router.push(afterLogin());
     } catch (err) {
       // Backend returns 401 "Account not active. Contact support." only when
       // the credentials were VALID but the tenant is not yet activated.

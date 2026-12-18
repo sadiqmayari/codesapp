@@ -14,6 +14,7 @@ interface McpToken {
   name: string;
   hint: string;
   scope: 'read' | 'publish';
+  kind?: 'personal' | 'oauth';
   createdBy: string | null;
   lastUsedAt: string | null;
   expiresAt: string | null;
@@ -142,7 +143,16 @@ export function ClaudeConnector() {
       <div className="mt-3">
         <div className="mb-1 text-xs font-semibold text-ink">Server address</div>
         <code className="rounded bg-sunken px-1.5 py-0.5 text-[11px] text-ink">{url}</code>
-        <span className="ml-2 text-[11px] text-muted">Send the token as <code>Authorization: Bearer …</code>. (claude.ai in the browser needs a sign-in connector — not available yet.)</span>
+      </div>
+
+      <div className="mt-3 rounded-lg border border-line p-3">
+        <div className="text-xs font-bold text-ink">claude.ai (web, desktop and mobile apps) — no token needed</div>
+        <ol className="mt-1 list-decimal space-y-0.5 pl-4 text-xs text-muted">
+          <li>In Claude open <b className="text-ink">Settings → Connectors → Add custom connector</b>.</li>
+          <li>Name it CodesApp and paste the server address above.</li>
+          <li>Press Connect, sign in to CodesApp and choose what Claude may do.</li>
+        </ol>
+        <p className="mt-1 text-[11px] text-muted">The connection shows below as a connected app — revoke it any time. Tokens are only for Claude Code and other apps that can&apos;t sign in.</p>
       </div>
 
       <div className="mt-3">
@@ -154,11 +164,11 @@ export function ClaudeConnector() {
               <li key={t.id} className="flex flex-wrap items-center gap-3 py-2 text-xs">
                 <KeyRound size={14} className="text-muted" />
                 <div className="min-w-0 flex-1">
-                  <div className="font-semibold text-ink">{t.name} <span className="font-normal text-muted">· …{t.hint}</span></div>
+                  <div className="font-semibold text-ink">{t.name} <span className="font-normal text-muted">· {t.kind === 'oauth' ? 'connected app' : `token …${t.hint}`}</span></div>
                   <div className="text-[11px] text-muted">
                     {t.scope === 'publish' ? 'Can publish' : 'Read + preview'} · made by {t.createdBy ?? '—'} {fmtDateTime(t.createdAt)}
                     {' · '}{t.lastUsedAt ? `last used ${fmtDateTime(t.lastUsedAt)}` : 'never used'}
-                    {t.expiresAt ? ` · expires ${fmtDateTime(t.expiresAt)}` : ''}
+                    {t.expiresAt ? ` · ${t.kind === 'oauth' ? 'sign-in lasts until' : 'expires'} ${fmtDateTime(t.expiresAt)}` : ''}
                   </div>
                 </div>
                 <button type="button" onClick={() => setRevoke(t)} className="inline-flex items-center gap-1 rounded-md border border-line px-2 py-1 font-semibold text-muted hover:text-red-600">
@@ -173,7 +183,7 @@ export function ClaudeConnector() {
       <ConfirmDialog
         open={!!revoke}
         title="Revoke this token?"
-        message={`Claude apps using "${revoke?.name ?? ''}" stop working at once.`}
+        message={`"${revoke?.name ?? ''}" loses access to CodesApp at once.`}
         confirmLabel="Revoke"
         danger
         onConfirm={doRevoke}

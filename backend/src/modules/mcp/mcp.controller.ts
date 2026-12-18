@@ -11,6 +11,7 @@ import { ModuleGuard } from '../../common/guards/module.guard';
 import { RequireModule } from '../../common/decorators/require-module.decorator';
 import { PRIVILEGED } from '../../common/auth/roles';
 import { McpAuthError, McpService } from './mcp.service';
+import { McpOAuthService } from './mcp-oauth.service';
 import { isNotification, parseMessage, RPC, rpcError } from './mcp-protocol';
 
 class CreateMcpTokenDto {
@@ -37,7 +38,10 @@ class CreateMcpTokenDto {
  */
 @Controller('mcp')
 export class McpEndpointController {
-  constructor(private readonly mcp: McpService) {}
+  constructor(
+    private readonly mcp: McpService,
+    private readonly oauth: McpOAuthService,
+  ) {}
 
   @Post()
   async rpc(@Req() req: Request, @Res() res: Response) {
@@ -47,7 +51,9 @@ export class McpEndpointController {
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'Unauthorized';
       if (e instanceof McpAuthError) {
-        res.setHeader('WWW-Authenticate', 'Bearer realm="codesapp", error="invalid_token"');
+        // RFC 9728: tells OAuth clients (claude.ai) where to find the authorization server.
+        const meta = `${this.oauth.origin()}/.well-known/oauth-protected-resource/api/mcp`;
+        res.setHeader('WWW-Authenticate', `Bearer realm="codesapp", error="invalid_token", resource_metadata="${meta}"`);
         return res.status(401).json(rpcError(null, RPC.INVALID_REQUEST, msg));
       }
       return res.status(429).json(rpcError(null, RPC.INVALID_REQUEST, msg));

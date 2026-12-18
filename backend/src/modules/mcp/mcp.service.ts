@@ -81,7 +81,7 @@ export class McpService {
     if (!raw) throw new McpAuthError('Missing or malformed CodesApp access token');
     const t = await this.prisma.mcpToken.findUnique({ where: { token_hash: hashToken(raw) } });
     if (!t || t.revoked_at) throw new McpAuthError('This access token is not valid (revoked or unknown)');
-    if (t.expires_at && t.expires_at < new Date()) throw new McpAuthError('This access token has expired');
+    if (t.expires_at && t.expires_at < new Date()) throw new McpAuthError(t.kind === 'oauth' ? 'Access token expired — refresh it' : 'This access token has expired');
     if (!this.limiter.allow(`t:${t.id}`)) throw new ForbiddenException('Too many requests — slow down (120 per minute)');
     const [user, company] = await Promise.all([
       this.prisma.user.findFirst({ where: { id: t.user_id, company_id: t.company_id }, select: { status: true, role: true } }),
@@ -366,14 +366,19 @@ export class McpService {
 
   // ── tokens (managed in the app) ───────────────────────────────────────────
   async listTokens(companyId: number) {
-    const rows = await this.prisma.mcpToken.findMany({ where: { company_id: companyId, revoked_at: null }, orderBy: { id: 'desc' } });
+    const rows = (await this.prisma.mcpToken.findMany({ where: { company_id: companyId, revoked_at: null }, orderBy: { id: 'desc' } }))
+      // A connected app whose refresh token expired is gone for good.
+      .filter((r) => r.kind !== 'oauth' || (r.refresh_expires_at && r.refresh_expires_at > new Date()));
     const names = new Map((await this.prisma.user.findMany({ where: { id: { in: rows.map((r) => r.user_id) } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
-    return rows.map((r) => ({ id: r.id, name: r.name, hint: r.hint, scope: r.scope, createdBy: names.get(r.user_id) ?? null, lastUsedAt: r.last_used_at, expiresAt: r.expires_at, createdAt: r.created_at }));
+    return rows.map((r) => ({
+      id: r.id, name: r.name, hint: r.kind === 'oauth' ? '' : r.hint, scope: r.scope, kind: r.kind, createdBy: names.get(r.user_id) ?? null,
+      lastUsedAt: r.last_used_at, expiresAt: r.kind === 'oauth' ? r.refresh_expires_at : r.expires_at, createdAt: r.created_at,
+    }));
   }
 
   async createToken(companyId: number, userId: number, input: { name: string; scope: string; expiresDays?: number | null }) {
     const scope = SCOPES.includes(input.scope as Scope) ? (input.scope as Scope) : 'read';
-    if ((await this.prisma.mcpToken.count({ where: { company_id: companyId, revoked_at: null } })) >= MAX_TOKENS_PER_COMPANY) {
+    if ((await this.prisma.mcpToken.count({ where: { company_id: companyId, kind: 'personal', revoked_at: null } })) >= MAX_TOKENS_PER_COMPANY) {
       throw new BadRequestException(`At most ${MAX_TOKENS_PER_COMPANY} tokens — revoke one first`);
     }
     if (scope === 'publish') {

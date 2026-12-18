@@ -91,6 +91,15 @@ export function middleware(req: NextRequest) {
     return NextResponse.next();
   }
 
+  // MCP OAuth consent page (claude.ai connector): signed out → log in, then come back to it.
+  if (pathname === '/oauth/authorize') {
+    if (req.cookies.has('refresh_token')) return NextResponse.next();
+    const url = req.nextUrl.clone();
+    url.pathname = '/login';
+    url.search = `?next=${encodeURIComponent(`/oauth/authorize${req.nextUrl.search}`)}`;
+    return NextResponse.redirect(url);
+  }
+
   const isProtected = PROTECTED_PREFIXES.some(
     (p) => pathname === p || pathname.startsWith(`${p}/`),
   );

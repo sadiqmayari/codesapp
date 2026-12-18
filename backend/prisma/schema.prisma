@@ -4726,6 +4726,12 @@ model McpToken {
   token_hash    String    @unique @db.VarChar(64)
   hint          String    @db.VarChar(8)
   scope         String    @default("read") @db.VarChar(12)
+  /// personal = pasted token; oauth = a connected app (access token rotates, refresh below).
+  kind               String    @default("personal") @db.VarChar(12)
+  client_id          String?   @db.VarChar(64)
+  refresh_hash       String?   @unique @db.VarChar(64)
+  prev_refresh_hash  String?   @db.VarChar(64)
+  refresh_expires_at DateTime? @db.DateTime(3)
   last_used_at  DateTime? @db.DateTime(3)
   expires_at    DateTime? @db.DateTime(3)
   revoked_at    DateTime? @db.DateTime(3)
@@ -4733,4 +4739,33 @@ model McpToken {
 
   @@index([company_id])
   @@map("mcp_tokens")
+}
+
+/// OAuth clients (dynamic client registration) for the MCP server — public clients, PKCE only.
+model OAuthClient {
+  id            Int       @id @default(autoincrement())
+  client_id     String    @unique @db.VarChar(64)
+  name          String    @db.VarChar(80)
+  redirect_uris Json
+  created_at    DateTime  @default(now()) @db.DateTime(3)
+  last_used_at  DateTime? @db.DateTime(3)
+
+  @@map("oauth_clients")
+}
+
+/// One-time authorization codes (sha256 only, 10 minutes).
+model OAuthCode {
+  id             Int       @id @default(autoincrement())
+  code_hash      String    @unique @db.VarChar(64)
+  client_id      String    @db.VarChar(64)
+  company_id     Int
+  user_id        Int
+  scope          String    @db.VarChar(12)
+  redirect_uri   String    @db.VarChar(500)
+  code_challenge String    @db.VarChar(64)
+  expires_at     DateTime  @db.DateTime(3)
+  used_at        DateTime? @db.DateTime(3)
+  created_at     DateTime  @default(now()) @db.DateTime(3)
+
+  @@map("oauth_codes")
 }
