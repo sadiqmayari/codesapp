@@ -12,7 +12,10 @@ import { MODELS, Model } from '../attribution/attribution';
 import { GrowthExploreService, ExploreResult } from './growth-explore.service';
 import { AdManageService } from './ad-manage.service';
 import { catalogText, DIMENSIONS, METRIC_IDS } from '../explore/explore';
-import { ProposalError, ProposedChange, sanitizeProposal, startsSpend } from '../explore/proposal';
+import { ProposalError, ProposedChange, sanitizeProposal } from '../explore/proposal';
+import { AskProposal, buildProposal } from './proposal-preview';
+
+export type { AskProposal };
 
 export interface BriefAction {
   label: string;
@@ -25,16 +28,6 @@ export interface Brief {
   body: string;
   actions: BriefAction[];
   generatedAt: string;
-}
-
-export interface AskProposal {
-  reason: string;
-  changes: ProposedChange[];
-  startsSpend: boolean;
-  /** AdManageService.preview items (before/after, impact, warnings, per-item error). */
-  preview: unknown[];
-  /** Changes the platform rules refused (not in `changes`). */
-  refused: Array<{ change: ProposedChange; error: string }>;
 }
 
 export interface ChartSpec {
@@ -252,27 +245,10 @@ export class GrowthAiService {
           if (e instanceof ProposalError) return { error: e.message };
           throw e;
         }
-        // Preview each change on its own: publish refuses a whole batch when one item is invalid,
-        // so only the changes that pass go into the proposal; the rest are listed as refused.
-        const kept: ProposedChange[] = [];
-        const items: Array<Awaited<ReturnType<AdManageService['preview']>>['items'][number]> = [];
-        const refused: Array<{ change: ProposedChange; error: string }> = [];
-        for (const c of changes) {
-          try {
-            const p = await this.manage.preview(companyId, [c]);
-            const err = p.items.find((i) => i.error)?.error;
-            if (err) refused.push({ change: c, error: err });
-            else {
-              kept.push(c);
-              items.push(...p.items);
-            }
-          } catch (e) {
-            refused.push({ change: c, error: (e as Error).message });
-          }
-        }
-        if (!kept.length) return { error: `None of these changes can be made: ${refused.map((r) => r.error).join('; ')}` };
-        out.proposal = { reason: String(input.reason ?? '').slice(0, 600), changes: kept, startsSpend: startsSpend(kept), preview: items, refused };
-        const preview = { items };
+        const { proposal, refused } = await buildProposal(this.manage, companyId, changes, String(input.reason ?? ''));
+        if (!proposal) return { error: `None of these changes can be made: ${refused.map((r) => r.error).join('; ')}` };
+        out.proposal = proposal;
+        const preview = { items: proposal.preview };
         return {
           ok: true,
           note: 'Shown to the person as a proposal card. Tell them to review and press Publish; do not say it is done.',

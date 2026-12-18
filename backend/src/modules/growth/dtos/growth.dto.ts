@@ -6,6 +6,7 @@ import {
   IsBoolean,
   IsIn,
   IsInt,
+  IsObject,
   IsOptional,
   IsString,
   Matches,
@@ -301,4 +302,96 @@ export class ExploreDto {
   @IsOptional()
   @IsIn(['prev', 'none'])
   compare?: 'prev' | 'none';
+}
+
+/** POST /growth/rules/compile — the AI turns the text into a RuleSpec (validated by explore/rules.ts). */
+export class CompileRuleDto {
+  @IsString()
+  @MinLength(8)
+  @MaxLength(1000)
+  text!: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  storeId?: number;
+}
+
+/** POST /growth/rules — the spec is re-validated by normalizeRule before saving. */
+export class CreateRuleDto {
+  @IsString()
+  @MaxLength(120)
+  name!: string;
+
+  @IsString()
+  @MaxLength(1000)
+  text!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  summary?: string;
+
+  @IsObject()
+  spec!: Record<string, unknown>;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  storeId?: number | null;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  checkEveryMin?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  cooldownHours?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  notifyEmail?: boolean;
+}
+
+export class UpdateRuleDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  name?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  enabled?: boolean;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  checkEveryMin?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  cooldownHours?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  notifyEmail?: boolean;
+}
+
+export class RuleEventsQueryDto {
+  @IsOptional()
+  @IsIn(['open', 'published', 'dismissed'])
+  status?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  ruleId?: number;
+}
+
+export class RuleEventStatusDto {
+  @IsIn(['open', 'published', 'dismissed'])
+  status!: string;
 }

@@ -25,6 +25,11 @@ import { GrowthTargetService } from './services/growth-target.service';
 import {
   AskGrowthDto,
   ExploreDto,
+  CompileRuleDto,
+  CreateRuleDto,
+  UpdateRuleDto,
+  RuleEventsQueryDto,
+  RuleEventStatusDto,
   ConnectAdAccountDto,
   GoogleAuthUrlDto,
   GoogleConnectDto,
@@ -42,6 +47,7 @@ import {
 import { GoogleOAuthService } from './platforms/google/google-oauth.service';
 import { YoutubeService } from './services/youtube.service';
 import { GrowthExploreService } from './services/growth-explore.service';
+import { GrowthRulesService } from './services/growth-rules.service';
 import { ExploreSpec, catalogText, DIMENSIONS, DIM_LABEL, METRICS_X } from './explore/explore';
 import { TikTokOAuthService } from './platforms/tiktok/tiktok-oauth.service';
 import { MetaAdsOAuthService } from './platforms/meta/meta-oauth.service';
@@ -71,6 +77,7 @@ export class GrowthController {
     private readonly google: GoogleOAuthService,
     private readonly youtube: YoutubeService,
     private readonly explorer: GrowthExploreService,
+    private readonly rules: GrowthRulesService,
   ) {}
 
   // ── Monthly net sales target + coach ───────────────────────────────────────
@@ -152,6 +159,47 @@ export class GrowthController {
       dimensions: DIMENSIONS.map((id) => ({ id, label: DIM_LABEL[id] })),
       summary: catalogText(),
     };
+  }
+
+  // ── Rules (plain-language checks on a schedule; actions are suggestions) ────
+  @Post('rules/compile')
+  compileRule(@CurrentUser() u: U, @Body() dto: CompileRuleDto) {
+    return this.rules.compile(u.companyId, u.userId, dto.text, dto.storeId);
+  }
+
+  @Get('rules')
+  listRules(@CurrentUser() u: U) {
+    return this.rules.list(u.companyId);
+  }
+
+  @Post('rules')
+  createRule(@CurrentUser() u: U, @Body() dto: CreateRuleDto) {
+    return this.rules.create(u.companyId, u.userId, dto);
+  }
+
+  @Get('rules/events')
+  ruleEvents(@CurrentUser() u: U, @Query() q: RuleEventsQueryDto) {
+    return this.rules.events(u.companyId, q);
+  }
+
+  @Patch('rules/events/:id')
+  ruleEventStatus(@CurrentUser() u: U, @Param('id', ParseIntPipe) id: number, @Body() dto: RuleEventStatusDto) {
+    return this.rules.setEventStatus(u.companyId, u.userId, id, dto.status);
+  }
+
+  @Patch('rules/:id')
+  updateRule(@CurrentUser() u: U, @Param('id', ParseIntPipe) id: number, @Body() dto: UpdateRuleDto) {
+    return this.rules.update(u.companyId, id, dto);
+  }
+
+  @Delete('rules/:id')
+  deleteRule(@CurrentUser() u: U, @Param('id', ParseIntPipe) id: number) {
+    return this.rules.remove(u.companyId, id);
+  }
+
+  @Post('rules/:id/run')
+  runRule(@CurrentUser() u: U, @Param('id', ParseIntPipe) id: number) {
+    return this.rules.runNow(u.companyId, id);
   }
 
   @Post('ask')

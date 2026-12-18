@@ -22,6 +22,7 @@ export type AiTask =
   | 'address_check'
   | 'growth_brief'
   | 'growth_ask'
+  | 'growth_rules'
   | 'growth_lab_plan'
   | 'growth_lab_draft'
   | 'creative'
@@ -127,6 +128,17 @@ export const AI_TASKS: AiTaskDef[] = [
     sample: {
       system: 'You answer a store owner\'s question about their ads and sales in 2–3 short sentences.',
       user: 'Should I raise the budget on my best campaign? It has ROAS 4.1 at Rs 20k/day and break-even ROAS is 2.6.',
+    },
+  },
+  {
+    key: 'growth_rules',
+    label: 'Growth — turn a written rule into a check',
+    group: 'Growth',
+    defaultTier: 'smart',
+    features: ['growth_rules'],
+    sample: {
+      system: 'Turn the store owner\'s rule into one sentence that says exactly what will be checked and what happens. Plain words.',
+      user: 'Pause any ad with ROAS under 1.2 after Rs 5,000 spend in the last 7 days.',
     },
   },
   {

@@ -4630,3 +4630,47 @@ model GlWalletEntry {
   @@index([company_id, created_at], map: "gl_wallet_entries_company_created_idx")
   @@map("gl_wallet_entries")
 }
+
+/// Growth rules: a plain-language rule compiled to a RuleSpec (explore/rules.ts), checked on a schedule.
+model GrowthRule {
+  id                Int       @id @default(autoincrement())
+  company_id        Int
+  name              String    @db.VarChar(120)
+  text              String    @db.Text
+  summary           String?   @db.VarChar(500)
+  spec              Json
+  store_id          Int?
+  check_every_min   Int       @default(240)
+  cooldown_hours    Int       @default(24)
+  notify_email      Boolean   @default(false)
+  enabled           Boolean   @default(true)
+  last_checked_at   DateTime? @db.DateTime(3)
+  last_fired_at     DateTime? @db.DateTime(3)
+  last_match_key    String?   @db.VarChar(64)
+  last_matched      Int?
+  last_error        String?   @db.VarChar(500)
+  created_by        Int?
+  created_at        DateTime  @default(now()) @db.DateTime(3)
+  updated_at        DateTime  @updatedAt @db.DateTime(3)
+
+  @@index([company_id])
+  @@map("growth_rules")
+}
+
+/// One firing of a Growth rule: what matched + the proposed change (never applied automatically).
+model GrowthRuleEvent {
+  id          Int       @id @default(autoincrement())
+  company_id  Int
+  rule_id     Int
+  fired_at    DateTime  @default(now()) @db.DateTime(3)
+  matched     Int       @default(0)
+  result      Json
+  proposal    Json?
+  status      String    @default("open") @db.VarChar(12)
+  handled_by  Int?
+  handled_at  DateTime? @db.DateTime(3)
+
+  @@index([company_id, fired_at])
+  @@index([rule_id])
+  @@map("growth_rule_events")
+}

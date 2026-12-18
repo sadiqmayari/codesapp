@@ -509,3 +509,70 @@ export interface MetaAdAccountChoice {
   status: string | null;
   active: boolean;
 }
+
+/** Growth rules — a plain-language rule the AI compiles once; code checks it on a schedule. */
+export interface RuleSpec {
+  periodDays: number;
+  metrics: string[];
+  by: string[];
+  filters: Array<{ dim: string; values: string[]; exclude?: boolean }>;
+  having: Array<{ metric: string; op: '<' | '<=' | '>' | '>='; value: number }>;
+  model: string;
+  win: number;
+  action: { type: 'alert' } | { type: 'pause' } | { type: 'scale'; pct: number };
+}
+export interface RuleCheck {
+  result: ExploreResult;
+  matched: number;
+  changes: number;
+}
+export interface CompiledRule {
+  name: string;
+  summary: string;
+  described: string;
+  spec: RuleSpec;
+  preview: RuleCheck;
+}
+export interface GrowthRule {
+  id: number;
+  name: string;
+  text: string;
+  summary: string | null;
+  described: string;
+  spec: RuleSpec;
+  storeId: number | null;
+  checkEveryMin: number;
+  cooldownHours: number;
+  notifyEmail: boolean;
+  enabled: boolean;
+  lastCheckedAt: string | null;
+  lastFiredAt: string | null;
+  lastMatched: number | null;
+  lastError: string | null;
+  createdAt: string;
+}
+export interface RuleEvent {
+  id: number;
+  ruleId: number;
+  ruleName: string;
+  firedAt: string;
+  matched: number;
+  result: ExploreResult;
+  proposal: AskProposal | null;
+  status: 'open' | 'published' | 'dismissed';
+  handledAt: string | null;
+}
+
+export const growthRulesApi = {
+  compile: (text: string, storeId?: number) =>
+    apiFetch<CompiledRule>('/growth/rules/compile', { method: 'POST', body: { text, ...(storeId ? { storeId } : {}) } }),
+  list: () => apiFetch<GrowthRule[]>('/growth/rules'),
+  create: (body: { name: string; text: string; summary?: string; spec: RuleSpec; storeId?: number | null; checkEveryMin: number; cooldownHours: number; notifyEmail: boolean }) =>
+    apiFetch<GrowthRule>('/growth/rules', { method: 'POST', body }),
+  update: (id: number, body: Partial<Pick<GrowthRule, 'name' | 'enabled' | 'checkEveryMin' | 'cooldownHours' | 'notifyEmail'>>) =>
+    apiFetch<GrowthRule>(`/growth/rules/${id}`, { method: 'PATCH', body }),
+  remove: (id: number) => apiFetch<{ ok: boolean }>(`/growth/rules/${id}`, { method: 'DELETE' }),
+  run: (id: number) => apiFetch<{ matched: number; fired: boolean; eventId: number | null; error?: string }>(`/growth/rules/${id}/run`, { method: 'POST' }),
+  events: (status?: string) => apiFetch<{ open: number; rows: RuleEvent[] }>('/growth/rules/events', { params: status ? { status } : {} }),
+  setEvent: (id: number, status: RuleEvent['status']) => apiFetch<{ ok: boolean }>(`/growth/rules/events/${id}`, { method: 'PATCH', body: { status } }),
+};

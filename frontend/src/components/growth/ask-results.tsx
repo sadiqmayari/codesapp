@@ -108,7 +108,7 @@ export function ExploreTable({ data, mode, maxRows = 12 }: { data: ExploreResult
  * ticks "starts spending" when needed, and publishes through the normal
  * Growth publish path (logged, undoable).
  */
-export function ProposalCard({ proposal, currency, mode }: { proposal: AskProposal; currency: string | null; mode: NumberMode }) {
+export function ProposalCard({ proposal, currency, mode, onPublished }: { proposal: AskProposal; currency: string | null; mode: NumberMode; onPublished?: () => void }) {
   const [confirmSpend, setConfirmSpend] = useState(false);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<PublishResult | null>(null);
@@ -120,7 +120,9 @@ export function ProposalCard({ proposal, currency, mode }: { proposal: AskPropos
     setBusy(true);
     setError(null);
     try {
-      setResult(await growthManageApi.publish(proposal.changes));
+      const r = await growthManageApi.publish(proposal.changes);
+      setResult(r);
+      if (r.results.some((x) => x.ok)) onPublished?.();
     } catch (e) {
       setError(e instanceof ApiError ? (e.status === 403 ? 'Ad publishing is not enabled for this workspace, or your role cannot publish.' : e.userMessage) : 'Could not publish. Try again.');
     } finally {
