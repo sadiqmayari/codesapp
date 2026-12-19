@@ -39,6 +39,7 @@ export function PipelineLanes({
     <div
       role="tablist"
       aria-label="Workload lanes"
+      data-lanes=""
       className="grid grid-cols-2 overflow-hidden rounded-2xl border border-line bg-surface shadow-sm md:grid-cols-4"
     >
       {lanes.map((l, i) => {
@@ -49,6 +50,7 @@ export function PipelineLanes({
             type="button"
             role="tab"
             aria-selected={active}
+            data-lane={l.key}
             onClick={() => onSelect(l.key)}
             className={cn(
               'relative flex min-w-0 flex-col gap-0.5 px-4 py-3 text-left transition-colors sm:px-5',
