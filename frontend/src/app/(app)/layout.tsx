@@ -382,12 +382,16 @@ function Shell({ children }: { children: React.ReactNode }) {
         {(user?.role === 'owner' || user?.role === 'admin') && user?.company?.modules?.growth && <GrowthRuleAlerts />}
         {(user?.role === 'owner' || user?.role === 'admin') && user?.company?.modules?.competitor_intel && <CompetitorAlerts />}
         <AppLockWarning />
-        <Navbar
-          onToggleSidebar={() => setSidebarOpen((o) => !o)}
-          unread={unread}
-          usageSeverity={usageSeverity}
-          newFrame={newDesign}
-        />
+        {/* New design, phone, inside a chat: the chat owns the whole screen
+            (its own header has Back); the top bar returns on every other page. */}
+        <div className={newDesign && /^\/inbox\/[^/]+/.test(pathname) ? 'hidden md:block' : undefined}>
+          <Navbar
+            onToggleSidebar={() => setSidebarOpen((o) => !o)}
+            unread={unread}
+            usageSeverity={usageSeverity}
+            newFrame={newDesign}
+          />
+        </div>
         {/* overflow-x-hidden: mobile safety net so no page can push content off
             the side ("navbars/tabs out of page"). Every real horizontal scroll
             surface (tables, tab bars) uses its own inner overflow-x-auto. */}
