@@ -14,6 +14,21 @@ import {
 } from 'react';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/context/auth-context';
+import { useToast } from '@/components/toast';
+
+// Plain-language reason for a call that failed on THIS device (mic blocked,
+// audio could not connect). Remote cancels/busy/no-answer return null.
+function localFailMessage(e: any): string | null {
+  const cause = String(e?.cause ?? '');
+  if (e?.originator !== 'local' && e?.originator !== 'system') return null;
+  if (cause === 'User Denied Media Access')
+    return 'Call dropped: microphone is blocked. Allow the microphone for this site in your browser settings, then try again.';
+  if (cause === 'WebRTC Error' || cause === 'Incompatible SDP' || cause === 'Bad Media Description')
+    return 'Call dropped: the call audio could not connect on this device. Try Chrome on a computer, or another network.';
+  if (cause === 'Connection Error' || cause === 'Request Timeout' || cause === 'SIP Failure Code')
+    return 'Call dropped: lost connection to the call server. Check your internet and try again.';
+  return null;
+}
 
 type SipCreds = {
   configured: boolean;
@@ -48,6 +63,9 @@ export const useSip = () => useContext(SipContext);
 
 export function SipProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
+  const toast = useToast();
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
   const [available, setAvailable] = useState(false);
   const [ready, setReady] = useState(false);
   const [state, setState] = useState<CallState>('idle');
@@ -101,7 +119,10 @@ export function SipProvider({ children }: { children: ReactNode }) {
         sessionRef.current = null;
         setTimeout(() => setState('idle'), 400);
       });
-      session.on('failed', () => {
+      session.on('failed', (e: any) => {
+        console.warn('[softphone] call failed', e?.originator, e?.cause, e?.message?.status_code);
+        const msg = localFailMessage(e);
+        if (msg) toastRef.current.error(msg);
         setState('ended');
         setCall(null);
         sessionRef.current = null;
