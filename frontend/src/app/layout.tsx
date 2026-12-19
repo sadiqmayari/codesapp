@@ -3,6 +3,7 @@ import { Manrope, Sofia_Sans, Sofia_Sans_Extra_Condensed } from 'next/font/googl
 import './globals.css';
 import './dark-overrides.css';
 import './design-new.css';
+import './design-new-kit.css';
 import { AuthProvider } from '@/context/auth-context';
 import { ToastProvider } from '@/components/toast';
 import { THEME_BOOT_SCRIPT } from '@/lib/theme';

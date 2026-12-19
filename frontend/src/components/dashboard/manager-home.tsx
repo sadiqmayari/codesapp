@@ -36,7 +36,7 @@ export const PERIODS: { key: PeriodKey; label: string; long: string }[] = [
   { key: 'mtd', label: 'Month', long: 'this month' },
 ];
 
-function rangeFor(p: PeriodKey) {
+export function rangeFor(p: PeriodKey) {
   if (p === 'today') return zonedTodayRange();
   if (p === 'yesterday') return zonedYesterdayRange();
   if (p === '7d') return zonedPresetRange(7);
@@ -48,7 +48,7 @@ function rangeFor(p: PeriodKey) {
  * Like-for-like comparison window. Today → yesterday up to the same time;
  * Month → the same days of last month; 7D/30D → the equal window just before.
  */
-function compareRangeFor(p: PeriodKey, r: { from: string; to: string }) {
+export function compareRangeFor(p: PeriodKey, r: { from: string; to: string }) {
   const from = new Date(r.from).getTime();
   const to = new Date(r.to).getTime();
   const elapsed = to - from;

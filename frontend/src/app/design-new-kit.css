@@ -1,0 +1,106 @@
+/* Shared parts of the redesign's pages (`nk-` classes). Used only by pages
+   built for the new design (components/new/*), which render only under
+   <html data-design="new">, so the --nf-* colours from design-new.css exist. */
+html[data-design='new'] {
+  --nk-go-text: #0a7a47; --nk-go-tint: #e3f6ec;
+  --nk-move-text: #0b7285; --nk-move-tint: #e1f5f8;
+  --nk-wait: #f5a524; --nk-wait-text: #8a5300; --nk-wait-tint: #fff2d6;
+  --nk-stop-text: #b42318; --nk-stop-tint: #fde9e7;
+  --nk-faint: #8a97a6; --nk-perf: #b9c4cc; --nk-quiet: #c3ced6; --nk-c1: #1497ae;
+}
+html[data-design='new'].dark {
+  --nk-go-text: #4ade96; --nk-go-tint: #10301f;
+  --nk-move-text: #5ad3e6; --nk-move-tint: #0e2b33;
+  --nk-wait-text: #f7c267; --nk-wait-tint: #33260b;
+  --nk-stop-text: #ff9088; --nk-stop-tint: #3a1715;
+  --nk-faint: #6c7c90; --nk-perf: #42536b; --nk-quiet: #3a4a61; --nk-c1: #25a9c0;
+}
+
+.nk-page { margin: 0 auto; width: 100%; max-width: 1240px; padding: 14px 12px 28px; display: flex; flex-direction: column; gap: 12px; color: var(--nf-ink); font-size: 16px; line-height: 1.38; }
+.nk-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 2px 4px; }
+.nk-head h1 { font-size: 28px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.1; }
+.nk-head p { font-size: 14px; color: var(--nf-muted); }
+.nk-grid { display: grid; gap: 12px; }
+.nk-stack { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+@media (min-width: 1024px) {
+  .nk-page { padding: 22px 28px 36px; gap: 16px; }
+  .nk-grid { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+  .nk-stack { gap: 16px; }
+}
+
+.nk-card { background: var(--nf-paper); border-radius: 10px; box-shadow: 0 1px 0 rgb(var(--nf-shade) / 0.05), 0 1px 3px rgb(var(--nf-shade) / 0.08); padding: 16px; min-width: 0; }
+.nk-card.nk-flush { padding: 0; }
+.nk-card-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 28px; margin-bottom: 8px; }
+.nk-flush > .nk-card-h { padding: 14px 16px 0; margin-bottom: 4px; }
+.nk-card-h h2 { font-size: 15px; font-weight: 700; color: var(--nf-muted); }
+.nk-a { font-size: 15px; font-weight: 700; color: var(--nk-move-text); display: inline-flex; align-items: center; gap: 4px; min-height: 28px; }
+.nk-a:hover { text-decoration: underline; }
+.nk-muted { color: var(--nf-muted); }
+.nk-sm { font-size: 14px; }
+
+/* Numbers that matter: the condensed cut. */
+.nk-code { font-family: var(--nf-code); font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1; letter-spacing: 0.005em; white-space: nowrap; }
+.nk-hero { font-family: var(--nf-code); font-weight: 800; font-size: 76px; line-height: 0.95; font-variant-numeric: tabular-nums; letter-spacing: -0.005em; display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.nk-hero small { font-size: 0.42em; color: var(--nf-muted); font-weight: 700; }
+@media (min-width: 1024px) { .nk-hero { font-size: 96px; } }
+.nk-up { color: var(--nk-go-text); font-weight: 800; }
+.nk-down { color: var(--nk-stop-text); font-weight: 800; }
+
+/* Period switch. */
+.nk-seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--nf-inset); }
+.nk-seg button { min-height: 38px; padding: 0 12px; border-radius: 8px; font-size: 14px; font-weight: 700; color: var(--nf-muted); }
+.nk-seg button[aria-pressed='true'] { background: var(--nf-ink); color: var(--nf-paper); }
+
+/* Columns chart. */
+.nk-cols { display: flex; align-items: flex-end; gap: 3px; height: 122px; margin-top: 14px; }
+.nk-cols i { flex: 1; min-width: 0; border-radius: 3px 3px 0 0; background: var(--nk-quiet); min-height: 2px; }
+.nk-cols i.on { background: var(--nf-ink); }
+.nk-cols-x { display: flex; justify-content: space-between; font-size: 12px; color: var(--nk-faint); margin-top: 5px; font-variant-numeric: tabular-nums; }
+@media (min-width: 1024px) { .nk-cols { height: 180px; } }
+
+/* Rows that open a place. */
+.nk-li { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 10px 16px; text-align: left; box-shadow: inset 0 1px 0 var(--nf-line); }
+.nk-li:hover { background: var(--nf-inset); }
+.nk-li b { display: block; font-weight: 700; font-size: 16.5px; line-height: 1.25; }
+.nk-li small { display: block; font-size: 14px; color: var(--nf-muted); }
+.nk-li > svg:last-child { color: var(--nk-faint); flex: none; }
+.nk-li > span.grow { flex: 1; min-width: 0; }
+.nk-count { flex: none; min-width: 46px; height: 46px; padding: 0 8px; display: grid; place-items: center; border-radius: 10px; background: var(--nf-inset); font: 800 26px/1 var(--nf-code); font-variant-numeric: tabular-nums; }
+.nk-count.stop { background: var(--nk-stop-tint); color: var(--nk-stop-text); }
+.nk-count.wait { background: var(--nk-wait-tint); color: var(--nk-wait-text); }
+.nk-empty { padding: 18px 16px 22px; color: var(--nf-muted); box-shadow: inset 0 1px 0 var(--nf-line); }
+
+/* Route line with counts. */
+.nk-flow { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 6px 8px 12px; }
+.nk-flow a { position: relative; display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 8px 2px; border-radius: 8px; min-width: 0; }
+.nk-flow a:hover { background: var(--nf-inset); }
+.nk-flow b { font: 800 34px/1 var(--nf-code); font-variant-numeric: tabular-nums; }
+.nk-flow i { width: 13px; height: 13px; border-radius: 50%; background: var(--nf-paper); box-shadow: inset 0 0 0 3px var(--nf-ink); position: relative; z-index: 1; }
+.nk-flow a::before { content: ''; position: absolute; left: 0; right: 0; top: 54.5px; height: 3px; background: var(--nf-ink); }
+.nk-flow a:first-child::before { left: 50%; }
+.nk-flow a:last-child::before { right: 50%; }
+.nk-flow span { font-size: 13px; font-weight: 600; color: var(--nf-muted); text-align: center; }
+.nk-branch { display: flex; align-items: center; gap: 10px; min-height: 50px; padding: 0 16px; font-weight: 700; color: var(--nk-stop-text); background: var(--nk-stop-tint); border-radius: 0 0 10px 10px; }
+
+/* Meter with a "should be here" mark. */
+.nk-meter { position: relative; height: 14px; border-radius: 7px; background: var(--nf-inset); margin-top: 10px; }
+.nk-meter > b { position: absolute; inset: 0 auto 0 0; border-radius: 7px; background: var(--nf-go); }
+.nk-meter > i { position: absolute; top: -4px; bottom: -4px; width: 3px; margin-left: -1.5px; background: var(--nf-ink); border-radius: 2px; }
+
+.nk-pair { display: flex; gap: 22px; flex-wrap: wrap; }
+.nk-pair > span { display: flex; flex-direction: column; gap: 6px; }
+.nk-pair > span > small { font-size: 14px; font-weight: 600; color: var(--nf-muted); }
+.nk-big { font: 800 32px/1 var(--nf-code); font-variant-numeric: tabular-nums; }
+
+.nk-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--nk-faint); }
+.nk-dot.bad { background: var(--nk-stop-text); } .nk-dot.warn { background: var(--nk-wait); } .nk-dot.good { background: var(--nf-go); }
+
+.nk-btn { display: flex; align-items: center; justify-content: center; gap: 9px; min-height: 52px; padding: 0 18px; border-radius: 10px; font-weight: 800; font-size: 17px; background: var(--nf-go); color: #0e1a2b; width: 100%; }
+.nk-btn:hover { filter: brightness(0.96); }
+.nk-wt { font: 800 15px/1 var(--nf-code); padding: 5px 9px; border-radius: 6px; background: var(--nk-wait-tint); color: var(--nk-wait-text); letter-spacing: 0.01em; }
+.nk-wt.stop { background: var(--nk-stop-tint); color: var(--nk-stop-text); }
+.nk-av { flex: none; width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; background: var(--nf-inset); font-weight: 800; font-size: 18px; }
+.nk-skel { border-radius: 8px; background: var(--nf-inset); animation: nk-pulse 1.6s ease-in-out infinite; }
+@keyframes nk-pulse { 50% { opacity: 0.5; } }
+.nk-cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nk-cut2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }

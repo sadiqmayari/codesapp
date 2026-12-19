@@ -8,6 +8,8 @@ import { useCommandPalette } from '@/components/app-shell/command-palette';
 import { cn, getActiveTimeZone } from '@/lib/utils';
 import { ManagerHome, PERIODS, type PeriodKey } from '@/components/dashboard/manager-home';
 import { AgentHome } from '@/components/dashboard/agent-home';
+import { TodayNew } from '@/components/new/today/today-new';
+import { useDesign } from '@/lib/design';
 
 function greeting(): string {
   const h = Number(
@@ -33,6 +35,11 @@ function nowLabel(): string {
  * them to their home module), and the backend enforces the same split.
  */
 export default function DashboardPage() {
+  // New design (lib/design.ts): the page is rebuilt; legacy stays below, frozen.
+  return useDesign() === 'new' ? <TodayNew /> : <LegacyDashboard />;
+}
+
+function LegacyDashboard() {
   const { user } = useAuth();
   const { status } = useSocket();
   const palette = useCommandPalette();

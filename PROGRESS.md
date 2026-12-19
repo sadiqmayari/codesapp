@@ -1476,5 +1476,6 @@ Full audit of the contacts module (backend 11 files + frontend pages/components)
 - **Rollout step 1 shipped:** super-admin sets **Old design / New design** per workspace (client page → App design). New = new colours and type + new frame (phone: five-slot bottom bar per person, Menu sheet, New sheet; laptop: dark rail with six places). Pages not rebuilt yet show inside the new frame. Each person can go back to the old design on their own device.
 - Decisions: switch per workspace (plus the personal "back" link); legacy frozen (bug fixes only); rebuild order Today, Chats, Orders → Money, Team, Settings → Marketing, Stock, rest → delete legacy.
 - Migration `20270101000000_ui_design` (auto-applied). No tenant is on the new design yet.
-- **Open:** rebuild the pages themselves (none rebuilt yet); new-order start from the + sheet (today it opens the chat list).
+- **Today rebuilt for the new design** (owner/admin + agent), same data as the old dashboard. Open there: setup checklist, Customise, plan & access.
+- **Open:** rebuild the other pages (next: Chats, Orders); new-order start from the + sheet (today it opens the chat list).
 
