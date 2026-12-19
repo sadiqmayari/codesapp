@@ -91,22 +91,77 @@ html[data-design='new'].dark {
   --nf-shade: 0 0 0;
 }
 
-/* Pages not rebuilt yet still use legacy grey utilities: map the common ones
-   onto the new paper so old pages sit calmly inside the new frame. */
+/* Legacy grey / green utilities are mapped by the GENERATED design-new-legacy.css
+   (scripts/gen-new-css.mjs). Below: shape, the main button and touch sizes. */
 html[data-design='new'] body { background: var(--nf-table); color: var(--nf-ink); }
-html[data-design='new']:not(.dark) .bg-gray-50 { background-color: var(--nf-table); }
-html[data-design='new']:not(.dark) .bg-gray-100 { background-color: var(--nf-inset); }
-html[data-design='new']:not(.dark) .border-gray-200,
-html[data-design='new']:not(.dark) .border-gray-100,
-html[data-design='new']:not(.dark) .border-gray-300 { border-color: var(--nf-line); }
-html[data-design='new']:not(.dark) .text-gray-900,
-html[data-design='new']:not(.dark) .text-gray-800 { color: var(--nf-ink); }
-html[data-design='new']:not(.dark) .text-gray-500,
-html[data-design='new']:not(.dark) .text-gray-600 { color: var(--nf-muted); }
-html[data-design='new'].dark body { background: var(--nf-table); }
-html[data-design='new'].dark .bg-gray-50 { background-color: var(--nf-table); }
-html[data-design='new'].dark .bg-white { background-color: var(--nf-paper); }
+html[data-design='new'] .nf-shell { background-color: var(--nf-table); }
 html[data-design='new'] :focus-visible { outline: 3px solid var(--nf-move); outline-offset: 2px; }
+
+/* Paper, not boxes: cards lose their outline and get a soft paper shadow. */
+html[data-design='new'] [data-ui='card'],
+html[data-design='new'] main .bg-white.border.rounded-xl,
+html[data-design='new'] main .bg-surface.border.rounded-xl,
+html[data-design='new'] main .bg-white.border.rounded-2xl,
+html[data-design='new'] main .bg-surface.border.rounded-2xl,
+html[data-design='new'] main .bg-white.border.rounded-lg.shadow-sm {
+  border-color: transparent;
+  box-shadow: 0 1px 0 rgb(var(--nf-shade) / 0.05), 0 1px 3px rgb(var(--nf-shade) / 0.08);
+}
+html[data-design='new'] .rounded-xl { border-radius: 10px; }
+html[data-design='new'] .rounded-2xl { border-radius: 12px; }
+html[data-design='new'] .rounded-3xl { border-radius: 16px; }
+
+/* Green means "go": the main action is CodesApp green with dark ink on it. */
+html[data-design='new'] [data-ui='btn'][data-variant='primary'],
+html[data-design='new'] :is(button, a, label).bg-brand-600.text-white,
+html[data-design='new'] :is(button, a, label).bg-green-600.text-white,
+html[data-design='new'] :is(button, a, label).bg-emerald-600.text-white,
+html[data-design='new'] :is(button, a, label).bg-brand-500.text-white,
+html[data-design='new'] :is(button, a, label).bg-green-500.text-white {
+  background-color: var(--nf-go);
+  color: #0e1a2b;
+  font-weight: 800;
+}
+html[data-design='new'] [data-ui='btn'][data-variant='primary']:hover:not(:disabled),
+html[data-design='new'] :is(button, a, label).bg-brand-600.text-white:hover:not(:disabled),
+html[data-design='new'] :is(button, a, label).bg-green-600.text-white:hover:not(:disabled),
+html[data-design='new'] :is(button, a, label).bg-emerald-600.text-white:hover:not(:disabled) {
+  background-color: #0fa660;
+}
+html[data-design='new'] [data-ui='btn'][data-variant='primary']:disabled,
+html[data-design='new'] :is(button).bg-brand-600.text-white:disabled,
+html[data-design='new'] :is(button).bg-green-600.text-white:disabled { opacity: 0.55; }
+
+/* Order numbers, city codes and money set in the condensed cut. */
+html[data-design='new'] .nf-code { font-family: var(--nf-code); font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: 0.005em; }
+
+/* Parcel slip: an order card is torn paper. Above the tear: who and what.
+   Under the tear (the stub): the one next step. Hooks: data-slip / data-slip-stub. */
+html[data-design='new'] [data-slip] {
+  position: relative; border: 0; border-radius: 6px; padding: 14px 14px 12px; background: var(--nf-paper);
+  box-shadow: 0 1px 0 rgb(var(--nf-shade) / 0.05), 0 1px 3px rgb(var(--nf-shade) / 0.1);
+}
+html[data-design='new'] [data-slip].border-brand-300 { box-shadow: 0 0 0 2px var(--nf-ink); }
+html[data-design='new'] [data-slip] .nf-code { font-size: 25px; line-height: 1; }
+html[data-design='new'] [data-slip-stub] {
+  position: relative; margin: 12px -14px -2px; padding: 12px 14px 0;
+  border-top: 2px dashed var(--nf-line);
+}
+html[data-design='new'] [data-slip-stub]::before,
+html[data-design='new'] [data-slip-stub]::after {
+  content: ''; position: absolute; top: -9px; width: 16px; height: 16px; border-radius: 50%; background: var(--nf-table);
+}
+html[data-design='new'] [data-slip-stub]::before { left: -8px; }
+html[data-design='new'] [data-slip-stub]::after { right: -8px; }
+html[data-design='new'] [data-slip-stub]:empty { display: none; }
+
+/* Fingers: fields never zoom the page on iOS and are tall enough to hit. */
+@media (pointer: coarse) {
+  html[data-design='new'] :where(input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):not([type='file']), select, textarea) { font-size: 16px; }
+  html[data-design='new'] main :where(input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):not([type='file']), select) { min-height: 44px; }
+  html[data-design='new'] [data-ui='btn'] { min-height: 44px; }
+  html[data-design='new'] main :where(button, a).h-8:not(.w-8), html[data-design='new'] main :where(button, a).h-9:not(.w-9) { min-height: 40px; }
+}
 
 /* ------------------------------------------------------------- 2. frame */
 .nf-shell { background: var(--nf-table); }

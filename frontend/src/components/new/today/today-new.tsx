@@ -15,7 +15,9 @@ import { apiFetch } from '@/lib/api';
 import { getActiveTimeZone } from '@/lib/utils';
 import { fulfillmentLaneCounts, type LaneCounts } from '@/lib/couriers';
 import { getTodaySummary, type TodaySummary } from '@/lib/attendance';
-import { deltaPct, fmtDuration, fmtWait, getManager, getMe, type ManagerData, type MeData } from '@/lib/dashboard';
+import { deltaPct, fmtDuration, fmtWait, getManager, getMe, getPlanAccess, type ManagerData, type MeData, type PlanAccess } from '@/lib/dashboard';
+import { SetupChecklist, setupSteps } from '@/components/dashboard/setup-checklist';
+import { PlanAccessPanel } from '@/components/dashboard/plan-access';
 import { useSalesBasis } from '@/lib/sales-basis';
 import { COMPARE_LABEL, PERIODS, compareRangeFor, rangeFor, type PeriodKey } from '@/components/dashboard/manager-home';
 
@@ -172,7 +174,13 @@ function OwnerToday() {
   const [mgr, setMgr] = useState<ManagerData | null>(null);
   const [lanes, setLanes] = useState<LaneCounts | null>(null);
   const [att, setAtt] = useState<TodaySummary | null>(null);
+  const [plan, setPlan] = useState<PlanAccess | null>(null);
   const seq = useRef(0);
+  useEffect(() => {
+    getPlanAccess()
+      .then(setPlan)
+      .catch(() => undefined);
+  }, []);
   const mods = user?.company?.modules;
   const has = useCallback((k: string) => (mods ? mods[k] === true : true), [mods]);
 
@@ -238,6 +246,17 @@ function OwnerToday() {
   const stockN = st ? st.oversold + st.out + st.low : 0;
   const tg = mgr?.target;
 
+  // A workspace that is not set up yet sees the steps first (same rule as before).
+  const steps = setupSteps(plan);
+  const coreOpen = steps.slice(0, 4).filter((s) => !s.done).length;
+  if (plan && mgr && coreOpen >= 3 && (mgr.flow?.placed ?? 0) === 0) {
+    return (
+      <div className="nk-page">
+        <SetupChecklist plan={plan} full />
+      </div>
+    );
+  }
+
   return (
     <div className="nk-page">
       <header className="nk-head">
@@ -256,6 +275,8 @@ function OwnerToday() {
           ))}
         </div>
       </header>
+
+      {plan && coreOpen > 0 && <SetupChecklist plan={plan} full={false} />}
 
       <div className="nk-grid">
         <div className="nk-stack">
@@ -439,6 +460,8 @@ function OwnerToday() {
           )}
         </div>
       </div>
+
+      <PlanAccessPanel plan={plan} />
     </div>
   );
 }

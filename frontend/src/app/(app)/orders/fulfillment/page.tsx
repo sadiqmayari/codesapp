@@ -2237,6 +2237,14 @@ function FulfillmentQueue({
   const [editItemsRow, setEditItemsRow] = useState<QueueOrder | null>(null);
   // "Create order" (blank, no chat) modal open?
   const [createOpen, setCreateOpen] = useState(false);
+  // `?create=1` (the new design's "+ → Order") opens the dialog once, then leaves the URL clean.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get('create') !== '1') return;
+    url.searchParams.delete('create');
+    window.history.replaceState(window.history.state, '', url.toString());
+    setCreateOpen(true);
+  }, []);
   // Shipment-status actions (moved here from the Shipments tab): a busy row +
   // the RTO "mark received" confirm target.
   const [actBusyGid, setActBusyGid] = useState<string | null>(null);
@@ -4124,6 +4132,7 @@ function FulfillmentQueue({
                   if (isInteractiveTarget(e.target)) return;
                   setDrawerGid(r.orderGid);
                 }}
+                data-slip=""
                 className={cn(
                   'rounded-2xl border bg-surface p-3 shadow-sm',
                   picked ? 'border-brand-300 bg-brand-50/60' : 'border-line',
@@ -4142,14 +4151,14 @@ function FulfillmentQueue({
                     name={r.orderName}
                     gid={r.orderGid}
                     adminUrl={r.adminUrl}
-                    className="text-[15px] font-extrabold text-ink"
+                    className="nf-code text-[15px] font-extrabold text-ink"
                   />
                   <WaitChip
                     createdAt={r.createdAt}
                     live={laneForStatus(status) === 'tobook' || laneForStatus(status) === 'attention'}
                   />
                   <span className="flex-1" />
-                  <span className="text-[15px] font-extrabold tabular-nums text-ink">
+                  <span className="nf-code text-[15px] font-extrabold tabular-nums text-ink">
                     {qmoney(isCod ? r.totalOutstanding : r.totalPrice, r.currency)}
                   </span>
                 </div>
@@ -4197,7 +4206,7 @@ function FulfillmentQueue({
                   )}
                 </div>
 
-                <div className="mt-2.5 flex items-center gap-2">
+                <div data-slip-stub="" className="mt-2.5 flex items-center gap-2">
                   {bookable(r) ? (
                     <button
                       onClick={() => book(r)}

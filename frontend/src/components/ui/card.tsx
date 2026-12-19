@@ -7,6 +7,7 @@ export function Card({
 }: React.HTMLAttributes<HTMLDivElement>) {
   return (
     <div
+      data-ui="card"
       className={cn('enter bg-surface border border-line rounded-xl', className)}
       {...rest}
     />

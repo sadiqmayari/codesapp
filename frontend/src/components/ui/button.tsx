@@ -49,6 +49,8 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         type={type}
         disabled={disabled || loading}
         aria-busy={loading || undefined}
+        data-ui="btn"
+        data-variant={variant}
         className={cn(
           'press inline-flex items-center justify-center rounded-lg font-semibold transition-colors disabled:cursor-not-allowed',
           VARIANTS[variant],

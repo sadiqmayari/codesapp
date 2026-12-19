@@ -244,7 +244,7 @@ export interface CreateItem {
 }
 const CREATE: CreateItem[] = [
   { label: 'Search', hint: 'Order, customer, page', icon: Search, to: 'search' },
-  { label: 'Order', hint: 'Pick the customer chat', icon: ShoppingBag, to: '/inbox' },
+  { label: 'Order', hint: 'For any customer', icon: ShoppingBag, to: `${BOARD}?create=1` },
   { label: 'Scan a return', hint: 'Receive a parcel back', icon: ScanLine, to: `${BOARD}/receive` },
   { label: 'Pack', hint: 'Scan and pack', icon: PackageCheck, to: '/orders/pack' },
   { label: 'Broadcast', hint: 'Message many', icon: Send, to: '/broadcasts/new' },
