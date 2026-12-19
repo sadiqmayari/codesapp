@@ -822,7 +822,7 @@ export function OrderDetailContent({
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
-              <h1 className="text-2xl font-extrabold tracking-tight text-ink">
+              <h1 className="nf-code text-2xl font-extrabold tracking-tight text-ink">
                 {o.orderName ?? `#${o.orderNumber ?? ''}`}
               </h1>
               <CopyButton value={o.orderName ?? o.orderNumber} label="order number" size={15} />
@@ -835,7 +835,7 @@ export function OrderDetailContent({
             </p>
           </div>
           <div className="shrink-0 text-right">
-            <div className="text-xl font-extrabold tabular-nums text-ink">{money(o.totalPrice)}</div>
+            <div className="nf-code text-xl font-extrabold tabular-nums text-ink">{money(o.totalPrice)}</div>
             <div
               className={cn(
                 'text-xs font-bold',

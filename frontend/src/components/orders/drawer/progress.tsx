@@ -42,7 +42,7 @@ export function OrderProgress({ d }: { d: OrderDetail }) {
         ? 'Failed'
         : 'Returned';
   return (
-    <ol className="mt-4 grid grid-cols-5 gap-1" aria-label="Order progress">
+    <ol data-route="" className="mt-4 grid grid-cols-5 gap-1" aria-label="Order progress">
       {steps.map((step, i) => {
         const isCurrent = i === reached && !broken;
         const isBroken = broken && i === reached;
@@ -51,6 +51,7 @@ export function OrderProgress({ d }: { d: OrderDetail }) {
           <li
             key={step.label}
             className="min-w-0"
+            data-state={step.done ? 'done' : isBroken ? 'broken' : isCurrent ? 'now' : 'todo'}
             title={step.at ? `${step.label} · ${fmtDateTime(step.at)}` : step.label}
           >
             <span

@@ -1472,6 +1472,7 @@ Full audit of the contacts module (backend 11 files + frontend pages/components)
 - Migration `20261217000000_smart_segments` (auto-applied). Tests: `npx jest -c jest.unit.config.js smart-segments contacts-360`.
 
 ## App redesign — preview + design switch (2026-12-20)
+- Order page + drawer: route line and condensed title/total in the new design (data-route hooks).
 - **Preview (round 2 done):** 210 screens, every page, phone first, light + dark — https://claude.ai/artifact/N6QZLACYpwBCuoRCgs2RnT (source `design/redesign-preview/`). Owner approved the look.
 - **Rollout step 1 shipped:** super-admin sets **Old design / New design** per workspace (client page → App design). New = new colours and type + new frame (phone: five-slot bottom bar per person, Menu sheet, New sheet; laptop: dark rail with six places). Pages not rebuilt yet show inside the new frame. Each person can go back to the old design on their own device.
 - Decisions: switch per workspace (plus the personal "back" link); legacy frozen (bug fixes only); rebuild order Today, Chats, Orders → Money, Team, Settings → Marketing, Stock, rest → delete legacy.

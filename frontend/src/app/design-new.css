@@ -155,6 +155,29 @@ html[data-design='new'] [data-slip-stub]::before { left: -8px; }
 html[data-design='new'] [data-slip-stub]::after { right: -8px; }
 html[data-design='new'] [data-slip-stub]:empty { display: none; }
 
+html[data-design='new'] h1.nf-code { font-size: 40px; line-height: 1; letter-spacing: 0; }
+html[data-design='new'] .nf-code.text-xl { font-size: 32px; line-height: 1; }
+
+/* Route line: the same stops on every order (hook: data-route, li[data-state]). */
+html[data-design='new'] [data-route] { gap: 0; }
+html[data-design='new'] [data-route] > li { position: relative; padding-top: 2px; }
+html[data-design='new'] [data-route] > li > span:first-child {
+  height: 3px; border-radius: 0; background: var(--nf-line); background-image: none; margin-top: 5px;
+}
+html[data-design='new'] [data-route] > li::before {
+  content: ''; position: absolute; left: 0; top: 2px; width: 13px; height: 13px; border-radius: 50%;
+  background: var(--nf-paper); box-shadow: inset 0 0 0 3px var(--nf-line); z-index: 1;
+}
+html[data-design='new'] [data-route] > li[data-state='done'] > span:first-child { background: var(--nf-ink); }
+html[data-design='new'] [data-route] > li[data-state='done']::before { background: var(--nf-ink); box-shadow: none; }
+html[data-design='new'] [data-route] > li[data-state='now']::before { box-shadow: inset 0 0 0 3px var(--nf-ink); }
+html[data-design='new'] [data-route] > li[data-state='broken']::before { background: #e5484d; box-shadow: none; }
+html[data-design='new'] [data-route] > li:last-child > span:first-child { background: transparent; }
+html[data-design='new'] [data-route] > li > span:nth-child(2) { margin-top: 8px; color: var(--nf-muted); }
+html[data-design='new'] [data-route] > li[data-state='done'] > span:nth-child(2),
+html[data-design='new'] [data-route] > li[data-state='now'] > span:nth-child(2) { color: var(--nf-ink); }
+html[data-design='new'] [data-route] > li[data-state='broken'] > span:nth-child(2) { color: #b42318; }
+
 /* Fingers: fields never zoom the page on iOS and are tall enough to hit. */
 @media (pointer: coarse) {
   html[data-design='new'] :where(input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):not([type='file']), select, textarea) { font-size: 16px; }
