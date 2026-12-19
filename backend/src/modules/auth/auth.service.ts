@@ -442,6 +442,7 @@ export class AuthService {
             activation_status: true,
             timezone: true,
             motion_default: true,
+            ui_design: true,
             invoice_import_enabled: true,
             invoice_import_format: true,
           },
@@ -474,6 +475,8 @@ export class AuthService {
             timezone: company.timezone,
             // Motion system: workspace default for UI animations (null = full).
             motion_default: company.motion_default,
+            // App design the super-admin assigned ('new' = redesigned app).
+            design: company.ui_design === 'new' ? 'new' : 'legacy',
             // Invoice-import gate: enabled = show the Settings option; format
             // null while enabled = "contact CodesApp to configure your format".
             invoiceImportEnabled: company.invoice_import_enabled,

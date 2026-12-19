@@ -12,6 +12,8 @@ import { apiFetch, apiFetchEnvelope } from '@/lib/api';
 import { Sidebar } from '@/components/app-shell/sidebar';
 import { Navbar } from '@/components/app-shell/navbar';
 import { MobileTabBar } from '@/components/app-shell/mobile-tab-bar';
+import { NewBottomBar, NewRail } from '@/components/shell-new/frame';
+import { useDesign } from '@/lib/design';
 import { CommandPaletteProvider } from '@/components/app-shell/command-palette';
 import { BillingBlocked } from '@/components/billing-blocked';
 import { UsageWarningBanner } from '@/components/usage-warning-banner';
@@ -95,6 +97,8 @@ function Shell({ children }: { children: React.ReactNode }) {
   const myRole = user?.role;
   const isAgent = myRole !== 'owner' && myRole !== 'admin';
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  // Design the super-admin assigned to this workspace (lib/design.ts).
+  const newDesign = useDesign() === 'new';
   const [unread, setUnread] = useState(0);
   const [teamUnread, setTeamUnread] = useState(0);
   // In-app bottom-right drawer: shows agents an owner/admin's team-chat message.
@@ -347,13 +351,17 @@ function Shell({ children }: { children: React.ReactNode }) {
     // composer below the visible screen. dvh tracks the *visible* viewport so
     // the composer stays pinned on-screen and only the message list scrolls.
     <CommandPaletteProvider>
-    <div className="h-[100dvh] overflow-hidden flex bg-gray-50">
-      <Sidebar
-        open={sidebarOpen}
-        onClose={() => setSidebarOpen(false)}
-        unread={unread}
-        teamUnread={teamUnread}
-      />
+    <div className={`h-[100dvh] overflow-hidden flex bg-gray-50 ${newDesign ? 'nf-shell' : ''}`}>
+      {newDesign ? (
+        <NewRail unread={unread} teamUnread={teamUnread} />
+      ) : (
+        <Sidebar
+          open={sidebarOpen}
+          onClose={() => setSidebarOpen(false)}
+          unread={unread}
+          teamUnread={teamUnread}
+        />
+      )}
       <div className="flex-1 flex flex-col min-w-0">
         <NotificationGate />
         <InstallAppBanner />
@@ -378,6 +386,7 @@ function Shell({ children }: { children: React.ReactNode }) {
           onToggleSidebar={() => setSidebarOpen((o) => !o)}
           unread={unread}
           usageSeverity={usageSeverity}
+          newFrame={newDesign}
         />
         {/* overflow-x-hidden: mobile safety net so no page can push content off
             the side ("navbars/tabs out of page"). Every real horizontal scroll
@@ -387,11 +396,15 @@ function Shell({ children }: { children: React.ReactNode }) {
             {blocked ? <ModuleNotEnabled label={blocked.label} /> : children}
           </PageEnter>
         </main>
-        <MobileTabBar
-          onMore={() => setSidebarOpen(true)}
-          unread={unread}
-          teamUnread={teamUnread}
-        />
+        {newDesign ? (
+          <NewBottomBar unread={unread} teamUnread={teamUnread} />
+        ) : (
+          <MobileTabBar
+            onMore={() => setSidebarOpen(true)}
+            unread={unread}
+            teamUnread={teamUnread}
+          />
+        )}
       </div>
       <TeamMessageDrawer messages={teamDrawer} onDismiss={dismissDrawer} />
       <CelebrationListener />

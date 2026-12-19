@@ -71,6 +71,7 @@ interface ClientDetail {
     usage_limit_action: UsageLimitAction | null;
     effective_usage_limit_action: UsageLimitAction;
     tracking_ads_enabled?: boolean | null;
+    ui_design?: 'legacy' | 'new';
     // Agency partners
     agency?: { id: number; name: string; status: string } | null;
     agency_linked_at?: string | null;
@@ -343,6 +344,24 @@ export default function SuperAdminClientProfilePage() {
       );
     } finally {
       setPolicyBusy(false);
+    }
+  };
+
+  const [designBusy, setDesignBusy] = useState(false);
+  const setDesign = async (design: 'legacy' | 'new') => {
+    setDesignBusy(true);
+    try {
+      await apiFetch(`/super-admin/clients/${id}/design`, {
+        method: 'PATCH',
+        body: { design },
+        noOnboardingRedirect: true,
+      });
+      toast.success(design === 'new' ? 'This client now sees the new design' : 'This client is back on the old design');
+      load();
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.userMessage : 'Failed to save');
+    } finally {
+      setDesignBusy(false);
     }
   };
 
@@ -1134,6 +1153,33 @@ export default function SuperAdminClientProfilePage() {
       />
 
       <ModulesCard companyId={Number(id)} />
+
+      {/* App design for this workspace: old (legacy) or the redesign. */}
+      <Card title="App design">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="max-w-xl text-xs text-gray-500">
+            Which design this client&apos;s team sees. Switching is instant and changes no data.
+            On the new design each person can still go back to the old one on their own device.
+          </p>
+          <div className="inline-flex shrink-0 overflow-hidden rounded-lg border border-gray-300 text-sm">
+            {(['legacy', 'new'] as const).map((d) => {
+              const on = (c.ui_design ?? 'legacy') === d;
+              return (
+                <button
+                  key={d}
+                  type="button"
+                  disabled={designBusy || on}
+                  aria-pressed={on}
+                  onClick={() => setDesign(d)}
+                  className={`px-3 py-1.5 font-medium ${on ? 'bg-gray-900 text-white' : 'bg-white text-gray-700 hover:bg-gray-50'}`}
+                >
+                  {d === 'legacy' ? 'Old design' : 'New design'}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </Card>
 
       {/* Google AdSense on this client's public order-tracking pages (default on). */}
       <Card title="Ads on tracking pages">

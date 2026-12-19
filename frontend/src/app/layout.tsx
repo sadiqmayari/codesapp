@@ -1,17 +1,30 @@
 import type { Metadata, Viewport } from 'next';
-import { Manrope } from 'next/font/google';
+import { Manrope, Sofia_Sans, Sofia_Sans_Extra_Condensed } from 'next/font/google';
 import './globals.css';
 import './dark-overrides.css';
+import './design-new.css';
 import { AuthProvider } from '@/context/auth-context';
 import { ToastProvider } from '@/components/toast';
 import { THEME_BOOT_SCRIPT } from '@/lib/theme';
 import { MOTION_BOOT_SCRIPT } from '@/lib/motion-boot';
+import { DESIGN_BOOT_SCRIPT } from '@/lib/design-boot';
 import { MotionProvider } from '@/components/motion/motion-provider';
 
 const fontSans = Manrope({
   subsets: ['latin'],
   variable: '--font-sans',
   display: 'swap',
+});
+
+// New design (lib/design.ts): Sofia Sans for text, its extra-condensed cut for
+// order numbers, city codes and money. Not preloaded: only "new" workspaces use them.
+const fontNew = Sofia_Sans({ subsets: ['latin'], variable: '--font-new', display: 'swap', preload: false });
+const fontCode = Sofia_Sans_Extra_Condensed({
+  subsets: ['latin'],
+  weight: ['700', '800'],
+  variable: '--font-code',
+  display: 'swap',
+  preload: false,
 });
 
 export const metadata: Metadata = {
@@ -42,12 +55,14 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className={fontSans.variable} suppressHydrationWarning>
+    <html lang="en" className={`${fontSans.variable} ${fontNew.variable} ${fontCode.variable}`} suppressHydrationWarning>
       <head>
         {/* Applies the saved light/dark theme before paint (no flash). */}
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
         {/* Applies the saved animation level before paint (Motion system). */}
         <script dangerouslySetInnerHTML={{ __html: MOTION_BOOT_SCRIPT }} />
+        {/* Applies the workspace's assigned design before paint. */}
+        <script dangerouslySetInnerHTML={{ __html: DESIGN_BOOT_SCRIPT }} />
       </head>
       <body className="font-sans antialiased">
         <MotionProvider>

@@ -286,6 +286,19 @@ export class SuperAdminController {
     return this.superAdminService.setTrackingAds(id, enabled, actor?.userId);
   }
 
+  // App design for this workspace. {design: 'new' | 'legacy'}.
+  @Patch('clients/:id/design')
+  @UseGuards(AuthGuard('jwt'), SuperAdminIpGuard, RolesGuard)
+  @Roles('super_admin')
+  setDesign(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: { design?: string },
+    @CurrentUser() actor: { userId: number },
+  ) {
+    if (body?.design !== 'new' && body?.design !== 'legacy') throw new BadRequestException("design must be 'new' or 'legacy'");
+    return this.superAdminService.setDesign(id, body.design, actor?.userId);
+  }
+
   @Patch('clients/:id/growth-lab-cap')
   @UseGuards(AuthGuard('jwt'), SuperAdminIpGuard, RolesGuard)
   @Roles('super_admin')

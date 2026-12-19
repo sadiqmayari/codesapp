@@ -345,6 +345,8 @@ model Company {
   // Motion system: workspace default for UI animations ('full'|'reduced'|'off').
   // NULL = full. Each person may override it on their device.
   motion_default                    String?           @db.VarChar(8)
+  // App design, set by the super-admin: NULL/'legacy' = current design, 'new' = redesign.
+  ui_design                         String?           @db.VarChar(8)
   // Phase 4: per-client editable limit overrides — beat the plan defaults.
   // NULL on any of these = use the subscription's value for that dimension.
   // The Enterprise plan can ship with placeholder defaults and be tuned

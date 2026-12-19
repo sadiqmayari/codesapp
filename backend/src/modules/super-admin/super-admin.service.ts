@@ -1091,6 +1091,8 @@ export class SuperAdminService {
         effective_usage_limit_action: effectiveUsageLimitAction,
         // AdSense on the tenant's public tracking pages (null = on by default).
         tracking_ads_enabled: company.tracking_ads_enabled,
+        // App design for this workspace ('new' = redesigned app).
+        ui_design: company.ui_design === 'new' ? 'new' : 'legacy',
         // Phase 4: per-client limit overrides + the resolved effective caps
         // (override ?? subscription default). Frontend shows the override
         // value as editable; falls back to the plan default when null.
@@ -1547,6 +1549,25 @@ export class SuperAdminService {
       .create({ data: { user_id: actorId ?? null, company_id: null, action: 'super_admin.growth_lab_cap', entity: 'company', entity_id: id, metadata: { capCents: v } } })
       .catch(() => undefined);
     return { ok: true, gl_gen_cap_cents: v };
+  }
+
+  /** App design for one workspace: 'new' = redesigned app, 'legacy' = current. */
+  async setDesign(id: number, design: 'new' | 'legacy', actorId?: number) {
+    const company = await this.prisma.company.findUnique({ where: { id }, select: { id: true } });
+    if (!company) throw new NotFoundException('Company not found');
+    await this.prisma.company.update({ where: { id }, data: { ui_design: design === 'new' ? 'new' : null } });
+    await this.prisma.auditLog
+      .create({ data: { user_id: actorId ?? null, company_id: null, action: 'super_admin.design', entity: 'company', entity_id: id, metadata: { design } } })
+      .catch((err: Error) => this.logger.warn(`design audit failed: ${err.message}`));
+    try {
+      const { InboxGateway } = require('../inbox/inbox.gateway');
+      const gw = this.moduleRef.get(InboxGateway, { strict: false });
+      // Open apps reload /auth/me on this event and switch design at once.
+      gw?.emitToCompany(id, 'company.updated', { design });
+    } catch {
+      /* socket push is best-effort */
+    }
+    return { ok: true, ui_design: design };
   }
 
   async setTrackingAds(id: number, enabled: boolean | null, actorId?: number) {

@@ -1,0 +1,213 @@
+/* The redesign ("parcel slip" look). Active only under <html data-design="new">
+   (lib/design.ts) — a workspace the super-admin has moved to the new design.
+
+   Part 1: the shared tokens get the new palette and type, so every page built
+           on tokens (brand / surface / sunken / line / ink / muted) follows.
+   Part 2: the new frame (components/shell-new): bottom bar, laptop rail, Menu
+           and New sheets. Classes are prefixed `nf-`.
+   Pages are rebuilt area by area; until a page is rebuilt it shows inside the
+   new frame with the new colours and type. */
+
+/* ------------------------------------------------------------ 1. tokens */
+html[data-design='new'] {
+  --font-sans: var(--font-new);
+
+  --brand-50: 227 246 236;
+  --brand-100: 201 239 219;
+  --brand-200: 155 226 190;
+  --brand-300: 95 209 154;
+  --brand-400: 44 194 124;
+  --brand-500: 18 183 106;
+  --brand-600: 14 154 89;
+  --brand-700: 10 122 71;
+  --brand-800: 10 96 57;
+  --brand-900: 10 74 46;
+
+  --surface: 255 255 255;
+  --sunken: 244 247 248;
+  --line: 213 221 226;
+  --ink: 14 26 43;
+  --muted: 86 101 122;
+  --bubble-out: 220 244 230;
+  --chat-bg: 233 238 240;
+  --navy: 14 26 43;
+  --navy-2: 24 40 63;
+  --navy-line: 42 61 87;
+  --accent: 34 184 207;
+
+  /* Frame colours (plain values, used by the nf- classes below). */
+  --nf-table: #e9eef0;
+  --nf-paper: #ffffff;
+  --nf-inset: #f4f7f8;
+  --nf-line: #d5dde2;
+  --nf-ink: #0e1a2b;
+  --nf-muted: #56657a;
+  --nf-go: #12b76a;
+  --nf-move: #22b8cf;
+  --nf-night: #0e1a2b;
+  --nf-night-2: #18283f;
+  --nf-night-line: #2a3d57;
+  --nf-on-night: #eef3f7;
+  --nf-on-night-2: #a9b8c8;
+  --nf-shade: 14 26 43;
+  --nf-code: var(--font-code), 'Arial Narrow', sans-serif;
+  --nf-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+html[data-design='new'].dark {
+  --brand-50: 16 48 31;
+  --brand-100: 20 62 40;
+  --brand-200: 22 96 58;
+  --brand-300: 21 128 75;
+  --brand-400: 31 203 122;
+  --brand-500: 31 203 122;
+  --brand-600: 26 181 108;
+  --brand-700: 74 222 150;
+  --brand-800: 150 235 190;
+  --brand-900: 210 246 226;
+
+  --surface: 19 29 43;
+  --sunken: 10 17 27;
+  --line: 38 52 74;
+  --ink: 234 240 245;
+  --muted: 155 170 188;
+  --bubble-out: 20 56 42;
+  --chat-bg: 10 17 27;
+  --navy: 5 10 18;
+  --navy-2: 16 26 40;
+  --navy-line: 38 52 74;
+
+  --nf-table: #0a111b;
+  --nf-paper: #131d2b;
+  --nf-inset: #1a2636;
+  --nf-line: #26344a;
+  --nf-ink: #eaf0f5;
+  --nf-muted: #9baabc;
+  --nf-go: #1fcb7a;
+  --nf-night: #050a12;
+  --nf-night-2: #101a28;
+  --nf-night-line: #26344a;
+  --nf-on-night: #eaf0f5;
+  --nf-on-night-2: #9baabc;
+  --nf-shade: 0 0 0;
+}
+
+/* Pages not rebuilt yet still use legacy grey utilities: map the common ones
+   onto the new paper so old pages sit calmly inside the new frame. */
+html[data-design='new'] body { background: var(--nf-table); color: var(--nf-ink); }
+html[data-design='new']:not(.dark) .bg-gray-50 { background-color: var(--nf-table); }
+html[data-design='new']:not(.dark) .bg-gray-100 { background-color: var(--nf-inset); }
+html[data-design='new']:not(.dark) .border-gray-200,
+html[data-design='new']:not(.dark) .border-gray-100,
+html[data-design='new']:not(.dark) .border-gray-300 { border-color: var(--nf-line); }
+html[data-design='new']:not(.dark) .text-gray-900,
+html[data-design='new']:not(.dark) .text-gray-800 { color: var(--nf-ink); }
+html[data-design='new']:not(.dark) .text-gray-500,
+html[data-design='new']:not(.dark) .text-gray-600 { color: var(--nf-muted); }
+html[data-design='new'].dark body { background: var(--nf-table); }
+html[data-design='new'].dark .bg-gray-50 { background-color: var(--nf-table); }
+html[data-design='new'].dark .bg-white { background-color: var(--nf-paper); }
+html[data-design='new'] :focus-visible { outline: 3px solid var(--nf-move); outline-offset: 2px; }
+
+/* ------------------------------------------------------------- 2. frame */
+.nf-shell { background: var(--nf-table); }
+
+/* Bottom bar (phone): a short route line with a stop at the place you are in. */
+.nf-bar {
+  flex: none;
+  position: relative;
+  background: var(--nf-paper);
+  height: calc(64px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.nf-bar::before { content: ''; position: absolute; inset: 0 0 auto 0; height: 2px; background: var(--nf-line); }
+.nf-bar-stop {
+  position: absolute; top: 0; width: 28px; height: 4px; margin-left: -14px;
+  border-radius: 0 0 4px 4px; background: var(--nf-ink); transition: left 0.28s var(--nf-ease); z-index: 1;
+}
+.nf-bar a, .nf-bar button {
+  position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 3px; font-size: 12px; font-weight: 600; color: var(--nf-muted); min-width: 0;
+}
+.nf-bar [aria-current='page'] { color: var(--nf-ink); font-weight: 800; }
+.nf-bar .nf-mid i {
+  display: grid; place-items: center; width: 54px; height: 46px; border-radius: 12px;
+  background: var(--nf-ink); color: var(--nf-paper);
+}
+.nf-n {
+  font: 800 14px/18px var(--nf-code); font-style: normal; min-width: 18px; height: 18px; padding: 0 5px;
+  border-radius: 9px; background: var(--nf-ink); color: var(--nf-paper); text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.nf-bar .nf-n { position: absolute; top: 7px; left: calc(50% + 5px); box-shadow: 0 0 0 2px var(--nf-paper); }
+
+/* Rail (laptop). */
+.nf-rail {
+  flex: none; width: 236px; flex-direction: column; gap: 2px; overflow-y: auto;
+  background: var(--nf-night); color: var(--nf-on-night); padding: 14px 10px; scrollbar-width: none;
+}
+.nf-rail::-webkit-scrollbar { display: none; }
+.nf-rail-logo { display: flex; align-items: center; gap: 9px; padding: 4px 8px 12px; min-width: 0; }
+.nf-rail-logo b { font-weight: 800; font-size: 16px; letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nf-rl {
+  display: flex; align-items: center; gap: 11px; min-height: 44px; padding: 0 10px; border-radius: 8px;
+  font-weight: 600; font-size: 15.5px; color: var(--nf-on-night-2); width: 100%; text-align: left;
+}
+.nf-rl:hover { color: var(--nf-on-night); background: var(--nf-night-2); }
+.nf-rl[aria-current='page'] { color: var(--nf-on-night); background: var(--nf-night-2); font-weight: 700; }
+.nf-rl .nf-n { margin-left: auto; background: var(--nf-night-line); color: var(--nf-on-night); }
+.nf-rl.nf-sub { min-height: 36px; padding-left: 41px; font-size: 14.5px; font-weight: 500; }
+.nf-rail-new {
+  display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; margin: 0 0 10px;
+  border-radius: 8px; font-weight: 700; font-size: 15px;
+  background: var(--nf-night-2); color: var(--nf-on-night); box-shadow: inset 0 0 0 1.5px var(--nf-night-line);
+}
+.nf-rail-new:hover { background: var(--nf-night-line); }
+.nf-rail-me { margin-top: auto; padding-top: 10px; }
+.nf-rail-me small { display: block; font-size: 13px; color: var(--nf-on-night-2); font-weight: 500; }
+
+/* Sheets: from the bottom on a phone, a dialog on a laptop. */
+.nf-scrim { position: fixed; inset: 0; z-index: 60; background: rgb(var(--nf-shade) / 0.45); animation: fade-in 0.18s both; }
+.nf-sheet {
+  position: fixed; z-index: 61; left: 0; right: 0; bottom: 0; max-height: 92dvh; display: flex; flex-direction: column;
+  background: var(--nf-paper); color: var(--nf-ink); border-radius: 18px 18px 0 0;
+  box-shadow: 0 -14px 34px -10px rgb(var(--nf-shade) / 0.32);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  animation: sheetup 0.28s var(--nf-ease) both;
+}
+.nf-sheet.nf-full { top: 0; max-height: none; border-radius: 0; }
+.nf-sheet-h { flex: none; display: flex; align-items: center; gap: 10px; padding: 14px 10px 10px 18px; }
+.nf-sheet-h b { font-size: 22px; font-weight: 800; letter-spacing: -0.01em; flex: 1; }
+.nf-sheet-b { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 14px 22px; }
+.nf-ib { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 10px; color: var(--nf-muted); }
+.nf-ib:hover { background: var(--nf-inset); color: var(--nf-ink); }
+@media (min-width: 768px) {
+  .nf-sheet, .nf-sheet.nf-full {
+    top: 50%; left: 50%; right: auto; bottom: auto; width: min(560px, calc(100vw - 48px)); max-height: 84dvh;
+    translate: -50% -50%; border-radius: 14px; animation: scale-in 0.2s var(--nf-ease) both;
+    box-shadow: 0 14px 34px -10px rgb(var(--nf-shade) / 0.32), 0 2px 8px rgb(var(--nf-shade) / 0.12);
+  }
+}
+html[data-motion='reduced'] .nf-sheet { animation-name: fade-in; }
+
+.nf-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.nf-opt {
+  display: flex; align-items: center; gap: 12px; min-height: 76px; padding: 12px 14px; text-align: left;
+  border-radius: 10px; background: var(--nf-inset); color: var(--nf-ink);
+}
+.nf-opt:hover { box-shadow: inset 0 0 0 1.5px var(--nf-line); }
+.nf-opt b { display: block; font-size: 16px; font-weight: 700; line-height: 1.2; }
+.nf-opt small { display: block; font-size: 14px; color: var(--nf-muted); }
+
+/* Menu page: one block per place, its sections as rows. */
+.nf-place { padding: 12px 4px 4px; }
+.nf-place-h { display: flex; align-items: center; gap: 10px; padding: 0 6px 6px; font-weight: 800; font-size: 17px; }
+.nf-place-rows { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.nf-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 48px; padding: 0 14px;
+  border-radius: 10px; background: var(--nf-inset); font-weight: 600; font-size: 15.5px; color: var(--nf-ink);
+}
+.nf-row[aria-current='page'] { box-shadow: inset 0 0 0 2px var(--nf-ink); }
+.nf-row .nf-n { background: var(--nf-ink); color: var(--nf-paper); }
+.nf-foot { margin-top: 18px; padding: 14px 6px 0; border-top: 1px dashed var(--nf-line); display: flex; flex-direction: column; gap: 4px; }
+.nf-link { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 600; font-size: 15px; color: var(--nf-muted); text-align: left; }
+.nf-link:hover { color: var(--nf-ink); }

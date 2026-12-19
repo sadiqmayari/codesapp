@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
   Menu,
+  Sparkles,
   Bell,
   LogOut,
   ChevronDown,
@@ -26,6 +27,7 @@ import { apiFetch } from '@/lib/api';
 import { cn, fmtDateTime, mediaUrl } from '@/lib/utils';
 import type { ConversationRow } from '@/lib/inbox-types';
 import type { LaneCounts } from '@/lib/couriers';
+import { setUseOldDesign, useDesign, useWorkspaceDesign } from '@/lib/design';
 import {
   getThemePref,
   setThemePref,
@@ -68,7 +70,10 @@ export function Navbar({
   onToggleSidebar,
   unread,
   usageSeverity,
+  newFrame,
 }: {
+  /** New design: the rail / bottom bar own the menu, so no hamburger here. */
+  newFrame?: boolean;
   onToggleSidebar: () => void;
   unread: number;
   /** When 'critical' (≥99%) shows a pulsing chip; 'warn' a static one. */
@@ -78,6 +83,8 @@ export function Navbar({
   const { status } = useSocket();
   const router = useRouter();
   const palette = useCommandPalette();
+  const design = useDesign();
+  const wsDesign = useWorkspaceDesign();
   const [menuOpen, setMenuOpen] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
   const [bellTab, setBellTab] = useState<'chats' | 'alerts'>('chats');
@@ -266,13 +273,15 @@ export function Navbar({
 
   return (
     <header className="h-16 shrink-0 bg-white border-b border-gray-200 flex items-center px-3 sm:px-4 gap-2 sm:gap-3">
-      <button
+{!newFrame && (
+            <button
         className="w-9 h-9 shrink-0 inline-flex items-center justify-center rounded-lg text-gray-600 hover:bg-gray-100 hover:text-gray-900"
         onClick={onToggleSidebar}
         aria-label="Toggle menu"
       >
         <Menu size={20} />
       </button>
+      )}
 
       {/* Company (mobile only — the sidebar header shows it on desktop) */}
       {user?.company && (
@@ -625,6 +634,19 @@ export function Navbar({
                     ))}
                   </div>
                 </div>
+                {wsDesign === 'new' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUseOldDesign(design === 'new');
+                      setMenuOpen(false);
+                    }}
+                    className="w-full flex items-center gap-2 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50"
+                  >
+                    <Sparkles size={16} />
+                    {design === 'new' ? 'Back to the old design' : 'Use the new design'}
+                  </button>
+                )}
                 <Link
                   href="/settings"
                   onClick={() => setMenuOpen(false)}
