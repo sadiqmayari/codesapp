@@ -144,6 +144,8 @@ export function reachFor(user: AuthUser | null): (href: string, priv?: boolean) 
     // Team settings: owner/admin, plus HR for the people list.
     if (p === '/settings/team') return isPriv || user?.role === 'hr_manager';
     if (p === '/settings/roles') return isPriv;
+    // Attendance lives on the Team chat page (always open), so its own grant is checked here.
+    if (href.includes('view=attendance') && !(mods as Record<string, unknown> | undefined)?.attendance) return false;
     if (blockedModuleFor(p, mods)) return false;
     if (locked) return locked.allowed(p) && (p.startsWith('/settings') || nav.some((h) => under(p, h) || under(h, p)));
     if (!isPriv && isOwnerOnlyPath(p)) return false;
