@@ -361,3 +361,29 @@ html[data-motion='reduced'] .nf-sheet { animation-name: fade-in; }
   html[data-design='new'] table[data-ui='table'] > tbody > tr:has(> td[data-sel]) > td[data-first] { padding-right: 36px !important; }
   html[data-design='new'] table[data-ui='table'] > tbody > tr > td:has(> [data-cell]:empty) { display: none; }
 }
+
+/* Hand-built tables as cards on phones. shell-new/auto-cards.tsx writes
+   data-cards='auto' on the table and data-label on each cell. */
+@media (max-width: 639px) {
+  html[data-design='new'] table[data-cards='auto'] { display: block; width: 100% !important; min-width: 0 !important; }
+  html[data-design='new'] table[data-cards='auto'] > :is(tbody, tfoot) { display: block; }
+  html[data-design='new'] table[data-cards='auto'] > thead { display: none; }
+  html[data-design='new'] table[data-cards='auto'] > :is(tbody, tfoot) > tr {
+    display: block; padding: 12px 14px; border: 0; border-bottom: 1px solid var(--nf-line);
+  }
+  html[data-design='new'] table[data-cards='auto'] > tfoot > tr { background: var(--nf-inset); font-weight: 700; }
+  html[data-design='new'] table[data-cards='auto'] > :is(tbody, tfoot) > tr > :is(td, th) {
+    display: block; position: static; width: auto !important; min-width: 0 !important; max-width: none !important;
+    padding: 3px 0 !important; border: 0; text-align: right; white-space: normal; overflow: hidden; background: transparent;
+  }
+  html[data-design='new'] table[data-cards='auto'] > :is(tbody, tfoot) > tr > :is(td, th)[data-label]::before {
+    content: attr(data-label); float: left; margin-right: 14px; text-align: left;
+    font-size: 12px; font-weight: 600; line-height: 1.6; color: var(--nf-muted); text-transform: none; letter-spacing: 0;
+  }
+  html[data-design='new'] table[data-cards='auto'] > :is(tbody, tfoot) > tr > :is(td, th):first-child {
+    text-align: left; font-size: 15px; font-weight: 700; padding-bottom: 6px !important;
+  }
+  html[data-design='new'] table[data-cards='auto'] > :is(tbody, tfoot) > tr > :is(td, th):first-child::before { content: none; }
+  html[data-design='new'] table[data-cards='auto'] > :is(tbody, tfoot) > tr > :is(td, th):empty { display: none; }
+  html[data-design='new'] table[data-cards='auto'] > :is(tbody, tfoot) > tr > td[colspan] { text-align: left; }
+}

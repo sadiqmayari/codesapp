@@ -13,6 +13,7 @@ import { Sidebar } from '@/components/app-shell/sidebar';
 import { Navbar } from '@/components/app-shell/navbar';
 import { MobileTabBar } from '@/components/app-shell/mobile-tab-bar';
 import { NewBottomBar, NewRail } from '@/components/shell-new/frame';
+import { AutoCards } from '@/components/shell-new/auto-cards';
 import { useDesign } from '@/lib/design';
 import { CommandPaletteProvider } from '@/components/app-shell/command-palette';
 import { BillingBlocked } from '@/components/billing-blocked';
@@ -401,7 +402,7 @@ function Shell({ children }: { children: React.ReactNode }) {
           </PageEnter>
         </main>
         {newDesign ? (
-          <NewBottomBar unread={unread} teamUnread={teamUnread} />
+          <><AutoCards /><NewBottomBar unread={unread} teamUnread={teamUnread} /></>
         ) : (
           <MobileTabBar
             onMore={() => setSidebarOpen(true)}
