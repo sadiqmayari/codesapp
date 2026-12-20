@@ -183,10 +183,15 @@ export class GrowthOpportunityService {
     if (!(await this.features.inventoryEnabled(companyId))) return [];
     const c = await this.prisma.company.findUnique({ where: { id: companyId }, select: { inventory_settings: true } });
     if (!resolveInventorySettings(c?.inventory_settings).adsOutOfStockAlert) return [];
+    // growth_order_facts and shopify_orders have different collations in prod, so the
+    // gid join needs COLLATE on both sides (it failed silently with error 1267 before).
+    // The 9-day window on the order keeps that un-indexed compare to one week of rows.
     const adItems = await this.prisma.$queryRaw<Array<{ item_id: number; orders: bigint | number }>>`
       SELECT v.item_id, COUNT(DISTINCT o.id) AS orders
       FROM growth_order_facts f
-      JOIN shopify_orders o ON o.company_id = f.company_id AND o.shopify_order_gid = f.order_gid
+      JOIN shopify_orders o ON o.company_id = f.company_id
+        AND o.shopify_created_at >= CURDATE() - INTERVAL 9 DAY
+        AND o.shopify_order_gid COLLATE utf8mb4_general_ci = f.order_gid COLLATE utf8mb4_general_ci
       JOIN JSON_TABLE(o.line_items, '$[*]' COLUMNS(variantId VARCHAR(120) PATH '$.variantId')) li
       JOIN inventory_variants v ON v.company_id = o.company_id AND v.shopify_store_id = o.shopify_store_id
         AND v.shopify_variant_gid COLLATE utf8mb4_general_ci = li.variantId COLLATE utf8mb4_general_ci
