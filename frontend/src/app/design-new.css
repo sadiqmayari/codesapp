@@ -439,3 +439,8 @@ html[data-design='new'] :is(.focus\:outline-none, .outline-none):focus-visible {
 
 /* A picker with a long option must never be wider than its row. */
 html[data-design='new'] main select { max-width: 100%; text-overflow: ellipsis; }
+
+/* A pinned (sticky) table cell paints over its row's divider line; draw the line on the cell too. */
+html[data-design='new'] main tbody > tr.border-b:not(:last-child) > td.sticky {
+  box-shadow: inset 0 -1px 0 var(--nf-line), -1px 0 0 var(--nf-line);
+}
