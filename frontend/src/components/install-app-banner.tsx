@@ -133,13 +133,14 @@ export function InstallAppBanner() {
   return (
     <div
       role="status"
+      data-notice=""
       className="w-full border-b border-green-200 bg-gradient-to-r from-green-50 to-emerald-50 text-green-900 text-sm px-4 py-2"
     >
       <div className="flex items-center gap-3">
         <Download size={16} className="text-green-700 shrink-0" />
         <div className="flex-1 min-w-0">
           <strong>Install CodesApp</strong>{' '}
-          <span className="text-green-800/90">
+          <span className="text-green-800/90" data-long="">
             for a full-screen app experience with its own icon.
           </span>
         </div>

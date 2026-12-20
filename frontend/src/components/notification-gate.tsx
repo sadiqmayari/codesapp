@@ -62,17 +62,20 @@ export function NotificationGate() {
   if (perm !== 'default' || dismissed) return null;
 
   return (
-    <div className="flex items-center gap-3 bg-green-50 border-b border-green-200 px-4 py-2 text-sm">
+    <div data-notice="" className="flex items-center gap-3 bg-green-50 border-b border-green-200 px-4 py-2 text-sm">
       <Bell size={16} className="text-green-600 shrink-0" />
-      <span className="text-green-800 flex-1">
+      <span className="text-green-800 flex-1" data-long="">
         Get notified of new WhatsApp messages — even when this window is in the
         background.
       </span>
+      {/* Shown instead of the long line on phones in the new design. */}
+      <span className="hidden flex-1 text-green-800" data-short="">Get alerts for new messages</span>
       <button
         onClick={enable}
         className="rounded-lg bg-green-600 hover:bg-green-700 text-white text-xs font-medium px-3 py-1.5"
       >
-        Enable notifications
+        <span data-long="">Enable notifications</span>
+        <span className="hidden" data-short="">Turn on</span>
       </button>
       <button
         onClick={dismiss}

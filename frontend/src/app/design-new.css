@@ -398,3 +398,12 @@ html[data-motion='reduced'] .nf-sheet { animation-name: fade-in; }
   html[data-design='new'] table[data-keep-table='slim'] tr > :is(td, th):not(:first-child) { white-space: nowrap; }
   html[data-design='new'] table[data-keep-table='slim'] tr > :is(td, th):last-child { padding-right: 14px !important; }
 }
+
+/* Notice strips (alerts prompt, install prompt) on phones: one short line each,
+   and only one at a time, so they do not push the page down. */
+@media (max-width: 639px) {
+  html[data-design='new'] [data-notice] { padding-top: 6px; padding-bottom: 6px; font-size: 13px; }
+  html[data-design='new'] [data-notice] [data-long] { display: none; }
+  html[data-design='new'] [data-notice] [data-short] { display: inline; }
+  html[data-design='new'] [data-notice] ~ [data-notice] { display: none; }
+}
