@@ -407,3 +407,9 @@ html[data-motion='reduced'] .nf-sheet { animation-name: fade-in; }
   html[data-design='new'] [data-notice] [data-short] { display: inline; }
   html[data-design='new'] [data-notice] ~ [data-notice] { display: none; }
 }
+
+/* Scrollbars: thin and quiet everywhere, and none on the short sideways strips
+   (number strips, tab rows) inside a page — those scroll by touch, wheel or drag. */
+html[data-design='new'] * { scrollbar-width: thin; scrollbar-color: rgb(var(--nf-shade) / 0.22) transparent; }
+html[data-design='new'] main :is(.overflow-x-auto, .overflow-x-scroll):not(:has(table)) { scrollbar-width: none; }
+html[data-design='new'] main :is(.overflow-x-auto, .overflow-x-scroll):not(:has(table))::-webkit-scrollbar { display: none; }

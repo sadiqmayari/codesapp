@@ -137,7 +137,19 @@ interface OrdersAnalytics {
   trend: { bucket: string; net: number; gross: number; orders: number }[];
 }
 
-function Columns({ trend, hourly }: { trend: OrdersAnalytics['trend']; hourly: boolean }) {
+function Columns({ trend: raw, hourly }: { trend: OrdersAnalytics['trend']; hourly: boolean }) {
+  // The API sends only hours that had orders. A day is always drawn as 24 slots,
+  // so two early orders are two thin bars at the left, not two bars filling the card.
+  let trend = raw;
+  if (hourly && raw.length > 0) {
+    const day = raw[0].bucket.slice(0, 11);
+    const tail = raw[0].bucket.slice(13);
+    const byHour = new Map(raw.map((t) => [Number(t.bucket.slice(11, 13)), t]));
+    if (day.length === 11 && Array.from(byHour.keys()).every((h) => Number.isInteger(h) && h >= 0 && h < 24)) {
+      trend = Array.from({ length: 24 }, (_, h) =>
+        byHour.get(h) ?? { bucket: `${day}${String(h).padStart(2, '0')}${tail}`, net: 0, gross: 0, orders: 0 });
+    }
+  }
   const max = Math.max(1, ...trend.map((t) => t.net));
   if (trend.length < 2) return null;
   const hi = trend.reduce((b, t, i) => (t.net > trend[b].net ? i : b), 0);
