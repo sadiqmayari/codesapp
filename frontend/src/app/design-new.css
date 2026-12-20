@@ -413,3 +413,10 @@ html[data-motion='reduced'] .nf-sheet { animation-name: fade-in; }
 html[data-design='new'] * { scrollbar-width: thin; scrollbar-color: rgb(var(--nf-shade) / 0.22) transparent; }
 html[data-design='new'] main :is(.overflow-x-auto, .overflow-x-scroll):not(:has(table)) { scrollbar-width: none; }
 html[data-design='new'] main :is(.overflow-x-auto, .overflow-x-scroll):not(:has(table))::-webkit-scrollbar { display: none; }
+
+/* Cards on phones: the list scrolls with the page (no box-in-a-box scroll), and a
+   line whose value is an empty wrapper is hidden too. */
+@media (max-width: 639px) {
+  html[data-design='new'] :is(div):has(> table[data-ui='table']) { max-height: none !important; overflow: visible !important; }
+  html[data-design='new'] table[data-ui='table'] > tbody > tr > td:has(> [data-cell] > :only-child:empty) { display: none; }
+}
