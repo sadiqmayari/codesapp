@@ -436,3 +436,6 @@ html[data-design='new'] :is(.focus\:outline-none, .outline-none):focus-visible {
   html[data-design='new'] [data-route] > li > span:nth-child(2) { font-size: 11px; }
   html[data-design='new'] [data-route] > li > span:nth-child(3) { font-size: 10px; white-space: normal; overflow: visible; letter-spacing: -0.01em; }
 }
+
+/* A picker with a long option must never be wider than its row. */
+html[data-design='new'] main select { max-width: 100%; text-overflow: ellipsis; }
