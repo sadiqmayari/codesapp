@@ -33,6 +33,13 @@ import { MetaSocialService } from './meta-social/meta-social.service';
 import { CoexistenceService } from './coexistence/coexistence.service';
 import { PrVerifyService } from './pr-verify.service';
 import { isCoexistField, parseCoexistChange } from './coexistence/coexist-parse';
+import {
+  freeEntryUntilOf,
+  laterOf,
+  pricingOf,
+  type MetaPricing,
+  type MetaStatusConversation,
+} from '../../common/utils/free-entry';
 
 /** Exact (case-insensitive) consent keywords — WhatsApp marketing opt-out. */
 const OPT_OUT_WORDS = new Set(['STOP', 'UNSUBSCRIBE', 'STOP ALL', 'OPT OUT', 'OPTOUT', 'STOP PROMOTIONS']);
@@ -145,6 +152,10 @@ interface MetaStatusUpdate {
     message?: string;
     error_data?: { details?: string };
   }>;
+  /** Per-message pricing (sent OR delivered/read status, never both). */
+  pricing?: MetaPricing;
+  /** v24.0+: only on a `sent` status inside an open free entry point window. */
+  conversation?: MetaStatusConversation;
   /** Ours: how many times this status was re-queued waiting for its row. */
   _retry?: number;
 }
@@ -1056,10 +1067,45 @@ export class MetaWebhookService implements OnModuleInit {
     // unconditional (idempotent: a no-op write / a repeat badge is harmless).
     const statusChanged = newStatus !== prevStatus;
 
+    // Meta per-message pricing: free or charged. Comes on ONE of the statuses
+    // only, so it is written whenever present (never cleared).
+    const pricing = pricingOf(st.pricing);
     await this.prisma.message.update({
       where: { id: message.id },
-      data: { status: newStatus },
+      data: {
+        status: newStatus,
+        ...(pricing
+          ? { pricing_type: pricing.type, pricing_category: pricing.category }
+          : {}),
+      },
     });
+
+    // Free entry point window (Click-to-WhatsApp chat): Meta sends its end on
+    // the `sent` status of a message inside it. Only ever moves later.
+    const feUntil = freeEntryUntilOf(st.conversation);
+    if (feUntil) {
+      try {
+        const convo = await this.prisma.conversation.findFirst({
+          where: { id: message.conversation_id, company_id: companyId },
+          select: { free_entry_until: true },
+        });
+        const next = laterOf(convo?.free_entry_until ?? null, feUntil);
+        if (convo && next) {
+          await this.prisma.conversation.update({
+            where: { id: message.conversation_id },
+            data: { free_entry_until: next },
+          });
+          this.gateway.emitToCompany(companyId, 'conversation.updated', {
+            conversationId: message.conversation_id,
+            freeEntryUntil: next.toISOString(),
+          });
+        }
+      } catch (err) {
+        this.logger.warn(
+          `free entry point save failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
 
     // Broadcast aggregation — only on a real transition INTO this status.
     if (message.broadcast_id && statusChanged) {
@@ -1140,6 +1186,7 @@ export class MetaWebhookService implements OnModuleInit {
       conversationId: message.conversation_id,
       status: newStatus,
       ...(errorText ? { error: errorText } : {}),
+      ...(pricing ? { pricingType: pricing.type } : {}),
     });
 
     const eventMap: Record<string, string> = {

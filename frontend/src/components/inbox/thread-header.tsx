@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Gift,
   ArrowLeft,
   Ban,
   Check,
@@ -35,6 +36,7 @@ import { Modal } from '@/components/ui/modal';
 import { AnchoredPopover } from '@/components/ui/popover';
 import { useElementWidth } from '@/lib/use-element-width';
 import type { ConversationDetail } from '@/lib/inbox-types';
+import { freeEntryLeft, freeLeftLabel } from '@/lib/free-entry';
 import type { TeamMember } from '@/lib/crm-types';
 
 /**
@@ -145,6 +147,34 @@ export function WindowPill({
           />
         </span>
       )}
+    </span>
+  );
+}
+
+/**
+ * Free entry point window: the chat came from a Click-to-WhatsApp ad and our
+ * reply opened Meta's free window (up to 7 days) — messages sent in it are not
+ * charged. Free-form text still needs the 24-hour window. Hidden when closed.
+ */
+export function FreeEntryPill({
+  until,
+  now,
+  compact,
+}: {
+  until: string | null | undefined;
+  now: number;
+  compact?: boolean;
+}) {
+  const ms = freeEntryLeft(until, now);
+  if (!ms) return null;
+  const left = freeLeftLabel(ms);
+  return (
+    <span
+      title={`Chat from an ad: messages are free for ${left} more (until ${new Date(until as string).toLocaleString()}). Free-form replies still need the 24-hour window; templates are free too.`}
+      className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-violet-50 px-2.5 py-1 text-xs font-semibold tabular-nums text-violet-800"
+    >
+      <Gift size={13} aria-hidden />
+      {compact ? 'Free' : `Free · ${left}`}
     </span>
   );
 }
@@ -528,6 +558,11 @@ export default function ThreadHeader(p: ThreadHeaderProps) {
         <span className={cn('shrink-0', showCompact)}>
           <WindowPill expiresAt={p.windowExpiresAt} now={p.now} compact />
         </span>
+        {freeEntryLeft(p.convo?.free_entry_until, p.now) > 0 && (
+          <span className={cn('shrink-0', showCompact)}>
+            <FreeEntryPill until={p.convo?.free_entry_until} now={p.now} compact />
+          </span>
+        )}
         <span className={cn('shrink-0', showFull === 'flex' ? 'inline-flex' : showFull === 'hidden' ? 'hidden' : 'hidden md:inline-flex')}>
           <WindowPill
             expiresAt={p.windowExpiresAt}
@@ -536,6 +571,11 @@ export default function ThreadHeader(p: ThreadHeaderProps) {
             onSendTemplate={p.onSendTemplate}
           />
         </span>
+        {freeEntryLeft(p.convo?.free_entry_until, p.now) > 0 && (
+          <span className={cn('shrink-0', showFull === 'flex' ? 'inline-flex' : showFull === 'hidden' ? 'hidden' : 'hidden md:inline-flex')}>
+            <FreeEntryPill until={p.convo?.free_entry_until} now={p.now} />
+          </span>
+        )}
 
         {/* Full actions (when the header is wide enough) */}
         <div className={cn('shrink-0 items-center gap-1', showFull)}>

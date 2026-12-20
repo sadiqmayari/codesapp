@@ -33,6 +33,8 @@ export interface ConversationRow {
   last_message_status?: MessageStatus | null;
   unread_count: number;
   window_expires_at: string | null;
+  /** End of the free window of a chat that came from an ad (null = none). */
+  free_entry_until?: string | null;
   pinned_at: string | null;
   /** Owners/admins only: first names of teammates who pinned this chat. */
   team_pinned_by?: string[];
@@ -81,6 +83,8 @@ export interface ConversationDetail {
   labels: { id: number; label: string }[];
   status: 'open' | 'resolved' | 'pending';
   window_expires_at: string | null;
+  /** End of the free window of a chat that came from an ad (null = none). */
+  free_entry_until?: string | null;
   pinned_at: string | null;
   cleared_before: string | null;
   ai_autoreply: boolean | null;
@@ -133,6 +137,8 @@ export interface Message {
   user_id?: number | null;
   /** v2: written by the AI agent (labels the bubble + thumbs feedback). */
   sent_by_ai?: boolean;
+  /** Meta pricing: regular | free_customer_service | free_entry_point | … (null = not told yet). */
+  pricing_type?: string | null;
   user?: { id: number; name: string } | null;
   broadcast_id?: number | null;
   broadcast_name?: string | null;

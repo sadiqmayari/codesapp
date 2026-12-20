@@ -1004,6 +1004,9 @@ model Conversation {
   channel                 String             @default("whatsapp") @db.VarChar(16)
   meta_page_id            Int?
   window_expires_at       DateTime?
+  // Free entry point window end (Click-to-WhatsApp chat): messages sent before
+  // it are free. Set from Meta's status webhook (conversation.expiration_timestamp).
+  free_entry_until        DateTime?          @db.DateTime(3)
   unread_count            Int                @default(0)
   deleted_at              DateTime?
   created_at              DateTime           @default(now())
@@ -2377,6 +2380,10 @@ model Message {
   // v2: true when this outbound message was written by the AI agent (labels
   // the bubble + enables thumbs feedback).
   sent_by_ai         Boolean          @default(false)
+  // Meta per-message pricing from the status webhook: regular | free_customer_service |
+  // free_entry_point | free_group_customer_service, + category. NULL = not told yet.
+  pricing_type       String?          @db.VarChar(32)
+  pricing_category   String?          @db.VarChar(32)
   timestamp          DateTime
   created_at         DateTime         @default(now())
 

@@ -58,6 +58,7 @@ import type {
   MessageStatus,
   MessageType,
 } from '@/lib/inbox-types';
+import { freeEntryLeft, freeLeftLabel } from '@/lib/free-entry';
 import type { TeamMember } from '@/lib/crm-types';
 import { TeamPinsLauncher } from '@/components/inbox/team-pins';
 import { Modal } from '@/components/ui/modal';
@@ -727,9 +728,16 @@ export default function InboxLayout({
     });
 
     const offAssigned = on('conversation.assigned', () => scheduleLoad());
-    const offUpdated = on<{ conversationId: number; markedUnread?: boolean }>(
+    const offUpdated = on<{ conversationId: number; markedUnread?: boolean; freeEntryUntil?: string }>(
       'conversation.updated',
       (p) => {
+        if (p?.freeEntryUntil) {
+          // Free window opened / extended: patch in place, nothing else changed.
+          setRows((cur) =>
+            cur.map((r) => (r.id === p.conversationId ? { ...r, free_entry_until: p.freeEntryUntil } : r)),
+          );
+          return;
+        }
         if (p?.markedUnread) refreshUnreadCount();
         // An update to a chat we don't show, under the plain "All" view, can't
         // change this page — skip the refetch (every update used to re-pull
@@ -1759,6 +1767,7 @@ const ConversationRowItem = memo(function ConversationRowItem({
     !!r.window_expires_at &&
     new Date(r.window_expires_at).getTime() < Date.now();
   const teamPins = showAssignee ? r.team_pinned_by ?? [] : [];
+  const freeLeft = freeEntryLeft(r.free_entry_until, Date.now());
 
   const items = rowMenuItems(r, isMine, onAction);
 
@@ -1991,7 +2000,7 @@ const ConversationRowItem = memo(function ConversationRowItem({
                 )}
               </span>
             </span>
-            {(r.labels?.length > 0 || r.status === 'pending' || windowClosed || (showAssignee && r.assigned_user) || teamPins.length > 0) && (
+            {(r.labels?.length > 0 || r.status === 'pending' || windowClosed || freeLeft > 0 || (showAssignee && r.assigned_user) || teamPins.length > 0) && (
               <span className="mt-1 flex flex-wrap items-center gap-1">
                 {r.status === 'pending' && (
                   <span className="rounded bg-amber-100 px-1.5 text-xs font-semibold text-amber-800">Pending</span>
@@ -1999,6 +2008,14 @@ const ConversationRowItem = memo(function ConversationRowItem({
                 {windowClosed && (
                   <span className="rounded bg-sunken px-1.5 text-xs font-semibold text-muted" title={r.channel && r.channel !== 'whatsapp' ? 'The 24h window closed: wait for the customer to write again' : 'The 24h window closed — only templates can be sent'}>
                     Window closed
+                  </span>
+                )}
+                {freeLeft > 0 && (
+                  <span
+                    className="rounded bg-violet-50 px-1.5 text-xs font-semibold text-violet-800"
+                    title="Chat from an ad: messages are free until this runs out"
+                  >
+                    Free {freeLeftLabel(freeLeft)}
                   </span>
                 )}
                 {teamPins.length > 0 && (

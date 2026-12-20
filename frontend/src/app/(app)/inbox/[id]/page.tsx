@@ -94,6 +94,7 @@ import type {
   ConversationNote,
   TemplateItem,
 } from '@/lib/inbox-types';
+import { pricingLabel } from '@/lib/free-entry';
 import { cacheThread, getThread } from '@/lib/thread-cache';
 import type { TeamMember, CannedReply } from '@/lib/crm-types';
 import { TicketDetailModal } from '@/components/tickets/ticket-detail-modal';
@@ -861,6 +862,7 @@ export default function ThreadPage() {
       conversationId?: number;
       status: Message['status'];
       error?: string;
+      pricingType?: string;
     }>('message.status', (p) => {
       // message.status goes to the whole company — only react to OUR chat's
       // messages (every agent used to get toasts for everyone's failures).
@@ -884,8 +886,11 @@ export default function ThreadPage() {
                 status: p.status,
                 error: p.error ?? m.error ?? null,
                 error_reason: p.error ?? m.error_reason ?? null,
+                ...(p.pricingType ? { pricing_type: p.pricingType } : {}),
               }
-            : m,
+            : m.id === p.messageId && p.pricingType
+              ? { ...m, pricing_type: p.pricingType }
+              : m,
         ),
       );
       if (p.status === 'failed') {
@@ -3408,6 +3413,7 @@ function BubbleImpl({
     swiping.current = false;
   };
 
+  const price = pricingLabel(m.pricing_type);
   const reactions = [
     m.reaction ? { e: m.reaction, who: 'Customer' } : null,
     m.agent_reaction ? { e: m.agent_reaction, who: 'Your team' } : null,
@@ -3416,6 +3422,17 @@ function BubbleImpl({
   const timeRow = (
     <span className="flex items-center gap-1">
       {m.sent_by_ai && m.id > 0 && <AiFeedbackButtons messageId={m.id} />}
+      {out && price && (
+        <span
+          title={price.detail}
+          className={cn(
+            'rounded px-1 text-[10px] font-semibold leading-4',
+            price.free ? 'bg-violet-100 text-violet-800' : 'bg-black/5 text-muted',
+          )}
+        >
+          {price.text}
+        </span>
+      )}
       {fmtTime(m.timestamp || m.created_at)}
       <Ticks m={m} />
     </span>
@@ -3849,6 +3866,12 @@ function BubbleImpl({
             <>
               <dt className="text-muted">Read by team</dt>
               <dd className="text-ink">{fmtDateTime(m.read_at)}</dd>
+            </>
+          )}
+          {out && (
+            <>
+              <dt className="text-muted">Cost</dt>
+              <dd className="text-ink">{price ? price.detail : 'Not known yet (Meta tells us once it is delivered)'}</dd>
             </>
           )}
           {failReason && (
