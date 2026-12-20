@@ -291,6 +291,7 @@ export function Navbar({
             <img
               src={mediaUrl(user.company.logo_url) ?? ''}
               alt={user.company.name}
+              data-logo=""
               className="w-7 h-7 shrink-0 rounded object-contain bg-gray-50 border border-gray-200"
             />
           ) : (

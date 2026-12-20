@@ -420,3 +420,19 @@ html[data-design='new'] main :is(.overflow-x-auto, .overflow-x-scroll):not(:has(
   html[data-design='new'] :is(div):has(> table[data-ui='table']) { max-height: none !important; overflow: visible !important; }
   html[data-design='new'] table[data-ui='table'] > tbody > tr > td:has(> [data-cell] > :only-child:empty) { display: none; }
 }
+
+/* A workspace logo is drawn for a white page: keep its plate white in the dark theme. */
+html[data-design='new'] img[data-logo] { background: #fff !important; border-color: transparent !important; }
+
+/* A field that sits inside its own ringed box (chat composer, search boxes) says
+   focus:outline-none; respect it so it does not get a second outline inside the box. */
+html[data-design='new'] :is(.focus\:outline-none, .outline-none):focus-visible { outline: none; }
+
+/* Order page on phones: the order number shares its line with the amount, and the
+   route dates must not be cut. */
+@media (max-width: 639px) {
+  html[data-design='new'] h1.nf-code { font-size: 32px; }
+  html[data-design='new'] .nf-code.text-xl { font-size: 27px; }
+  html[data-design='new'] [data-route] > li > span:nth-child(2) { font-size: 11px; }
+  html[data-design='new'] [data-route] > li > span:nth-child(3) { font-size: 10px; white-space: normal; overflow: visible; letter-spacing: -0.01em; }
+}
