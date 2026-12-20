@@ -98,8 +98,13 @@ export function KpiTile({
     <div className="enter hover-lift min-w-0 rounded-2xl border border-line bg-surface px-4 py-3.5">
       <div className="text-xs font-bold tracking-wide text-muted">{label}</div>
       <div className="mt-1 flex items-end justify-between gap-2">
-        <span className="truncate text-2xl font-extrabold tracking-tight text-ink tabular-nums"><CountUp value={value} /></span>
-        {spark && spark.length > 1 && <Spark values={spark} width={72} height={28} color={sparkColor} />}
+        {/* Never cut a number: smaller type on phones, and the sparkline only where there is room. */}
+        <span className="min-w-0 whitespace-nowrap text-[19px] font-extrabold tracking-tight text-ink tabular-nums sm:text-2xl"><CountUp value={value} /></span>
+        {spark && spark.length > 1 && (
+          <span className="hidden shrink-0 sm:block">
+            <Spark values={spark} width={72} height={28} color={sparkColor} />
+          </span>
+        )}
       </div>
       {sub != null && (
         <div
