@@ -360,6 +360,7 @@ export class SuperAdminController {
       usageLimitAction?: string;
       aiProvider?: string;
       aiAutonomousTier?: string;
+      metaMessageRates?: Record<string, unknown>;
     },
   ) {
     const action =
@@ -384,6 +385,7 @@ export class SuperAdminController {
       action,
       aiProvider,
       aiAutonomousTier,
+      body?.metaMessageRates,
     );
   }
 

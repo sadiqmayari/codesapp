@@ -21,6 +21,14 @@ const PROVIDERS: Array<{ value: AiProvider; title: string; desc: string }> = [
 ];
 
 type AiTier = 'fast' | 'smart';
+type RateKey = 'marketing' | 'utility' | 'authentication' | 'service';
+const RATE_ROWS: Array<{ key: RateKey; label: string }> = [
+  { key: 'marketing', label: 'Marketing template' },
+  { key: 'utility', label: 'Utility template (order updates)' },
+  { key: 'authentication', label: 'Authentication template' },
+  { key: 'service', label: 'Service reply (after the free 1,000 a month)' },
+];
+
 const TIERS: Array<{ value: AiTier; title: string; desc: string }> = [
   { value: 'fast', title: 'Fast (cheaper)', desc: 'Haiku / GPT-4o-mini. Cheapest and quickest — good for high-volume auto-reply.' },
   { value: 'smart', title: 'Smart (higher quality)', desc: 'Sonnet / GPT-4o. Better judgment for auto-reply and auto-order at higher cost.' },
@@ -63,6 +71,7 @@ export default function SuperAdminSettingsPage() {
   const [value, setValue] = useState<UsageLimitAction>('block');
   const [provider, setProvider] = useState<AiProvider>('anthropic');
   const [tier, setTier] = useState<AiTier>('fast');
+  const [rates, setRates] = useState<Record<RateKey, string>>({ marketing: '', utility: '', authentication: '', service: '' });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -76,6 +85,10 @@ export default function SuperAdminSettingsPage() {
       setValue(s.usageLimitAction);
       if (s.aiProvider === 'openai' || s.aiProvider === 'anthropic') setProvider(s.aiProvider);
       if (s.aiAutonomousTier === 'fast' || s.aiAutonomousTier === 'smart') setTier(s.aiAutonomousTier);
+      if (s.metaMessageRates) {
+        const r = s.metaMessageRates;
+        setRates({ marketing: String(r.marketing), utility: String(r.utility), authentication: String(r.authentication), service: String(r.service) });
+      }
     } catch (e) {
       if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
         router.replace('/super-admin/login');
@@ -99,7 +112,7 @@ export default function SuperAdminSettingsPage() {
     try {
       await apiFetch('/super-admin/settings', {
         method: 'PATCH',
-        body: { usageLimitAction: value, aiProvider: provider, aiAutonomousTier: tier },
+        body: { usageLimitAction: value, aiProvider: provider, aiAutonomousTier: tier, metaMessageRates: rates },
         noOnboardingRedirect: true,
       });
       setSaved(true);
@@ -156,6 +169,31 @@ export default function SuperAdminSettingsPage() {
             {TIERS.map((o) => (
               <RadioCard key={o.value} name="aiAutonomousTier" option={o} selected={tier === o.value}
                 onSelect={() => { setTier(o.value); setSaved(false); }} />
+            ))}
+          </div>
+        )}
+      </SaCard>
+
+      <SaCard title="WhatsApp message rates (USD)">
+        <p className="sa-faint" style={{ fontSize: 12, marginTop: -4, marginBottom: 14 }}>
+          Meta tells us which messages were charged, not the price. The Analytics &quot;WhatsApp message cost&quot; card multiplies the charged messages by these rates. Defaults are Pakistan&apos;s rates from 1 Oct 2026 — update them when Meta changes its rate card.
+        </p>
+        {loading ? <SaSpinner pad={16} /> : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {RATE_ROWS.map((r) => (
+              <label key={r.key} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, fontSize: 13 }}>
+                <span>{r.label}</span>
+                <input
+                  className="sa-input"
+                  style={{ width: 120 }}
+                  type="number"
+                  min={0}
+                  max={1}
+                  step={0.0001}
+                  value={rates[r.key]}
+                  onChange={(e) => { setRates((cur) => ({ ...cur, [r.key]: e.target.value })); setSaved(false); }}
+                />
+              </label>
             ))}
           </div>
         )}

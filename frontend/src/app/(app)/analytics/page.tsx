@@ -20,6 +20,8 @@ import { useToast } from '@/components/toast';
 import { cn, zonedDayRange, zonedPresetRange, zonedYMDString } from '@/lib/utils';
 import AdAttribution from '@/components/analytics/ad-attribution';
 import { Skeleton, SkeletonCards } from '@/components/ui/skeleton';
+import { MessageCostCard } from '@/components/analytics/message-cost-card';
+import type { MessageCost } from '@/lib/crm-types';
 
 // ---------------------------------------------------------------------------
 // Types — the dashboard endpoint returns everything in one payload.
@@ -86,12 +88,7 @@ interface Dashboard {
   hourlyHeatmap: HeatPoint[];
   agents: AgentRow[];
   topContacts: TopContact[];
-  cost: {
-    totalConversations: number;
-    estimatedCostUSD: number;
-    rateUsed: number;
-    note: string;
-  };
+  cost: MessageCost;
   usage: {
     period: string;
     usage: {
@@ -473,16 +470,7 @@ export default function AnalyticsPage() {
 
       {/* Cost + usage row */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <Card title="Estimated conversation cost">
-          <p className="text-3xl font-bold text-gray-900">
-            ${data.cost.estimatedCostUSD}
-          </p>
-          <p className="text-sm text-gray-500 mt-1">
-            {data.cost.totalConversations.toLocaleString()} conversations · rate
-            ${data.cost.rateUsed}/conv
-          </p>
-          <p className="text-xs text-gray-400 mt-2">{data.cost.note}</p>
-        </Card>
+        <MessageCostCard cost={data.cost} />
         <Card title={`Usage vs plan · ${data.usage.period}`}>
           {data.usage.limits ? (
             <div className="space-y-3">

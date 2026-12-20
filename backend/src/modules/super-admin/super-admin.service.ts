@@ -1,3 +1,8 @@
+import {
+  MESSAGE_RATES_SETTING,
+  normalizeRatesInput,
+  resolveRates,
+} from '../../common/utils/meta-message-cost';
 import { FxService } from '../growth/services/fx.service';
 import { salesSelectSql } from '../../common/utils/sales';
 import {
@@ -87,6 +92,7 @@ export class SuperAdminService {
       usageLimitAction: await this.platformSetting.getUsageLimitAction(),
       aiProvider: await this.platformSetting.get('ai_provider', 'anthropic'),
       aiAutonomousTier: await this.platformSetting.getAutonomousTier(),
+      metaMessageRates: resolveRates(await this.platformSetting.get(MESSAGE_RATES_SETTING, '')),
     };
   }
 
@@ -94,6 +100,7 @@ export class SuperAdminService {
     usageLimitAction: UsageLimitAction | undefined,
     aiProvider?: 'anthropic' | 'openai',
     aiAutonomousTier?: 'fast' | 'smart',
+    metaMessageRates?: Record<string, unknown>,
   ) {
     // Only write what was sent — a PATCH carrying only AI fields used to reset
     // the usage-limit policy to 'block'.
@@ -104,11 +111,17 @@ export class SuperAdminService {
     if (aiAutonomousTier) {
       await this.platformSetting.setAutonomousTier(aiAutonomousTier);
     }
-    return {
-      usageLimitAction: await this.platformSetting.getUsageLimitAction(),
-      aiProvider: await this.platformSetting.get('ai_provider', 'anthropic'),
-      aiAutonomousTier: await this.platformSetting.getAutonomousTier(),
-    };
+    if (metaMessageRates) {
+      const current = resolveRates(await this.platformSetting.get(MESSAGE_RATES_SETTING, ''));
+      let next;
+      try {
+        next = normalizeRatesInput(metaMessageRates, current);
+      } catch (e) {
+        throw new BadRequestException(e instanceof Error ? e.message : 'Invalid rates');
+      }
+      await this.platformSetting.set(MESSAGE_RATES_SETTING, JSON.stringify(next));
+    }
+    return this.getSettings();
   }
 
   async login(email: string, password: string, res: any) {

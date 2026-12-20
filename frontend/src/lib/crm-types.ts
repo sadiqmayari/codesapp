@@ -178,6 +178,8 @@ export interface PlatformSettings {
   usageLimitAction: UsageLimitAction;
   aiProvider?: 'anthropic' | 'openai';
   aiAutonomousTier?: 'fast' | 'smart';
+  /** WhatsApp per-message rate card (USD) used by the Analytics cost estimate. */
+  metaMessageRates?: Record<'marketing' | 'utility' | 'authentication' | 'service', number>;
 }
 
 export type BroadcastStatus =
@@ -320,12 +322,29 @@ export interface AgentRow {
   messagesSent: number;
 }
 
-export interface ConversationCost {
-  totalConversations: number;
-  estimatedCostUSD: number;
-  rateUsed: number;
+/** WhatsApp message cost (Analytics) — from what Meta reported per message × the rate card. */
+export interface MessageCost {
+  charged: number;
+  free: number;
+  freeAllowance: number;
+  freeAdWindow: number;
+  costUsd: number;
+  byCategory: {
+    category: 'marketing' | 'utility' | 'service' | 'authentication' | 'other';
+    charged: number;
+    free: number;
+    rate: number;
+    costUsd: number;
+  }[];
+  /** WhatsApp messages sent in the period with no pricing from Meta (before tracking, or not reported yet). */
+  untracked: number;
+  trackedSince: string;
+  rates: Record<'marketing' | 'utility' | 'authentication' | 'service', number>;
+  local: { currency: string; rate: number; cost: number } | null;
   note: string;
 }
+/** @deprecated old flat-rate estimate — use MessageCost. */
+export type ConversationCost = MessageCost;
 
 export interface UsageInfo {
   period: string;

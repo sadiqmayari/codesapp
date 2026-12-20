@@ -7,6 +7,14 @@ import { rtoAtSql, rtoSql } from '../../common/utils/shipment-outcome';
 import { shipBasisSales } from '../../common/utils/sales-by-ship';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CacheService } from '../../common/services/cache.service';
+import { PlatformSettingService } from '../../common/services/platform-setting.service';
+import { FxService } from '../growth/services/fx.service';
+import {
+  MESSAGE_RATES_SETTING,
+  PRICING_TRACKED_SINCE,
+  resolveRates,
+  summarizeCost,
+} from '../../common/utils/meta-message-cost';
 import { DateRangeDto } from './dtos/date-range.dto';
 import { DashboardDto } from './dtos/dashboard.dto';
 import { COURIER_DISPLAY_NAME } from '../couriers/couriers.constants';
@@ -47,6 +55,8 @@ export class AnalyticsService {
     private readonly cache: CacheService,
     private readonly config: ConfigService,
     private readonly perf: AgentPerformanceService,
+    private readonly platformSetting: PlatformSettingService,
+    private readonly fx: FxService,
   ) {}
 
   private resolveRange(dto: DateRangeDto): { from: Date; to: Date } {
@@ -359,39 +369,82 @@ export class AnalyticsService {
     );
   }
 
+  /**
+   * WhatsApp message cost for the period, from what Meta REPORTED per message
+   * (messages.pricing_type/category, captured from the status webhook) × the
+   * super-admin rate card. Only WhatsApp outbound messages; messages sent before
+   * pricing capture started (or not reported yet) are counted as "not tracked".
+   */
   async conversationCost(companyId: number, dto: DateRangeDto) {
     const { from, to } = this.resolveRange(dto);
-    const off = await this.tenantOffset(companyId);
     return this.cached(
       companyId,
-      'conversation-cost',
+      'message-cost',
       `${from.toISOString()}_${to.toISOString()}`,
       async () => {
-        const [row] = await this.prisma.$queryRawUnsafe<{ c: bigint }[]>(
-          `SELECT COUNT(*) c FROM (
-             SELECT c.contact_id, DATE(CONVERT_TZ(m.created_at, '+00:00', '${off}')) d
-             FROM messages m
-             JOIN conversations c ON c.id = m.conversation_id
-             WHERE m.company_id = ? AND m.created_at >= ? AND m.created_at <= ?
-             GROUP BY c.contact_id, DATE(CONVERT_TZ(m.created_at, '+00:00', '${off}'))
-           ) grp`,
-          companyId,
-          from,
-          to,
+        const [priced, untrackedRows, rates, currency] = await Promise.all([
+          this.prisma.$queryRaw<{ type: string | null; category: string | null; n: bigint }[]>`
+            SELECT m.pricing_type AS type, m.pricing_category AS category, COUNT(*) AS n
+              FROM messages m
+             WHERE m.company_id = ${companyId}
+               AND m.direction = 'outbound'
+               AND m.created_at >= ${from} AND m.created_at <= ${to}
+               AND m.pricing_type IS NOT NULL
+             GROUP BY m.pricing_type, m.pricing_category`,
+          this.prisma.$queryRaw<{ n: bigint }[]>`
+            SELECT COUNT(*) AS n
+              FROM messages m
+              JOIN conversations c ON c.id = m.conversation_id
+             WHERE m.company_id = ${companyId}
+               AND m.direction = 'outbound'
+               AND m.created_at >= ${from} AND m.created_at <= ${to}
+               AND m.pricing_type IS NULL
+               AND m.status IN ('sent', 'delivered', 'read', 'played')
+               AND c.channel = 'whatsapp'`,
+          this.platformSetting
+            .get(MESSAGE_RATES_SETTING, '')
+            .then(resolveRates)
+            .catch(() => resolveRates(null)),
+          this.localCurrency(companyId),
+        ]);
+        const summary = summarizeCost(
+          priced.map((r) => ({ type: r.type, category: r.category, n: n(r.n) })),
+          rates,
         );
-        const totalConversations = n(row?.c);
-        const rateUsed = Number(
-          this.config.get<string>('META_CONVERSATION_FLAT_USD') ?? 0.005,
-        );
+        let local: { currency: string; rate: number; cost: number } | null = null;
+        if (currency && currency !== 'USD') {
+          const day = new Date().toISOString().slice(0, 10);
+          const rate = await this.fx.rate('USD', currency, day).catch(() => 1);
+          if (rate && rate !== 1) {
+            local = { currency, rate, cost: Math.round(summary.costUsd * rate * 100) / 100 };
+          }
+        }
         return {
-          totalConversations,
-          estimatedCostUSD:
-            Math.round(totalConversations * rateUsed * 10000) / 10000,
-          rateUsed,
-          note: 'Placeholder flat-rate estimate — not Meta-billed pricing. Distinct (company, contact, day) buckets.',
+          ...summary,
+          untracked: n(untrackedRows[0]?.n),
+          trackedSince: PRICING_TRACKED_SINCE,
+          rates,
+          local,
+          note: 'Estimate from what Meta reported per message × the rate card. Meta’s invoice is the final amount.',
         };
       },
     );
+  }
+
+  /** Most common order currency of the tenant (90 days) — for showing rupees etc. */
+  private async localCurrency(companyId: number): Promise<string | null> {
+    try {
+      const [row] = await this.prisma.$queryRaw<{ currency: string | null }[]>`
+        SELECT currency FROM shopify_orders
+         WHERE company_id = ${companyId}
+           AND shopify_created_at >= NOW() - INTERVAL 90 DAY
+           AND currency IS NOT NULL
+         GROUP BY currency ORDER BY COUNT(*) DESC LIMIT 1`;
+      const c = (row?.currency ?? '').toUpperCase();
+      return /^[A-Z]{3}$/.test(c) ? c : null;
+    } catch {
+      return null;
+    }
   }
 
   // ────────────────────────────────────────────────────────────────────────
