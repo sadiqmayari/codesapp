@@ -330,3 +330,34 @@ html[data-motion='reduced'] .nf-sheet { animation-name: fade-in; }
 .nf-foot { margin-top: 18px; padding: 14px 6px 0; border-top: 1px dashed var(--nf-line); display: flex; flex-direction: column; gap: 4px; }
 .nf-link { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 600; font-size: 15px; color: var(--nf-muted); text-align: left; }
 .nf-link:hover { color: var(--nf-ink); }
+
+/* Shared tables become cards on phones (hooks from ui/data-table: data-ui='table',
+   td[data-label], td[data-first], [data-sel], span[data-cell]). */
+@media (max-width: 639px) {
+  html[data-design='new'] table[data-ui='table'],
+  html[data-design='new'] table[data-ui='table'] > tbody { display: block; }
+  html[data-design='new'] table[data-ui='table'] > thead { display: block; position: static; background: transparent; }
+  html[data-design='new'] table[data-ui='table'] > thead > tr { display: block; border: 0; }
+  html[data-design='new'] table[data-ui='table'] > thead th { display: none; }
+  html[data-design='new'] table[data-ui='table'] > thead th[data-sel] { display: block; width: auto; padding: 8px 14px; text-align: right; }
+  html[data-design='new'] table[data-ui='table'] > tbody > tr {
+    display: block; position: relative; padding: 12px 14px; border-bottom: 1px solid var(--nf-line);
+  }
+  html[data-design='new'] table[data-ui='table'] > tbody > tr > td:not(.hidden) {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 14px;
+    padding: 3px 0 !important; border: 0; text-align: right; white-space: normal;
+  }
+  html[data-design='new'] table[data-ui='table'] > tbody > tr > td > [data-cell] { display: block; min-width: 0; }
+  html[data-design='new'] table[data-ui='table'] > tbody > tr > td[data-label]::before {
+    content: attr(data-label); flex: none; text-align: left; font-size: 12px; font-weight: 600; color: var(--nf-muted);
+  }
+  html[data-design='new'] table[data-ui='table'] > tbody > tr > td[data-first] {
+    justify-content: flex-start; text-align: left; font-size: 15px; font-weight: 700; padding-bottom: 6px !important;
+  }
+  html[data-design='new'] table[data-ui='table'] > tbody > tr > td[data-first]::before { display: none; }
+  html[data-design='new'] table[data-ui='table'] > tbody > tr > td[data-sel] {
+    position: absolute; right: 14px; top: 12px; padding: 0 !important; z-index: 1;
+  }
+  html[data-design='new'] table[data-ui='table'] > tbody > tr:has(> td[data-sel]) > td[data-first] { padding-right: 36px !important; }
+  html[data-design='new'] table[data-ui='table'] > tbody > tr > td:has(> [data-cell]:empty) { display: none; }
+}

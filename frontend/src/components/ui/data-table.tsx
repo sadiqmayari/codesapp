@@ -179,11 +179,11 @@ export function DataTable<T>({
         />
       ) : (
         <div className="overflow-auto" style={{ maxHeight }}>
-          <table className="w-full text-sm">
+          <table className="w-full text-sm" data-ui="table">
             <thead className="sticky top-0 z-[1] bg-gray-50">
               <tr className="text-gray-500 border-b border-gray-200">
                 {selectable && (
-                  <th className={cn(cell, 'w-10')}>
+                  <th className={cn(cell, 'w-10')} data-sel="">
                     <input
                       type="checkbox"
                       aria-label="Select all rows"
@@ -256,7 +256,7 @@ export function DataTable<T>({
                     )}
                   >
                     {selectable && (
-                      <td className={cell} onClick={(e) => e.stopPropagation()}>
+                      <td className={cell} data-sel="" onClick={(e) => e.stopPropagation()}>
                         <input
                           type="checkbox"
                           aria-label={rowLabel ? `Select ${rowLabel(r)}` : 'Select row'}
@@ -273,9 +273,17 @@ export function DataTable<T>({
                         />
                       </td>
                     )}
-                    {columns.map((c) => (
-                      <td key={c.key} className={cn(cell, align(c.align), c.className)}>
-                        {c.render(r)}
+                    {columns.map((c, ci) => (
+                      <td
+                        key={c.key}
+                        className={cn(cell, align(c.align), c.className)}
+                        data-label={typeof c.header === 'string' && c.header ? c.header : undefined}
+                        data-first={ci === 0 ? '' : undefined}
+                      >
+                        {/* 'contents' = no box in the old design; the new design lays cells out as card lines on phones */}
+                        <span className="contents" data-cell="">
+                          {c.render(r)}
+                        </span>
                       </td>
                     ))}
                   </tr>
