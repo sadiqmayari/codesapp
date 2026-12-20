@@ -208,7 +208,7 @@ export function Statement({ r, onLine }: { r: PnlReport; onLine: (key: string, l
         description={`${r.counts.shippedOrders.toLocaleString()} orders shipped${r.mode === 'with_unfulfilled' ? ` · ${(r.counts.unfulfilledOrders ?? 0).toLocaleString()} unfulfilled` : ''} · ${r.counts.returnsParcels.toLocaleString()} returns received`}
       />
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[620px] border-collapse text-sm">
+        <table className="w-full min-w-[620px] border-collapse text-sm" data-keep-table="slim">
           <thead>
             <tr className="bg-sunken text-right text-xs text-muted">
               <th scope="col" className="px-5 py-2.5 text-left font-semibold">Line</th>

@@ -14,7 +14,8 @@ import { useEffect } from 'react';
  * A table keeps its table shape when cards would mislead:
  *  - it says so (`data-keep-table`), or
  *  - it has no header row, merged cells, or more than MAX_COLS columns
- *    (calendars, heatmaps and month grids).
+ *    (calendars, heatmaps and month grids), or
+ *  - it already fits the phone's width.
  */
 const MAX_COLS = 9;
 const PHONE = '(max-width: 639px)';
@@ -26,6 +27,12 @@ function label(table: HTMLTableElement) {
   const heads = Array.from(head.cells);
   if (heads.length < 2 || heads.length > MAX_COLS) return;
   if (heads.some((h) => h.colSpan > 1)) return;
+  // A table that already fits the screen reads better as a table (a statement
+  // with three number columns). Measured once, while it still has table shape.
+  if (table.dataset.cards !== 'auto') {
+    const box = table.parentElement;
+    if (box && table.scrollWidth <= box.clientWidth + 4) return;
+  }
   const names = heads.map((h) => (h.textContent || '').replace(/\s+/g, ' ').trim());
 
   let ok = true;

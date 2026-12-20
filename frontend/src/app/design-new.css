@@ -387,3 +387,14 @@ html[data-motion='reduced'] .nf-sheet { animation-name: fade-in; }
   html[data-design='new'] table[data-cards='auto'] > :is(tbody, tfoot) > tr > :is(td, th):empty { display: none; }
   html[data-design='new'] table[data-cards='auto'] > :is(tbody, tfoot) > tr > td[colspan] { text-align: left; }
 }
+
+/* data-keep-table='slim': a statement stays a table on phones but shows only
+   the name, the amount and the last column (change), so it fits without scrolling. */
+@media (max-width: 639px) {
+  html[data-design='new'] table[data-keep-table='slim'] { min-width: 0 !important; }
+  html[data-design='new'] table[data-keep-table='slim'] tr > :is(td, th):not(:first-child):not(:nth-child(2)):not(:last-child) { display: none; }
+  html[data-design='new'] table[data-keep-table='slim'] tr > :is(td, th) { padding-left: 8px !important; padding-right: 8px !important; }
+  html[data-design='new'] table[data-keep-table='slim'] tr > :is(td, th):first-child { padding-left: 14px !important; }
+  html[data-design='new'] table[data-keep-table='slim'] tr > :is(td, th):not(:first-child) { white-space: nowrap; }
+  html[data-design='new'] table[data-keep-table='slim'] tr > :is(td, th):last-child { padding-right: 14px !important; }
+}
