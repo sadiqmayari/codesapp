@@ -161,14 +161,33 @@ export function placesFor(user: AuthUser | null): Place[] {
 }
 
 /** The place the current page belongs to (longest matching route wins). */
-export function placeOfPath(places: Place[], pathname: string): { place: Place; item: PlaceItem } | null {
+export function placeOfPath(
+  places: Place[],
+  pathname: string,
+  search?: URLSearchParams | null,
+): { place: Place; item: PlaceItem } | null {
   let best: { place: Place; item: PlaceItem; len: number } | null = null;
   for (const place of places)
     for (const item of place.items) {
-      if (item.href.includes('?')) continue;
       const p = pathOf(item.href);
+      const q = item.href.split('?')[1];
+      if (q) {
+        // A view of a page (Courier cash, Dispatch, Attendance): same page AND the same view.
+        if (!search || pathname !== p) continue;
+        let same = true;
+        new URLSearchParams(q).forEach((v, k) => {
+          if (search.get(k) !== v) same = false;
+        });
+        if (same && (!best || p.length + 0.5 > best.len)) best = { place, item, len: p.length + 0.5 };
+        continue;
+      }
       if (under(pathname, p) && (!best || p.length > best.len)) best = { place, item, len: p.length };
     }
+  // The finance page is the money board for people who reach it without a menu entry of its own.
+  if (!best && under(pathname, '/finance')) {
+    const place = places.find((x) => x.key === 'money');
+    if (place) return { place, item: { label: 'Payouts', href: '/finance' } };
+  }
   if (!best && under(pathname, '/orders')) {
     const place = places.find((x) => x.key === 'orders');
     if (place) return { place, item: place.items[0] };

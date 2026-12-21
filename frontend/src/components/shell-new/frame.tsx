@@ -6,11 +6,11 @@
  * `(app)/layout.tsx` in place of the legacy Sidebar + MobileTabBar.
  * Styles: `app/design-new.css` (`nf-` classes).
  */
-import { useEffect, useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
-import { Home, LayoutGrid, Plus, ScanLine, Search, Undo2, X } from 'lucide-react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { ChevronDown, Home, LayoutGrid, Plus, ScanLine, Search, Undo2, X } from 'lucide-react';
 import { mediaUrl } from '@/lib/utils';
 import { useAuth } from '@/context/auth-context';
 import { useCommandPalette } from '@/components/app-shell/command-palette';
@@ -217,19 +217,36 @@ export function NewBottomBar({ unread, teamUnread }: Counts) {
   );
 }
 
-/** Laptop: the six places down the side; the place you are in shows its sections. */
-export function NewRail({ unread, teamUnread }: Counts) {
+/**
+ * Laptop: the six places down the side. The place you are in is open; a click
+ * on any place opens or closes its sections without leaving the page.
+ */
+export function NewRail(props: Counts) {
+  // useSearchParams needs a Suspense boundary on prerendered pages.
+  return (
+    <Suspense fallback={<aside className="nf-rail hidden md:flex" aria-label="Main" />}>
+      <Rail {...props} />
+    </Suspense>
+  );
+}
+
+function Rail({ unread, teamUnread }: Counts) {
   const pathname = usePathname();
+  const search = useSearchParams();
   const { user } = useAuth();
   const [creating, setCreating] = useState(false);
   const places = useMemo(() => placesFor(user), [user]);
   const can = useMemo(() => reachFor(user), [user]);
   const counts = { unread, teamUnread };
-  const here = placeOfPath(places, pathname);
+  const here = placeOfPath(places, pathname, search);
+  const hereKey = here?.place.key ?? null;
+  const [open, setOpen] = useState<string | null>(hereKey);
   const today = can('/dashboard') && user?.access?.templateKey !== 'order_desk';
   const co = user?.company;
 
   useEffect(() => setCreating(false), [pathname]);
+  // Going to another place opens it (and closes the one you left).
+  useEffect(() => setOpen(hereKey), [hereKey]);
 
   return (
     <aside className="nf-rail hidden md:flex" aria-label="Main">
@@ -253,14 +270,29 @@ export function NewRail({ unread, teamUnread }: Counts) {
       {places.map((pl) => {
         const on = here?.place === pl;
         const total = pl.items.reduce((a, it) => a + (it.badge ? counts[it.badge] : 0), 0);
+        if (pl.items.length === 1)
+          return (
+            <Link key={pl.key} href={pl.items[0].href} className="nf-rl" aria-current={on ? 'page' : undefined}>
+              <pl.icon size={20} /> {pl.label}
+              {total > 0 && <span className="nf-n">{n99(total)}</span>}
+            </Link>
+          );
+        const isOpen = open === pl.key;
         return (
           <div key={pl.key}>
-            <Link href={pl.items[0].href} className="nf-rl" aria-current={on && pl.items.length === 1 ? 'page' : undefined}>
+            <button
+              type="button"
+              data-no-press=""
+              className="nf-rl"
+              data-here={on ? '' : undefined}
+              aria-expanded={isOpen}
+              onClick={() => setOpen(isOpen ? null : pl.key)}
+            >
               <pl.icon size={20} /> {pl.label}
-              {!on && total > 0 && <span className="nf-n">{n99(total)}</span>}
-            </Link>
-            {on &&
-              pl.items.length > 1 &&
+              {!isOpen && total > 0 && <span className="nf-n">{n99(total)}</span>}
+              <ChevronDown size={16} className="nf-chev" />
+            </button>
+            {isOpen &&
               pl.items.map((it) => {
                 const n = it.badge ? counts[it.badge] : 0;
                 return (

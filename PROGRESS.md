@@ -1481,3 +1481,5 @@ Full audit of the contacts module (backend 11 files + frontend pages/components)
 - **Whole app carried into the new look** (generated colour layer + shape rules): every page inside the new frame uses the new palette, type, cards and main button, light and dark. Orders phone cards are parcel slips with a tear-off stub. Chats keep one code path. "+ → Order" opens Create order.
 - **Open:** page layouts from the preview that differ in structure (order page, customer receipt, money pages, per-role first screens); new-order start from the + sheet (today it opens the chat list).
 
+
+- 2026-12-21 New design: rail groups open/close on click (Money no longer jumps to Orders), view links light the right section, /finance sits under Money, Analytics number tiles are plain paper.

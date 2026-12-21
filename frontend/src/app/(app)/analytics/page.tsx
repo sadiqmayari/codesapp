@@ -644,6 +644,7 @@ function KpiTile({
 
   return (
     <div
+      data-tile=""
       className={cn(
         'relative rounded-xl border bg-gradient-to-br p-4',
         TONE[tone],
@@ -652,7 +653,7 @@ function KpiTile({
       <p className="text-xs font-medium text-gray-500 uppercase tracking-wide">
         {label}
       </p>
-      <p className={cn('text-2xl font-bold mt-1', TONE_TEXT[tone])}>{value}</p>
+      <p className={cn('nf-code text-2xl font-bold mt-1', TONE_TEXT[tone])}>{value}</p>
       <div
         className={cn(
           'mt-1 inline-flex items-center gap-0.5 text-xs',
