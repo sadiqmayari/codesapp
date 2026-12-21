@@ -112,7 +112,7 @@ html[data-design='new'] [data-tile] {
   background: var(--nf-paper); background-image: none; border-color: transparent;
   box-shadow: 0 1px 0 rgb(var(--nf-shade) / 0.05), 0 1px 3px rgb(var(--nf-shade) / 0.08);
 }
-html[data-design='new'] [data-tile] .nf-code { color: var(--nf-ink); font-size: 30px; line-height: 1.05; }
+html[data-design='new'] [data-tile] p.nf-code.nf-code { color: var(--nf-ink); font-size: 30px; line-height: 1.05; }
 html[data-design='new'] .rounded-xl { border-radius: 10px; }
 html[data-design='new'] .rounded-2xl { border-radius: 12px; }
 html[data-design='new'] .rounded-3xl { border-radius: 16px; }
