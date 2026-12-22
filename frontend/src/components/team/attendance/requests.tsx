@@ -1,5 +1,6 @@
 'use client';
 
+import { useDesign } from '@/lib/design';
 import { useCallback, useEffect, useState } from 'react';
 import { CalendarDays, Check, Inbox, Wrench, X } from 'lucide-react';
 import { useAuth } from '@/context/auth-context';
@@ -177,6 +178,7 @@ function ReviewRow({ r, onChanged }: { r: LeaveRequest; onChanged: () => void })
   const [busy, setBusy] = useState<'approved' | 'rejected' | null>(null);
   const [note, setNote] = useState('');
   const own = r.userId === user?.id && user?.role !== 'owner';
+  const design = useDesign();
   const act = async (status: 'approved' | 'rejected') => {
     setBusy(status);
     try {
@@ -189,6 +191,23 @@ function ReviewRow({ r, onChanged }: { r: LeaveRequest; onChanged: () => void })
       setBusy(null);
     }
   };
+  if (design === 'new' && r.status === 'pending' && !own)
+    return (
+      <li className="nkp-ask">
+        <p className="nk-muted nk-sm">{r.userName} asks{r.kind === 'correction' ? ' to fix a day' : ' for leave'}</p>
+        <h3>{describe(r)}</h3>
+        {r.reason && <blockquote>{r.reason}</blockquote>}
+        <input aria-label="Note (optional)" placeholder="Add a note (optional)" className={inputCls} value={note} onChange={(e) => setNote(e.target.value)} />
+        <div className="nkp-two">
+          <button type="button" className="nkp-ghost" disabled={!!busy} onClick={() => act('rejected')}>
+            {busy === 'rejected' ? 'Saving' : 'No'}
+          </button>
+          <button type="button" className="nk-btn" disabled={!!busy} onClick={() => act('approved')}>
+            {busy === 'approved' ? 'Saving' : r.kind === 'correction' ? 'Yes, fix the day' : 'Yes, give leave'}
+          </button>
+        </div>
+      </li>
+    );
   return (
     <li className="flex flex-wrap items-center gap-3 py-3">
       <div className="min-w-0 flex-1">
@@ -282,7 +301,7 @@ export default function RequestsTab({ isAdmin, onChanged }: { isAdmin: boolean; 
             ) : queue.length === 0 ? (
               <EmptyState compact icon={Inbox} title={filter === 'pending' ? 'Nothing waiting' : 'No requests'} />
             ) : (
-              <ul className="divide-y divide-line">
+              <ul className="divide-y divide-line" data-nkp="asks">
                 {queue.map((r) => (
                   <ReviewRow key={r.id} r={r} onChanged={load} />
                 ))}

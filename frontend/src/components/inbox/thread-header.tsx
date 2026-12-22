@@ -108,6 +108,8 @@ export function WindowPill({
         onClick={onSendTemplate}
         disabled={!onSendTemplate}
         title="The 24-hour window is closed — only approved templates can be sent"
+        data-nkc="win"
+        data-state="closed"
         className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:cursor-default"
       >
         <Clock size={13} aria-hidden />
@@ -125,6 +127,8 @@ export function WindowPill({
   return (
     <span
       title="Time left to reply freely (WhatsApp 24-hour window)"
+      data-nkc="win"
+      data-state={urgent ? 'urgent' : 'open'}
       className={cn(
         'inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold tabular-nums',
         urgent ? 'bg-amber-50 text-amber-800' : 'bg-brand-50 text-brand-800',
@@ -171,6 +175,7 @@ export function FreeEntryPill({
   return (
     <span
       title={`Chat from an ad: messages are free for ${left} more (until ${new Date(until as string).toLocaleString()}). Free-form replies still need the 24-hour window; templates are free too.`}
+      data-nkc="free"
       className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-violet-50 px-2.5 py-1 text-xs font-semibold tabular-nums text-violet-800"
     >
       <Gift size={13} aria-hidden />
@@ -238,6 +243,7 @@ function AssigneeList({
               )}
             >
               <span
+                data-nkc="av"
                 className={cn(
                   'flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white',
                   avatarColor(m.name),
@@ -297,7 +303,7 @@ export function LabelEditor({
       <div className="flex flex-wrap gap-1.5">
         {labels.length === 0 && <span className="text-sm text-muted">No labels yet.</span>}
         {labels.map((l) => (
-          <span key={l} className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2.5 py-1 text-xs font-medium text-sky-800">
+          <span key={l} data-nkc-tag="" className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2.5 py-1 text-xs font-medium text-sky-800">
             {l}
             <button
               type="button"
@@ -366,6 +372,7 @@ function IconBtn({
       aria-label={label}
       title={label}
       aria-pressed={active}
+      data-nkc="ib"
       className={cn(
         'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-sunken hover:text-ink disabled:opacity-40',
         active && 'bg-brand-50 text-brand-700 hover:bg-brand-50 hover:text-brand-700',
@@ -468,9 +475,10 @@ export default function ThreadHeader(p: ThreadHeaderProps) {
 
   return (
     <>
-      <div ref={rowRef} className="flex min-w-0 items-center gap-2 overflow-hidden border-b border-line bg-surface px-2 py-2 md:px-4">
+      <div ref={rowRef} data-nkc="thd" className="flex min-w-0 items-center gap-2 overflow-hidden border-b border-line bg-surface px-2 py-2 md:px-4">
         <button
           type="button"
+          data-nkc="ib"
           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-sunken md:hidden"
           onClick={p.onBack}
           aria-label="Back to conversations"
@@ -481,10 +489,12 @@ export default function ThreadHeader(p: ThreadHeaderProps) {
           type="button"
           onClick={p.onTogglePanel}
           aria-label={`Contact details for ${name}`}
+          data-nkc="thd-who"
           className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg py-0.5 text-left hover:bg-sunken/60"
         >
           <span
             aria-hidden
+            data-nkc="av"
             className={cn(
               'flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-bold text-white',
               avatarColor(name),
@@ -495,11 +505,12 @@ export default function ThreadHeader(p: ThreadHeaderProps) {
           <span className="min-w-0 overflow-hidden">
             <span className="flex min-w-0 items-center gap-1.5 overflow-hidden">
               {c?.pinned_at && (
-                <Pin size={12} className="shrink-0 fill-brand-600 text-brand-600" aria-label="Pinned" />
+                <Pin data-nkc="pin" size={12} className="shrink-0 fill-brand-600 text-brand-600" aria-label="Pinned" />
               )}
-              <span className="truncate font-semibold text-ink">{name}</span>
+              <span data-nkc="thd-name" className="truncate font-semibold text-ink">{name}</span>
               {status !== 'open' && (
                 <span
+                  data-nkc-tag={status === 'pending' ? 'wait' : ''}
                   className={cn(
                     'shrink-0 rounded px-1.5 text-xs font-semibold',
                     status === 'pending' ? 'bg-amber-100 text-amber-800' : 'bg-sunken text-muted',
@@ -509,11 +520,11 @@ export default function ThreadHeader(p: ThreadHeaderProps) {
                 </span>
               )}
               {blocked && (
-                <span className="shrink-0 rounded bg-red-50 px-1.5 text-xs font-semibold text-red-700">Blocked</span>
+                <span data-nkc-tag="stop" className="shrink-0 rounded bg-red-50 px-1.5 text-xs font-semibold text-red-700">Blocked</span>
               )}
               {c?.id ? <AiStateBadge conversationId={c.id} iconOnly={compact === true} /> : null}
             </span>
-            <span className="flex min-w-0 items-center gap-1.5 overflow-hidden text-xs text-muted">
+            <span data-nkc="thd-sub" className="flex min-w-0 items-center gap-1.5 overflow-hidden text-xs text-muted">
               <span className="truncate">
                 {c?.channel && c.channel !== 'whatsapp' ? (
                   <span className="inline-flex items-center gap-1">
@@ -533,6 +544,7 @@ export default function ThreadHeader(p: ThreadHeaderProps) {
               {labels.slice(0, 2).map((l) => (
                 <span
                   key={l}
+                  data-nkc-tag=""
                   className={cn(
                     'shrink-0 rounded bg-sky-50 px-1.5 font-medium text-sky-800',
                     width == null ? 'hidden lg:inline' : wide ? 'inline' : 'hidden',
@@ -587,10 +599,11 @@ export default function ThreadHeader(p: ThreadHeaderProps) {
                 onClick={() => setAssignOpen((o) => !o)}
                 aria-haspopup="listbox"
                 aria-expanded={assignOpen}
+                data-nkc="thd-btn"
                 className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line px-2 text-sm font-medium hover:bg-sunken"
               >
                 {assigned ? (
-                  <span className={cn('flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold text-white', avatarColor(assigned.name))} aria-hidden>
+                  <span data-nkc="av" className={cn('flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold text-white', avatarColor(assigned.name))} aria-hidden>
                     {initialsOf(assigned.name)}
                   </span>
                 ) : (
@@ -613,6 +626,7 @@ export default function ThreadHeader(p: ThreadHeaderProps) {
             <button
               type="button"
               onClick={() => p.meId && p.onAssign(p.meId)}
+              data-nkc="thd-btn"
               className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line px-2.5 text-sm font-medium hover:bg-sunken"
             >
               <UserCheck size={15} /> Assign to me
@@ -623,6 +637,7 @@ export default function ThreadHeader(p: ThreadHeaderProps) {
             <button
               type="button"
               onClick={() => p.onSetStatus(status === 'resolved' ? 'open' : 'resolved')}
+              data-nkc="resolve"
               className={cn(
                 'inline-flex h-9 items-center gap-1.5 rounded-l-lg px-3 text-sm font-semibold',
                 status === 'resolved'
@@ -638,6 +653,7 @@ export default function ThreadHeader(p: ThreadHeaderProps) {
               items={statusItems.slice(1)}
               trigger={
                 <span
+                  data-nkc="resolve-more"
                   className={cn(
                     'flex h-9 w-7 items-center justify-center rounded-r-lg border-l',
                     status === 'resolved'
@@ -666,7 +682,7 @@ export default function ThreadHeader(p: ThreadHeaderProps) {
             label="More actions"
             items={menuItems}
             trigger={
-              <span className="flex h-9 w-9 items-center justify-center rounded-lg text-muted hover:bg-sunken hover:text-ink">
+              <span data-nkc="ib" className="flex h-9 w-9 items-center justify-center rounded-lg text-muted hover:bg-sunken hover:text-ink">
                 <MoreVertical size={18} />
               </span>
             }
@@ -683,7 +699,7 @@ export default function ThreadHeader(p: ThreadHeaderProps) {
             label="More actions"
             items={mobileItems}
             trigger={
-              <span className="flex h-9 w-9 items-center justify-center rounded-lg text-muted">
+              <span data-nkc="ib" className="flex h-9 w-9 items-center justify-center rounded-lg text-muted">
                 <MoreVertical size={20} />
               </span>
             }

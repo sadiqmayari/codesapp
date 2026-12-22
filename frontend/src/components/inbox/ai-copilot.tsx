@@ -143,18 +143,23 @@ export default function AiCopilot({
         title="AI Copilot"
         aria-haspopup="menu"
         aria-expanded={open}
+        data-nkc="ai-btn"
         className="p-2.5 rounded-full bg-gradient-to-br from-indigo-500 via-violet-500 to-fuchsia-500 text-white shadow-sm hover:shadow-md hover:brightness-110 transition disabled:opacity-40"
       >
+        {/* New design only: AI is the dotted word, not a sparkle. */}
+        <span className="hidden" data-nkc="ai-word" aria-hidden>AI</span>
         {busy ? (
           <Loader2 size={20} className="animate-spin" />
         ) : (
-          <Sparkles size={20} />
+          <Sparkles size={20} data-nkc="ai-spark" />
         )}
       </button>
 
       {open && (
         <div
           role="menu"
+          data-nkc="menu"
+          data-ai=""
           className="absolute right-0 bottom-full mb-2 w-56 bg-white border border-gray-200 rounded-lg shadow-lg py-1 text-sm z-30 origin-bottom-right animate-pop-up"
         >
           {(() => {
@@ -186,6 +191,7 @@ export default function AiCopilot({
                   {effectiveOn ? 'Mute AI on this chat' : 'Auto-pilot this chat'}
                 </span>
                 <span
+                  data-nkc-tag={effectiveOn ? 'ink' : ''}
                   className={
                     'text-[10px] font-semibold px-1.5 py-0.5 rounded ' +
                     (effectiveOn

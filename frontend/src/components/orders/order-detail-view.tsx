@@ -69,6 +69,8 @@ import { TagsTeamCard } from './drawer/tags-team-card';
 import { PaymentsTab, shortGateway } from './drawer/payments-tab';
 import { ActivityTab, buildActivity } from './drawer/activity-tab';
 import { ActiveMarker } from '@/components/motion/active-marker';
+import { useDesign } from '@/lib/design';
+import { CityCode, CollectBox, CourierMark } from './board/slip-parts';
 
 /** True while the user is typing — drawer hotkeys must never fire then. */
 function isTyping(t: EventTarget | null): boolean {
@@ -174,7 +176,7 @@ export function OrderDetailDrawer({
           <DrawerChatPanel conversationId={chat.id} title={chat.title} onBack={() => setChat(null)} />
         ) : (
           <>
-            <div className="flex shrink-0 items-center gap-2 border-b border-line bg-surface px-4 py-2 text-xs text-muted">
+            <div data-nko="obar" className="flex shrink-0 items-center gap-2 border-b border-line bg-surface px-4 py-2 text-xs text-muted">
               <span className="truncate">
                 {contextLabel ?? 'Order'}
                 {canNav && siblings ? (
@@ -326,6 +328,7 @@ export function OrderDetailContent({
   /** Fired after an edit saved (items/address/note/cancel/archive). */
   onChanged?: () => void;
 }) {
+  const isNew = useDesign() === 'new';
   const toast = useToast();
   const { user: me } = useAuth();
   const mayMarkPaid = can(me, 'orders.mark_paid');
@@ -818,7 +821,7 @@ export function OrderDetailContent({
   return (
     <div>
       {/* Header */}
-      <div className="border-b border-line bg-surface px-5 pt-4">
+      <div data-nko="otop" className="border-b border-line bg-surface px-5 pt-4">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -834,7 +837,7 @@ export function OrderDetailContent({
               {o.source ? ` · ${sourceLabel(o.source)}` : ''}
             </p>
           </div>
-          <div className="shrink-0 text-right">
+          <div className={cn('shrink-0 text-right', isNew && 'hidden')}>
             <div className="nf-code text-xl font-extrabold tabular-nums text-ink">{money(o.totalPrice)}</div>
             <div
               className={cn(
@@ -851,7 +854,24 @@ export function OrderDetailContent({
           </div>
         </div>
 
-        <div className="mt-2.5 flex flex-wrap gap-1.5">
+        {isNew && (
+          <div className="nko-who">
+            <CityCode city={o.city} size="lg" />
+            <span className="nko-grow min-w-0">
+              <span className="nko-name">{o.customerName ?? '—'}</span>
+              <span className="nko-place">{[o.address1, o.city].filter(Boolean).join(', ') || '—'}</span>
+              {outstanding <= 0 && paid && !o.cancelledAt ? <span className="nko-paid">Paid, nothing to collect</span> : null}
+            </span>
+            <CollectBox
+              big
+              amount={money(outstanding > 0 ? outstanding : o.totalPrice)}
+              mode={o.cancelledAt ? 'none' : outstanding > 0 ? ((o.advanceAmount ?? 0) > 0 ? 'adv' : 'cod') : 'paid'}
+              note={outstanding > 0 && (o.advanceAmount ?? 0) > 0 ? `after ${money(o.advanceAmount ?? 0)} advance` : null}
+            />
+          </div>
+        )}
+
+        <div data-nko="chipset" className="mt-2.5 flex flex-wrap gap-1.5">
           {(o.advanceAmount ?? 0) > 0 && (o.financialStatus ?? '').toLowerCase() !== 'paid' ? (
             <span className="rounded-full bg-violet-50 px-2.5 py-0.5 text-xs font-bold text-violet-700 dark:bg-violet-950 dark:text-violet-300">
               Partially paid
@@ -874,7 +894,15 @@ export function OrderDetailContent({
 
         <OrderProgress d={d} />
 
-        <div className="mt-3 flex flex-wrap items-center gap-2">
+        {isNew && sh?.trackingNumber ? (
+          <div className="nko-otrk">
+            <CourierMark courier={sh.courierType} />
+            <span className="nko-trk nf-code">{sh.trackingNumber}</span>
+            <CopyButton value={sh.trackingNumber} label="tracking number" size={16} />
+          </div>
+        ) : null}
+
+        <div data-nko="oacts" className="mt-3 flex flex-wrap items-center gap-2">
           {openChat &&
             (onOpenChat ? (
               <HeaderBtn primary onClick={openChat} icon={<MessageCircle size={15} />}>
@@ -916,7 +944,7 @@ export function OrderDetailContent({
       </div>
 
       {/* Tabs (sticky while scrolling the drawer) */}
-      <div className="sticky top-0 z-10 flex items-center gap-1 border-b border-line bg-surface px-3">
+      <div data-nko="otabs" className="sticky top-0 z-10 flex items-center gap-1 border-b border-line bg-surface px-3">
         {(
           [
             ['overview', 'Overview', null],
@@ -971,7 +999,7 @@ export function OrderDetailContent({
         </button>
       </div>
 
-      <div className="space-y-3 p-3.5 sm:p-4">
+      <div data-nko="obody" className="space-y-3 p-3.5 sm:p-4">
         {tab === 'overview' && (
           <>
             <NextStepCallout step={next} handlers={handlers} busy={busy as NextActionId | null} />

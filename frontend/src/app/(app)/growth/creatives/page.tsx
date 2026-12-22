@@ -9,6 +9,8 @@ import { SkeletonCards } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/ui/empty-state';
 import { useGrowth } from '@/components/growth/growth-filters';
 import { ErrorNote, Panel, useGrowthData } from '@/components/growth/ui';
+import { useDesign } from '@/lib/design';
+import { CreativesNew } from '@/components/new/ads/creatives-new';
 
 type SortKey = 'spend' | 'platformRoas' | 'ctr' | 'hookRate' | 'holdRate' | 'cpa';
 const SORTS: Array<[SortKey, string]> = [
@@ -21,6 +23,10 @@ const SORTS: Array<[SortKey, string]> = [
 ];
 
 export default function GrowthCreativesPage() {
+  return useDesign() === 'new' ? <CreativesNew /> : <LegacyCreatives />;
+}
+
+function LegacyCreatives() {
   const { mode } = useGrowth();
   const [sort, setSort] = useState<SortKey>('spend');
   const [onlyFatigued, setOnlyFatigued] = useState(false);

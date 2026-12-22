@@ -48,6 +48,7 @@ export function Modal({
           initial="hidden"
           animate="shown"
           exit="exit"
+          data-ui="modal-wrap"
           className="fixed inset-0 z-[90] flex items-stretch sm:items-center sm:justify-center"
         >
           <m.div
@@ -61,6 +62,7 @@ export function Modal({
             role="dialog"
             aria-modal="true"
             aria-label={title}
+            data-ui="modal"
             className={cn(
               'relative bg-white w-full flex flex-col shadow-xl',
               'h-full sm:h-auto sm:max-h-[90dvh] sm:rounded-2xl',
@@ -82,7 +84,7 @@ export function Modal({
             </div>
             <div className="flex-1 overflow-y-auto px-5 py-4">{children}</div>
             {footer && (
-              <div className="px-5 py-4 border-t border-gray-200 flex justify-end gap-2 shrink-0">
+              <div data-ui="modal-foot" className="px-5 py-4 border-t border-gray-200 flex justify-end gap-2 shrink-0">
                 {footer}
               </div>
             )}

@@ -213,8 +213,8 @@ export default function CallsPanel({
     !!(sip?.available && phone);
 
   return (
-    <div className="flex flex-1 flex-col min-h-0">
-      <div className="p-3 border-b border-gray-200 space-y-2">
+    <div className="flex flex-1 flex-col min-h-0" data-nkc="calls">
+      <div className="p-3 border-b border-gray-200 space-y-2" data-nkc="tools">
         <SearchInput
           value={search}
           onChange={setSearch}
@@ -222,12 +222,13 @@ export default function CallsPanel({
           aria-label="Search calls"
           loading={loading && !!search}
         />
-        <div className="flex gap-1 flex-wrap">
+        <div className="flex gap-1 flex-wrap" data-nkc="line">
           {FILTERS.map((f) => (
             <button
               key={f}
               onClick={() => setFilter(f)}
               aria-pressed={filter === f}
+              data-nkc-chip=""
               className={`px-2.5 py-1 text-xs rounded-full capitalize ${
                 filter === f
                   ? 'bg-green-600 text-white'
@@ -263,7 +264,7 @@ export default function CallsPanel({
         ) : (
           groups.map((g) => (
             <div key={g.day}>
-              <div className="px-4 pt-3 pb-1 text-xs font-semibold uppercase tracking-wide text-gray-400">
+              <div data-nkc="callday" className="px-4 pt-3 pb-1 text-xs font-semibold uppercase tracking-wide text-gray-400">
                 {dayLabel(g.day)}
               </div>
               {g.items.map((c) => {
@@ -286,11 +287,15 @@ export default function CallsPanel({
                       }
                     }}
                     onClick={() => openable && onOpen(c.conversationId as number)}
+                    data-nkc="callrow"
+                    data-missed={missed ? '' : undefined}
+                    data-on={activeId != null && c.conversationId === activeId ? '' : undefined}
                     className={`flex items-center gap-3 px-4 py-2.5 border-b border-gray-50 ${
                       openable ? 'cursor-pointer hover:bg-gray-50' : ''
                     } ${activeId != null && c.conversationId === activeId ? 'bg-green-50' : ''}`}
                   >
                     <span
+                      data-nkc="av"
                       className="flex h-10 w-10 flex-none items-center justify-center rounded-full text-sm font-bold text-white"
                       style={{ background: avatarColor(name) }}
                     >
@@ -335,6 +340,7 @@ export default function CallsPanel({
                           }}
                           title="Call back"
                           aria-label={`Call back ${name}`}
+                          data-nkc="callback"
                           className="flex h-7 w-7 items-center justify-center rounded-full bg-green-50 text-green-600 hover:bg-green-100"
                         >
                           <Phone size={14} />

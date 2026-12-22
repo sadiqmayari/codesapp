@@ -104,6 +104,8 @@ import {
   ContactOrderChip,
 } from '@/components/inbox/contact-panel';
 import OrderTrackingModal from '@/components/inbox/order-tracking-modal';
+import { useDesign } from '@/lib/design';
+import { ClosedSlip, OrderStrip } from '@/components/new/chats/chat-parts';
 import {
   getContactOrders,
   isOrderTrackable,
@@ -166,8 +168,9 @@ function CallPill({ c, onCallBack }: { c: CallRow; onCallBack?: () => void }) {
   const sub = `${inbound ? 'Incoming' : 'Outgoing'}${dur ? ` · ${dur}` : ''}`;
   return (
     <div className="flex justify-center my-2">
-      <div className="flex items-center gap-3 rounded-xl bg-white px-3 py-2 shadow-sm max-w-[85%]">
+      <div data-nkc="call" data-missed={missed ? '' : undefined} className="flex items-center gap-3 rounded-xl bg-white px-3 py-2 shadow-sm max-w-[85%]">
         <span
+          data-nkc="call-ic"
           className={`flex h-9 w-9 flex-none items-center justify-center rounded-full ${
             missed ? 'bg-red-50' : 'bg-green-50'
           }`}
@@ -187,6 +190,7 @@ function CallPill({ c, onCallBack }: { c: CallRow; onCallBack?: () => void }) {
         {missed && onCallBack && (
           <button
             onClick={onCallBack}
+            data-nkc="callback"
             className="ml-1 flex-none rounded-full bg-green-50 px-3 py-1.5 text-xs font-semibold text-green-600 hover:bg-green-100"
           >
             Call back
@@ -288,6 +292,8 @@ export default function ThreadPage() {
   const contactPhone = convo?.contact?.phone || null;
   // Facebook Messenger / Instagram chat: no templates, no WhatsApp calls.
   const socialChannel = convo?.channel && convo.channel !== 'whatsapp' ? convo.channel : null;
+  // Presentational only: which look to draw (the chat logic is the same).
+  const newDesign = useDesign() === 'new';
   const channelName = socialChannel === 'instagram' ? 'Instagram' : socialChannel === 'messenger' ? 'Messenger' : 'WhatsApp';
   // ordersError: a failed load is shown as an error with Retry — it used to
   // look like "No orders found". ordersNonce re-runs the fetch (Retry, after
@@ -2062,6 +2068,7 @@ export default function ThreadPage() {
   return (
     <div
       className="relative h-full flex overflow-hidden bg-sunken"
+      data-nkc="thread"
       onDragEnter={onDragEnter}
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}
@@ -2104,7 +2111,7 @@ export default function ThreadPage() {
               customerPhone={contactPhone}
             />}
             <ContactOrderChip
-              orders={contactOrders}
+              orders={newDesign ? null : contactOrders}
               onClick={() => {
                 const trackables = (contactOrders?.orders ?? []).filter(isOrderTrackable);
                 if (trackables.length === 1) setTrackOrder(trackables[0]);
@@ -2147,6 +2154,17 @@ export default function ThreadPage() {
         onRemoveLabel={removeLabel}
       />
 
+      {newDesign && (
+        <OrderStrip
+          orders={contactOrders}
+          onOpen={() => {
+            setPanelTab('orders');
+            setPanelOpen(true);
+          }}
+          onTrack={(o) => setTrackOrder(o)}
+        />
+      )}
+
       <AdReferralCard referral={convo?.referral} />
 
       {viewers.length > 0 &&
@@ -2163,19 +2181,19 @@ export default function ThreadPage() {
             label = `${list} are also viewing this conversation.`;
           }
           return (
-            <div role="status" className="bg-yellow-50 text-yellow-800 text-xs px-4 py-1.5 border-b border-yellow-200">
+            <div role="status" data-nkc="banner" data-tone="wait" className="bg-yellow-50 text-yellow-800 text-xs px-4 py-1.5 border-b border-yellow-200">
               {label}
             </div>
           );
         })()}
       {socketStatus !== 'connected' && (
-        <div role="status" aria-live="polite" className="flex items-center gap-2 bg-orange-50 text-orange-700 text-xs px-4 py-1.5 border-b border-orange-200">
+        <div role="status" aria-live="polite" data-nkc="banner" data-tone="wait" className="flex items-center gap-2 bg-orange-50 text-orange-700 text-xs px-4 py-1.5 border-b border-orange-200">
           <Loader2 size={13} className="animate-spin" aria-hidden />
           Reconnecting… new messages will appear when you’re back online.
         </div>
       )}
       {convo?.contact?.status === 'blocked' && (
-        <div className="flex items-center gap-2 border-b border-red-200 bg-red-50 px-4 py-1.5 text-xs text-red-700">
+        <div data-nkc="banner" data-tone="stop" className="flex items-center gap-2 border-b border-red-200 bg-red-50 px-4 py-1.5 text-xs text-red-700">
           <AlertCircle size={13} aria-hidden />
           This contact is blocked — their messages are stored silently and you can’t reply.
           <button onClick={() => setBlockOpen(true)} className="ml-auto font-semibold underline">
@@ -2185,7 +2203,7 @@ export default function ThreadPage() {
       )}
 
       {searchOpen && (
-        <div className="bg-gray-50 border-b border-gray-200 px-3 py-2 flex items-center gap-2">
+        <div data-nkc="find" className="bg-gray-50 border-b border-gray-200 px-3 py-2 flex items-center gap-2">
           <div className="flex items-center gap-2 flex-1 min-w-0 bg-white border border-gray-300 rounded-lg px-2.5 py-1.5 focus-within:ring-2 focus-within:ring-green-500">
             <Search size={16} className="text-gray-400 shrink-0" />
             <input
@@ -2259,6 +2277,7 @@ export default function ThreadPage() {
           ref={scrollRef}
           onScroll={onScroll}
           className="chat-wallpaper h-full overflow-y-auto px-3 sm:px-6 lg:px-10 py-3"
+          data-nkc="msgs"
           aria-label="Messages"
           role="log"
           aria-live="polite"
@@ -2300,7 +2319,7 @@ export default function ThreadPage() {
           ) : (
             grouped.map((g) => (
               <div key={g.day}>
-                <div className="sticky top-1 z-[5] my-3 flex justify-center">
+                <div className="sticky top-1 z-[5] my-3 flex justify-center" data-nkc="day">
                   <span className="rounded-full bg-surface px-3 py-0.5 text-xs font-medium text-muted shadow-sm">
                     {dayLabel(g.day)}
                   </span>
@@ -2338,6 +2357,7 @@ export default function ThreadPage() {
                         <div
                           className="my-3 flex items-center gap-3 text-xs font-semibold text-brand-700"
                           role="separator"
+                          data-nkc="unread"
                           aria-label={`${unreadDivider.count} unread messages`}
                         >
                           <span className="h-px flex-1 bg-brand-500/40" />
@@ -2372,7 +2392,7 @@ export default function ThreadPage() {
           )}
           <div aria-live="polite" className="min-h-[1rem]">
             {typingFrom && (
-              <p className="flex items-center gap-1.5 px-2 pt-1 text-xs italic text-muted animate-fade-in">
+              <p data-nkc="typing" className="flex items-center gap-1.5 px-2 pt-1 text-xs italic text-muted animate-fade-in">
                 <span aria-hidden className="inline-flex gap-0.5">
                   <span className="h-1 w-1 rounded-full bg-current animate-typing-dot" />
                   <span className="h-1 w-1 rounded-full bg-current animate-typing-dot [animation-delay:.15s]" />
@@ -2394,7 +2414,7 @@ export default function ThreadPage() {
               >
                 <ChevronDown size={20} />
                 {newCount > 0 && (
-                  <span className="absolute -right-1.5 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-brand-600 px-1 text-xs font-semibold text-white">
+                  <span data-nkc="n" className="absolute -right-1.5 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-brand-600 px-1 text-xs font-semibold text-white">
                     {newCount > 99 ? '99+' : newCount}
                   </span>
                 )}
@@ -2405,20 +2425,20 @@ export default function ThreadPage() {
       </div>
 
       {/* Composer */}
-      <div className="bg-surface border-t border-line p-3">
+      <div className="bg-surface border-t border-line p-3" data-nkc="cmp">
         {!convo ? (
           // Still loading: never flash the "window closed" bar.
           <div className="h-11 animate-pulse rounded-2xl bg-sunken" aria-hidden />
         ) : win.open && !contactBlocked ? (
           <div className="relative">
             {winMinutesLeft != null && winMinutesLeft <= 10 && !socialChannel && (
-              <div className="mb-2 flex items-center gap-2 rounded-lg bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-800" role="status">
+              <div data-nkc="note" data-tone="wait" className="mb-2 flex items-center gap-2 rounded-lg bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-800" role="status">
                 <Clock size={13} aria-hidden />
                 Reply window closes in {winMinutesLeft} min. After that only templates can be sent.
               </div>
             )}
             {showSlash && (
-              <div className="absolute left-2 right-2 bottom-full mb-2 max-h-60 overflow-y-auto bg-white border border-gray-200 rounded-xl shadow-lg z-30 origin-bottom animate-pop-up">
+              <div data-nkc="slash" className="absolute left-2 right-2 bottom-full mb-2 max-h-60 overflow-y-auto bg-white border border-gray-200 rounded-xl shadow-lg z-30 origin-bottom animate-pop-up">
                 <div className="px-3 py-1.5 text-xs font-medium text-gray-400 border-b border-gray-100 flex items-center gap-1">
                   <Zap size={12} className="text-green-600" /> Quick replies — ↑↓
                   to choose, Enter to insert
@@ -2429,6 +2449,7 @@ export default function ThreadPage() {
                     type="button"
                     onMouseEnter={() => setSlashIdx(i)}
                     onClick={() => selectSlash(r)}
+                    data-on={i === slashIdx ? '' : undefined}
                     className={cn(
                       'w-full text-left px-3 py-2 flex flex-col gap-0.5',
                       i === slashIdx ? 'bg-green-50' : 'hover:bg-gray-50',
@@ -2509,7 +2530,7 @@ export default function ThreadPage() {
               />
             )}
             {!staged && (
-              <div className="mb-1.5 flex items-center gap-1" role="group" aria-label="Composer mode">
+              <div data-nkc="mode" className="mb-1.5 flex items-center gap-1" role="group" aria-label="Composer mode">
                 <button
                   type="button"
                   onClick={() => setNoteMode(false)}
@@ -2545,12 +2566,14 @@ export default function ThreadPage() {
               </div>
             )}
             {(
-              <div className="flex items-end gap-1.5">
+              <div className="flex items-end gap-1.5" data-nkc="cmp-r">
                 {/* WhatsApp-style input pill: emoji · message · attachment(+).
                     All three sit INSIDE one rounded field; Send/Mic stay
                     outside on the right. */}
                 {!voiceActive && (
                   <div
+                    data-nkc="cmp-in"
+                    data-note={noteMode ? '' : undefined}
                     className={cn(
                       'flex items-end flex-1 min-w-0 gap-0.5 border rounded-2xl px-1.5 focus-within:ring-2',
                       noteMode
@@ -2705,6 +2728,7 @@ export default function ThreadPage() {
                   <button
                     onClick={staged ? sendMedia : sendText}
                     disabled={overLimit}
+                    data-nkc="snd"
                     className="bg-green-600 hover:bg-green-700 text-white p-2.5 rounded-full disabled:opacity-40 shrink-0"
                     title={overLimit ? `Over WhatsApp's ${textLimit}-character limit` : 'Send'}
                     aria-label="Send"
@@ -2724,6 +2748,17 @@ export default function ThreadPage() {
               </div>
             )}
           </div>
+        ) : newDesign ? (
+          // New design: a "Closed" slip with the one next step under the tear line.
+          <ClosedSlip
+            reason={contactBlocked ? 'blocked' : socialChannel ? 'social' : 'window'}
+            channelName={channelName}
+            customerFirstName={convo.contact?.name?.trim().split(/\s+/)[0] || null}
+            keptText={text.trim() || undefined}
+            onSendTemplate={socialChannel ? undefined : () => setTplOpen(true)}
+            onCreateOrder={shopifyReady && !contactBlocked ? () => setOrderOpen(true) : undefined}
+            onUnblock={() => setBlockOpen(true)}
+          />
         ) : (
           <div>
             <div className="flex items-center justify-between gap-3">
@@ -3076,6 +3111,7 @@ function ContextQuote({
     <button
       type="button"
       onClick={() => onJump(ctx.id)}
+      data-nkc="q"
       className={cn(
         'block w-full text-left border-l-4 rounded px-2 py-1 mb-1 text-xs truncate bg-black/5 text-muted',
         out ? 'border-brand-600' : 'border-sky-600',
@@ -3371,7 +3407,7 @@ function BubbleImpl({
         : `Unsupported WhatsApp message (${kind}).`;
     return (
       <div id={`msg-${m.id}`} className="my-2 flex justify-center">
-        <span className="max-w-[85%] rounded-lg border border-dashed border-line bg-surface px-3 py-1.5 text-center text-xs text-muted">
+        <span data-nkc="sys" className="max-w-[85%] rounded-lg border border-dashed border-line bg-surface px-3 py-1.5 text-center text-xs text-muted">
           {text} · {fmtTime(m.timestamp || m.created_at)}
         </span>
       </div>
@@ -3420,11 +3456,12 @@ function BubbleImpl({
   ].filter((x): x is { e: string; who: string } => !!x);
 
   const timeRow = (
-    <span className="flex items-center gap-1">
+    <span className="flex items-center gap-1" data-nkc="mm">
       {m.sent_by_ai && m.id > 0 && <AiFeedbackButtons messageId={m.id} />}
       {out && price && (
         <span
           title={price.detail}
+          data-nkc-tag={price.free ? 'move' : ''}
           className={cn(
             'rounded px-1 text-[10px] font-semibold leading-4',
             price.free ? 'bg-violet-100 text-violet-800' : 'bg-black/5 text-muted',
@@ -3504,6 +3541,9 @@ function BubbleImpl({
       onTouchMove={onTouchMove}
       onTouchEnd={onTouchEnd}
       onMouseLeave={() => setReactOpen(false)}
+      data-nkc="mw"
+      data-out={out ? '' : undefined}
+      data-start={groupStart ? '' : undefined}
       className={cn(
         'group relative flex items-end gap-1 rounded-lg transition-shadow [-webkit-touch-callout:none]',
         out ? 'justify-end' : 'justify-start',
@@ -3525,6 +3565,10 @@ function BubbleImpl({
           transform: dx ? `translateX(${dx}px)` : undefined,
           transition: dx ? 'none' : 'transform .15s ease-out',
         }}
+        data-nkc="mb"
+        data-ai={m.sent_by_ai ? '' : undefined}
+        data-failed={failed ? '' : undefined}
+        data-pure={pureMedia ? '' : undefined}
         className={cn(
           'relative rounded-2xl text-sm shadow-[0_1px_0.5px_rgba(0,0,0,0.08)]',
           isMedia ? 'max-w-[20rem] sm:max-w-[22.5rem]' : 'max-w-[78%] md:max-w-[65%]',
@@ -3536,6 +3580,7 @@ function BubbleImpl({
       >
         {groupStart && senderLabel && !pureMedia && (
           <div
+            data-nkc="who"
             className={cn(
               'mb-0.5 flex items-center gap-1 text-xs font-semibold',
               senderLabel.startsWith('Automation')
@@ -3764,7 +3809,7 @@ function BubbleImpl({
             return (
               <>
                 {m.message_type === 'template' && (
-                  <span className="mb-0.5 inline-flex items-center gap-1 rounded bg-black/5 px-1.5 text-xs font-semibold uppercase tracking-wide text-muted">
+                  <span data-nkc-tag="" className="mb-0.5 inline-flex items-center gap-1 rounded bg-black/5 px-1.5 text-xs font-semibold uppercase tracking-wide text-muted">
                     <LayoutTemplate size={11} aria-hidden /> Template
                   </span>
                 )}
@@ -3774,6 +3819,7 @@ function BubbleImpl({
                     {buttons.map((b, bi) => (
                       <span
                         key={bi}
+                        data-nkc="tpl-btn"
                         className="rounded-md bg-surface/70 px-3 py-1.5 text-center text-sm font-semibold text-sky-700"
                       >
                         {b}
@@ -3796,7 +3842,7 @@ function BubbleImpl({
           </div>
         )}
         {failed && (
-          <div className="mt-1.5 flex flex-col gap-1.5 border-t border-red-200 pt-1.5 text-xs text-red-700">
+          <div data-nkc="fail" className="mt-1.5 flex flex-col gap-1.5 border-t border-red-200 pt-1.5 text-xs text-red-700">
             <span>
               <strong className="font-semibold">Not delivered.</strong>{' '}
               {failReason ?? 'WhatsApp did not accept this message.'}
@@ -3823,6 +3869,7 @@ function BubbleImpl({
         )}
         {reactions.length > 0 && (
           <span
+            data-nkc="re"
             className={cn(
               'absolute -bottom-3.5 z-10 flex h-6 items-center gap-0.5 rounded-full border border-line bg-surface px-1.5 text-sm leading-none shadow-sm',
               out ? 'right-2' : 'left-2',
@@ -4006,6 +4053,7 @@ function BubbleMenu({
       {open && (
         <>
           <div
+            data-nkc="menu"
             className={cn(
               'absolute z-30 w-48 max-w-[calc(100vw-16px)] rounded-lg border border-gray-200 bg-white py-1 text-sm shadow-lg animate-pop-in',
               alignLeft ? 'left-0' : 'right-0',
@@ -4233,7 +4281,7 @@ function TemplatePicker({
         </div>
       }
     >
-      <div className="space-y-4">
+      <div className="space-y-4" data-nkc="tpl">
         {loading ? (
           <p className="text-sm text-muted">Loading templates…</p>
         ) : tpls.length === 0 ? (
@@ -4247,7 +4295,7 @@ function TemplatePicker({
               aria-label="Search templates"
               className="w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
             />
-            <ul className="max-h-48 space-y-1 overflow-y-auto" role="listbox" aria-label="Templates">
+            <ul data-nkc="tpl-list" className="max-h-48 space-y-1 overflow-y-auto" role="listbox" aria-label="Templates">
               {shown.map((t) => (
                 <li key={t.id}>
                   <button
@@ -4334,7 +4382,7 @@ function TemplatePicker({
         )}
 
         {needs && (
-          <div className="rounded-lg border border-line bg-sunken p-3 text-sm text-ink">
+          <div data-nkc="wa" className="rounded-lg border border-line bg-sunken p-3 text-sm text-ink">
             <p className="mb-1 text-xs text-muted">Preview</p>
             {mediaHeader && (
               <div className="mb-2 rounded bg-line/60 px-2 py-6 text-center text-xs text-muted">

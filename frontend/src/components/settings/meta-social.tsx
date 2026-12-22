@@ -288,7 +288,7 @@ export function MetaSocialSection() {
                 const row = pageRow(a.pageId);
                 const on = !!row && row.status !== 'disconnected';
                 return (
-                  <div key={a.pageId} className="flex flex-wrap items-center gap-3 rounded-xl border border-line px-3.5 py-3">
+                  <div key={a.pageId} data-conn-row={on ? 'ok' : 'off'} className="flex flex-wrap items-center gap-3 rounded-xl border border-line px-3.5 py-3">
                     {a.pictureUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img src={a.pictureUrl} alt="" className="h-10 w-10 shrink-0 rounded-lg object-cover" />

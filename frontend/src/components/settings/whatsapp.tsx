@@ -237,7 +237,7 @@ function NumberRow({
   onManage: () => void;
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-3">
+    <div data-conn-row={ok ? 'ok' : 'warn'} className="flex flex-wrap items-center gap-3">
       <BrandMark brand="whatsapp" />
       <div className="min-w-[180px] flex-1">
         <p className="flex flex-wrap items-center gap-2 text-sm font-semibold tabular-nums text-ink">

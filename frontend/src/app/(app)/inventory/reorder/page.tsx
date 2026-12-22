@@ -14,6 +14,8 @@ import { StatusChips } from '@/components/ui/filter-bar';
 import { EmptyState } from '@/components/ui/empty-state';
 import { SkeletonRows } from '@/components/ui/skeleton';
 import { money, inputCls } from '@/components/inventory/shared';
+import { useDesign } from '@/lib/design';
+import { Say } from '@/components/new/stock/stock-parts';
 import { draftPoFromPlan, getReorderPlan, type PlanRow } from '@/lib/inventory-v3';
 
 type Show = 'due' | 'all' | 'not_counted';
@@ -25,6 +27,7 @@ type Show = 'due' | 'all' | 'not_counted';
  * editable; "Create draft PO" makes one per supplier. Nothing is sent.
  */
 export default function ReorderPage() {
+  const isNew = useDesign() === 'new';
   const toast = useToast();
   const router = useRouter();
   const [data, setData] = useState<Awaited<ReturnType<typeof getReorderPlan>> | null>(null);
@@ -77,9 +80,30 @@ export default function ReorderPage() {
   };
 
   const s = data?.settings;
+  const dueRows = data ? data.rows.filter((r) => r.counted && (r.suggested > 0 || r.low || r.out)) : [];
+  const dueCost = dueRows.reduce((a, r) => a + (Number(qty[r.itemId]) || 0) * (r.unitCost ?? 0), 0);
   return (
-    <div className="mx-auto flex max-w-[1400px] flex-col gap-4 px-4 py-5 sm:px-6">
-      <header className="flex flex-wrap items-start justify-between gap-3">
+    <div className="mx-auto flex max-w-[1400px] flex-col gap-4 px-4 py-5 sm:px-6" data-nkx={isNew ? 'reorder' : undefined}>
+      {isNew && (
+        <>
+          <div className="nk-head">
+            <div>
+              <h1>Order again</h1>
+              <p>
+                Enough to last the delivery time plus {s?.targetCoverDays ?? 30} days.
+                {s?.autoDraftPOs ? ' CodesApp drafts these every Monday. Nothing is sent without you.' : ''}
+              </p>
+            </div>
+            <div className="nkx-acts">
+              <Link href="/settings/inventory" className="nkx-btn">Planner settings</Link>
+            </div>
+          </div>
+          <Say sub={data && dueRows.length ? <>About <b className="nk-code">{money(dueCost)}</b> at the numbers below. Change any number before you make the order.</> : undefined}>
+            {!data ? 'Working it out' : dueRows.length ? `${dueRows.length} ${dueRows.length === 1 ? 'product is' : 'products are'} due to order.` : 'Nothing is due to order.'}
+          </Say>
+        </>
+      )}
+      {!isNew && <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-extrabold text-ink">Reorder planner</h1>
           <p className="mt-1 max-w-3xl text-sm text-muted">
@@ -90,7 +114,7 @@ export default function ReorderPage() {
         <Link href="/settings/inventory">
           <Button variant="secondary" size="sm">Planner settings</Button>
         </Link>
-      </header>
+      </header>}
 
       <StatusChips
         value={show}

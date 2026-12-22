@@ -28,6 +28,9 @@ import { cn } from '@/lib/utils';
 import { LocationCard } from './check-in-location';
 import { Field, cellCode, errMsg, inputCls } from './shared';
 
+import { useDesign } from '@/lib/design';
+import { MonthNew } from '@/components/new/team/month-new';
+
 function EditDayModal({
   target,
   onClose,
@@ -125,6 +128,7 @@ export default function GridTab() {
   const [q, setQ] = useState('');
   const [edit, setEdit] = useState<{ userId: number; name: string; date: string; cell: AttendanceCell | null } | null>(null);
   const [csvBusy, setCsvBusy] = useState(false);
+  const design = useDesign();
 
   const range = useMemo(() => periodDays(period, custom), [period, custom]);
   const load = useCallback(() => {
@@ -184,6 +188,14 @@ export default function GridTab() {
       ) : !members.length ? (
         <NoResults query={q} onClear={() => setQ('')} />
       ) : (
+        design === 'new' ? (
+          <MonthNew
+            report={report}
+            members={members}
+            selfId={user?.role !== 'owner' ? (user?.id ?? null) : null}
+            onEdit={(m, date, cell) => setEdit({ userId: m.userId, name: m.name, date, cell })}
+          />
+        ) : (
         <Card className="overflow-hidden">
           <div className="max-h-[70vh] overflow-auto">
             <table className="min-w-full text-sm">
@@ -251,6 +263,7 @@ export default function GridTab() {
             <span>Click a cell to edit.</span>
           </div>
         </Card>
+        )
       )}
 
       <EditDayModal

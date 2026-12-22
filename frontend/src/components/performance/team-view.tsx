@@ -1,5 +1,7 @@
 'use client';
 
+import { useDesign } from '@/lib/design';
+import { LadderNew } from '@/components/new/team/board-new';
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Download } from 'lucide-react';
@@ -51,6 +53,7 @@ export function TeamViewPanel({
   }, [run, range, board]);
 
   const names = useMemo(() => new Map((view?.rows ?? []).map((r) => [r.userId, r.name])), [view]);
+  const design = useDesign();
   const cur = view?.currency ?? null;
   const teamSpark = view ? sumSpark(view, (i) => view.rows.reduce((t, r) => t + (r.spark[i] ?? 0), 0)) : [];
 
@@ -82,6 +85,7 @@ export function TeamViewPanel({
 
   return (
     <div className="flex flex-col gap-5">
+      {design === 'new' && view && <LadderNew view={view} privileged={privileged} />}
       {/* KPI tiles */}
       {!view ? (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
@@ -205,8 +209,8 @@ export function TeamViewPanel({
         ) : view.rows.length === 0 ? (
           <p className="py-8 text-center text-sm text-muted">Nobody on this board yet.</p>
         ) : (
-          <div className="-mx-5 overflow-x-auto">
-            <table className="w-full min-w-[1100px] text-sm">
+          <div className="-mx-5 overflow-x-auto" data-nkp="wide">
+            <table className="w-full min-w-[1100px] text-sm" data-keep-table>
               <thead>
                 <tr className="border-b border-line text-left text-xs font-bold text-muted">
                   <th className="px-5 py-2.5">#</th>

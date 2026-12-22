@@ -174,6 +174,7 @@ export function CouriersSection() {
                     }
                   }}
                   className="flex cursor-pointer flex-col gap-3 rounded-2xl border border-line bg-surface p-4 shadow-sm outline-none transition hover:-translate-y-px hover:border-brand-400 focus-visible:ring-2 focus-visible:ring-brand-500"
+                  data-conn={!row?.configured ? 'off' : row.needsReconnect ? 'stop' : row.bookingEnabled ? 'ok' : 'warn'}
                   aria-label={`${COURIER_LABELS[c]} settings`}
                 >
                   <div className="flex items-center gap-3">
@@ -181,7 +182,7 @@ export function CouriersSection() {
                     <span className="min-w-0 truncate text-[15px] font-bold text-ink">{COURIER_LABELS[c]}</span>
                   </div>
                   <div>{statusBadge(row)}</div>
-                  <div className="mt-auto flex items-center justify-between gap-2 border-t border-line pt-3 text-[13px] text-muted">
+                  <div data-conn-foot="" className="mt-auto flex items-center justify-between gap-2 border-t border-line pt-3 text-[13px] text-muted">
                     {row?.configured ? (
                       <>
                         <span>Booking</span>

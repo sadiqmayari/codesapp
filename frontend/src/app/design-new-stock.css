@@ -1,0 +1,174 @@
+/* Stock, Tickets and Contacts in the new design. Every rule sits under
+   <html data-design="new">. Own classes are prefixed `nkx-`; `[data-nkx]`
+   hooks restyle legacy markup that keeps its own state and handlers.
+   Colours come from --nf-* (design-new.css) and --nk-* (design-new-kit.css). */
+
+/* ------------------------------------------------------------ shared bits */
+/* the answer of the page, one sentence */
+html[data-design='new'] .nkx-say { padding: 2px 4px; }
+html[data-design='new'] .nkx-say > :first-child { display: block; font-size: 22px; font-weight: 800; line-height: 1.2; letter-spacing: -0.01em; color: var(--nf-ink); max-width: 32ch; }
+html[data-design='new'] .nkx-say > p + p,
+html[data-design='new'] .nkx-say > b + p { margin-top: 4px; font-size: 15px; font-weight: 500; line-height: 1.4; color: var(--nf-muted); max-width: 60ch; letter-spacing: 0; }
+@media (min-width: 1024px) {
+  html[data-design='new'] .nkx-say > :first-child { font-size: 26px; }
+}
+
+/* buttons that are not the one green action */
+html[data-design='new'] .nkx-acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+html[data-design='new'] .nkx-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 14px; border-radius: 10px; font-weight: 700; font-size: 15px; background: var(--nf-paper); color: var(--nf-ink); box-shadow: inset 0 0 0 1.5px var(--nf-line); white-space: nowrap; }
+html[data-design='new'] .nkx-btn:hover { background: var(--nf-inset); }
+html[data-design='new'] .nkx-btn:disabled { opacity: 0.5; }
+html[data-design='new'] .nkx-btn.ink { background: var(--nf-ink); color: var(--nf-paper); box-shadow: none; }
+html[data-design='new'] .nkx-row-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+
+/* a state said as a word, never colour alone */
+html[data-design='new'] .nkx-word { display: inline-flex; align-items: center; min-height: 24px; padding: 0 8px; border-radius: 6px; font-size: 13px; font-weight: 700; background: var(--nf-inset); color: var(--nf-muted); white-space: nowrap; }
+html[data-design='new'] .nkx-word.stop { background: var(--nk-stop-tint); color: var(--nk-stop-text); }
+html[data-design='new'] .nkx-word.wait { background: var(--nk-wait-tint); color: var(--nk-wait-text); }
+html[data-design='new'] .nkx-word.move { background: var(--nk-move-tint); color: var(--nk-move-text); }
+html[data-design='new'] .nkx-word.go { background: var(--nk-go-tint); color: var(--nk-go-text); }
+html[data-design='new'] .nkx-sub { display: block; margin-top: 2px; font-size: 13px; color: var(--nf-muted); }
+html[data-design='new'] .nkx-ai { display: inline-flex; align-items: center; min-height: 22px; padding: 0 7px; border-radius: 6px; font-size: 12px; font-weight: 700; color: var(--nf-muted); outline: 1.5px dotted var(--nk-perf); outline-offset: -1.5px; }
+
+/* lists of cards */
+html[data-design='new'] .nkx-cards { display: grid; gap: 10px; list-style: none; margin: 0; padding: 0; }
+@media (min-width: 900px) {
+  html[data-design='new'] .nkx-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+html[data-design='new'] .nkx-two { display: grid; gap: 12px; }
+html[data-design='new'] .nkx-two > * { min-width: 0; }
+@media (min-width: 1024px) {
+  html[data-design='new'] .nkx-two { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); align-items: start; }
+}
+
+/* ------------------------------------------------------- stock: tools line */
+html[data-design='new'] .nkx-tools { display: flex; gap: 6px; overflow-x: auto; padding: 10px 12px 2px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+html[data-design='new'] .nkx-tools::-webkit-scrollbar { display: none; }
+html[data-design='new'] .nkx-tools a { flex: none; display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 14px; border-radius: 10px; font-size: 15px; font-weight: 700; color: var(--nf-muted); white-space: nowrap; }
+html[data-design='new'] .nkx-tools a:hover { background: var(--nf-inset); color: var(--nf-ink); }
+html[data-design='new'] .nkx-tools a[aria-current='page'] { background: var(--nf-ink); color: var(--nf-paper); }
+html[data-design='new'] .nkx-tn { min-width: 22px; height: 22px; padding: 0 6px; display: inline-grid; place-items: center; border-radius: 6px; font: 800 15px/1 var(--nf-code); background: var(--nf-inset); color: var(--nf-ink); }
+html[data-design='new'] .nkx-tn.stop { background: var(--nk-stop-tint); color: var(--nk-stop-text); }
+html[data-design='new'] .nkx-tn.wait { background: var(--nk-wait-tint); color: var(--nk-wait-text); }
+@media (min-width: 640px) {
+  html[data-design='new'] .nkx-tools { padding: 14px 24px 2px; }
+}
+
+/* on the shelf, held, ready to sell */
+html[data-design='new'] .nkx-sum { display: grid; gap: 4px; }
+html[data-design='new'] .nkx-sum-p { display: flex; align-items: baseline; gap: 10px; min-height: 44px; font-size: 16px; font-weight: 600; color: var(--nf-muted); }
+html[data-design='new'] .nkx-sum-p > i { flex: none; width: 16px; font-style: normal; font-weight: 800; color: var(--nk-faint); text-align: center; }
+html[data-design='new'] .nkx-sum-p > span { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+html[data-design='new'] .nkx-sum-p:first-child > span { margin-left: 26px; }
+html[data-design='new'] .nkx-sum-p > span > b { min-width: 3ch; font-size: 34px; line-height: 1; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--nf-ink); text-align: right; }
+html[data-design='new'] .nkx-sum-p > span > small { font-size: 16px; }
+html[data-design='new'] .nkx-sum-p:last-child { box-shadow: inset 0 1.5px 0 var(--nf-line); padding-top: 6px; color: var(--nf-ink); }
+html[data-design='new'] .nkx-sum-p > span.stop > b { color: var(--nk-stop-text); }
+
+/* how long the stock lasts */
+html[data-design='new'] .nkx-lasts { display: inline-flex; flex-direction: column; gap: 5px; min-width: 120px; align-items: flex-start; }
+html[data-design='new'] .nkx-life { position: relative; display: block; width: 120px; max-width: 100%; height: 8px; border-radius: 4px; background: var(--nf-inset); overflow: hidden; }
+html[data-design='new'] .nkx-life > i { position: absolute; top: 0; bottom: 0; left: 0; display: block; }
+html[data-design='new'] .nkx-life > i.on { background: var(--nf-ink); border-radius: 4px; }
+html[data-design='new'] .nkx-life > i.gap { background: repeating-linear-gradient(135deg, var(--nk-stop-text) 0 3px, transparent 3px 7px); opacity: 0.7; }
+
+/* steps of a purchase order */
+html[data-design='new'] .nkx-path { display: flex; list-style: none; margin: 0; padding: 0; }
+html[data-design='new'] .nkx-path li { position: relative; flex: 1; min-width: 0; padding-top: 20px; font-size: 13px; font-weight: 600; line-height: 1.2; color: var(--nf-muted); }
+html[data-design='new'] .nkx-path li::before { content: ''; position: absolute; top: 6px; left: 0; right: 0; height: 3px; background: var(--nf-line); }
+html[data-design='new'] .nkx-path li:last-child::before { display: none; }
+html[data-design='new'] .nkx-path li > i { position: absolute; top: 0; left: 0; width: 15px; height: 15px; border-radius: 50%; background: var(--nf-paper); box-shadow: inset 0 0 0 3px var(--nf-line); }
+html[data-design='new'] .nkx-path li.d { color: var(--nf-ink); }
+html[data-design='new'] .nkx-path li.d::before { background: var(--nf-ink); }
+html[data-design='new'] .nkx-path li.d > i { background: var(--nf-ink); box-shadow: none; }
+html[data-design='new'] .nkx-path li.now { color: var(--nf-ink); font-weight: 800; }
+html[data-design='new'] .nkx-path li.now > i { background: var(--nf-move); box-shadow: 0 0 0 4px var(--nk-move-tint); }
+html[data-design='new'] .nkx-path.late li.now > i { background: var(--nk-stop-text); box-shadow: 0 0 0 4px var(--nk-stop-tint); }
+
+/* progress as blocks */
+html[data-design='new'] .nkx-dots { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; }
+html[data-design='new'] .nkx-dots > i { width: 10px; height: 14px; border-radius: 2px; background: var(--nf-line); }
+html[data-design='new'] .nkx-dots > i.on { background: var(--nf-ink); }
+html[data-design='new'] .nkx-dots > span { margin-left: 8px; font-size: 14px; font-weight: 600; color: var(--nf-muted); }
+
+/* purchase order and count cards */
+html[data-design='new'] .nkx-po { display: grid; gap: 10px; height: 100%; }
+html[data-design='new'] a.nkx-po:hover { background: var(--nf-inset); }
+html[data-design='new'] .nkx-po-h { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+html[data-design='new'] .nkx-po-h > b:first-child { font-size: 22px; flex: none; }
+html[data-design='new'] .nkx-po-sup { flex: 1; min-width: 0; font-size: 16px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html[data-design='new'] .nkx-po-m { flex: none; font-size: 22px; }
+
+/* alert cards */
+html[data-design='new'] .nkx-alert { display: grid; gap: 4px; box-shadow: inset 4px 0 0 var(--nk-wait), 0 1px 3px rgb(var(--nf-shade) / 0.08); }
+html[data-design='new'] .nkx-alert[data-tone='stop'] { box-shadow: inset 4px 0 0 var(--nk-stop-text), 0 1px 3px rgb(var(--nf-shade) / 0.08); }
+html[data-design='new'] .nkx-alert-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+html[data-design='new'] .nkx-alert-t { font-size: 17px; font-weight: 800; line-height: 1.25; color: var(--nf-ink); }
+html[data-design='new'] .nkx-alert-t:hover { text-decoration: underline; }
+
+/* the main action stays under the thumb on phones */
+@media (max-width: 639px) {
+  html[data-design='new'] [data-nkx-foot] { position: sticky; bottom: 0; z-index: 5; margin: 0 -12px -12px; padding: 10px 12px; background: var(--nf-paper); box-shadow: 0 -1px 0 var(--nf-line); }
+  html[data-design='new'] [data-nkx-foot] > button { flex: 1; min-height: 52px; font-size: 17px; }
+}
+
+/* stock pages that keep their own markup: fields and buttons big enough to tap */
+@media (max-width: 639px) {
+  html[data-design='new'] [data-nkx='count'] input,
+  html[data-design='new'] [data-nkx='po'] input:not([type='checkbox']),
+  html[data-design='new'] [data-nkx='reorder'] input { min-height: 44px; font-size: 16px; }
+  html[data-design='new'] [data-nkx='count'] header button,
+  html[data-design='new'] [data-nkx='po'] header button { min-height: 44px; }
+}
+html[data-design='new'] [data-nkx='counts'] > header h1,
+html[data-design='new'] [data-nkx='po-list'] > header h1 { font-size: 28px; font-weight: 800; letter-spacing: -0.02em; }
+
+/* -------------------------------------------------------------- tickets */
+html[data-design='new'] .nkx-tk { display: grid; gap: 3px; min-width: 0; max-width: 46ch; white-space: normal; }
+html[data-design='new'] .nkx-tk > b { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 16px; font-weight: 800; color: var(--nf-ink); }
+html[data-design='new'] .nkx-tk > q { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 15px; line-height: 1.35; color: var(--nf-ink); quotes: none; padding-left: 10px; box-shadow: inset 3px 0 0 var(--nf-line); }
+html[data-design='new'] .nkx-tk > small { font-size: 13px; color: var(--nf-muted); }
+html[data-design='new'] .nkx-left { display: inline-flex; align-items: baseline; gap: 5px; font-size: 14px; font-weight: 600; color: var(--nf-muted); white-space: nowrap; }
+html[data-design='new'] .nkx-left > b { font-size: 24px; color: var(--nf-ink); }
+html[data-design='new'] .nkx-left.stop,
+html[data-design='new'] .nkx-left.stop > b { color: var(--nk-stop-text); }
+html[data-design='new'] .nkx-left.done > b { font-size: 18px; color: var(--nf-muted); }
+
+/* the one next step on a ticket */
+html[data-design='new'] .nkx-next { display: grid; gap: 12px; padding: 14px; border-radius: 10px; background: var(--nf-inset); }
+html[data-design='new'] .nkx-next[data-open] { box-shadow: inset 4px 0 0 var(--nf-go); }
+html[data-design='new'] .nkx-next small { display: block; font-size: 13px; font-weight: 700; color: var(--nf-muted); }
+html[data-design='new'] .nkx-next b { display: block; font-size: 18px; font-weight: 800; line-height: 1.25; color: var(--nf-ink); }
+html[data-design='new'] .nkx-next p { margin-top: 2px; font-size: 14px; color: var(--nf-muted); }
+@media (min-width: 640px) {
+  html[data-design='new'] .nkx-next { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+  html[data-design='new'] .nkx-next .nk-btn { width: auto; }
+}
+
+/* the parcel of the ticket's order, as a route line */
+html[data-design='new'] [data-nkx-route] { gap: 0; }
+html[data-design='new'] [data-nkx-route] > [data-state] { padding-top: 0; }
+html[data-design='new'] [data-nkx-route] > [data-state] > div { height: 4px; border-radius: 0; background: var(--nf-line); }
+html[data-design='new'] [data-nkx-route] > [data-state='done'] > div { background: var(--nf-ink); }
+html[data-design='new'] [data-nkx-route] > [data-state='cur'] > div { background: var(--nf-move); }
+html[data-design='new'] [data-nkx-route] > [data-state='bad'] > div { background: var(--nk-stop-text); }
+html[data-design='new'] [data-nkx-route] > [data-state] > span { font-size: 12px; letter-spacing: 0; text-transform: none; color: var(--nf-muted); }
+html[data-design='new'] [data-nkx-route] > [data-state='done'] > span { color: var(--nf-ink); }
+html[data-design='new'] [data-nkx-route] > [data-state='cur'] > span { color: var(--nk-move-text); font-weight: 800; }
+html[data-design='new'] [data-nkx-route] > [data-state='bad'] > span { color: var(--nk-stop-text); font-weight: 800; }
+
+@media (max-width: 639px) {
+  html[data-design='new'] [data-nkx='ticket'] select,
+  html[data-design='new'] [data-nkx='ticket'] textarea,
+  html[data-design='new'] [data-nkx='ticket'] input:not([type='checkbox']) { min-height: 44px; font-size: 16px; }
+}
+
+/* -------------------------------------------------------------- contacts */
+html[data-design='new'] [data-nkx-acts] { align-items: center; justify-content: flex-start; }
+html[data-design='new'] [data-nkx-av] { width: 40px; height: 40px; border-radius: 10px; background: var(--nf-inset); color: var(--nf-ink); font-size: 15px; font-weight: 800; }
+html[data-design='new'] [data-nkx='person'] h1,
+html[data-design='new'] [data-nkx='clean'] h1 { font-size: 28px; font-weight: 800; letter-spacing: -0.02em; }
+html[data-design='new'] [data-nkx='person'] .nkx-say { margin-bottom: 12px; }
+html[data-design='new'] [data-nkx='clean'] .nkx-say,
+html[data-design='new'] [data-nkx='people'] .nkx-say { margin: 8px 0 14px; }
+html[data-design='new'] [data-nkx='tickets'] .nkx-say { margin: 8px 0 14px; }

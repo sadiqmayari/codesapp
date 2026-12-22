@@ -296,7 +296,7 @@ function Row({
         {label}
         {hint && <span className="ml-1 text-xs font-normal text-muted">({hint})</span>}
       </span>
-      <span className={cn('font-semibold', !className && 'text-ink', strong && 'text-[15px] font-extrabold')}>
+      <span data-nko="val" data-strong={strong ? '' : undefined} className={cn('font-semibold', !className && 'text-ink', strong && 'text-[15px] font-extrabold')}>
         {value}
       </span>
     </div>

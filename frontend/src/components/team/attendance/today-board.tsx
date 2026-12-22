@@ -23,6 +23,8 @@ import {
 import { LocationPin, RefusedChip, locationLabel } from './check-in-location';
 import { Avatar, errMsg } from './shared';
 import { fmtDateTime } from '@/lib/utils';
+import { useDesign } from '@/lib/design';
+import { TodayBoardNew } from '@/components/new/team/today-board-new';
 
 const LANES: { key: BoardLane[]; label: string; tone: 'success' | 'warn' | 'info' | 'danger' | 'neutral' }[] = [
   { key: ['in'], label: 'In', tone: 'success' },
@@ -82,6 +84,7 @@ export default function TodayBoardTab() {
   const [refused, setRefused] = useState<RefusedCheckin[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [, tick] = useState(0);
+  const design = useDesign();
 
   const load = useCallback(() => {
     getTodayBoard()
@@ -111,6 +114,15 @@ export default function TodayBoardTab() {
   if (!board) return <SkeletonCards count={5} />;
   if (!board.people.length)
     return <EmptyState icon={Users} title="No tracked team members yet" description="Invite your team from Settings → Team." />;
+
+  if (design === 'new')
+    return (
+      <TodayBoardNew
+        board={board}
+        refused={refused}
+        onExport={() => downloadAttendanceCsv({ from: board.date, to: board.date }).catch((e) => toast.error(errMsg(e)))}
+      />
+    );
 
   const count = (keys: BoardLane[]) => board.people.filter((p) => keys.includes(p.lane)).length;
 

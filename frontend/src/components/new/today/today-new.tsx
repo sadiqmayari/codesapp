@@ -8,122 +8,21 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { ChevronRight, MessageCircle } from 'lucide-react';
+import { ChevronRight, MessageCircle, SlidersHorizontal } from 'lucide-react';
 import { useAuth } from '@/context/auth-context';
 import { useSocket } from '@/context/socket-context';
 import { apiFetch } from '@/lib/api';
-import { getActiveTimeZone } from '@/lib/utils';
 import { fulfillmentLaneCounts, type LaneCounts } from '@/lib/couriers';
 import { getTodaySummary, type TodaySummary } from '@/lib/attendance';
-import { deltaPct, fmtDuration, fmtWait, getManager, getMe, getPlanAccess, type ManagerData, type MeData, type PlanAccess } from '@/lib/dashboard';
+import { deltaPct, fmtDuration, fmtWait, getLayout, getManager, getMe, getPlanAccess, saveLayout, type ManagerData, type WidgetId, type MeData, type PlanAccess } from '@/lib/dashboard';
+import { Switch } from '@/components/ui/switch';
 import { SetupChecklist, setupSteps } from '@/components/dashboard/setup-checklist';
 import { PlanAccessPanel } from '@/components/dashboard/plan-access';
 import { useSalesBasis } from '@/lib/sales-basis';
 import { COMPARE_LABEL, PERIODS, compareRangeFor, rangeFor, type PeriodKey } from '@/components/dashboard/manager-home';
-
-const BOARD = '/orders/fulfillment';
-const num = (n: number | null | undefined) => (n == null || !Number.isFinite(n) ? '—' : Math.round(n).toLocaleString('en-US'));
-const sym = (cur: string | null | undefined) => (!cur || cur === 'PKR' ? 'Rs' : cur);
-const short = (v: number) =>
-  Math.abs(v) >= 1e6 ? `${(v / 1e6).toFixed(2)}M` : Math.abs(v) >= 1e4 ? `${Math.round(v / 1e3)}K` : num(v);
-
-function dayLine(): string {
-  return new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: getActiveTimeZone() }).format(new Date());
-}
-function Money({ v, cur, size = 32 }: { v: number | null | undefined; cur?: string | null; size?: number }) {
-  return (
-    <span className="nk-code" style={{ fontSize: size }}>
-      <span style={{ fontSize: '0.55em', color: 'var(--nf-muted)', marginRight: 4 }}>{sym(cur)}</span>
-      {num(v)}
-    </span>
-  );
-}
-function Card({ title, link, flush, children }: { title?: string; link?: React.ReactNode; flush?: boolean; children: React.ReactNode }) {
-  return (
-    <section className={`nk-card enter ${flush ? 'nk-flush' : ''}`}>
-      {(title || link) && (
-        <div className="nk-card-h">
-          <h2>{title}</h2>
-          {link}
-        </div>
-      )}
-      {children}
-    </section>
-  );
-}
-const A = ({ href, children }: { href: string; children: React.ReactNode }) => (
-  <Link href={href} className="nk-a">
-    {children}
-  </Link>
-);
-
-interface TodoItem {
-  n: number | null | undefined;
-  tone?: 'stop' | 'wait';
-  t: string;
-  s?: string;
-  href: string;
-}
-/** Things that wait, most urgent first. A zero line is not shown. */
-function Todo({ title, items, loading }: { title: string; items: (TodoItem | false | null | undefined)[]; loading?: boolean }) {
-  const list = items.filter((x): x is TodoItem => !!x && !!x.n && x.n > 0);
-  return (
-    <Card title={title} flush>
-      {loading && list.length === 0 ? (
-        <div className="nk-empty">
-          <div className="nk-skel" style={{ height: 46 }} />
-        </div>
-      ) : list.length === 0 ? (
-        <p className="nk-empty">Nothing waits for you right now.</p>
-      ) : (
-        list.map((x) => (
-          <Link key={x.t} href={x.href} className="nk-li">
-            <span className={`nk-count ${x.tone ?? ''}`}>{x.n! > 999 ? '999+' : x.n}</span>
-            <span className="grow">
-              <b>{x.t}</b>
-              {x.s && <small>{x.s}</small>}
-            </span>
-            <ChevronRight size={20} />
-          </Link>
-        ))
-      )}
-    </Card>
-  );
-}
-
-/** The parcel route with live counts: the same stops as on Orders. */
-function Flow({ lanes }: { lanes: LaneCounts | null }) {
-  const stops: [string, number | undefined, string][] = [
-    ['Confirm', lanes?.toBook.awaiting, `${BOARD}?lane=unfulfilled&conf=unconfirmed`],
-    ['Book', lanes?.toBook.confirmed, `${BOARD}?lane=unfulfilled&conf=confirmed`],
-    ['On the way', lanes?.inFlight.total, `${BOARD}?lane=in_flight`],
-    ['Delivered', lanes?.delivered.total, `${BOARD}?lane=delivered`],
-  ];
-  const help = lanes?.needsAttention.total ?? 0;
-  const advice = lanes?.needsAttention.shipperAdvice ?? 0;
-  return (
-    <Card title="Parcels" link={<A href={BOARD}>Orders</A>} flush>
-      <div className="nk-flow">
-        {stops.map(([label, n, href]) => (
-          <Link key={label} href={href}>
-            <b>{n == null ? '—' : n > 9999 ? short(n) : num(n)}</b>
-            <i />
-            <span>{label}</span>
-          </Link>
-        ))}
-      </div>
-      {help > 0 && (
-        <Link href={`${BOARD}?lane=needs_attention`} className="nk-branch">
-          <span style={{ flex: 1 }}>
-            {num(help)} need help
-            {advice > 0 && <span style={{ fontWeight: 500 }}> · couriers ask about {num(advice)}</span>}
-          </span>
-          <ChevronRight size={20} />
-        </Link>
-      )}
-    </Card>
-  );
-}
+import { A, BOARD, Card, Flow, Money, Todo, dayLine, num, short, sym } from './today-parts';
+import { DeskToday, DispatchToday, PackerToday } from './today-ops';
+import { ContentToday, FinanceToday, HrToday } from './today-office';
 
 // ─────────────────────────────────────────────────────────────── owner ──
 
@@ -176,6 +75,17 @@ function Columns({ trend: raw, hourly }: { trend: OrdersAnalytics['trend']; hour
   );
 }
 
+/** The new Today's cards mapped onto the dashboard's widget ids (GET|PUT /dashboard/layout). Sales always stand on top. */
+const LOOK: { id: WidgetId; label: string }[] = [
+  { id: 'needs', label: 'Waiting for you' },
+  { id: 'hero', label: 'Target and worth knowing' },
+  { id: 'flow', label: 'Parcels' },
+  { id: 'couriers', label: 'Cash with couriers and delivery' },
+  { id: 'kpis', label: 'Ads' },
+  { id: 'team', label: 'Team' },
+  { id: 'plan', label: 'Plan and access' },
+];
+
 function OwnerToday() {
   const { user } = useAuth();
   const { on, reconnectSeq } = useSocket();
@@ -188,6 +98,42 @@ function OwnerToday() {
   const [att, setAtt] = useState<TodaySummary | null>(null);
   const [plan, setPlan] = useState<PlanAccess | null>(null);
   const seq = useRef(0);
+  // Which cards stand on the page: mine, else the team default (same store as the old dashboard).
+  const [hidden, setHidden] = useState<Set<string>>(new Set());
+  const [look, setLook] = useState(false);
+  const [lookBusy, setLookBusy] = useState(false);
+  const [lookNote, setLookNote] = useState<string | null>(null);
+  useEffect(() => {
+    getLayout()
+      .then((r) => setHidden(new Set(r.layout.hidden)))
+      .catch(() => undefined);
+  }, []);
+  const see = (id: WidgetId) => !hidden.has(id);
+  const saveLook = (next: Set<string>, team = false) => {
+    setLookBusy(true);
+    setLookNote(null);
+    saveLayout({ hidden: Array.from(next) }, team)
+      .then(() => setLookNote(team ? 'Every manager starts with these cards now.' : null))
+      .catch(() => {
+        setLookNote('Could not save. Your choice is kept on this page only.');
+      })
+      .finally(() => setLookBusy(false));
+  };
+  const toggleLook = (id: WidgetId, on: boolean) => {
+    const next = new Set(hidden);
+    if (on) next.delete(id);
+    else next.add(id);
+    setHidden(next);
+    saveLook(next);
+  };
+  const resetLook = () => {
+    setLookBusy(true);
+    setLookNote(null);
+    saveLayout(null)
+      .then((r) => setHidden(new Set(r.layout.hidden)))
+      .catch(() => setLookNote('Could not reset.'))
+      .finally(() => setLookBusy(false));
+  };
   useEffect(() => {
     getPlanAccess()
       .then(setPlan)
@@ -257,6 +203,7 @@ function OwnerToday() {
   const st = has('inventory') ? mgr?.stock : null;
   const stockN = st ? st.oversold + st.out + st.low : 0;
   const tg = mgr?.target;
+  const rightSide = (['flow', 'couriers', 'hero', 'kpis', 'team'] as WidgetId[]).some((id) => !hidden.has(id));
 
   // A workspace that is not set up yet sees the steps first (same rule as before).
   const steps = setupSteps(plan);
@@ -290,7 +237,7 @@ function OwnerToday() {
 
       {plan && coreOpen > 0 && <SetupChecklist plan={plan} full={false} />}
 
-      <div className="nk-grid">
+      <div className={rightSide ? 'nk-grid' : 'nk-stack'}>
         <div className="nk-stack">
           <section className="nk-card enter">
             <div className="nk-card-h">
@@ -321,7 +268,7 @@ function OwnerToday() {
             )}
           </section>
 
-          <Todo
+          {see('needs') && <Todo
             title="Waiting for you"
             loading={!mgr && !lanes}
             items={[
@@ -363,9 +310,9 @@ function OwnerToday() {
                 href: '/inventory/reorder',
               },
             ]}
-          />
+          />}
 
-          {mgr && mgr.brief.length > 0 && (
+          {see('hero') && mgr && mgr.brief.length > 0 && (
             <Card title="Worth knowing" flush>
               {mgr.brief.map((b) => (
                 <Link key={b.text} href={b.href} className="nk-li">
@@ -381,10 +328,10 @@ function OwnerToday() {
           )}
         </div>
 
-        <div className="nk-stack">
-          <Flow lanes={lanes} />
+        {rightSide && <div className="nk-stack">
+          {see('flow') && <Flow lanes={lanes} />}
 
-          {has('couriers') && mgr?.cod && (
+          {see('couriers') && has('couriers') && mgr?.cod && (
             <Card title="Cash with couriers" link={<A href={`${BOARD}?view=payments`}>See all</A>}>
               <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10 }}>
                 <Money v={mgr.cod.amount} cur={cur} size={42} />
@@ -398,7 +345,7 @@ function OwnerToday() {
             </Card>
           )}
 
-          {tg && tg.target != null && tg.net != null && (
+          {see('hero') && tg && tg.target != null && tg.net != null && (
             <Card title="This month's target" link={has('growth') ? <A href="/growth/forecast">Forecast</A> : undefined}>
               <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10 }}>
                 <span>
@@ -422,7 +369,7 @@ function OwnerToday() {
             </Card>
           )}
 
-          {has('growth') && mgr?.ads && (
+          {see('kpis') && has('growth') && mgr?.ads && (
             <Card title={`Ads ${long}`} link={<A href="/growth">Ads</A>}>
               <div className="nk-pair">
                 <span>
@@ -437,7 +384,7 @@ function OwnerToday() {
             </Card>
           )}
 
-          {att && (
+          {see('team') && att && (
             <Card title="Team" link={<A href="/team-chat?view=attendance">Today</A>}>
               <p style={{ fontSize: 16 }}>
                 <b>{att.present} working</b>
@@ -449,7 +396,7 @@ function OwnerToday() {
             </Card>
           )}
 
-          {mgr?.quality?.deliveryRate != null && (
+          {see('couriers') && mgr?.quality?.deliveryRate != null && (
             <Card title="Delivery" link={<A href={`${BOARD}?view=performance`}>Couriers</A>}>
               <div className="nk-pair">
                 <span>
@@ -470,10 +417,35 @@ function OwnerToday() {
               </p>
             </Card>
           )}
-        </div>
+        </div>}
       </div>
 
-      <PlanAccessPanel plan={plan} />
+      {see('plan') && <PlanAccessPanel plan={plan} />}
+
+      <div className="nkt-center">
+        <button type="button" className="nkt-linkbtn" aria-expanded={look} onClick={() => setLook((v) => !v)}>
+          <SlidersHorizontal size={18} /> Choose what you see
+        </button>
+      </div>
+      {look && (
+        <Card title="Choose what you see" link={<span className="nk-muted nk-sm">Sales always stand on top</span>} flush>
+          {LOOK.map((w) => (
+            <div key={w.id} className="nkt-opt">
+              <span>{w.label}</span>
+              <Switch checked={see(w.id)} onChange={(on) => toggleLook(w.id, on)} label={`Show ${w.label}`} disabled={lookBusy} />
+            </div>
+          ))}
+          <div className="nkt-opt-foot">
+            <button type="button" className="nkt-btn2" disabled={lookBusy} onClick={() => saveLook(hidden, true)}>
+              Use for the whole team
+            </button>
+            <button type="button" className="nkt-btn2" disabled={lookBusy} onClick={resetLook}>
+              Back to the team&apos;s cards
+            </button>
+          </div>
+          {lookNote && <p className="nkt-opt-note">{lookNote}</p>}
+        </Card>
+      )}
     </div>
   );
 }
@@ -657,9 +629,23 @@ function AgentToday() {
   );
 }
 
-/** Today for the new design: owner/admin see the business, agents their own day. */
+const CONTENT_ROLES = ['content_manager', 'videographer', 'graphic_designer', 'pr_manager', 'creative_executive', 'social_media_executive'];
+
+/**
+ * Today for the new design, one screen per person:
+ * owner/admin (and manager) the business · order desk orders to confirm and book ·
+ * dispatch load sheets and returns · packer scan and own count · finance payouts ·
+ * HR who is in and requests · content/PR their board · sales agent the next customer.
+ */
 export function TodayNew() {
   const { user } = useAuth();
-  const isManager = user?.role === 'owner' || user?.role === 'admin';
-  return isManager ? <OwnerToday /> : <AgentToday />;
+  const role = user?.role;
+  if (role === 'owner' || role === 'admin') return <OwnerToday />;
+  if (role === 'finance') return <FinanceToday />;
+  if (role === 'fulfillment') return <DispatchToday />;
+  if (role === 'member') return <PackerToday />;
+  if (role === 'hr_manager') return <HrToday />;
+  if (role && CONTENT_ROLES.includes(role)) return <ContentToday />;
+  if (user?.access?.templateKey === 'order_desk') return <DeskToday />;
+  return <AgentToday />;
 }

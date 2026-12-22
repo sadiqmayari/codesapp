@@ -16,7 +16,7 @@ function pctText(v: number | null) {
   return v == null ? '—' : `${v}%`;
 }
 
-function changeText(l: PnlLine) {
+export function changeText(l: PnlLine) {
   if (l.previous == null) return '';
   if (l.key === 'net_profit' && l.previous > 0 && l.amount < 0) return 'to a loss';
   if (l.key === 'net_profit' && l.previous < 0 && l.amount > 0) return 'to a profit';
@@ -32,7 +32,7 @@ function changeTone(l: PnlLine): string {
   return good ? 'text-brand-700' : 'text-red-700';
 }
 
-function lineSub(l: PnlLine, r: PnlReport): string | null {
+export function lineSub(l: PnlLine, r: PnlReport): string | null {
   const c = r.counts;
   switch (l.key) {
     case 'shipped_gross':

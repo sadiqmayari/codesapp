@@ -1,6 +1,5 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   PackageCheck,
@@ -10,19 +9,16 @@ import {
   RotateCcw,
   Calendar,
 } from 'lucide-react';
-import { ApiError } from '@/lib/api';
-import { useToast } from '@/components/toast';
-import { zonedDayRange, zonedMonthRange } from '@/lib/utils';
+import { useDesign } from '@/lib/design';
+import { useReturnsHistory, type ReturnsPreset } from './use-returns-history';
+import { ReturnsNew } from '@/components/new/orders/returns-new';
 import {
-  getReturnsHistory,
-  returnsSheetUrl,
   COURIER_LABELS,
-  type ReturnsHistory,
   type ReturnsHistoryDay,
   type CourierType,
 } from '@/lib/couriers';
 
-type PresetKey = 'month' | 'lastmonth' | 'custom';
+type PresetKey = ReturnsPreset;
 
 const cmarkBg: Record<string, string> = {
   trax: '#5b62d1',
@@ -40,7 +36,11 @@ const cmarkBg: Record<string, string> = {
  * Shared by `/orders/returns` (canScan — warehouse can jump to scanning) and the
  * finance role's `/finance` Returns tab (view + download only).
  */
-export function ReturnsHistoryView({
+export function ReturnsHistoryView(props: { canScan?: boolean; embedded?: boolean }) {
+  return useDesign() === 'new' ? <ReturnsNew {...props} /> : <LegacyReturnsHistory {...props} />;
+}
+
+function LegacyReturnsHistory({
   canScan = true,
   embedded = false,
 }: {
@@ -48,63 +48,8 @@ export function ReturnsHistoryView({
   /** Rendered inside another page (no page padding / width cap). */
   embedded?: boolean;
 }) {
-  const toast = useToast();
-  const [preset, setPreset] = useState<PresetKey>('month');
-  const [customFrom, setCustomFrom] = useState('');
-  const [customTo, setCustomTo] = useState('');
-  const [data, setData] = useState<ReturnsHistory | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState<string | null>(null);
-
-  const range = useMemo(() => {
-    if (preset === 'month') return zonedMonthRange(0);
-    if (preset === 'lastmonth') return zonedMonthRange(-1);
-    if (customFrom && customTo) {
-      const r = zonedDayRange(customFrom, customTo);
-      if (r.from && r.to) return { from: r.from, to: r.to };
-    }
-    return zonedMonthRange(0);
-  }, [preset, customFrom, customTo]);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      setData(await getReturnsHistory(range));
-    } catch (e) {
-      toast.error(e instanceof ApiError ? e.userMessage : 'Failed to load returns history');
-    } finally {
-      setLoading(false);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [range.from, range.to]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
-
-  const download = async (
-    format: 'pdf' | 'csv',
-    scope: { from: string; to: string },
-    key: string,
-  ) => {
-    setBusy(key);
-    try {
-      const { url } = await returnsSheetUrl({ format, from: scope.from, to: scope.to });
-      window.open(url, '_blank', 'noreferrer');
-    } catch (e) {
-      toast.error(e instanceof ApiError ? e.userMessage : 'Could not build the sheet');
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const dayLabel = (iso: string) =>
-    new Date(iso).toLocaleDateString('en-GB', {
-      weekday: 'short',
-      day: 'numeric',
-      month: 'short',
-      year: 'numeric',
-    });
+  const { preset, setPreset, customFrom, setCustomFrom, customTo, setCustomTo, data, loading, busy, range, download, dayLabel } =
+    useReturnsHistory();
 
   return (
     <div className={embedded ? 'space-y-4' : 'mx-auto max-w-4xl space-y-4 p-4 sm:p-6'}>

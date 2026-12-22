@@ -160,6 +160,8 @@ export function KpiCard({
       tabIndex={onClick ? 0 : undefined}
       onClick={onClick}
       onKeyDown={(e) => onClick && (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onClick())}
+      data-nka="kpi"
+      data-active={active ? 'true' : undefined}
       className={cn(
         'enter relative min-w-0 rounded-xl border bg-surface px-3.5 pb-2 pt-3 text-left shadow-sm transition',
         onClick && 'hover-lift cursor-pointer hover:border-brand-300',
@@ -170,7 +172,7 @@ export function KpiCard({
         <span className="truncate">{def?.label ?? '—'}</span>
         <MetricInfo def={def} />
       </div>
-      <div className="mt-1 truncate text-[22px] font-extrabold leading-tight tracking-tight text-ink tabular-nums" title={def?.unit === 'money' ? fullMoney(value, cur) : undefined}>
+      <div data-nka="kpi-num" className="mt-1 truncate text-[22px] font-extrabold leading-tight tracking-tight text-ink tabular-nums" title={def?.unit === 'money' ? fullMoney(value, cur) : undefined}>
         <CountUp value={text} />
       </div>
       <div className="mt-0.5 flex items-center justify-between gap-2 text-xs">
@@ -203,13 +205,13 @@ export function Panel({
   className?: string;
 }) {
   return (
-    <section className={cn('enter min-w-0 rounded-xl border border-line bg-surface shadow-sm', className)}>
+    <section data-nka="panel" className={cn('enter min-w-0 rounded-xl border border-line bg-surface shadow-sm', className)}>
       <header className="flex flex-wrap items-start justify-between gap-2 px-4 pb-1 pt-3.5">
         <div className="min-w-0">
           <h3 className="text-sm font-bold text-ink">{title}</h3>
           {hint && <p className="mt-0.5 text-xs text-muted">{hint}</p>}
         </div>
-        {action}
+        {action && <div data-nka="panel-act" className="contents">{action}</div>}
       </header>
       <div className="px-3 pb-3 sm:px-4">{children}</div>
     </section>

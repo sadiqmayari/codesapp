@@ -10,6 +10,8 @@ import {
   defaultSectionFor,
   findSection,
 } from '@/components/settings/nav';
+import { useDesign } from '@/lib/design';
+import { SettingsHomeNew } from '@/components/new/settings/home';
 
 /**
  * `/settings` → the role's first section. Old `/settings?tab=…` links keep
@@ -28,16 +30,21 @@ function SettingsRedirect() {
   const router = useRouter();
   const params = useSearchParams();
   const tab = params.get('tab');
+  const design = useDesign();
+  // New design: `/settings` is the home list. Old `?tab=` links still redirect.
+  const legacyTab = tab ? LEGACY_TAB_MAP[tab] : undefined;
+  const showHome = design === 'new' && !legacyTab;
 
   useEffect(() => {
-    if (loading || !user) return;
+    if (loading || !user || showHome) return;
     const legacy = tab ? LEGACY_TAB_MAP[tab] : undefined;
     const item = legacy ? findSection(legacy) : undefined;
     const target =
       item && canAccess(item, user) ? item.id : defaultSectionFor(user.role);
     router.replace(`/settings/${target}`);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- router wrapper identity is unstable (CLAUDE.md)
-  }, [loading, user, tab]);
+  }, [loading, user, tab, showHome]);
 
+  if (showHome && user) return <SettingsHomeNew />;
   return <SettingsSkeleton />;
 }

@@ -161,7 +161,7 @@ export function StatusSwitch({ n, canEdit }: { n: CampaignNode; canEdit: boolean
     stage({ kind: 'patch', level: n.level, entityId: n.id, patch: { status: next } }, `${n.name} · ${next === 'ACTIVE' ? 'turn on' : 'pause'}`);
   };
   return (
-    <button type="button" role="switch" aria-checked={on} aria-label={on ? 'Turn off' : 'Turn on'} disabled={!canEdit} onClick={flip}
+    <button type="button" role="switch" data-nka="switch" data-staged={staged ? 'true' : undefined} aria-checked={on} aria-label={on ? 'Turn off' : 'Turn on'} disabled={!canEdit} onClick={flip}
       title={staged ? 'Staged — publish to apply' : on ? 'On' : 'Off'}
       className={cn('relative inline-flex h-[18px] w-8 shrink-0 items-center rounded-full transition disabled:cursor-not-allowed disabled:opacity-50',
         on ? 'bg-emerald-500' : 'bg-gray-300 dark:bg-gray-600', staged && 'ring-2 ring-violet-400 ring-offset-1 ring-offset-surface')}>

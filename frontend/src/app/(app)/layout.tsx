@@ -566,13 +566,17 @@ export default function AppLayout({
   // nav-config `lockedAccessFor` — sidebar, palette and tab bar use the same file.
   const locked = lockedAccessFor(user?.role);
   const isLockedRole = !!locked;
+  // New design only: every person has a Today screen at /dashboard (legacy keeps
+  // these roles on their own module, exactly as before).
+  const todayForAll = useDesign() === 'new';
   useEffect(() => {
     if (loading || !user || !locked) return;
     onboardingCheckedRef.current = true;
     setGateState('ok');
-    if (!locked.allowed(pathnameRef.current)) router.replace(locked.home);
+    const p = pathnameRef.current;
+    if (!locked.allowed(p) && !(todayForAll && p === '/dashboard')) router.replace(locked.home);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading, user, isLockedRole, pathname]);
+  }, [loading, user, isLockedRole, pathname, todayForAll]);
 
   // Agents (full-nav, not locked) are still kept off owner/admin-only screens.
   useEffect(() => {
@@ -589,14 +593,14 @@ export default function AppLayout({
     const p = pathnameRef.current;
     const home = user.access.settings.home || '/dashboard';
     if (p === '/dashboard' && user.access.templateKey === 'order_desk') {
-      router.replace(home);
+      if (!todayForAll) router.replace(home);
       return;
     }
     const top = '/' + (p.split('/')[1] ?? '');
     if (top === '/inbox' && p !== '/inbox') return;
     if (!navAllowed(user, top)) router.replace(home === p ? '/dashboard' : home);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading, user, pathname]);
+  }, [loading, user, pathname, todayForAll]);
 
   useEffect(() => {
     if (loading || !user || billing !== 'ok') return;

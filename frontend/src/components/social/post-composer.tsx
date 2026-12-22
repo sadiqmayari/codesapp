@@ -198,7 +198,7 @@ export function PostComposer({
         </div>
       }
     >
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <div data-nkg="composer" className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="flex min-w-0 flex-col gap-4">
           <div>
             <p className="mb-1.5 text-xs font-bold text-muted">Post to</p>
@@ -309,7 +309,7 @@ export function PostComposer({
           )}
         </div>
 
-        <div className="flex flex-col gap-2 rounded-xl bg-sunken p-3">
+        <div data-nkg="composer-preview" className="flex flex-col gap-2 rounded-xl bg-sunken p-3">
           <div className="flex items-center">
             <span className="flex-1 text-xs font-bold text-muted">Preview</span>
             <div className="flex rounded-md bg-surface p-0.5">

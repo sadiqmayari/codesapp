@@ -64,6 +64,14 @@ import { SendPackageModal } from '@/components/pr/send-package-modal';
 import { InfluencersTab } from '@/components/pr/influencers-tab';
 import { VideoManager } from '@/components/pr/video-manager';
 import { CountUp } from '@/components/motion/count-up';
+import { useDesign } from '@/lib/design';
+import {
+  AskCardNew,
+  AsksControlsNew,
+  PrCampaignsNew,
+  PrFrameNew,
+  PrParcelsNew,
+} from '@/components/new/marketing/pr-new';
 
 type Tab = 'submissions' | 'chats' | 'orders' | 'campaigns' | 'influencers';
 const STATUS_FILTERS = ['all', 'new', 'approved', 'sent', 'declined', 'unverified'];
@@ -101,6 +109,24 @@ function avatarGradient(seed: string): string {
 export default function PrPage() {
   const toast = useToast();
   const [tab, setTab] = useState<Tab>('submissions');
+  const isNew = useDesign() === 'new';
+
+  if (isNew)
+    return (
+      <PrFrameNew tab={tab} onTab={setTab}>
+        {tab === 'submissions' ? (
+          <Submissions toast={toast} />
+        ) : tab === 'chats' ? (
+          <PrChats toast={toast} />
+        ) : tab === 'orders' ? (
+          <PrOrders toast={toast} />
+        ) : tab === 'campaigns' ? (
+          <Campaigns toast={toast} />
+        ) : (
+          <InfluencersTab toast={toast} />
+        )}
+      </PrFrameNew>
+    );
 
   return (
     <div className="p-4 sm:p-6 max-w-5xl mx-auto">
@@ -162,6 +188,7 @@ function Submissions({ toast }: { toast: ReturnType<typeof useToast> }) {
   const [campaignOptions, setCampaignOptions] = useState<[number, string][]>([]);
   const loadSeq = useRef(0);
   const shown = rows;
+  const isNew = useDesign() === 'new';
 
   useEffect(() => {
     const t = setTimeout(() => setDebounced(query), 300);
@@ -225,7 +252,25 @@ function Submissions({ toast }: { toast: ReturnType<typeof useToast> }) {
   };
 
   return (
-    <div>
+    <div className={isNew ? 'nk-stack' : undefined}>
+      {isNew ? (
+        <AsksControlsNew
+          status={status}
+          onStatus={setStatus}
+          query={query}
+          onQuery={setQuery}
+          campaignOptions={campaignOptions}
+          campaignId={campaignId}
+          onCampaign={setCampaignId}
+          flag={flag}
+          onFlag={setFlag}
+          flagOptions={FLAG_FILTERS}
+          total={total}
+          loading={loading}
+          onAdd={() => setAddOpen(true)}
+        />
+      ) : (
+      <>
       <div className="flex items-center gap-2 mb-4">
         <div className="flex gap-1.5 overflow-x-auto pb-1 min-w-0">
           {STATUS_FILTERS.map((f) => (
@@ -272,6 +317,8 @@ function Submissions({ toast }: { toast: ReturnType<typeof useToast> }) {
           <span className="text-xs text-gray-500 ml-auto">{total.toLocaleString()} found</span>
         )}
       </div>
+      </>
+      )}
 
       {loading ? (
         <div className="flex justify-center py-16 text-gray-400">
@@ -294,7 +341,7 @@ function Submissions({ toast }: { toast: ReturnType<typeof useToast> }) {
           <p>No submissions yet. Share a campaign link to collect them.</p>
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className={isNew ? 'nkg-asks' : 'space-y-3'}>
           {shown.map((s) => (
             <SubmissionCard
               key={s.id}
@@ -310,7 +357,10 @@ function Submissions({ toast }: { toast: ReturnType<typeof useToast> }) {
             />
           ))}
           {total > PAGE_SIZE && (
-            <div className="flex items-center justify-center gap-3 pt-2 text-sm">
+            <div
+              className="flex items-center justify-center gap-3 pt-2 text-sm"
+              style={isNew ? { gridColumn: '1 / -1' } : undefined}
+            >
               <button
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
                 disabled={page <= 1}
@@ -391,6 +441,7 @@ function SubmissionCard({
   onTrack: (o: ContactOrder) => void;
   onChanged: () => void;
 }) {
+  const isNew = useDesign() === 'new';
   const meta = SUBMISSION_STATUS_META[s.status];
   const accent =
     s.status === 'sent'
@@ -408,6 +459,29 @@ function SubmissionCard({
     !!s.form_data?.contentPlan ||
     !!s.product_wishlist ||
     !!s.address;
+
+  if (isNew)
+    return (
+      <AskCardNew
+        s={s}
+        order={order}
+        busy={busy}
+        onSend={onSend}
+        onDecide={onDecide}
+        onTrack={onTrack}
+        onChat={onChat}
+        onCopyPhone={async () => {
+          if (!s.phone) return;
+          try {
+            await navigator.clipboard.writeText(s.phone);
+            toast.success('Phone copied');
+          } catch {
+            toast.info(s.phone);
+          }
+        }}
+        videos={<VideoManager submission={s} toast={toast} onChanged={onChanged} />}
+      />
+    );
 
   return (
     <div className="rounded-2xl border border-gray-200 bg-white overflow-hidden shadow-sm hover:shadow-md transition-shadow">
@@ -755,6 +829,7 @@ function PrOrders({ toast }: { toast: ReturnType<typeof useToast> }) {
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<OrderFilter>('all');
   const [trackOrder, setTrackOrder] = useState<ContactOrder | null>(null);
+  const isNew = useDesign() === 'new';
 
   const load = useCallback(
     async (isRefresh = false) => {
@@ -811,6 +886,28 @@ function PrOrders({ toast }: { toast: ReturnType<typeof useToast> }) {
       );
     });
   }, [rows, q, filter]);
+
+  if (isNew)
+    return (
+      <div className="nk-stack">
+        <PrParcelsNew
+          rows={rows}
+          shown={shown}
+          tiles={tiles}
+          loading={loading}
+          q={q}
+          onQ={setQ}
+          filter={filter}
+          onFilter={setFilter}
+          refreshing={refreshing}
+          onRefresh={() => load(true)}
+          onTrack={setTrackOrder}
+        />
+        {trackOrder && (
+          <OrderTrackingModal order={trackOrder} onClose={() => setTrackOrder(null)} />
+        )}
+      </div>
+    );
 
   return (
     <div>
@@ -1221,6 +1318,7 @@ function Campaigns({ toast }: { toast: ReturnType<typeof useToast> }) {
   const [copiedId, setCopiedId] = useState<number | null>(null);
   const [delId, setDelId] = useState<number | null>(null);
   const [rulesFor, setRulesFor] = useState<PrCampaign | null>(null);
+  const isNew = useDesign() === 'new';
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -1287,7 +1385,19 @@ function Campaigns({ toast }: { toast: ReturnType<typeof useToast> }) {
   };
 
   return (
-    <div>
+    <div className={isNew ? 'nk-stack' : undefined}>
+      {isNew ? (
+        <PrCampaignsNew
+          rows={rows}
+          loading={loading}
+          copiedId={copiedId}
+          onNew={() => setCreateOpen(true)}
+          onRules={setRulesFor}
+          onCopy={copy}
+          onDelete={(c) => setDelId(c.id)}
+        />
+      ) : (
+      <>
       <div className="flex justify-end mb-4">
         <button
           onClick={() => setCreateOpen(true)}
@@ -1360,6 +1470,8 @@ function Campaigns({ toast }: { toast: ReturnType<typeof useToast> }) {
             </div>
           ))}
         </div>
+      )}
+      </>
       )}
 
       <Modal

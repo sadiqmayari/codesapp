@@ -11,6 +11,8 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
 import { ConfirmDialog } from '@/components/ui/modal';
+import { useDesign } from '@/lib/design';
+import { PersonSay } from '@/components/new/people/people-parts';
 import { EmptyState } from '@/components/ui/empty-state';
 import { SkeletonCards } from '@/components/ui/skeleton';
 import { cn, fmtDate, fmtListTime } from '@/lib/utils';
@@ -29,6 +31,7 @@ import {
  * tags/fields; the others are soft-deleted.
  */
 export default function DuplicatesPage() {
+  const isNew = useDesign() === 'new';
   const toast = useToast();
   const router = useRouter();
   const { user } = useAuth();
@@ -104,8 +107,15 @@ export default function DuplicatesPage() {
   };
 
   return (
-    <div className="p-4 sm:p-6 max-w-5xl mx-auto">
-      <div className="flex flex-wrap items-end gap-3 mb-4">
+    <div className="p-4 sm:p-6 max-w-5xl mx-auto" data-nkx={isNew ? 'clean' : undefined}>
+      {isNew && groups && (
+        <PersonSay sub={groups.length ? 'Joining them moves every chat, order and note onto one person. Nothing is lost.' : undefined}>
+          {groups.length
+            ? `${groups.length} ${groups.length === 1 ? 'number is' : 'numbers are'} saved more than once.`
+            : 'No number is saved twice.'}
+        </PersonSay>
+      )}
+      <div className="flex flex-wrap items-end gap-3 mb-4" data-nkx-acts={isNew ? '' : undefined}>
         <div className="mr-auto">
           <Link href="/contacts" className="inline-flex items-center gap-1 text-sm text-muted hover:text-ink">
             <ArrowLeft size={14} /> Contacts

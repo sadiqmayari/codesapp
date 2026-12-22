@@ -1,0 +1,60 @@
+/* Extra parts for the new design's Today screens (`nkt-` classes), on top of
+   design-new-kit.css. Used only by components/new/today/*, which render only
+   under <html data-design="new">, so the --nf-* and --nk-* colours exist. */
+
+/* A count as the headline of a card (parcels, people), with its sentence. */
+.nkt-hero { font-size: 64px; margin-top: 2px; }
+@media (min-width: 1024px) { .nkt-hero { font-size: 76px; } }
+.nkt-lead { margin-top: 8px; font-size: 16.5px; }
+.nkt-strong { display: block; font-size: 18px; font-weight: 800; line-height: 1.25; }
+.nkt-line { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+
+/* Order number inside a row title. */
+.nkt-ord { font-size: 1.08em; margin-right: 4px; }
+
+/* Right side of a row: amount with a small line under it. */
+.nkt-trail { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 5px; max-width: 46%; }
+.nkt-trail > small { font-size: 12.5px; font-weight: 700; color: var(--nf-muted); }
+.nkt-trail > small.nkt-old { color: var(--nk-stop-text); }
+
+/* Small state tag. */
+.nkt-tag { flex: none; font-size: 12.5px; font-weight: 700; line-height: 1; padding: 5px 8px; border-radius: 6px; background: var(--nf-inset); color: var(--nf-muted); white-space: nowrap; }
+.nkt-trail > small.nkt-tag.go, .nkt-tag.go { background: var(--nk-go-tint); color: var(--nk-go-text); }
+.nkt-trail > small.nkt-tag.wait, .nkt-tag.wait { background: var(--nk-wait-tint); color: var(--nk-wait-text); }
+.nkt-trail > small.nkt-tag.stop, .nkt-tag.stop { background: var(--nk-stop-tint); color: var(--nk-stop-text); }
+
+/* Name · bar · count rows (parcels per courier). */
+.nkt-bars { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+.nkt-bar-row { display: grid; grid-template-columns: minmax(0, 104px) minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 30px; }
+.nkt-bar-l { font-size: 15px; font-weight: 700; }
+.nkt-bar-l small { display: block; font-size: 12px; font-weight: 600; color: var(--nk-wait-text); }
+.nkt-bar { height: 12px; border-radius: 6px; background: var(--nf-inset); overflow: hidden; }
+.nkt-bar > b { display: block; height: 100%; border-radius: 6px; background: var(--nf-ink); }
+.nkt-bar-n { font-size: 23px; min-width: 30px; text-align: right; }
+
+/* Money split by age: one colour, darker when older. */
+.nkt-split-bar { display: flex; gap: 2px; height: 14px; border-radius: 7px; overflow: hidden; }
+.nkt-split-bar > i { flex: 1 1 0; min-width: 4px; }
+.nkt-split .a0 { background: color-mix(in srgb, var(--nk-c1) 34%, var(--nf-paper)); }
+.nkt-split .a1 { background: color-mix(in srgb, var(--nk-c1) 64%, var(--nf-paper)); }
+.nkt-split .a2 { background: var(--nk-c1); }
+.nkt-split .a3 { background: color-mix(in srgb, var(--nk-c1) 42%, var(--nf-ink)); }
+.nkt-split ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 14px; margin-top: 10px; }
+.nkt-split li { display: flex; align-items: center; gap: 7px; font-size: 13.5px; color: var(--nf-muted); min-width: 0; }
+.nkt-split li > i { flex: none; width: 10px; height: 10px; border-radius: 3px; }
+.nkt-split li > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nkt-split li > b { font-size: 16px; color: var(--nf-ink); }
+
+/* A button inside a flush card, and the quiet second button. */
+.nkt-pad { padding: 12px 16px 16px; box-shadow: inset 0 1px 0 var(--nf-line); }
+.nkt-btn2 { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; padding: 0 16px; border-radius: 10px; font-weight: 700; font-size: 15.5px; color: var(--nf-ink); background: var(--nf-inset); width: 100%; text-align: center; }
+.nkt-btn2:hover { filter: brightness(0.97); }
+.nkt-btn2:disabled { opacity: 0.55; }
+
+/* "Choose what you see". */
+.nkt-center { display: flex; justify-content: center; }
+.nkt-linkbtn { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border-radius: 10px; font-size: 15px; font-weight: 700; color: var(--nk-move-text); }
+.nkt-linkbtn:hover { background: var(--nf-inset); }
+.nkt-opt { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 56px; padding: 8px 16px; font-size: 16.5px; font-weight: 700; box-shadow: inset 0 1px 0 var(--nf-line); }
+.nkt-opt-foot { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; padding: 14px 16px 16px; box-shadow: inset 0 8px 0 var(--nf-inset); padding-top: 22px; }
+.nkt-opt-note { padding: 0 16px 14px; font-size: 14px; color: var(--nf-muted); }

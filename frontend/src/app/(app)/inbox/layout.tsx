@@ -1074,10 +1074,11 @@ export default function InboxLayout({
           'w-full md:w-80 lg:w-96 shrink-0 border-r border-line bg-surface flex flex-col',
           activeId != null && 'hidden md:flex',
         )}
+        data-nkc="list"
       >
-        <div className="px-2 pt-2">
+        <div className="px-2 pt-2" data-nkc="list-top">
           {socialOn && (
-            <div className="mb-2 flex items-center gap-1" role="group" aria-label="Filter by channel">
+            <div className="mb-2 flex items-center gap-1" role="group" aria-label="Filter by channel" data-nkc="channels">
               {([''] as ChannelFilter[]).concat(CHANNELS).map((c) => (
                 <button
                   key={c || 'all'}
@@ -1101,7 +1102,7 @@ export default function InboxLayout({
               ))}
             </div>
           )}
-          <div role="tablist" aria-label="Inbox view" className="flex gap-1 rounded-lg bg-sunken p-1">
+          <div role="tablist" aria-label="Inbox view" className="flex gap-1 rounded-lg bg-sunken p-1" data-nkc="seg">
             {(['chats', 'calls'] as const).map((p) => (
               <button
                 key={p}
@@ -1126,8 +1127,8 @@ export default function InboxLayout({
           <CallsPanel onOpen={openConversation} activeId={activeId} />
         ) : (
           <>
-            <div className="p-3 border-b border-line space-y-2">
-              <div className="relative">
+            <div className="p-3 border-b border-line space-y-2" data-nkc="tools">
+              <div className="relative" data-nkc="search">
                 <Search size={16} className="absolute left-3 top-2.5 text-muted" aria-hidden />
                 <input
                   ref={searchRef}
@@ -1167,12 +1168,16 @@ export default function InboxLayout({
                   </kbd>
                 )}
               </div>
-              <div className="flex gap-1 flex-wrap" role="group" aria-label="Filter by status">
+              {/* One wrapper around both filter rows: no effect in the old design
+                  (same spacing); the new design lays them on ONE scrolling line. */}
+              <div className="space-y-2" data-nkc="line">
+              <div className="flex gap-1 flex-wrap" role="group" aria-label="Filter by status" data-nkc="status">
                 {STATUSES.map((s) => (
                   <button
                     key={s}
                     onClick={() => patchFilters({ status: s })}
                     aria-pressed={status === s}
+                    data-nkc-chip=""
                     className={cn(
                       'inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-full',
                       status === s
@@ -1188,6 +1193,7 @@ export default function InboxLayout({
                           status === s ? 'bg-white/25' : 'bg-brand-600 text-white',
                         )}
                         aria-label={`${unreadTabCount} unread conversations`}
+                        data-nkc="n"
                       >
                         {unreadTabCount}
                       </span>
@@ -1195,10 +1201,11 @@ export default function InboxLayout({
                   </button>
                 ))}
               </div>
-              <div className="flex items-center gap-1.5 flex-wrap">
+              <div className="flex items-center gap-1.5 flex-wrap" data-nkc="filters">
                 <button
                   onClick={() => patchFilters({ mine: !mine, assignee: '' })}
                   aria-pressed={mine}
+                  data-nkc-chip=""
                   className={cn(
                     'inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-semibold',
                     mine ? 'border-brand-600 bg-brand-50 text-brand-700' : 'border-dashed border-line text-muted hover:text-ink',
@@ -1217,6 +1224,8 @@ export default function InboxLayout({
                     value={assignee}
                     onChange={(e) => patchFilters({ assignee: e.target.value })}
                     aria-label="Filter by assigned agent"
+                    data-nkc-chip=""
+                    data-on={assignee ? '' : undefined}
                     className={cn(
                       'rounded-lg border px-2 py-1 text-xs font-semibold bg-surface max-w-[9.5rem]',
                       assignee ? 'border-brand-600 text-brand-700' : 'border-dashed border-line text-muted',
@@ -1242,9 +1251,10 @@ export default function InboxLayout({
                   </button>
                 )}
               </div>
+              </div>
             </div>
 
-            <div className="relative flex-1 min-h-0">
+            <div className="relative flex-1 min-h-0" data-nkc="rows">
               {/* Thin progress bar while a new filter loads over the old rows. */}
               {busy && (
                 <div className="absolute inset-x-0 top-0 z-20 h-0.5 overflow-hidden bg-brand-100" aria-hidden>
@@ -1349,7 +1359,7 @@ export default function InboxLayout({
                           onLongPress={openRowSheet}
                         />
                         {lastPinned && displayRows.length > i + 1 && (
-                          <div className="border-b border-line bg-sunken/50 px-4 pb-1 pt-2 text-xs font-bold text-muted">
+                          <div data-nkc="allhead" className="border-b border-line bg-sunken/50 px-4 pb-1 pt-2 text-xs font-bold text-muted">
                             All chats
                           </div>
                         )}
@@ -1429,6 +1439,8 @@ function LabelFilter({
         }}
         aria-haspopup="listbox"
         aria-expanded={open}
+        data-nkc-chip=""
+        data-on={value ? '' : undefined}
         className={cn(
           'inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-semibold max-w-[9rem]',
           value ? 'border-brand-600 bg-brand-50 text-brand-700' : 'border-dashed border-line text-muted hover:text-ink',
@@ -1552,7 +1564,7 @@ function rowMenuItems(
 /** "Pinned · ●●○ 2 of 3" above the viewer's pinned rows. */
 function PinnedHeader({ used, max, canReorder }: { used: number; max: number; canReorder: boolean }) {
   return (
-    <div className="flex items-center gap-2 border-b border-line bg-brand-50/60 px-4 pb-1.5 pt-2.5">
+    <div data-nkc="pinhead" className="flex items-center gap-2 border-b border-line bg-brand-50/60 px-4 pb-1.5 pt-2.5">
       <Pin size={12} className="fill-brand-600 text-brand-600" aria-hidden />
       <span className="text-xs font-extrabold text-brand-800">Pinned</span>
       <span className="flex items-center gap-[3px]" aria-label={`${used} of ${max} pins used`}>
@@ -1834,6 +1846,9 @@ const ConversationRowItem = memo(function ConversationRowItem({
   return (
     <div
       data-cid={r.id}
+      data-nkc="row"
+      data-unread={unread ? '' : undefined}
+      data-on={active ? '' : undefined}
       draggable={reorderable || undefined}
       onDragStart={
         reorderable
@@ -1875,6 +1890,7 @@ const ConversationRowItem = memo(function ConversationRowItem({
       {swiping && (
         <div
           aria-hidden
+          data-nkc="swipe"
           className={cn(
             'absolute inset-0 flex items-center px-5 text-sm font-extrabold text-white',
             dx > 0
@@ -1900,7 +1916,7 @@ const ConversationRowItem = memo(function ConversationRowItem({
         style={swiping ? { transform: `translateX(${dx}px)`, background: 'rgb(var(--surface))' } : undefined}
       >
         {active && (
-          <span className="absolute left-0 top-0 bottom-0 w-[3px] bg-brand-600" aria-hidden />
+          <span data-nkc="bar" className="absolute left-0 top-0 bottom-0 w-[3px] bg-brand-600" aria-hidden />
         )}
         <button
           onClick={() => {
@@ -1929,6 +1945,7 @@ const ConversationRowItem = memo(function ConversationRowItem({
             if (touch.current || suppressClick.current) e.preventDefault();
           }}
           aria-current={active ? 'true' : undefined}
+          data-nkc="row-b"
           className="flex w-full touch-pan-y select-none items-start gap-3 px-4 py-3 text-left [-webkit-touch-callout:none] md:select-auto"
         >
           {reorderable && (
@@ -1940,6 +1957,7 @@ const ConversationRowItem = memo(function ConversationRowItem({
           )}
           <span
             aria-hidden
+            data-nkc="av"
             className={cn(
               'relative mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-sm font-bold text-white',
               avatarColor(name),
@@ -1947,51 +1965,58 @@ const ConversationRowItem = memo(function ConversationRowItem({
           >
             {initialsOf(name)}
             {r.channel && r.channel !== 'whatsapp' && (
-              <span className="absolute -bottom-0.5 -right-0.5 rounded-full ring-2 ring-surface">
+              <span data-nkc="chn" className="absolute -bottom-0.5 -right-0.5 rounded-full ring-2 ring-surface">
                 <ChannelDot channel={r.channel} />
               </span>
             )}
           </span>
-          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="flex items-center justify-between gap-2">
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5" data-nkc="row-c">
+            <span className="flex items-center justify-between gap-2" data-nkc="r1">
               <span
+                data-nkc="name"
                 className={cn(
                   'flex min-w-0 items-center gap-1 truncate text-ink',
                   unread ? 'font-bold' : 'font-medium',
                 )}
               >
                 {r.pinned_at && (
-                  <Pin size={12} className="shrink-0 fill-brand-600 text-brand-600" aria-label="Pinned" />
+                  <Pin data-nkc="pin" size={12} className="shrink-0 fill-brand-600 text-brand-600" aria-label="Pinned" />
                 )}
                 {r.ai_autoreply === true && (
-                  <Bot size={12} className="shrink-0 text-emerald-600" aria-label="AI auto-pilot on" />
+                  <Bot data-nkc="ai-ic" size={12} className="shrink-0 text-emerald-600" aria-label="AI auto-pilot on" />
                 )}
                 <span className="truncate">{name}</span>
               </span>
               <ListTime row={r} unread={unread} />
             </span>
-            <span className="flex items-center justify-between gap-2">
+            <span className="flex items-center justify-between gap-2" data-nkc="r2">
               <span
+                data-nkc="prev"
                 className={cn(
                   'flex min-w-0 items-center gap-1 truncate text-[13px]',
                   unread ? 'text-ink' : 'text-muted',
                 )}
               >
+                {/* New design only: the dotted "AI" mark (hidden in the old one). */}
+                {r.ai_autoreply === true && (
+                  <span className="hidden" data-nkc="ai-tag" aria-hidden>AI</span>
+                )}
                 {typingName ? (
-                  <span className="truncate font-semibold italic text-brand-700">{typingName}</span>
+                  <span data-nkc="typing" className="truncate font-semibold italic text-brand-700">{typingName}</span>
                 ) : draft.trim() && !active ? (
                   <>
-                    <span className="shrink-0 font-semibold text-red-600">Draft:</span>
+                    <span data-nkc="draft" className="shrink-0 font-semibold text-red-600">Draft:</span>
                     <span dir="auto" className="truncate">{draft}</span>
                   </>
                 ) : (
                   <PreviewLine row={r} />
                 )}
               </span>
-              <span className="flex shrink-0 items-center gap-1.5">
+              <span className="flex shrink-0 items-center gap-1.5" data-nkc="r2e">
                 <WaitChip row={r} />
                 {unread && (
                   <span
+                    data-nkc="n"
                     className="min-w-[20px] rounded-full bg-brand-600 px-1.5 text-center text-xs font-bold text-white tabular-nums"
                     aria-label={`${r.unread_count} unread messages`}
                   >
@@ -2001,17 +2026,18 @@ const ConversationRowItem = memo(function ConversationRowItem({
               </span>
             </span>
             {(r.labels?.length > 0 || r.status === 'pending' || windowClosed || freeLeft > 0 || (showAssignee && r.assigned_user) || teamPins.length > 0) && (
-              <span className="mt-1 flex flex-wrap items-center gap-1">
+              <span className="mt-1 flex flex-wrap items-center gap-1" data-nkc="tags">
                 {r.status === 'pending' && (
-                  <span className="rounded bg-amber-100 px-1.5 text-xs font-semibold text-amber-800">Pending</span>
+                  <span data-nkc-tag="wait" className="rounded bg-amber-100 px-1.5 text-xs font-semibold text-amber-800">Pending</span>
                 )}
                 {windowClosed && (
-                  <span className="rounded bg-sunken px-1.5 text-xs font-semibold text-muted" title={r.channel && r.channel !== 'whatsapp' ? 'The 24h window closed: wait for the customer to write again' : 'The 24h window closed — only templates can be sent'}>
+                  <span data-nkc-tag="" className="rounded bg-sunken px-1.5 text-xs font-semibold text-muted" title={r.channel && r.channel !== 'whatsapp' ? 'The 24h window closed: wait for the customer to write again' : 'The 24h window closed — only templates can be sent'}>
                     Window closed
                   </span>
                 )}
                 {freeLeft > 0 && (
                   <span
+                    data-nkc-tag="move"
                     className="rounded bg-violet-50 px-1.5 text-xs font-semibold text-violet-800"
                     title="Chat from an ad: messages are free until this runs out"
                   >
@@ -2020,6 +2046,7 @@ const ConversationRowItem = memo(function ConversationRowItem({
                 )}
                 {teamPins.length > 0 && (
                   <span
+                    data-nkc-tag=""
                     className="inline-flex items-center gap-1 rounded bg-violet-50 px-1.5 text-xs font-semibold text-violet-800"
                     title={`Pinned by ${teamPins.join(', ')}`}
                   >
@@ -2028,7 +2055,7 @@ const ConversationRowItem = memo(function ConversationRowItem({
                   </span>
                 )}
                 {r.labels?.slice(0, 3).map((l) => (
-                  <span key={l.label} className="rounded bg-sky-50 px-1.5 text-xs font-medium text-sky-800">
+                  <span key={l.label} data-nkc-tag="" className="rounded bg-sky-50 px-1.5 text-xs font-medium text-sky-800">
                     {l.label}
                   </span>
                 ))}
@@ -2036,7 +2063,7 @@ const ConversationRowItem = memo(function ConversationRowItem({
                   <span className="text-xs text-muted">+{r.labels.length - 3}</span>
                 )}
                 {showAssignee && r.assigned_user && (
-                  <span className="inline-flex items-center gap-1 rounded bg-sunken px-1 text-xs font-medium text-ink" title={`Assigned to ${r.assigned_user.name}`}>
+                  <span data-nkc-tag="who" className="inline-flex items-center gap-1 rounded bg-sunken px-1 text-xs font-medium text-ink" title={`Assigned to ${r.assigned_user.name}`}>
                     <span className={cn('flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-bold text-white', avatarColor(r.assigned_user.name))}>
                       {initialsOf(r.assigned_user.name)}
                     </span>
@@ -2092,7 +2119,7 @@ function useNowMinute(): number {
 function ListTime({ row, unread }: { row: ConversationRow; unread: boolean }) {
   useNowMinute();
   return (
-    <span className={cn('shrink-0 text-xs tabular-nums', unread ? 'font-semibold text-brand-700' : 'text-muted')}>
+    <span data-nkc="time" className={cn('shrink-0 text-xs tabular-nums', unread ? 'font-semibold text-brand-700' : 'text-muted')}>
       {fmtListTime(row.last_message_at ?? row.updated_at)}
     </span>
   );
@@ -2111,6 +2138,8 @@ function WaitChip({ row }: { row: ConversationRow }) {
   return (
     <span
       title={`Customer waiting ${label} for a reply`}
+      data-nkc="wt"
+      data-tone={mins < 15 ? undefined : mins < 60 ? 'wait' : 'stop'}
       className={cn(
         'inline-flex items-center gap-0.5 rounded px-1 text-xs font-semibold leading-4 tabular-nums',
         mins < 15
@@ -2165,7 +2194,7 @@ function PreviewLine({ row }: { row: ConversationRow }) {
     return (
       <>
         {tick}
-        <span className="truncate font-medium text-red-600">Not delivered · open to retry</span>
+        <span data-nkc="fail" className="truncate font-medium text-red-600">Not delivered · open to retry</span>
       </>
     );
   }

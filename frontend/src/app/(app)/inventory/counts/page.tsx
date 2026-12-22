@@ -25,7 +25,11 @@ const STATUS: Record<CountSummary['status'], { label: string; tone: 'neutral' | 
 };
 
 /** Stock counts (cycle counts) + CSV stock import. */
+import { useDesign } from '@/lib/design';
+import { CountCards } from '@/components/new/stock/counts-new';
+
 export default function CountsPage() {
+  const isNew = useDesign() === 'new';
   const toast = useToast();
   const router = useRouter();
   const params = useSearchParams();
@@ -75,7 +79,7 @@ export default function CountsPage() {
   ];
 
   return (
-    <div className="mx-auto flex max-w-[1400px] flex-col gap-4 px-4 py-5 sm:px-6">
+    <div className="mx-auto flex max-w-[1400px] flex-col gap-4 px-4 py-5 sm:px-6" data-nkx={isNew ? 'counts' : undefined}>
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-extrabold text-ink">Stock counts</h1>
@@ -92,7 +96,10 @@ export default function CountsPage() {
           </Button>
         </div>
       </header>
-      <div className="rounded-2xl border border-line bg-surface p-3">
+      {isNew && (
+        <CountCards rows={rows} empty={<EmptyState icon={ClipboardCheck} title="No counts yet" description="Start a count to check a shelf or the whole warehouse." />} />
+      )}
+      {!isNew && <div className="rounded-2xl border border-line bg-surface p-3">
         <DataTable
           rows={rows ?? []}
           columns={columns}
@@ -102,7 +109,7 @@ export default function CountsPage() {
           maxHeight="none"
           emptyNode={<EmptyState icon={ClipboardCheck} title="No counts yet" description="Start a count to check a shelf or the whole warehouse." />}
         />
-      </div>
+      </div>}
       <NewCountModal
         open={newOpen}
         opening={openingMode}

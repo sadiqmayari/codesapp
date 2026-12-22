@@ -43,6 +43,8 @@ import { ItemSheet } from '@/components/inventory/item-sheet';
 import { SkuPushModal } from '@/components/inventory/sku-push-modal';
 import { BundleBadge, inputCls, itemName, money, parseMoney, PushChip, setInventoryCurrency, StockBadge, Thumb } from '@/components/inventory/shared';
 import { CountUp } from '@/components/motion/count-up';
+import { useDesign } from '@/lib/design';
+import { LastsCell, StockActFirst, StockBoardHead } from '@/components/new/stock/board-new';
 
 interface StoreRow {
   id: number;
@@ -68,6 +70,7 @@ const STATUS_OPTIONS = [
 const SORT_KEYS: Record<string, string> = { product: 'title', available: 'available', committed: 'committed', incoming: 'incoming', cost: 'cost', sku: 'sku' };
 
 export default function InventoryPage() {
+  const isNew = useDesign() === 'new';
   const toast = useToast();
   const { on, reconnectSeq } = useSocket();
   const { values, set, clearAll, ready } = useUrlFilters({
@@ -401,10 +404,26 @@ export default function InventoryPage() {
   ];
 
   const selectedIds = Array.from(selected).map(Number);
+  // New design: the status word sits with the "lasts" line, same data.
+  const shownColumns: Column<InventoryItem>[] = isNew
+    ? columns.map((c) => (c.key === 'status' ? { key: 'status', header: 'Lasts', render: (r: InventoryItem) => <LastsCell r={r} /> } : c))
+    : columns;
 
   return (
-    <div className="mx-auto flex max-w-[1400px] flex-col gap-4 px-4 py-5 sm:px-6">
-      <header className="flex flex-wrap items-start justify-between gap-3">
+    <div className="mx-auto flex max-w-[1400px] flex-col gap-4 px-4 py-5 sm:px-6" data-nkx={isNew ? 'board' : undefined}>
+      {isNew && (
+        <StockBoardHead
+          summary={summary}
+          storeCount={stores.length}
+          locationCount={locations.length}
+          lastSync={lastSync}
+          syncing={syncing}
+          multiStore={multiStore}
+          onSync={doSync}
+          onExport={() => void downloadInventoryCsv({ ...query, page: undefined, limit: undefined })}
+        />
+      )}
+      {!isNew && <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="flex items-center gap-2 text-2xl font-extrabold text-ink">
             <Boxes className="h-6 w-6 text-brand-600" aria-hidden="true" /> Inventory
@@ -432,7 +451,7 @@ export default function InventoryPage() {
             <Button>New purchase order</Button>
           </Link>
         </div>
-      </header>
+      </header>}
 
       {summary && !summary.ready && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">
@@ -453,7 +472,15 @@ export default function InventoryPage() {
         </div>
       )}
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+      {isNew && (
+        <StockActFirst
+          summary={summary}
+          status={values.status}
+          setStatus={(st) => set({ status: st })}
+          onConflicts={() => setConflictsOpen(true)}
+        />
+      )}
+      {!isNew && <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         <Tile
           label="On the shelf"
           value={summary?.availableUnits}
@@ -484,7 +511,7 @@ export default function InventoryPage() {
           onClick={() => (summary?.conflicts ? setConflictsOpen(true) : set({ status: 'attention' }))}
           active={values.status === 'attention'}
         />
-      </div>
+      </div>}
 
       {summary && summary.conflicts > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
@@ -538,7 +565,7 @@ export default function InventoryPage() {
 
         <DataTable
           rows={rows}
-          columns={columns}
+          columns={shownColumns}
           rowKey={(r) => r.id}
           rowLabel={(r) => itemName(r)}
           loading={loading && !loaded}

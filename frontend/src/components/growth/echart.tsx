@@ -48,6 +48,14 @@ export interface ChartTheme {
   amber: string;
   cyan: string;
   dark: boolean;
+  /** Set only under the new design (`<html data-design="new">`); legacy leaves them undefined. */
+  design?: 'new';
+  /** Concrete font stack for the canvas (new design only). */
+  font?: string;
+  /** One-hue ramp for heat grids (new design only). */
+  ramp?: string[];
+  /** Zoom slider fill (new design only). */
+  zoomFill?: string;
 }
 
 export function readTheme(): ChartTheme {
@@ -57,6 +65,35 @@ export function readTheme(): ChartTheme {
     return raw ? `rgb(${raw.split(/\s+/).join(',')})` : fb;
   };
   const dark = document.documentElement.classList.contains('dark');
+  if (document.documentElement.getAttribute('data-design') === 'new') {
+    // New design palette (design/redesign-preview KIT.md, charts): ink carries the
+    // main series, cyan "move" is second, amber = waiting, red = problem and
+    // green ONLY for money that arrived. Text never uses a series colour.
+    const ink = v('--ink', '#0e1a2b');
+    const css = (n: string, fb: string) => cs.getPropertyValue(n).trim() || fb;
+    const move = css('--nf-move', '#22b8cf');
+    return {
+      ink,
+      muted: v('--muted', '#56657a'),
+      line: v('--line', '#d5dde2'),
+      surface: v('--surface', '#ffffff'),
+      sunken: v('--sunken', '#f4f7f8'),
+      brand: ink,
+      brandSoft: dark ? '#3a4a61' : '#c3ced6',
+      good: css('--nf-go', '#12b76a'),
+      bad: dark ? '#f97066' : '#d92d20',
+      warn: '#f5a524',
+      violet: move,
+      blue: dark ? '#6c7c90' : '#8a97a6',
+      amber: '#f5a524',
+      cyan: dark ? '#5ad3e6' : '#0b7285',
+      dark,
+      design: 'new',
+      font: getComputedStyle(document.body).fontFamily || 'system-ui, sans-serif',
+      ramp: dark ? ['#131d2b', '#12414b', '#14697a', '#1c9ab0', '#5ad3e6'] : ['#f4f7f8', '#cdeef4', '#8fdbe8', '#22b8cf', '#0b7285'],
+      zoomFill: dark ? 'rgba(234,240,245,0.10)' : 'rgba(14,26,43,0.08)',
+    };
+  }
   return {
     ink: v('--ink', '#111827'),
     muted: v('--muted', '#6b7280'),
@@ -80,7 +117,7 @@ export function readTheme(): ChartTheme {
 export function baseOption(t: ChartTheme) {
   return {
     backgroundColor: 'transparent',
-    textStyle: { fontFamily: 'var(--font-sans), Manrope, system-ui, sans-serif', color: t.muted },
+    textStyle: { fontFamily: t.font ?? 'var(--font-sans), Manrope, system-ui, sans-serif', color: t.muted },
     animationDuration: 450,
     aria: { enabled: true },
     tooltip: {
@@ -89,12 +126,21 @@ export function baseOption(t: ChartTheme) {
       borderWidth: 1,
       padding: [8, 10],
       textStyle: { color: t.ink, fontSize: 12 },
-      extraCssText: 'border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.14);',
+      extraCssText: t.design === 'new' ? 'border-radius:8px;box-shadow:0 2px 10px rgba(14,26,43,.16);' : 'border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.14);',
     },
   };
 }
 
 export function axis(t: ChartTheme) {
+  // New design: no axis line, thin solid hairlines (kit charts.jsx).
+  if (t.design === 'new') {
+    return {
+      axisLine: { show: false },
+      axisTick: { show: false },
+      axisLabel: { color: t.muted, fontSize: 12 },
+      splitLine: { lineStyle: { color: t.line, type: 'solid' as const, width: 1 } },
+    };
+  }
   return {
     axisLine: { lineStyle: { color: t.line } },
     axisTick: { show: false },
@@ -109,7 +155,7 @@ export function useChartTheme(): ChartTheme | null {
   useEffect(() => {
     setT(readTheme());
     const obs = new MutationObserver(() => setT(readTheme()));
-    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-design'] });
     return () => obs.disconnect();
   }, []);
   return t;

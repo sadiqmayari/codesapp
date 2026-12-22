@@ -16,6 +16,8 @@ import { SalesBreakdownRows } from '@/components/ui/sales-breakdown';
 import { TargetCoachCard } from '@/components/growth/target-coach';
 import { zonedMonthString } from '@/lib/utils';
 import { money } from '@/lib/format-number';
+import { useDesign } from '@/lib/design';
+import { OverviewNew } from '@/components/new/ads/overview-new';
 
 type Focus = 'net' | 'realized' | 'gross' | 'spend';
 
@@ -34,12 +36,18 @@ const TILES: Array<{ id: string; focus: Focus; spark: keyof Overview['series'][n
 ];
 
 export default function GrowthOverviewPage() {
+  return useDesign() === 'new' ? <OverviewNew /> : <LegacyOverview />;
+}
+
+function LegacyOverview() {
   const { filters, mode } = useGrowth();
   const theme = useChartTheme();
   const { def } = useCatalog();
   const [focus, setFocus] = useState<Focus>('net');
   const [focusTile, setFocusTile] = useState('net');
-  const { data, loading, error } = useGrowthData<Overview>((q, signal) => growthApi.overview(q, { signal }));
+  const { data: raw, loading, error } = useGrowthData<Overview>((q, signal) => growthApi.overview(q, { signal }));
+  // A malformed answer (not an overview object) must not blank the page.
+  const data = raw && raw.kpis && Array.isArray(raw.series) && raw.lifecycle && Array.isArray(raw.waterfall) && Array.isArray(raw.channels) && Array.isArray(raw.anomalies) && raw.coverage && raw.range ? raw : null;
 
   const options = useMemo(() => {
     if (!data || !theme) return null;
@@ -61,7 +69,7 @@ export default function GrowthOverviewPage() {
       </div>
     );
   }
-  if (!data) return null;
+  if (!data) return raw ? <ErrorNote message="Could not load this view." /> : null;
 
   const empty = (data.kpis.gross?.value ?? 0) === 0 && (data.kpis.spend?.value ?? 0) === 0;
   if (empty) {

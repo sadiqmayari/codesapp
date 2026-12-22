@@ -24,7 +24,7 @@ export function OrdersHeaderSlot({ className }: { className?: string }) {
   const ctx = useContext(SlotCtx);
   // setEl is a stable useState setter → a stable callback ref (an inline arrow
   // would re-fire null→node on every render and loop).
-  return <div ref={ctx?.setEl} className={className} />;
+  return <div ref={ctx?.setEl} data-nko="ohead-actions" className={className} />;
 }
 
 /** Rendered by a board — its children land in the header slot. */

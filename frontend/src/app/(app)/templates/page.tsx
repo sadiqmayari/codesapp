@@ -13,6 +13,9 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState, NoResults } from '@/components/ui/empty-state';
 import { SearchInput } from '@/components/ui/search-input';
 import { FilterSelect } from '@/components/ui/filter-bar';
+import { useDesign } from '@/lib/design';
+import { TemplatesNew, TemplateStateTag } from '@/components/new/marketing/templates-new';
+import { WaBubble } from '@/components/new/marketing/parts';
 
 export const dynamic = 'force-dynamic';
 
@@ -42,6 +45,7 @@ function StatusPill({ status }: { status: TemplateStatus }) {
 
 export default function TemplatesPage() {
   const toast = useToast();
+  const isNew = useDesign() === 'new';
   const [items, setItems] = useState<Template[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<TemplateStatus | 'all'>('all');
@@ -124,7 +128,26 @@ export default function TemplatesPage() {
   };
 
   return (
-    <div className="p-4 sm:p-6 max-w-7xl mx-auto">
+    <div className={isNew ? undefined : 'p-4 sm:p-6 max-w-7xl mx-auto'}>
+      {isNew ? (
+        <TemplatesNew
+          items={items}
+          shown={shown}
+          loading={loading}
+          filter={filter}
+          onFilter={setFilter}
+          category={category}
+          onCategory={setCategory}
+          query={query}
+          onQuery={setQuery}
+          filtersOn={filtersOn}
+          syncing={syncing}
+          onSync={sync}
+          onNew={() => setFormOpen(true)}
+          onOpen={setDetail}
+        />
+      ) : (
+      <>
       <div className="flex flex-col sm:flex-row sm:items-center gap-3 mb-5">
         <h1 className="text-2xl font-bold text-gray-900 mr-auto">Templates</h1>
         <button
@@ -230,6 +253,8 @@ export default function TemplatesPage() {
           ))}
         </div>
       )}
+      </>
+      )}
 
       <TemplateFormModal
         open={formOpen}
@@ -251,7 +276,21 @@ export default function TemplatesPage() {
           </button>
         }
       >
-        {detail && (
+        {detail && isNew && (
+          <div className="nk-stack">
+            <div className="nkg-row nkg-wrap">
+              <TemplateStateTag status={detail.status} />
+              <span className="nk-muted nk-sm">
+                {detail.category} · {detail.content?.language}
+              </span>
+            </div>
+            {detail.status === 'rejected' && detail.rejection_reason && (
+              <p className="nkg-note stop">Why Meta said no: {detail.rejection_reason}</p>
+            )}
+            <WaBubble template={detail} />
+          </div>
+        )}
+        {detail && !isNew && (
           <div className="space-y-4">
             <div className="flex items-center gap-3">
               <StatusPill status={detail.status} />

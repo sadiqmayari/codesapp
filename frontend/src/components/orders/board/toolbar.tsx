@@ -147,7 +147,7 @@ export function StatusChips<K extends string>({
     );
   };
   return (
-    <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:overflow-visible">
+    <div data-nko="chips" className="flex items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:overflow-visible">
       {chips.map((c) => chip(c, false))}
       {records.length > 0 && <span className="hidden flex-1 sm:block" />}
       {records.map((c) => chip(c, true))}
@@ -183,6 +183,8 @@ export function FilterChip({
   const current = options.find((o) => o.value === value)?.label ?? value;
   return (
     <span
+      data-nko="pick"
+      data-set={set ? '' : undefined}
       className={cn(
         'relative inline-flex h-9 shrink-0 items-center rounded-lg border text-[13px] font-semibold',
         set
@@ -252,6 +254,8 @@ export function PeriodChip({
   return (
     <span ref={ref} className="relative inline-flex shrink-0">
       <span
+        data-nko="pick"
+        data-set={set ? '' : undefined}
         className={cn(
           'inline-flex h-9 items-center rounded-lg border text-[13px] font-semibold',
           set

@@ -33,6 +33,8 @@ import {
 } from '@/lib/contact-orders';
 import { ReplacementShipmentModal } from '@/components/tickets/replacement-shipment-modal';
 import { TicketParcels } from '@/components/tickets/ticket-parcels';
+import { useDesign } from '@/lib/design';
+import { TicketNext } from '@/components/new/help/ticket-next';
 import {
   addTicketNote,
   durationLabel,
@@ -130,6 +132,7 @@ export function TicketDetailModal({
   members?: TeamMember[];
   sla?: { normal: number; high: number };
 }) {
+  const isNew = useDesign() === 'new';
   const toast = useToast();
   const { user } = useAuth();
   const { on } = useSocket();
@@ -337,7 +340,7 @@ export function TicketDetailModal({
             <Skeleton className="h-72 w-full" />
           </div>
         ) : (
-          <div className="grid gap-0 divide-line md:grid-cols-[1.35fr_1fr] md:divide-x">
+          <div className="grid gap-0 divide-line md:grid-cols-[1.35fr_1fr] md:divide-x" data-nkx={isNew ? 'ticket' : undefined}>
             {/* ───────── Left: the case + actions ───────── */}
             <div className="min-w-0 space-y-4 p-5">
               {/* Header */}
@@ -385,6 +388,16 @@ export function TicketDetailModal({
                   );
                 })()}
               </div>
+
+              {isNew && (
+                <TicketNext
+                  ticket={ticket}
+                  meId={user?.id ?? null}
+                  saving={saving}
+                  onTake={() => void patch({ assignedUserId: user?.id ?? null })}
+                  onClose={() => void patch({ status: 'resolved' })}
+                />
+              )}
 
               {/* No linked order (or re-linking) */}
               {(!ticket.linked_order_name || changingOrder) && (
@@ -483,9 +496,9 @@ export function TicketDetailModal({
                     </div>
                   )}
                   {order && (
-                    <div className="mt-3 flex">
+                    <div className="mt-3 flex" data-nkx-route={isNew ? '' : undefined}>
                       {parcelSteps(order).map((s, i) => (
-                        <div key={i} className="relative flex-1 text-center">
+                        <div key={i} className="relative flex-1 text-center" data-state={s.state}>
                           <div
                             className={cn(
                               'h-1 rounded-full',

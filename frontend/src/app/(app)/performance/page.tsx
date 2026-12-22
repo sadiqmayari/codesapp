@@ -86,7 +86,7 @@ function PerformanceHub() {
       </div>
 
       {tabs.length > 1 && (
-        <nav aria-label="Performance sections" className="flex gap-1 overflow-x-auto border-b border-line">
+        <nav aria-label="Performance sections" data-nkp="tabs" className="flex gap-1 overflow-x-auto border-b border-line">
           {tabs.map((t) => (
             <button
               key={t.key}

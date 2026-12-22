@@ -139,6 +139,7 @@ export default function QuickReplyPicker({
             <button
               type="button"
               onClick={openNew}
+              data-nkc="btn-line"
               className="px-4 py-2 text-sm rounded-lg bg-green-600 text-white font-medium hover:bg-green-700 flex items-center gap-1.5"
             >
               <Plus size={16} /> New quick reply
@@ -183,10 +184,11 @@ export default function QuickReplyPicker({
             No quick replies yet. Create one to reuse common messages.
           </p>
         ) : (
-          <ul className="space-y-2">
+          <ul className="space-y-2" data-nkc="qr-list">
             {rows.map((r) => (
               <li
                 key={r.id}
+                data-nkc="qr"
                 className="group border border-gray-200 rounded-lg p-3 hover:border-green-400"
               >
                 <div className="flex items-start justify-between gap-2">
@@ -210,6 +212,7 @@ export default function QuickReplyPicker({
                     <button
                       type="button"
                       onClick={() => openEdit(r)}
+                      data-nkc="ib"
                       className="p-1.5 text-gray-400 hover:text-gray-700"
                       aria-label="Edit"
                     >
@@ -218,6 +221,7 @@ export default function QuickReplyPicker({
                     <button
                       type="button"
                       onClick={() => setDeleteTarget(r)}
+                      data-nkc="ib"
                       className="p-1.5 text-gray-400 hover:text-red-600"
                       aria-label="Delete"
                     >

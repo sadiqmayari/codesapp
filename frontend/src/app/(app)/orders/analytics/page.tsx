@@ -1,5 +1,6 @@
 'use client';
 
+import { useDesign } from '@/lib/design';
 import { GROSS_HELP, NET_HELP, SalesBreakdownRows, type SalesBreakdown } from '@/components/ui/sales-breakdown';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
@@ -118,6 +119,7 @@ function ymd(d: Date): string {
 
 export default function OrdersAnalyticsPage() {
   const toast = useToast();
+  const isNew = useDesign() === 'new';
   const [preset, setPreset] = useState<PresetKey>('month');
   const [customFrom, setCustomFrom] = useState(() =>
     ymd(new Date(Date.now() - 7 * 86_400_000)),
@@ -198,7 +200,7 @@ export default function OrdersAnalyticsPage() {
     })}`;
 
   return (
-    <div className="p-4 sm:p-6 max-w-7xl mx-auto">
+    <div className="p-4 sm:p-6 max-w-7xl mx-auto" data-nkm={isNew ? 'report' : undefined}>
       <div className="mb-4">
         <Link
           href="/orders/fulfillment"
@@ -474,21 +476,21 @@ export default function OrdersAnalyticsPage() {
                     yAxisId="left"
                     dataKey={(r: TrendRow) => r.gross ?? r.sales}
                     name="Gross sales"
-                    fill="#94a3b8"
+                    fill={isNew ? 'var(--nk-quiet)' : '#94a3b8'}
                     radius={[4, 4, 0, 0]}
                   />
                   <Bar
                     yAxisId="left"
                     dataKey={(r: TrendRow) => r.net ?? r.sales}
                     name="Net sales"
-                    fill="#16a34a"
+                    fill={isNew ? 'var(--nf-go)' : '#16a34a'}
                     radius={[4, 4, 0, 0]}
                   />
                   <Bar
                     yAxisId="right"
                     dataKey="orders"
                     name="orders"
-                    fill="#3b82f6"
+                    fill={isNew ? 'var(--nf-ink)' : '#3b82f6'}
                     radius={[4, 4, 0, 0]}
                   />
                 </BarChart>

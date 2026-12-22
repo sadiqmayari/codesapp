@@ -29,6 +29,8 @@ import { MonthInput, errMsg } from './shared';
 import { LocationPin, PlaceHint, locationLabel } from './check-in-location';
 import { CorrectionModal, LeaveModal } from './requests';
 import { PayslipSheet } from './payroll';
+import { useDesign } from '@/lib/design';
+import { MyDayNew } from '@/components/new/team/my-day-new';
 
 function monthDays(month: string) {
   const [y, m] = month.split('-').map(Number);
@@ -51,6 +53,7 @@ function dayTone(c: AttendanceCell | undefined, off: boolean, future: boolean) {
 export default function MyAttendanceTab() {
   const toast = useToast();
   const a = useMyToday();
+  const design = useDesign();
   const [month, setMonth] = useState(() => zonedMonthString());
   const [hist, setHist] = useState<MyHistory | null>(null);
   const [slips, setSlips] = useState<{ currency: string; payslips: { run: PayrollRun; slip: Payslip }[] } | null>(null);
@@ -112,8 +115,11 @@ export default function MyAttendanceTab() {
   const { n, lead } = monthDays(month);
 
   return (
-    <div className="grid gap-4 lg:grid-cols-3">
+    <div className="grid gap-4 lg:grid-cols-3" data-nkp="myday">
       {/* ── Today ── */}
+      {design === 'new' ? (
+        <MyDayNew a={a} busy={busy} locating={locating} onPunch={punch} onLeave={() => setLeaveOpen(true)} onFix={() => setFixDate(todayStr)} />
+      ) : (
       <Card className="lg:col-span-1">
         <CardHeader
           title="Today"
@@ -197,6 +203,7 @@ export default function MyAttendanceTab() {
           )}
         </CardBody>
       </Card>
+      )}
 
       {/* ── Month calendar ── */}
       <Card className="lg:col-span-2">

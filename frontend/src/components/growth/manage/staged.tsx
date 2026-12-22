@@ -8,6 +8,7 @@ import { fullMoney, money } from '@/lib/format-number';
 import { Modal } from '@/components/ui/modal';
 import { useToast } from '@/components/toast';
 import { useGrowth } from '@/components/growth/growth-filters';
+import { useDesign } from '@/lib/design';
 import {
   describePatch,
   growthManageApi,
@@ -109,20 +110,22 @@ export function StagedProvider({ children }: { children: React.ReactNode }) {
 
 function StagedBar() {
   const { items, clear, openReview } = useStaged();
+  const isNew = useDesign() === 'new';
   if (!items.length) return null;
+  const many = items.length === 1 ? '' : 's';
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-20 z-40 flex justify-center px-3 md:bottom-6">
+    <div data-nka="stagebar" className="pointer-events-none fixed inset-x-0 bottom-20 z-40 flex justify-center px-3 md:bottom-6">
       <div role="region" aria-label="Staged ad changes"
         className="animate-rise pointer-events-auto flex w-full max-w-2xl items-center gap-3 rounded-2xl border border-violet-300/40 bg-gray-900 px-4 py-3 text-white shadow-2xl dark:border-violet-500/30">
         <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-violet-500/20 text-violet-200"><Layers size={18} /></span>
         <div className="min-w-0 flex-1">
-          <div className="text-sm font-bold">{items.length} change{items.length === 1 ? '' : 's'} staged</div>
+          <div className="text-sm font-bold">{isNew ? `${items.length} change${many} not live yet` : `${items.length} change${many} staged`}</div>
           <div className="truncate text-xs text-gray-300">{items.map((i) => i.name).join(' · ')}</div>
         </div>
-        <button type="button" onClick={clear} className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-gray-300 hover:bg-white/10 hover:text-white">Discard</button>
+        <button type="button" onClick={clear} className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-gray-300 hover:bg-white/10 hover:text-white">{isNew ? 'Drop' : 'Discard'}</button>
         <button type="button" onClick={openReview}
           className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-2 text-sm font-bold text-gray-900 hover:bg-gray-100">
-          Review &amp; publish <ArrowRight size={15} />
+          {isNew ? 'Look and publish' : <>Review &amp; publish</>} <ArrowRight size={15} />
         </button>
       </div>
     </div>

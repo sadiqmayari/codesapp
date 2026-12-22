@@ -36,6 +36,8 @@ import { TagEditor } from '@/components/contacts/tag-editor';
 import { cn, fmtListTime } from '@/lib/utils';
 import type { Contact, ContactStatus, Segment } from '@/lib/crm-types';
 import { apiFetch } from '@/lib/api';
+import { useDesign } from '@/lib/design';
+import { PeopleSay } from '@/components/new/people/people-parts';
 import {
   BulkAction,
   ContactListQuery,
@@ -123,6 +125,7 @@ const selectCls =
   'h-9 rounded-lg border border-line bg-surface px-2.5 text-sm text-ink focus:border-brand-500 focus:outline-none';
 
 export default function ContactsPage() {
+  const isNew = useDesign() === 'new';
   const toast = useToast();
   const router = useRouter();
   const pathname = usePathname();
@@ -356,6 +359,7 @@ export default function ContactsPage() {
         <div className="flex items-center gap-3 min-w-0">
           <span
             aria-hidden
+            data-nkx-av={isNew ? '' : undefined}
             className="h-8 w-8 shrink-0 rounded-full bg-sky-50 text-sky-700 text-xs font-bold inline-flex items-center justify-center"
           >
             {initials(c.name)}
@@ -494,15 +498,23 @@ export default function ContactsPage() {
   const act = q ? activityPreset(q) : '';
 
   return (
-    <div className="p-4 sm:p-6 max-w-7xl mx-auto">
+    <div className="p-4 sm:p-6 max-w-7xl mx-auto" data-nkx={isNew ? 'people' : undefined}>
+      {isNew && (
+        <PeopleSay
+          loading={loading && !rows.length}
+          total={total}
+          filtered={filtered}
+          deleted={!!q?.deleted}
+        />
+      )}
       {/* Header */}
-      <div className="flex flex-wrap items-end gap-3 mb-4">
-        <div className="mr-auto">
+      <div className="flex flex-wrap items-end gap-3 mb-4" data-nkx-acts={isNew ? '' : undefined}>
+        {!isNew && <div className="mr-auto">
           <h1 className="text-2xl font-bold text-ink">Contacts</h1>
           <p className="text-sm text-muted tabular-nums">
             {loading && !rows.length ? 'Loading…' : `${total.toLocaleString()} ${filtered ? 'matching' : q?.deleted ? 'deleted' : 'contacts'}`}
           </p>
-        </div>
+        </div>}
         <Button variant="secondary" onClick={() => setSegOpen(true)}>
           <Filter size={15} /> Segments
         </Button>

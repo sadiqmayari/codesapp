@@ -23,6 +23,8 @@ import {
   setStockAlert,
   type StockAlert,
 } from '@/lib/inventory-v3';
+import { useDesign } from '@/lib/design';
+import { AlertCards, AlertsHead } from '@/components/new/stock/alerts-new';
 
 type View = 'open' | 'snoozed' | 'done' | 'nostock' | 'holds';
 
@@ -32,6 +34,7 @@ type View = 'open' | 'snoozed' | 'done' | 'nostock' | 'holds';
  * plus "sold without stock", stale holds and the stock value.
  */
 export default function StockAlertsPage() {
+  const isNew = useDesign() === 'new';
   const toast = useToast();
   const { on } = useSocket();
   const [view, setView] = useState<View>('open');
@@ -150,13 +153,20 @@ export default function StockAlertsPage() {
   ];
 
   return (
-    <div className="mx-auto flex max-w-[1400px] flex-col gap-4 px-4 py-5 sm:px-6">
-      <header>
+    <div className="mx-auto flex max-w-[1400px] flex-col gap-4 px-4 py-5 sm:px-6" data-nkx={isNew ? 'alerts' : undefined}>
+      {isNew && (
+        <AlertsHead
+          counts={counts}
+          valueText={value ? money(value.value) : null}
+          agedPct={value?.aging && value.value > 0 ? Math.round((value.aging.d90p / Math.max(1, value.value)) * 100) : null}
+        />
+      )}
+      {!isNew && <header>
         <h1 className="text-2xl font-extrabold text-ink">Stock alerts</h1>
         <p className="mt-1 text-sm text-muted">
           Low means it runs out before a new delivery can arrive (sales speed × supplier lead time + safety days). Each alert fires once a day at most.
         </p>
-      </header>
+      </header>}
 
       {opening && opening.notCounted > 0 && (
         <Card className="flex flex-wrap items-center justify-between gap-3 border-amber-200 bg-amber-50 px-4 py-3">
@@ -170,7 +180,7 @@ export default function StockAlertsPage() {
         </Card>
       )}
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+      {!isNew && <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
         {tiles.map((t) => (
           <Card key={t.label} className="px-4 py-3">
             <div className="text-xs font-semibold text-muted">{t.label}</div>
@@ -186,7 +196,7 @@ export default function StockAlertsPage() {
             </div>
           )}
         </Card>
-      </div>
+      </div>}
 
       <StatusChips
         value={view}
@@ -236,6 +246,14 @@ export default function StockAlertsPage() {
             { key: 'i', header: 'Products', align: 'right', render: (r) => r.items },
             { key: 's', header: 'Holding since', render: (r) => fmtDate(r.since) },
           ]}
+        />
+      ) : isNew ? (
+        <AlertCards
+          alerts={alerts}
+          busy={busy}
+          why={why}
+          onAct={(a, action) => void act(a, action)}
+          emptyText={view === 'open' ? 'Nothing is running low, out, oversold or going out of date.' : view === 'snoozed' ? 'Nothing is put off.' : 'No history yet.'}
         />
       ) : (
         <DataTable

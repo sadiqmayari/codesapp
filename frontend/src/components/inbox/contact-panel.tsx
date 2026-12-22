@@ -55,6 +55,7 @@ import { ConfirmDialog } from '@/components/ui/modal';
 import { Skeleton } from '@/components/ui/skeleton';
 import { LabelEditor } from '@/components/inbox/thread-header';
 import { ActiveMarker } from '@/components/motion/active-marker';
+import { RouteLine, orderStanding } from '@/components/new/chats/chat-parts';
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 
@@ -101,6 +102,7 @@ export function ContactOrderChip({
       type="button"
       onClick={onClick}
       title="View this contact's orders"
+      data-nkc="ochip"
       className={cn(
         'inline-flex items-center gap-1 text-xs px-2 py-1 rounded-full shrink-0 hover:brightness-95',
         orderStatusTone(latest),
@@ -238,11 +240,14 @@ export function ContactInfoPanel(props: ContactInfoPanelProps) {
       role="complementary"
       aria-label={`Contact details: ${name}`}
       className="fixed inset-0 z-50 flex h-full flex-col bg-surface md:static md:z-auto md:w-80 md:shrink-0 md:border-l md:border-line lg:w-[22rem] animate-fade-in"
+      data-nkc="cust"
     >
       {/* Identity */}
-      <div className="flex shrink-0 items-start gap-3 border-b border-line px-4 pb-3 pt-4">
+      <div className="flex shrink-0 items-start gap-3 border-b border-line px-4 pb-3 pt-4" data-nkc="cust-h">
         <span
           aria-hidden
+          data-nkc="av"
+          data-size="l"
           className={cn(
             'flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-lg font-bold text-white',
             avatarColor(name),
@@ -299,13 +304,13 @@ export function ContactInfoPanel(props: ContactInfoPanelProps) {
           {(referral || blocked) && (
             <div className="mt-1.5 flex flex-wrap gap-1">
               {referral && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">
+                <span data-nkc-tag="" className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">
                   <Megaphone size={11} /> From {referral === 'ad' ? 'ad' : 'post'}
                   {convo?.referral?.headline ? `: ${convo.referral.headline.slice(0, 32)}` : ''}
                 </span>
               )}
               {blocked && (
-                <span className="rounded-full bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700">Blocked</span>
+                <span data-nkc-tag="stop" className="rounded-full bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700">Blocked</span>
               )}
             </div>
           )}
@@ -315,6 +320,7 @@ export function ContactInfoPanel(props: ContactInfoPanelProps) {
           type="button"
           onClick={onClose}
           aria-label="Close contact details"
+          data-nkc="ib"
           className="-mr-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-sunken hover:text-ink"
         >
           <X size={18} />
@@ -323,7 +329,7 @@ export function ContactInfoPanel(props: ContactInfoPanelProps) {
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         {/* Quick actions */}
-        <div className="grid grid-cols-4 gap-1.5 px-4 pt-3">
+        <div className="grid grid-cols-4 gap-1.5 px-4 pt-3" data-nkc="cust-acts">
           {phone && (
             <QuickAction
               icon={<Phone size={16} />}
@@ -347,7 +353,7 @@ export function ContactInfoPanel(props: ContactInfoPanelProps) {
         <NextStep {...props} />
 
         {/* Lifetime stats */}
-        <div className="grid grid-cols-4 gap-1.5 px-4 pt-3">
+        <div className="grid grid-cols-4 gap-1.5 px-4 pt-3" data-nkc="cust-n">
           {ordersLoading && !orders ? (
             [0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-12 rounded-lg" />)
           ) : (
@@ -373,7 +379,7 @@ export function ContactInfoPanel(props: ContactInfoPanelProps) {
         </div>
 
         {/* Tabs */}
-        <div role="tablist" aria-label="Contact sections" className="sticky top-0 z-10 mt-3 flex gap-1 border-b border-line bg-surface px-3">
+        <div role="tablist" aria-label="Contact sections" data-nkc="tabs" className="sticky top-0 z-10 mt-3 flex gap-1 border-b border-line bg-surface px-3">
           {(
             [
               ['overview', 'Overview', null],
@@ -394,7 +400,7 @@ export function ContactInfoPanel(props: ContactInfoPanelProps) {
             >
               {l}
               {n != null && n > 0 && (
-                <span className="rounded-full bg-sunken px-1.5 text-xs tabular-nums text-muted">{n}</span>
+                <span data-nkc="tab-n" className="rounded-full bg-sunken px-1.5 text-xs tabular-nums text-muted">{n}</span>
               )}
               {tab === k && <ActiveMarker id="contact-panel-tab" className="-bottom-0.5" />}
             </button>
@@ -442,14 +448,14 @@ function QuickAction({
   );
   if (href) {
     return (
-      <a href={href} className={cls}>
+      <a href={href} className={cls} data-nkc="act">
         {icon}
         {label}
       </a>
     );
   }
   return (
-    <button type="button" onClick={onClick} className={cls}>
+    <button type="button" onClick={onClick} className={cls} data-nkc="act" data-danger={danger ? '' : undefined}>
       {icon}
       {label}
     </button>
@@ -458,7 +464,7 @@ function QuickAction({
 
 function Stat({ label, value, tone }: { label: string; value: string; tone?: string }) {
   return (
-    <div className="rounded-lg bg-sunken px-2 py-1.5">
+    <div className="rounded-lg bg-sunken px-2 py-1.5" data-nkc="fig">
       <p className={cn('truncate text-sm font-bold tabular-nums', tone ?? 'text-ink')}>{value}</p>
       <p className="text-xs text-muted">{label}</p>
     </div>
@@ -469,7 +475,7 @@ function Section({ title, children, action }: { title: string; children: React.R
   return (
     <section className="space-y-2">
       <div className="flex items-center justify-between">
-        <h3 className="text-xs font-bold uppercase tracking-wide text-muted">{title}</h3>
+        <h3 data-nkc="sec-h" className="text-xs font-bold uppercase tracking-wide text-muted">{title}</h3>
         {action}
       </div>
       {children}
@@ -983,12 +989,13 @@ function OrdersTab({
   const lifetime = orders.lifetime?.count ?? orders.count;
   return (
     <div className="space-y-2">
-      <div className="flex gap-1" role="group" aria-label="Filter orders">
+      <div className="flex gap-1" role="group" aria-label="Filter orders" data-nkc="line">
         {(['all', 'active', 'issues'] as const).map((k) => (
           <button
             key={k}
             type="button"
             aria-pressed={seg === k}
+            data-nkc-chip=""
             onClick={() => setSeg(k)}
             className={cn(
               'rounded-full px-2.5 py-1 text-xs font-semibold capitalize',
@@ -1033,20 +1040,24 @@ function OrderCard({
   const total = money(o.total, o.currency);
   const cod = o.outstanding && o.outstanding > 0 ? money(o.outstanding, o.currency) : null;
   return (
-    <div className="rounded-lg border border-line p-3">
+    <div className="rounded-lg border border-line p-3" data-nkc="ocard">
       <div className="flex items-center justify-between gap-2">
-        <span className="truncate text-sm">
+        <span className="truncate text-sm" data-nkc="ocard-no">
           <OrderNameButton name={o.orderName ?? 'Order'} gid={o.orderGid} />
         </span>
-        <span className={cn('shrink-0 rounded-full px-2 py-0.5 text-xs', orderStatusTone(o))}>
+        <span data-nkc="ocard-st" className={cn('shrink-0 rounded-full px-2 py-0.5 text-xs', orderStatusTone(o))}>
           {orderDisplayStatus(o)}
         </span>
       </div>
+      {/* New design only: where the parcel is, on the route line. */}
+      <span className="hidden" data-nkc="ocard-route">
+        <RouteLine {...orderStanding(o)} />
+      </span>
       {o.itemsSummary && <p className="mt-1 truncate text-xs text-muted">{o.itemsSummary}</p>}
       <div className="mt-1.5 flex items-center justify-between gap-2 text-xs text-muted">
         <span>{o.createdAt ? fmtDate(o.createdAt) : ''}</span>
         {total && (
-          <span className="truncate font-medium text-ink">
+          <span className="truncate font-medium text-ink" data-nkc="ocard-m">
             {total}
             {cod && <span className="text-red-700"> · COD {cod}</span>}
           </span>
@@ -1204,6 +1215,7 @@ function NotesTab({
           }}
           rows={3}
           placeholder="Write an internal note — only your team sees it"
+          data-nkc="note-in"
           className="w-full rounded-lg border border-amber-200 bg-amber-50/60 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400"
         />
         <div className="mt-1.5 flex items-center justify-between">
@@ -1212,6 +1224,7 @@ function NotesTab({
             type="button"
             onClick={() => void add()}
             disabled={busy || !body.trim()}
+            data-nkc="note-add"
             className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
           >
             Add note
@@ -1232,7 +1245,7 @@ function NotesTab({
         {notes?.map((n) => {
           const mine = n.user_id === meId || canManage;
           return (
-            <li key={n.id} className="group/note rounded-lg border border-amber-100 bg-amber-50 px-3 py-2">
+            <li key={n.id} data-nkc="mnote" className="group/note rounded-lg border border-amber-100 bg-amber-50 px-3 py-2">
               {editId === n.id ? (
                 <>
                   <textarea

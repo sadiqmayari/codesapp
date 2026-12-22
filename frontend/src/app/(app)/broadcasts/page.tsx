@@ -30,6 +30,8 @@ import { EmptyState, NoResults } from '@/components/ui/empty-state';
 import { SearchInput } from '@/components/ui/search-input';
 import { useDebouncedValue } from '@/lib/use-list-query';
 import { Megaphone } from 'lucide-react';
+import { useDesign } from '@/lib/design';
+import { BroadcastsNew, BroadcastStory } from '@/components/new/marketing/broadcasts-new';
 
 export const dynamic = 'force-dynamic';
 
@@ -67,6 +69,7 @@ export default function BroadcastsPage() {
   const router = useRouter();
   const toast = useToast();
   const { on } = useSocket();
+  const isNew = useDesign() === 'new';
 
   const [rows, setRows] = useState<Broadcast[]>([]);
   const [loading, setLoading] = useState(true);
@@ -205,7 +208,31 @@ export default function BroadcastsPage() {
   };
 
   return (
-    <div className="p-4 sm:p-6 max-w-6xl mx-auto">
+    <div className={isNew ? undefined : 'p-4 sm:p-6 max-w-6xl mx-auto'}>
+      {isNew ? (
+        <BroadcastsNew
+          rows={rows}
+          loading={loading}
+          filter={filter}
+          onFilter={setFilter}
+          searchInput={searchInput}
+          onSearch={setSearchInput}
+          searching={!!search}
+          page={page}
+          limit={LIMIT}
+          onPage={setPage}
+          onSend={(b) => setConfirmAction({ b, kind: 'send' })}
+          onSchedule={(b) => {
+            setScheduleFor(b);
+            setScheduleAt('');
+          }}
+          onEdit={(b) => router.push(`/broadcasts/new?id=${b.id}`)}
+          onCancel={(b) => setConfirmAction({ b, kind: 'cancel' })}
+          onReport={openAnalytics}
+          onCopy={clone}
+        />
+      ) : (
+      <>
       <div className="flex flex-col sm:flex-row sm:items-center gap-3 mb-5">
         <h1 className="text-2xl font-bold text-gray-900 mr-auto">Broadcasts</h1>
         <Link
@@ -365,13 +392,16 @@ export default function BroadcastsPage() {
           </button>
         </div>
       </div>
+      </>
+      )}
 
       <Modal
         open={!!analytics}
         onClose={() => setAnalytics(null)}
         title={analytics?.name ?? 'Analytics'}
       >
-        {analytics && (
+        {analytics && isNew && <BroadcastStory a={analytics} />}
+        {analytics && !isNew && (
           <div className="space-y-4">
             <div className="flex items-center gap-3">
               <StatusPill status={analytics.status} />

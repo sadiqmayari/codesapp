@@ -48,6 +48,8 @@ import {
   type TicketListItem,
 } from '@/lib/tickets';
 import { DataTable } from '@/components/ui/data-table';
+import { useDesign } from '@/lib/design';
+import { ticketColumnsNew, TicketsHead } from '@/components/new/help/tickets-new';
 
 const OPEN_STATUSES = ['open', 'in_progress', 'awaiting_customer'];
 const PAGE_SIZE = 50;
@@ -63,6 +65,7 @@ function ticketAge(t: TicketListItem, sla: { normal: number; high: number }) {
 const CHANNEL_LABEL: Record<string, string> = { whatsapp: 'WhatsApp', messenger: 'Messenger', instagram: 'Instagram' };
 
 export default function TicketsPage() {
+  const isNew = useDesign() === 'new';
   const toast = useToast();
   const { user } = useAuth();
   const { on, reconnectSeq } = useSocket();
@@ -233,12 +236,13 @@ export default function TicketsPage() {
   ];
 
   return (
-    <div className="p-4 sm:p-6 max-w-7xl mx-auto">
+    <div className="p-4 sm:p-6 max-w-7xl mx-auto" data-nkx={isNew ? 'tickets' : undefined}>
+      {isNew && f.view !== 'report' && <TicketsHead counts={counts} />}
       <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
-        <div className="flex items-center gap-2">
+        {!(isNew && f.view !== 'report') && <div className="flex items-center gap-2">
           <LifeBuoy className="text-brand-600" size={22} />
           <h1 className="text-xl font-semibold text-ink">Support tickets</h1>
-        </div>
+        </div>}
         <div className="flex flex-wrap items-center gap-2">
           {canManage && (
             <div className="flex items-center rounded-lg border border-line overflow-hidden text-xs font-semibold" role="tablist">
@@ -448,7 +452,7 @@ export default function TicketsPage() {
               title: 'No tickets yet',
               description: 'Problems customers report in chat (by an agent or the AI) appear here.',
             }}
-            columns={[
+            columns={isNew ? ticketColumnsNew(sla) : [
               {
                 key: 'ticket',
                 header: 'Ticket',

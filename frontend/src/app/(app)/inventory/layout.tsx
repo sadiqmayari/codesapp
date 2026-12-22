@@ -6,6 +6,8 @@ import { cn } from '@/lib/utils';
 import { useAuth } from '@/context/auth-context';
 import { WAREHOUSE_INVENTORY_PATHS } from '@/components/app-shell/nav-config';
 import { ActiveMarker } from '@/components/motion/active-marker';
+import { useDesign } from '@/lib/design';
+import { ToolsLine } from '@/components/new/stock/stock-parts';
 
 /**
  * Inventory module shell — one tab bar for every inventory screen. Hidden on
@@ -23,6 +25,14 @@ const TABS: Array<{ href: string; label: string }> = [
   { href: '/inventory/suppliers', label: 'Suppliers' },
   { href: '/inventory/analytics', label: 'Analytics' },
 ];
+/** The same pages in the words of the new design. */
+const NEW_LABELS: Record<string, string> = {
+  '/inventory': 'Stock',
+  '/inventory/reorder': 'Order again',
+  '/inventory/transfers': 'Between places',
+  '/inventory/ledger': 'History',
+  '/inventory/analytics': 'What earns',
+};
 
 export default function InventoryLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() ?? '';
@@ -33,6 +43,20 @@ export default function InventoryLayout({ children }: { children: React.ReactNod
   const hide = /^\/inventory\/\d+$/.test(pathname) || pathname.startsWith('/inventory/products/');
   const active = (href: string) =>
     href === '/inventory' ? pathname === '/inventory' : pathname === href || pathname.startsWith(`${href}/`);
+  const isNew = useDesign() === 'new';
+  if (isNew) {
+    return (
+      <div className="flex min-h-full flex-col" data-nkx="stock">
+        {!hide && (
+          <ToolsLine
+            label="Stock pages"
+            items={tabs.map((t) => ({ href: t.href, label: NEW_LABELS[t.href] ?? t.label, active: active(t.href) }))}
+          />
+        )}
+        <div className="flex-1">{children}</div>
+      </div>
+    );
+  }
   return (
     <div className="flex min-h-full flex-col">
       {!hide && (

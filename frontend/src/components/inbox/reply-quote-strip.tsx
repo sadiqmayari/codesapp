@@ -23,7 +23,7 @@ export default function ReplyQuoteStrip({
 }) {
   const who = message.direction === 'outbound' ? 'You' : contactName;
   return (
-    <div className="flex items-center gap-2 mb-2 border-l-4 border-green-500 bg-gray-50 rounded px-3 py-2">
+    <div data-nkc="q" className="flex items-center gap-2 mb-2 border-l-4 border-green-500 bg-gray-50 rounded px-3 py-2">
       <div className="flex-1 min-w-0">
         <p className="text-xs font-medium text-green-700">Replying to {who}</p>
         <p className="text-xs text-gray-500 truncate">{summarize(message)}</p>
@@ -31,6 +31,8 @@ export default function ReplyQuoteStrip({
       <button
         type="button"
         onClick={onClear}
+        data-nkc="ib"
+        aria-label="Cancel reply"
         className="text-gray-400 hover:text-red-500"
         title="Cancel reply"
       >

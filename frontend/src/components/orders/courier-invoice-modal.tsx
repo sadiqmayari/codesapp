@@ -1,5 +1,6 @@
 'use client';
 
+import { useDesign } from '@/lib/design';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -45,6 +46,7 @@ export function CourierInvoiceModal({
   onApplied?: () => void;
 }) {
   const toast = useToast();
+  const isNew = useDesign() === 'new';
   const [step, setStep] = useState<Step>('pick');
   const [couriers, setCouriers] = useState<CourierType[]>([]);
   const [courier, setCourier] = useState<CourierType | ''>('');
@@ -174,7 +176,8 @@ export function CourierInvoiceModal({
   );
 
   return (
-    <Modal open title="Courier settlement statement" onClose={onClose}>
+    <Modal open title={isNew ? 'Add a courier statement' : 'Courier settlement statement'} onClose={onClose}>
+      <div data-nkm={isNew ? 'upload' : undefined} className="contents">
       {/* ── Step 1: pick courier + file ─────────────────────────────── */}
       {step === 'pick' && (
         <div className="space-y-4">
@@ -613,6 +616,7 @@ export function CourierInvoiceModal({
           </div>
         </div>
       )}
+      </div>
     </Modal>
   );
 }

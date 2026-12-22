@@ -9,6 +9,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { GrowthControlBar, GrowthProvider, useGrowth } from '@/components/growth/growth-filters';
 import { AskPanel } from '@/components/growth/insights';
 import { ActiveMarker } from '@/components/motion/active-marker';
+import { useDesign } from '@/lib/design';
 
 const TABS: Array<[string, string]> = [
   ['/growth', 'Overview'],
@@ -59,6 +60,7 @@ export default function GrowthLayout({ children }: { children: React.ReactNode }
   const pathname = usePathname();
   const router = useRouter();
   const allowed = user?.role === 'owner' || user?.role === 'admin';
+  const isNew = useDesign() === 'new';
 
   if (user && !allowed) {
     return (
@@ -76,14 +78,14 @@ export default function GrowthLayout({ children }: { children: React.ReactNode }
   return (
     <GrowthProvider>
       <Shortcuts />
-      <div className="px-4 sm:px-6">
+      <div data-nka="area" className="px-4 sm:px-6">
         <div className="flex flex-wrap items-end justify-between gap-3 pt-4">
           <div>
-            <h1 className="text-2xl font-extrabold tracking-tight text-ink">Growth</h1>
-            <p className="mt-0.5 text-sm text-muted">Ad spend, revenue and profit across every channel, from click to delivered parcel.</p>
+            <h1 className="text-2xl font-extrabold tracking-tight text-ink">{isNew ? 'Ads' : 'Growth'}</h1>
+            <p className="mt-0.5 text-sm text-muted">{isNew ? 'What you spend on ads and what comes back, after returns.' : 'Ad spend, revenue and profit across every channel, from click to delivered parcel.'}</p>
           </div>
         </div>
-        <nav aria-label="Growth sections" className="-mx-4 mt-3 flex gap-1 overflow-x-auto border-b border-line px-4 sm:-mx-6 sm:px-6">
+        <nav aria-label="Growth sections" data-nka="tabs" className="-mx-4 mt-3 flex gap-1 overflow-x-auto border-b border-line px-4 sm:-mx-6 sm:px-6">
           {TABS.map(([href, label]) => {
             const active = href === '/growth' ? pathname === '/growth' : pathname.startsWith(href);
             return (

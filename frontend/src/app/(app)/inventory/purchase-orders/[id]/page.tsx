@@ -15,6 +15,8 @@ import { SkeletonRows } from '@/components/ui/skeleton';
 import ScanToFind from '@/components/orders/scan-to-find';
 import { getPO, poAction, PO_STATUS_META, receivePO, recordPoPayment, stockLookup, type PoDetail } from '@/lib/inventory-ops';
 import { inputCls, money, parseMoney } from '@/components/inventory/shared';
+import { useDesign } from '@/lib/design';
+import { Path, PO_STEPS, poAt } from '@/components/new/stock/stock-parts';
 
 type Html2PdfWorker = { set: (o: unknown) => Html2PdfWorker; from: (el: HTMLElement) => Html2PdfWorker; save: () => Promise<void> };
 type Html2PdfFactory = () => Html2PdfWorker;
@@ -24,6 +26,7 @@ export default function PurchaseOrderPage() {
   const params = useParams<{ id: string }>();
   const id = Number(params?.id);
   const router = useRouter();
+  const isNew = useDesign() === 'new';
   const toast = useToast();
   const { user } = useAuth();
   const canManage = user?.role === 'owner' || user?.role === 'admin';
@@ -110,7 +113,7 @@ export default function PurchaseOrderPage() {
   };
 
   return (
-    <div className="mx-auto flex max-w-[1200px] flex-col gap-4 px-4 py-5 sm:px-6">
+    <div className="mx-auto flex max-w-[1200px] flex-col gap-4 px-4 py-5 sm:px-6" data-nkx={isNew ? 'po' : undefined}>
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <Link href="/inventory/purchase-orders" className="text-sm font-bold text-brand-700">← Purchase orders</Link>
@@ -131,6 +134,11 @@ export default function PurchaseOrderPage() {
           {canManage && open && <Button variant="ghost" onClick={() => setConfirm('cancel')}>{po.status === 'partial' ? 'Close' : 'Cancel'}</Button>}
         </div>
       </header>
+      {isNew && po.status !== 'cancelled' && po.status !== 'closed' && (
+        <div className="nk-card">
+          <Path steps={PO_STEPS} at={poAt(po.status).at} done={po.status === 'received'} />
+        </div>
+      )}
 
       <div className="flex flex-wrap gap-4">
         <section className="flex min-w-0 flex-[999_1_640px] flex-col rounded-2xl border border-line bg-surface">
@@ -231,7 +239,7 @@ export default function PurchaseOrderPage() {
                 <input id="rc-fr" inputMode="decimal" className={cn(inputCls, 'h-9 w-28 text-right')} value={freight} onChange={(e) => setFreight(e.target.value)} placeholder="0" />
                 <span>spread by value into unit cost</span>
               </div>
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3" data-nkx-foot={isNew ? '' : undefined}>
                 {anyOver && (
                   <label className="flex items-center gap-2 text-sm text-amber-800">
                     <input type="checkbox" checked={allowOver} onChange={(e) => setAllowOver(e.target.checked)} /> Received more than ordered

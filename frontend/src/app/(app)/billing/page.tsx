@@ -8,6 +8,8 @@ import { useToast } from '@/components/toast';
 import { Modal } from '@/components/ui/modal';
 import { cn, fmtDateTime } from '@/lib/utils';
 import { formatMoney, perPeriod } from '@/lib/money';
+import { useDesign } from '@/lib/design';
+import { PlanNew } from '@/components/new/money/plan-new';
 import type {
   Invoice,
   InvoiceStatus,
@@ -39,6 +41,7 @@ function invoiceCurrency(inv: Invoice, fallback?: string): string {
 
 export default function BillingPage() {
   const toast = useToast();
+  const isNew = useDesign() === 'new';
   const [sub, setSub] = useState<BillingSubscription | null>(null);
   const [rows, setRows] = useState<Invoice[]>([]);
   const [status, setStatus] = useState<'all' | InvoiceStatus>('all');
@@ -88,7 +91,28 @@ export default function BillingPage() {
   const pages = Math.max(1, Math.ceil(total / LIMIT));
 
   return (
-    <div className="p-4 sm:p-6 max-w-6xl mx-auto">
+    <div className={isNew ? 'nk-page' : 'p-4 sm:p-6 max-w-6xl mx-auto'}>
+      {isNew ? (
+        <PlanNew
+          sub={sub}
+          planChange={<PlanChangePanel currentPlan={sub?.plan ?? null} currentPlanId={sub?.planId ?? null} />}
+          rows={rows}
+          loading={loading}
+          status={status}
+          statuses={STATUSES}
+          onStatus={(s) => {
+            setStatus(s);
+            setPage(1);
+          }}
+          page={page}
+          pages={pages}
+          total={total}
+          onPage={setPage}
+          onView={setDetail}
+          currencyOf={(inv) => invoiceCurrency(inv, sub?.currency)}
+        />
+      ) : (
+        <>
       <h1 className="text-2xl font-bold text-gray-900 mb-6">Billing</h1>
 
       {/* Plan + usage */}
@@ -277,6 +301,8 @@ export default function BillingPage() {
           </div>
         )}
       </div>
+        </>
+      )}
 
       <Modal
         open={!!detail}

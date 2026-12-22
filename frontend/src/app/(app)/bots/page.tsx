@@ -78,7 +78,7 @@ export default function BotsPage() {
   };
 
   return (
-    <div className="p-4 sm:p-6 max-w-5xl mx-auto">
+    <div data-nks-tool="bots" className="p-4 sm:p-6 max-w-5xl mx-auto">
       <div className="flex items-center gap-3 mb-5">
         <h1 className="text-2xl font-bold text-gray-900 mr-auto">Bots</h1>
         <button
@@ -104,6 +104,7 @@ export default function BotsPage() {
           {bots.map((b) => (
             <div
               key={b.id}
+              data-nks-tool-card=""
               className="bg-white border border-gray-200 rounded-xl p-4"
             >
               <div className="flex items-start justify-between gap-2">
@@ -120,6 +121,7 @@ export default function BotsPage() {
                 </div>
                 <button
                   onClick={() => toggle(b)}
+                  data-nks-state={b.status === 'active' ? 'ok' : 'off'}
                   className={cn(
                     'rounded-full px-2.5 py-0.5 text-xs font-medium',
                     b.status === 'active'
@@ -141,7 +143,7 @@ export default function BotsPage() {
                   </span>
                 ))}
               </div>
-              <div className="flex justify-end gap-4 mt-4">
+              <div data-nks-tool-acts="" className="flex justify-end gap-4 mt-4">
                 <button
                   onClick={() => {
                     setEditTarget(b);

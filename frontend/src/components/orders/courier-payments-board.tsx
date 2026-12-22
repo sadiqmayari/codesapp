@@ -84,6 +84,8 @@ import { AnimatedNumber } from '@/components/ui/animated-number';
 import { Modal, ConfirmDialog } from '@/components/ui/modal';
 import { PeriodSelect } from '@/components/orders/period-select';
 import { periodRange, PeriodKey } from '@/lib/date-period';
+import { useDesign } from '@/lib/design';
+import { OwedNew, ShortPaidNew, StatementsNew } from '@/components/new/money/courier-cash-new';
 import {
   courierInvoicePdf,
   loadsheetStaging,
@@ -217,6 +219,9 @@ export function CourierPaymentsBoard({
   toast: ReturnType<typeof useToast>;
 }) {
   const { user } = useAuth();
+  // New design: same panels and logic, plain-word tab names + scoped styles
+  // (app/design-new-money.css). Legacy markup is unchanged.
+  const isNew = useDesign() === 'new';
   const [payTab, setPayTab] = useState<
     'cod' | 'prepaid' | 'statements' | 'shortfalls' | 'invoice'
   >('cod');
@@ -224,20 +229,24 @@ export function CourierPaymentsBoard({
     ['owner', 'admin', 'finance'].includes(user?.role ?? '') &&
     !!user?.company?.invoiceImportEnabled;
   const PAY_TABS: Array<[typeof payTab, string]> = [
-    ['cod', 'COD receivable'],
-    ['prepaid', 'Prepaid & gateway'],
+    ['cod', isNew ? 'Couriers owe' : 'COD receivable'],
+    ['prepaid', isNew ? 'Card and bank' : 'Prepaid & gateway'],
     ['statements', 'Statements'],
-    ['shortfalls', 'Shortfalls'],
+    ['shortfalls', isNew ? 'Paid short' : 'Shortfalls'],
     ...(canImport
       ? ([['invoice', 'Invoice import']] as Array<[typeof payTab, string]>)
       : []),
   ];
   return (
-    <div className="space-y-4">
-      <div className="flex max-w-full items-center gap-1 overflow-x-auto rounded-xl border border-gray-200 bg-gray-50 p-1">
+    <div className="space-y-4" data-nkm={isNew ? 'board' : undefined}>
+      <div
+        className="flex max-w-full items-center gap-1 overflow-x-auto rounded-xl border border-gray-200 bg-gray-50 p-1"
+        data-nkm={isNew ? 'tabs' : undefined}
+      >
         {PAY_TABS.map(([k, label]) => (
           <button
             key={k}
+            aria-pressed={isNew ? payTab === k : undefined}
             onClick={() => setPayTab(k)}
             className={cn(
               'shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm transition-colors',
@@ -915,6 +924,7 @@ const stmtRange = (rows: CourierInvoice[]): string => {
 
 function StatementsPanel({ toast }: { toast: ReturnType<typeof useToast> }) {
   const { user } = useAuth();
+  const isNew = useDesign() === 'new';
   // Deleting an applied statement is owner/admin only on the backend — hide the
   // button from finance (full board otherwise) so it's never a dead 403 click.
   const canDelete = user?.role === 'owner' || user?.role === 'admin';
@@ -1055,6 +1065,27 @@ function StatementsPanel({ toast }: { toast: ReturnType<typeof useToast> }) {
 
   return (
     <div className="space-y-4">
+      {isNew ? (
+        <StatementsNew
+          groups={groups}
+          cur={cur}
+          canDelete={canDelete}
+          pdfBusy={pdfBusy}
+          erpBusy={erpBusy}
+          rangeOf={stmtRange}
+          monthOf={(iv) => monthLabel(iv.period)}
+          onUpload={() => setUploadOpen(true)}
+          onView={setViewId}
+          onPdf={(iv) => void downloadPdf(iv)}
+          onDelete={setDeleteTarget}
+          onBooks={(iv, v) => void toggleErpPosted(iv, v)}
+          onMonth={(c) => {
+            setRollupCourier(c);
+            setRollupMonth('');
+          }}
+        />
+      ) : (
+      <>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-gray-600">
           Every settlement statement you have applied, per courier.
@@ -1301,6 +1332,8 @@ function StatementsPanel({ toast }: { toast: ReturnType<typeof useToast> }) {
           );
         })
       )}
+      </>
+      )}
 
       {uploadOpen && (
         <CourierInvoiceModal
@@ -1391,6 +1424,7 @@ const SHORTFALL_RES_LABEL: Record<ShortfallResolution, string> = {
 function ShortfallsPanel({ toast }: { toast: ReturnType<typeof useToast> }) {
   const { user } = useAuth();
   const canManageShortfalls = ['owner', 'admin', 'finance'].includes(user?.role ?? '');
+  const isNew = useDesign() === 'new';
   const [data, setData] = useState<ShortfallsResult | null>(null);
   const [loading, setLoading] = useState(true);
   const [showResolved, setShowResolved] = useState(false);
@@ -1542,6 +1576,30 @@ function ShortfallsPanel({ toast }: { toast: ReturnType<typeof useToast> }) {
             </>
           )}
         </div>
+      </div>
+    );
+  }
+
+  if (isNew) {
+    return (
+      <div className="space-y-4">
+        <ShortPaidNew
+          data={data}
+          canManage={canManageShortfalls}
+          showResolved={showResolved}
+          onToggleResolved={() => void toggleResolved()}
+          onExport={exportCsv}
+          onClear={setResolveFor}
+          onReopen={(i) => void reopenShortfall(i)}
+        />
+        {resolveFor && (
+          <ShortfallResolveModal
+            item={resolveFor}
+            busy={resolveBusy}
+            onCancel={() => setResolveFor(null)}
+            onSubmit={submitResolve}
+          />
+        )}
       </div>
     );
   }
@@ -1797,6 +1855,7 @@ async function fetchAllPendingPayments(
 }
 
 function PendingPaymentsPanel({ toast }: { toast: ReturnType<typeof useToast> }) {
+  const isNew = useDesign() === 'new';
   const [summary, setSummary] = useState<PendingPaymentsSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [courier, setCourier] = useState<CourierType | null>(null);
@@ -2076,13 +2135,17 @@ function PendingPaymentsPanel({ toast }: { toast: ReturnType<typeof useToast> })
           </span>
         </div>
 
-        <div className="flex w-fit overflow-hidden rounded-lg border border-gray-200 bg-white">
+        <div
+          className="flex w-fit overflow-hidden rounded-lg border border-gray-200 bg-white"
+          data-nkm={isNew ? 'seg' : undefined}
+        >
           {([
-            ['receivable', 'Receivable'],
-            ['transit', 'With courier'],
+            ['receivable', isNew ? 'Delivered, not paid' : 'Receivable'],
+            ['transit', isNew ? 'On the way' : 'With courier'],
           ] as Array<['receivable' | 'transit', string]>).map(([k, label]) => (
             <button
               key={k}
+              aria-pressed={isNew ? bucket === k : undefined}
               onClick={() => {
                 setPage(1);
                 setBucket(k);
@@ -2117,13 +2180,17 @@ function PendingPaymentsPanel({ toast }: { toast: ReturnType<typeof useToast> })
               className="w-full sm:w-64"
             />
             {/* Sort: chase the longest-owed money, or the biggest tickets. */}
-            <div className="flex overflow-hidden rounded-lg border border-gray-300 bg-white text-xs">
+            <div
+              className="flex overflow-hidden rounded-lg border border-gray-300 bg-white text-xs"
+              data-nkm={isNew ? 'seg' : undefined}
+            >
               {([
                 ['oldest', 'Oldest first'],
                 ['value', 'Highest value'],
               ] as Array<['oldest' | 'value', string]>).map(([k, label]) => (
                 <button
                   key={k}
+                  aria-pressed={isNew ? sort === k : undefined}
                   onClick={() => {
                     setPage(1);
                     setSort(k);
@@ -2442,6 +2509,17 @@ function PendingPaymentsPanel({ toast }: { toast: ReturnType<typeof useToast> })
 
   return (
     <div className="space-y-4">
+      {isNew ? (
+        <OwedNew
+          summary={summary}
+          busy={busy}
+          onUpload={() => setInvoiceOpen(true)}
+          onRefresh={() => void loadSummary()}
+          onOpen={openCourier}
+          onStamp={() => void stampZeroValue()}
+        />
+      ) : (
+      <>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-xs uppercase tracking-wide text-gray-500">
@@ -2615,6 +2693,8 @@ function PendingPaymentsPanel({ toast }: { toast: ReturnType<typeof useToast> })
             {busy ? 'Stamping…' : 'Stamp all as settled'}
           </button>
         </div>
+      )}
+      </>
       )}
 
       {invoiceOpen && (

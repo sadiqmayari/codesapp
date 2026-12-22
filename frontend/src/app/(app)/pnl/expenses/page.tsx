@@ -15,6 +15,8 @@ import { ConfirmDialog, Modal } from '@/components/ui/modal';
 import { ExpenseSheet } from '@/components/pnl/expense-sheet';
 import { RecurringSheet } from '@/components/pnl/recurring-sheet';
 import { PerOrderCostsCard } from '@/components/pnl/per-order-costs';
+import { useDesign } from '@/lib/design';
+import { BillsNew } from '@/components/new/money/bills-new';
 import { formatMoney } from '@/lib/money';
 import { cn, fmtDate, zonedMonthString } from '@/lib/utils';
 import {
@@ -48,6 +50,7 @@ function monthBounds(m: string) {
 
 export default function ExpensesPage() {
   const toast = useToast();
+  const isNew = useDesign() === 'new';
   const thisMonth = zonedMonthString();
   const [month, setMonth] = useState(thisMonth);
   const [tab, setTab] = useState<Tab>('all');
@@ -164,58 +167,7 @@ export default function ExpensesPage() {
     }
   };
 
-  return (
-    <div className="mx-auto flex max-w-7xl flex-col gap-5 p-4 sm:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <Link href={`/pnl${month !== thisMonth ? `?month=${month}` : ''}`} className="inline-flex items-center gap-1 text-sm font-semibold text-brand-700 hover:underline">
-            <ArrowLeft className="h-4 w-4" /> Profit &amp; loss
-          </Link>
-          <h1 className="mt-1 text-2xl font-extrabold text-ink">Expenses</h1>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center rounded-lg border border-line bg-surface">
-            <button type="button" aria-label="Previous month" onClick={() => setMonth((x) => shiftMonth(x, -1))} className="p-2 text-muted hover:text-ink">
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-            <span className="min-w-[130px] text-center text-sm font-semibold">{monthLabel(month)}</span>
-            <button type="button" aria-label="Next month" disabled={month >= thisMonth} onClick={() => setMonth((x) => shiftMonth(x, 1))} className="p-2 text-muted hover:text-ink disabled:opacity-30">
-              <ChevronRight className="h-4 w-4" />
-            </button>
-          </div>
-          <Button variant="secondary" onClick={() => setCatsOpen(true)}><Tags className="h-4 w-4" /> Categories</Button>
-          <Button onClick={() => setSheet({ open: true, expense: null })}><Plus className="h-4 w-4" /> Add expense</Button>
-        </div>
-      </div>
-
-      <Card className="overflow-hidden">
-        <CardHeader title="Filled in by CodesApp" description="Pulled from your ad accounts, courier statements, PayFast and payroll. Fix them at the source, not here." />
-        {!report ? (
-          <div className="px-5 pb-5"><SkeletonRows rows={5} /></div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[520px] text-sm">
-              <thead>
-                <tr className="bg-sunken text-xs text-muted">
-                  <th scope="col" className="px-5 py-2.5 text-left">Cost</th>
-                  <th scope="col" className="px-3 py-2.5 text-left">Comes from</th>
-                  <th scope="col" className="px-5 py-2.5 text-right">{monthLabel(month).split(' ')[0]}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {auto.map((a) => (
-                  <tr key={a.label} className="border-t border-line">
-                    <th scope="row" className="px-5 py-2.5 text-left font-bold">{a.label}</th>
-                    <td className="px-3 py-2.5"><Badge tone="info">{a.source}</Badge></td>
-                    <td className="px-5 py-2.5 text-right font-bold tabular-nums text-orange-800">{m(a.amount)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Card>
-
+  const taxCard = (
       <Card className="overflow-hidden">
         <CardHeader
           title="Tax on ad spend"
@@ -271,8 +223,9 @@ export default function ExpensesPage() {
           </div>
         )}
       </Card>
+  );
 
-      {settings && report && (
+  const perOrderCard = settings && report ? (
         <PerOrderCostsCard
           settings={settings}
           categories={categories}
@@ -282,7 +235,195 @@ export default function ExpensesPage() {
           money={m}
           onSaved={(next) => { setSettings(next); loadReport(); }}
         />
-      )}
+  ) : null;
+
+  const modals = (
+    <>
+      <RecurringSheet
+        open={!!editRec}
+        row={editRec}
+        categories={categories}
+        money={m}
+        onClose={() => setEditRec(null)}
+        onSaved={() => { void loadRecurring(); refreshAll(); }}
+      />
+
+      <ExpenseSheet
+        open={sheet.open}
+        expense={sheet.expense}
+        categories={categories}
+        perOrder={settings?.perOrderCosts ?? []}
+        money={m}
+        onClose={() => setSheet({ open: false, expense: null })}
+        onSaved={refreshAll}
+      />
+
+      <ConfirmDialog
+        open={!!confirmDelete}
+        title="Delete this expense?"
+        message={confirmDelete ? `${confirmDelete.category} · ${m(confirmDelete.amount)} on ${fmtDate(`${confirmDelete.incurredOn}T12:00:00Z`)}` : ''}
+        confirmLabel="Delete"
+        danger
+        onCancel={() => setConfirmDelete(null)}
+        onConfirm={() => {
+          const e = confirmDelete;
+          setConfirmDelete(null);
+          if (!e) return;
+          deleteExpenses([e.id])
+            .then(() => { toast.success('Expense deleted'); refreshAll(); })
+            .catch((err) => toast.error(err instanceof ApiError ? err.userMessage : 'Could not delete'));
+        }}
+      />
+
+      <Modal open={catsOpen} onClose={() => setCatsOpen(false)} title="Expense categories">
+        <form
+          className="mb-4 flex gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!newCat.trim()) return;
+            createCategory(newCat.trim())
+              .then(() => { setNewCat(''); void loadCategories(); })
+              .catch((err) => toast.error(err instanceof ApiError ? err.userMessage : 'Could not add'));
+          }}
+        >
+          <input value={newCat} onChange={(e) => setNewCat(e.target.value)} placeholder="New category" maxLength={80} aria-label="New category name" className="flex-1 rounded-lg border border-line bg-surface px-3 py-2 text-sm" />
+          <Button type="submit">Add</Button>
+        </form>
+        <ul className="divide-y divide-line">
+          {categories.map((c) => (
+            <li key={c.id} className="flex items-center justify-between gap-3 py-2 text-sm">
+              <span className={cn('font-semibold', c.archived_at && 'text-muted line-through')}>{c.name}</span>
+              <button
+                type="button"
+                className="text-xs font-semibold text-brand-700 hover:underline"
+                onClick={() =>
+                  updateCategory(c.id, { archived: !c.archived_at })
+                    .then(() => loadCategories())
+                    .catch((err) => toast.error(err instanceof ApiError ? err.userMessage : 'Could not save'))
+                }
+              >
+                {c.archived_at ? 'Restore' : 'Archive'}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </Modal>
+    </>
+  );
+
+  if (isNew)
+    return (
+      <div className="nk-page nkm-pnl">
+        <div className="nk-head">
+          <div>
+            <Link href={`/pnl${month !== thisMonth ? `?month=${month}` : ''}`} className="nk-a inline-flex min-h-[44px] items-center gap-1">
+              <ArrowLeft className="h-4 w-4" /> Profit and loss
+            </Link>
+            <h1>Bills</h1>
+          </div>
+        </div>
+        <div className="nkm-bar">
+          <div className="nkm-step">
+            <button type="button" aria-label="Previous month" className="nkm-ib" onClick={() => setMonth((x) => shiftMonth(x, -1))}>
+              <ChevronLeft className="h-5 w-5" />
+            </button>
+            <span>{monthLabel(month)}</span>
+            <button type="button" aria-label="Next month" className="nkm-ib" disabled={month >= thisMonth} onClick={() => setMonth((x) => shiftMonth(x, 1))}>
+              <ChevronRight className="h-5 w-5" />
+            </button>
+          </div>
+          <button type="button" className="nkm-btn" onClick={() => setCatsOpen(true)}>
+            <Tags className="h-4 w-4" /> Categories
+          </button>
+        </div>
+        <input ref={fileRef} type="file" accept=".csv,text/csv" className="hidden" onChange={(e) => void onImport(e.target.files?.[0])} />
+        <BillsNew
+          month={month}
+          cur={currency}
+          rows={rows}
+          sum={sum}
+          filtered={!!search || !!catFilter}
+          search={search}
+          onSearch={setSearch}
+          catFilter={catFilter}
+          onCat={setCatFilter}
+          categories={categories}
+          tab={tab}
+          onTab={setTab}
+          recurring={recurring}
+          auto={report ? auto : null}
+          onAdd={() => setSheet({ open: true, expense: null })}
+          onOpen={(e) => setSheet({ open: true, expense: e })}
+          onDelete={setConfirmDelete}
+          onImport={() => fileRef.current?.click()}
+          onToggleRec={(r, v) =>
+            updateRecurring(r.id, { active: v })
+              .then(() => loadRecurring())
+              .catch((e) => toast.error(e instanceof ApiError ? e.userMessage : 'Could not save'))
+          }
+          onEditRec={setEditRec}
+        />
+        {taxCard}
+        {perOrderCard}
+        {modals}
+      </div>
+    );
+
+  return (
+    <div className="mx-auto flex max-w-7xl flex-col gap-5 p-4 sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <Link href={`/pnl${month !== thisMonth ? `?month=${month}` : ''}`} className="inline-flex items-center gap-1 text-sm font-semibold text-brand-700 hover:underline">
+            <ArrowLeft className="h-4 w-4" /> Profit &amp; loss
+          </Link>
+          <h1 className="mt-1 text-2xl font-extrabold text-ink">Expenses</h1>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center rounded-lg border border-line bg-surface">
+            <button type="button" aria-label="Previous month" onClick={() => setMonth((x) => shiftMonth(x, -1))} className="p-2 text-muted hover:text-ink">
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <span className="min-w-[130px] text-center text-sm font-semibold">{monthLabel(month)}</span>
+            <button type="button" aria-label="Next month" disabled={month >= thisMonth} onClick={() => setMonth((x) => shiftMonth(x, 1))} className="p-2 text-muted hover:text-ink disabled:opacity-30">
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
+          <Button variant="secondary" onClick={() => setCatsOpen(true)}><Tags className="h-4 w-4" /> Categories</Button>
+          <Button onClick={() => setSheet({ open: true, expense: null })}><Plus className="h-4 w-4" /> Add expense</Button>
+        </div>
+      </div>
+
+      <Card className="overflow-hidden">
+        <CardHeader title="Filled in by CodesApp" description="Pulled from your ad accounts, courier statements, PayFast and payroll. Fix them at the source, not here." />
+        {!report ? (
+          <div className="px-5 pb-5"><SkeletonRows rows={5} /></div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[520px] text-sm">
+              <thead>
+                <tr className="bg-sunken text-xs text-muted">
+                  <th scope="col" className="px-5 py-2.5 text-left">Cost</th>
+                  <th scope="col" className="px-3 py-2.5 text-left">Comes from</th>
+                  <th scope="col" className="px-5 py-2.5 text-right">{monthLabel(month).split(' ')[0]}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {auto.map((a) => (
+                  <tr key={a.label} className="border-t border-line">
+                    <th scope="row" className="px-5 py-2.5 text-left font-bold">{a.label}</th>
+                    <td className="px-3 py-2.5"><Badge tone="info">{a.source}</Badge></td>
+                    <td className="px-5 py-2.5 text-right font-bold tabular-nums text-orange-800">{m(a.amount)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+
+      {taxCard}
+
+      {perOrderCard}
 
       <Card className="overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 pb-3 pt-4">
@@ -440,75 +581,7 @@ export default function ExpensesPage() {
         )}
       </Card>
 
-      <RecurringSheet
-        open={!!editRec}
-        row={editRec}
-        categories={categories}
-        money={m}
-        onClose={() => setEditRec(null)}
-        onSaved={() => { void loadRecurring(); refreshAll(); }}
-      />
-
-      <ExpenseSheet
-        open={sheet.open}
-        expense={sheet.expense}
-        categories={categories}
-        perOrder={settings?.perOrderCosts ?? []}
-        money={m}
-        onClose={() => setSheet({ open: false, expense: null })}
-        onSaved={refreshAll}
-      />
-
-      <ConfirmDialog
-        open={!!confirmDelete}
-        title="Delete this expense?"
-        message={confirmDelete ? `${confirmDelete.category} · ${m(confirmDelete.amount)} on ${fmtDate(`${confirmDelete.incurredOn}T12:00:00Z`)}` : ''}
-        confirmLabel="Delete"
-        danger
-        onCancel={() => setConfirmDelete(null)}
-        onConfirm={() => {
-          const e = confirmDelete;
-          setConfirmDelete(null);
-          if (!e) return;
-          deleteExpenses([e.id])
-            .then(() => { toast.success('Expense deleted'); refreshAll(); })
-            .catch((err) => toast.error(err instanceof ApiError ? err.userMessage : 'Could not delete'));
-        }}
-      />
-
-      <Modal open={catsOpen} onClose={() => setCatsOpen(false)} title="Expense categories">
-        <form
-          className="mb-4 flex gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!newCat.trim()) return;
-            createCategory(newCat.trim())
-              .then(() => { setNewCat(''); void loadCategories(); })
-              .catch((err) => toast.error(err instanceof ApiError ? err.userMessage : 'Could not add'));
-          }}
-        >
-          <input value={newCat} onChange={(e) => setNewCat(e.target.value)} placeholder="New category" maxLength={80} aria-label="New category name" className="flex-1 rounded-lg border border-line bg-surface px-3 py-2 text-sm" />
-          <Button type="submit">Add</Button>
-        </form>
-        <ul className="divide-y divide-line">
-          {categories.map((c) => (
-            <li key={c.id} className="flex items-center justify-between gap-3 py-2 text-sm">
-              <span className={cn('font-semibold', c.archived_at && 'text-muted line-through')}>{c.name}</span>
-              <button
-                type="button"
-                className="text-xs font-semibold text-brand-700 hover:underline"
-                onClick={() =>
-                  updateCategory(c.id, { archived: !c.archived_at })
-                    .then(() => loadCategories())
-                    .catch((err) => toast.error(err instanceof ApiError ? err.userMessage : 'Could not save'))
-                }
-              >
-                {c.archived_at ? 'Restore' : 'Archive'}
-              </button>
-            </li>
-          ))}
-        </ul>
-      </Modal>
+      {modals}
     </div>
   );
 }

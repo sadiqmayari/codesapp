@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import type { AuthUser } from '@/context/auth-context';
 import { blockedModuleFor, flatNav, isOwnerOnlyPath, lockedAccessFor } from '@/components/app-shell/nav-config';
+import { can as hasRight } from '@/lib/access';
 
 /**
  * The new design's menu: six places, each with its sections, mapped onto the
@@ -141,6 +142,8 @@ export function reachFor(user: AuthUser | null): (href: string, priv?: boolean) 
   return (href, priv) => {
     const p = pathOf(href);
     if (priv && !isPriv) return false;
+    // Today: every person has one in the new design (this file is new-design only).
+    if (p === '/dashboard') return !!user;
     // Team settings: owner/admin, plus HR for the people list.
     if (p === '/settings/team') return isPriv || user?.role === 'hr_manager';
     if (p === '/settings/roles') return isPriv;
@@ -218,6 +221,7 @@ const T = {
   chats: { label: 'Chats', href: '/inbox', icon: MessageCircle, badge: 'unread', place: 'chats' },
   orders: { label: 'Orders', href: BOARD, icon: Package, place: 'orders' },
   dispatch: { label: 'Orders', href: BOARD, icon: Truck, place: 'orders' },
+  loads: { label: 'Dispatch', href: `${BOARD}?view=dispatch`, icon: Truck },
   returns: { label: 'Returns', href: '/orders/returns', icon: Undo2 },
   tickets: { label: 'Tickets', href: '/tickets', icon: ClipboardList },
   pack: { label: 'Pack', href: '/orders/pack', icon: PackageCheck },
@@ -241,12 +245,13 @@ export function barFor(user: AuthUser | null): BarSpec {
     order = [T.pack, T.stock, T.team, T.perf];
     if (can('/orders/pack')) mid = { kind: 'scan', href: '/orders/pack' };
   } else if (role === 'fulfillment') {
-    order = [T.dispatch, T.returns, T.team, T.perf];
+    order = [T.today, T.dispatch, T.returns, T.team];
     mid = { kind: 'scan', href: `${BOARD}/receive` };
-  } else if (role === 'finance') order = [T.payouts, T.team];
-  else if (role === 'hr_manager') order = [T.team, T.perf];
-  else if (lockedAccessFor(role)) order = [T.board, T.pr, T.team];
-  else if (tpl === 'order_desk') order = [T.orders, T.tickets, T.team, T.perf];
+  } else if (role === 'finance') order = [T.today, T.payouts, T.team];
+  else if (role === 'hr_manager') order = [T.today, T.team, T.perf];
+  else if (lockedAccessFor(role)) order = [T.today, T.board, T.pr, T.team];
+  else if (tpl === 'order_desk')
+    order = [T.today, T.orders, hasRight(user, 'orders.dispatch') ? T.loads : T.tickets, T.tickets, T.team];
   else order = [T.today, T.chats, T.orders, T.team, T.perf];
 
   const tabs = pick(order, 3);

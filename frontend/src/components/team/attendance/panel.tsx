@@ -76,7 +76,7 @@ export default function AttendancePanel() {
   return (
     <div className="h-full overflow-y-auto">
       <div className="sticky top-0 z-10 border-b border-line bg-surface/95 px-3 sm:px-6 backdrop-blur">
-        <div role="tablist" aria-label="Attendance" className="flex gap-1 overflow-x-auto py-2 no-scrollbar">
+        <div role="tablist" aria-label="Attendance" data-nkp="tabs" className="flex gap-1 overflow-x-auto py-2 no-scrollbar">
           {tabs.map((t) => (
             <button
               key={t.key}

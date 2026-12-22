@@ -455,3 +455,23 @@ html[data-design='new'] main select { max-width: 100%; text-overflow: ellipsis; 
 html[data-design='new'] main tbody > tr.border-b:not(:last-child) > td.sticky {
   box-shadow: inset 0 -1px 0 var(--nf-line), -1px 0 0 var(--nf-line);
 }
+
+/* Dialogs on a phone open from the bottom (hooks: data-ui modal-wrap / modal / modal-foot).
+   Short ones are as tall as their content; long ones stop at 92% and scroll inside.
+   The buttons sit at the thumb, full width, the main one last. */
+@media (max-width: 639px) {
+  html[data-design='new'] [data-ui='modal-wrap'] { align-items: flex-end; }
+  html[data-design='new'] [data-ui='modal'] {
+    height: auto; max-height: 92dvh; border-radius: 16px 16px 0 0;
+    box-shadow: 0 -8px 30px rgb(var(--nf-shade) / 0.22);
+  }
+  html[data-design='new'] [data-ui='modal']::before {
+    content: ''; flex: none; align-self: center; width: 40px; height: 4px; margin-top: 8px;
+    border-radius: 4px; background: var(--nf-line);
+  }
+  html[data-design='new'] [data-ui='modal-foot'] {
+    padding-bottom: calc(14px + env(safe-area-inset-bottom)); gap: 10px;
+  }
+  html[data-design='new'] [data-ui='modal-foot'] > :is(button, a) { flex: 1 1 0; min-height: 48px; font-size: 15px; }
+  html[data-design='new'] [data-ui='modal-foot'] > :is(button, a):only-child { flex: 1 1 100%; }
+}

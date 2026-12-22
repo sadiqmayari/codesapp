@@ -13,6 +13,8 @@ import {
   type CourierInvoiceTotals,
 } from '@/lib/couriers';
 import { CountUp } from '@/components/motion/count-up';
+import { useDesign } from '@/lib/design';
+import { StatementDocNew } from '@/components/new/money/statement-doc';
 
 interface InvoiceView {
   courierName: string;
@@ -36,6 +38,7 @@ export function CourierInvoiceViewModal({ id, onClose }: { id: number; onClose: 
   const [inv, setInv] = useState<InvoiceView | null>(null);
   const [err, setErr] = useState(false);
   const [pdfBusy, setPdfBusy] = useState(false);
+  const isNew = useDesign() === 'new';
 
   // Re-render the PDF on download so courier invoice numbers imported after the
   // statement was applied show up (the stored pdf_url is an apply-time snapshot).
@@ -72,7 +75,7 @@ export function CourierInvoiceViewModal({ id, onClose }: { id: number; onClose: 
   const sum = (xs: CourierDeductionComponent[]) => xs.reduce((s, x) => s + x.amount, 0);
 
   return (
-    <Modal open onClose={onClose} title="Settlement summary" size="md">
+    <Modal open onClose={onClose} title={isNew ? 'Statement' : 'Settlement summary'} size="md">
       {!inv && !err && (
         <div className="flex items-center justify-center py-16 text-gray-400">
           <Loader2 className="h-5 w-5 animate-spin" />
@@ -80,7 +83,9 @@ export function CourierInvoiceViewModal({ id, onClose }: { id: number; onClose: 
       )}
       {err && <p className="py-10 text-center text-sm text-gray-500">Could not load this statement.</p>}
 
-      {inv && (
+      {inv && isNew && <StatementDocNew inv={inv} pdfBusy={pdfBusy} onPdf={() => void downloadPdf()} onClose={onClose} />}
+
+      {inv && !isNew && (
         <div className="space-y-5">
           {/* header */}
           <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-gray-100 pb-3">

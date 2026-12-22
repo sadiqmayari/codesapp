@@ -1,0 +1,229 @@
+/* Ads in the new design: Growth (read, campaigns, creatives and the rest),
+   Growth Lab and Competitors. Every rule sits under <html data-design="new">.
+   Own classes are prefixed `nka-`; `[data-nka]` hooks restyle shared Growth
+   parts that keep their logic (components/growth/**). Colours come from
+   --nf-* (design-new.css) and --nk-* (design-new-kit.css), so dark mode
+   follows by itself. */
+
+html[data-design='new'] { --nka-stop: #d92d20; }
+html.dark[data-design='new'] { --nka-stop: #f97066; }
+
+/* ------------------------------------------------------------ shared bits */
+html[data-design='new'] .nka-stack { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+html[data-design='new'] .nka-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+html[data-design='new'] .nka-between { justify-content: space-between; }
+html[data-design='new'] .nka-base { align-items: baseline; }
+html[data-design='new'] .nka-wrap { flex-wrap: wrap; }
+html[data-design='new'] .nka-grow { flex: 1; min-width: 0; }
+html[data-design='new'] .nka-cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html[data-design='new'] .nka-muted { color: var(--nf-muted); }
+html[data-design='new'] .nka-sm { font-size: 14px; }
+html[data-design='new'] .nka-go { color: var(--nk-go-text); }
+html[data-design='new'] .nka-stop { color: var(--nk-stop-text); }
+html[data-design='new'] .nka-wait { color: var(--nk-wait-text); }
+html[data-design='new'] .nka-lbl { font-size: 14px; font-weight: 600; color: var(--nf-muted); }
+html[data-design='new'] .nka-say { font-size: 16px; line-height: 1.4; max-width: 60ch; }
+html[data-design='new'] .nka-h { font-size: 15px; font-weight: 700; color: var(--nf-muted); }
+html[data-design='new'] .nka-only-wide { display: none; }
+@media (min-width: 1024px) {
+  html[data-design='new'] .nka-only-wide { display: block; }
+  html[data-design='new'] .nka-only-phone { display: none; }
+}
+
+html[data-design='new'] .nka-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 14px; border-radius: 10px; font-weight: 700; font-size: 15px; background: var(--nf-paper); color: var(--nf-ink); box-shadow: inset 0 0 0 1.5px var(--nf-line); white-space: nowrap; }
+html[data-design='new'] .nka-btn:hover { background: var(--nf-inset); }
+html[data-design='new'] .nka-btn:disabled { opacity: 0.5; }
+html[data-design='new'] .nka-btn.ink { background: var(--nf-ink); color: var(--nf-paper); box-shadow: none; }
+html[data-design='new'] .nka-btn.go { background: var(--nf-go); color: #0e1a2b; box-shadow: none; font-weight: 800; }
+html[data-design='new'] .nka-btn.quiet { background: none; box-shadow: none; color: var(--nf-muted); }
+html[data-design='new'] .nka-ib { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 10px; color: var(--nf-muted); }
+html[data-design='new'] .nka-ib:hover { background: var(--nf-inset); color: var(--nf-ink); }
+
+html[data-design='new'] .nka-tag { display: inline-flex; align-items: center; min-height: 24px; padding: 0 8px; border-radius: 6px; font-size: 13px; font-weight: 700; background: var(--nf-inset); color: var(--nf-muted); white-space: nowrap; }
+html[data-design='new'] .nka-tag.go { background: var(--nk-go-tint); color: var(--nk-go-text); }
+html[data-design='new'] .nka-tag.wait { background: var(--nk-wait-tint); color: var(--nk-wait-text); }
+html[data-design='new'] .nka-tag.stop { background: var(--nk-stop-tint); color: var(--nk-stop-text); }
+html[data-design='new'] .nka-tag.move { background: var(--nk-move-tint); color: var(--nk-move-text); }
+
+html[data-design='new'] .nka-note { padding: 12px 14px; border-radius: 10px; background: var(--nf-inset); font-size: 14.5px; line-height: 1.4; color: var(--nf-ink); }
+html[data-design='new'] .nka-note.wait { background: var(--nk-wait-tint); color: var(--nk-wait-text); }
+html[data-design='new'] .nka-note a { font-weight: 700; text-decoration: underline; }
+/* The assistant's voice is a dotted box, never a colour. */
+html[data-design='new'] .nka-ai { border-radius: 10px; padding: 14px 16px; border: 1.5px dashed var(--nk-perf); background: none; min-width: 0; }
+
+/* one line of controls: scrolls sideways, never wraps */
+html[data-design='new'] .nka-side { display: flex; align-items: center; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 -12px; padding: 2px 12px; }
+html[data-design='new'] .nka-side::-webkit-scrollbar { display: none; }
+html[data-design='new'] .nka-side > * { flex: none; }
+html[data-design='new'] .nka-chip { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 14px; border-radius: 22px; background: var(--nf-paper); box-shadow: inset 0 0 0 1px var(--nf-line); border: 0; font-size: 15px; font-weight: 700; color: var(--nf-ink); white-space: nowrap; }
+html[data-design='new'] .nka-chip[aria-pressed='true'] { background: var(--nf-ink); color: var(--nf-paper); box-shadow: none; }
+html[data-design='new'] select.nka-chip { appearance: none; padding-right: 30px; max-width: 230px; text-overflow: ellipsis; background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%); background-position: calc(100% - 17px) 20px, calc(100% - 12px) 20px; background-size: 5px 5px, 5px 5px; background-repeat: no-repeat; }
+
+/* ------------------------------------------------ hooks on shared Growth parts */
+/* Tabs: one line, sideways scroll, never wrap (12 tabs at 360 px). */
+html[data-design='new'] [data-nka='tabs'] { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 2px; }
+html[data-design='new'] [data-nka='tabs']::-webkit-scrollbar { display: none; }
+html[data-design='new'] [data-nka='tabs'] > a { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; font-size: 15px; white-space: nowrap; }
+
+/* Toolbar: ONE line that scrolls sideways. */
+html[data-design='new'] [data-nka='bar'] { background: var(--nf-table); backdrop-filter: none; border-color: transparent; padding-top: 8px; padding-bottom: 8px; }
+html[data-design='new'] [data-nka='bar'] > div { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: 2px 0; }
+html[data-design='new'] [data-nka='bar'] > div::-webkit-scrollbar { display: none; }
+html[data-design='new'] [data-nka='bar'] > div > * { flex: none; }
+html[data-design='new'] [data-nka='bar'] label,
+html[data-design='new'] [data-nka='bar'] > div > span,
+html[data-design='new'] [data-nka='bar'] [role='group'] { min-height: 44px; border-radius: 22px; border-color: transparent; background: var(--nf-paper); box-shadow: inset 0 0 0 1px var(--nf-line); padding-left: 12px; padding-right: 12px; font-size: 14px; }
+html[data-design='new'] [data-nka='bar'] [role='group'] { padding: 3px; align-items: center; }
+html[data-design='new'] [data-nka='bar'] [role='group'] button { min-height: 38px; border-radius: 19px; padding: 0 12px; font-size: 14px; font-family: var(--nf-code); font-weight: 800; }
+html[data-design='new'] [data-nka='bar'] select,
+html[data-design='new'] [data-nka='bar'] input { font-size: 15px; min-height: 40px; }
+html[data-design='new'] [data-nka='bar'] button[aria-label='Refresh'] { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 22px; border-color: transparent; box-shadow: inset 0 0 0 1px var(--nf-line); }
+html[data-design='new'] [data-nka='ask'] { min-height: 44px; padding: 0 14px; border-radius: 22px; background: none; background-image: none; color: var(--nf-ink); border: 1.5px dashed var(--nk-perf); box-shadow: none; font-size: 15px; font-weight: 700; }
+html[data-design='new'] [data-nka='ask']:hover { background: var(--nf-inset); opacity: 1; }
+html[data-design='new'] [data-nka='ask'] svg { display: none; }
+
+/* Panels + their action row (one line on phones). */
+html[data-design='new'] [data-nka='panel'] { border-color: transparent; box-shadow: 0 1px 0 rgb(var(--nf-shade) / 0.05), 0 1px 3px rgb(var(--nf-shade) / 0.08); }
+html[data-design='new'] [data-nka='panel'] > header h3 { font-size: 15px; color: var(--nf-muted); }
+html[data-design='new'] [data-nka='panel-act'] { display: block; max-width: 100%; min-width: 0; }
+html[data-design='new'] [data-nka='panel-act'] [role='group'] button[aria-pressed='true'] { background: var(--nf-ink); color: var(--nf-paper); }
+@media (max-width: 1023px) {
+  html[data-design='new'] [data-nka='panel-act'] { width: 100%; overflow-x: auto; scrollbar-width: none; }
+  html[data-design='new'] [data-nka='panel-act']::-webkit-scrollbar { display: none; }
+  html[data-design='new'] [data-nka='panel-act'] > div { flex-wrap: nowrap; }
+  html[data-design='new'] [data-nka='panel-act'] > div > * { flex: none; }
+  html[data-design='new'] [data-nka='panel-act'] a,
+  html[data-design='new'] [data-nka='panel-act'] select,
+  html[data-design='new'] [data-nka='panel-act'] button { min-height: 44px; font-size: 14px; white-space: nowrap; }
+  html[data-design='new'] [data-nka='panel-act'] [role='group'] button { min-height: 38px; padding-left: 12px; padding-right: 12px; }
+}
+
+/* Number tiles on the other Growth pages: paper, condensed ink number, ink spark. */
+html[data-design='new'] [data-nka='kpi'] { border-color: transparent; box-shadow: 0 1px 0 rgb(var(--nf-shade) / 0.05), 0 1px 3px rgb(var(--nf-shade) / 0.08); }
+html[data-design='new'] [data-nka='kpi'][data-active='true'] { box-shadow: inset 0 0 0 2px var(--nf-ink); }
+html[data-design='new'] [data-nka='kpi'] [data-nka='kpi-num'] { font-family: var(--nf-code); font-weight: 800; font-size: 30px; line-height: 1.05; letter-spacing: 0.005em; }
+html[data-design='new'] [data-nka='kpi'] svg path[stroke] { stroke: var(--nf-ink); }
+html[data-design='new'] [data-nka='kpi'] svg circle { fill: var(--nf-ink); }
+html[data-design='new'] [data-nka='kpi'] svg stop { stop-color: var(--nf-ink); }
+
+/* The assistant is dotted, never purple: remap violet inside the ads area. */
+html[data-design='new'] [data-nka~='area'] [class^='text-violet-'],
+html[data-design='new'] [data-nka~='area'] [class*=' text-violet-'] { color: var(--nk-move-text); }
+html[data-design='new'] [data-nka~='area'] [class^='bg-violet-5'],
+html[data-design='new'] [data-nka~='area'] [class*=' bg-violet-5'],
+html[data-design='new'] [data-nka~='area'] [class*=' bg-violet-100'] { background-color: var(--nf-inset); }
+html[data-design='new'] [data-nka~='area'] [class^='bg-violet-6'],
+html[data-design='new'] [data-nka~='area'] [class*=' bg-violet-6'] { background-color: var(--nf-ink); color: var(--nf-paper); }
+html[data-design='new'] [data-nka~='area'] [class^='border-violet-'],
+html[data-design='new'] [data-nka~='area'] [class*=' border-violet-'] { border-color: var(--nk-perf); border-style: dashed; }
+html[data-design='new'] [data-nka~='area'] [class*='from-violet-'] { background-image: none; background-color: transparent; }
+html[data-design='new'] [data-nka~='area'] [class*='ring-violet-'] { --tw-ring-color: var(--nf-ink); }
+html[data-design='new'] [data-nka~='area'] [class*='text-[10px]'],
+html[data-design='new'] [data-nka~='area'] [class*='text-[11px]'] { font-size: 12px; }
+
+/* On / off switch: 44 px hit area, ink when on, dashed ring while not live yet. */
+html[data-design='new'] [data-nka='switch'] { background: var(--nk-quiet); }
+html[data-design='new'] [data-nka='switch'][aria-checked='true'] { background: var(--nf-ink); }
+html[data-design='new'] [data-nka='switch']::before { content: ''; position: absolute; inset: -13px -6px; }
+html[data-design='new'] [data-nka='switch'][data-staged='true'] { box-shadow: none; outline: 2px dashed var(--nf-ink); outline-offset: 3px; }
+
+/* Changes not live yet. */
+html[data-design='new'] [data-nka='stagebar'] > div { background: var(--nf-night); color: var(--nf-on-night); border: 0; border-radius: 12px; }
+html[data-design='new'] [data-nka='stagebar'] > div > span:first-child { display: none; }
+html[data-design='new'] [data-nka='stagebar'] button { min-height: 44px; font-size: 15px; }
+html[data-design='new'] [data-nka='stagebar'] button:last-child { background: var(--nf-go); color: #0e1a2b; font-weight: 800; border-radius: 10px; }
+
+/* --------------------------------------------------------- read: the answer */
+html[data-design='new'] .nka-hero { font-size: 64px; margin: 6px 0 10px; }
+@media (min-width: 1024px) { html[data-design='new'] .nka-hero { font-size: 84px; } }
+html[data-design='new'] .nka-top { display: grid; gap: 14px; }
+@media (min-width: 1024px) { html[data-design='new'] .nka-top { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); align-items: start; } }
+
+/* Even bar: everything is drawn against the break-even line. */
+html[data-design='new'] .nka-even { position: relative; height: 14px; border-radius: 4px; background: var(--nf-inset); min-width: 60px; }
+html[data-design='new'] .nka-even > b { position: absolute; top: 0; bottom: 0; background: var(--nk-c1); border-radius: 0 4px 4px 0; }
+html[data-design='new'] .nka-even > b.down { border-radius: 4px 0 0 4px; background: repeating-linear-gradient(135deg, var(--nka-stop) 0 3px, transparent 3px 6px); }
+html[data-design='new'] .nka-even > i { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--nf-ink); border-radius: 1px; }
+html[data-design='new'] .nka-even.sm { height: 8px; }
+html[data-design='new'] .nka-even-cap { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--nf-muted); margin-top: 6px; }
+
+/* Figures: ONE sheet, not a grid of equal tiles. */
+html[data-design='new'] .nka-figs { display: grid; grid-template-columns: 1fr; }
+@media (min-width: 640px) { html[data-design='new'] .nka-figs { grid-template-columns: 1fr 1fr; column-gap: 24px; } }
+@media (min-width: 1100px) { html[data-design='new'] .nka-figs { grid-template-columns: 1fr 1fr 1fr; } }
+html[data-design='new'] .nka-fig { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 6px 4px; box-shadow: inset 0 -1px 0 var(--nf-line); cursor: pointer; text-align: left; min-width: 0; }
+html[data-design='new'] .nka-fig:hover { background: var(--nf-inset); }
+html[data-design='new'] .nka-fig[aria-pressed='true'] { box-shadow: inset 3px 0 0 var(--nf-ink), inset 0 -1px 0 var(--nf-line); padding-left: 10px; }
+html[data-design='new'] .nka-fig > .k { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 600; color: var(--nf-muted); }
+html[data-design='new'] .nka-fig > .v { font: 800 24px/1 var(--nf-code); font-variant-numeric: tabular-nums; white-space: nowrap; }
+html[data-design='new'] .nka-fig > .d { min-width: 52px; text-align: right; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+html[data-design='new'] .nka-fig > .d.up { color: var(--nk-go-text); }
+html[data-design='new'] .nka-fig > .d.dn { color: var(--nk-stop-text); }
+
+/* ------------------------------------------------- campaigns: readable list */
+html[data-design='new'] .nka-list { display: flex; flex-direction: column; }
+html[data-design='new'] .nka-item { padding: 12px 4px; box-shadow: inset 0 -1px 0 var(--nf-line); min-width: 0; }
+html[data-design='new'] .nka-item.kid { padding-left: 16px; background: var(--nf-inset); }
+html[data-design='new'] .nka-item.kid2 { padding-left: 30px; background: var(--nf-inset); }
+html[data-design='new'] .nka-item.staged { box-shadow: inset 3px 0 0 var(--nf-ink), inset 0 -1px 0 var(--nf-line); }
+html[data-design='new'] .nka-item .name { display: block; max-width: 100%; text-align: left; font-size: 16px; font-weight: 700; line-height: 1.25; min-height: 28px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html[data-design='new'] .nka-item .roas { font: 800 24px/1 var(--nf-code); font-variant-numeric: tabular-nums; white-space: nowrap; }
+html[data-design='new'] .nka-item .word { font-size: 13px; font-weight: 700; }
+html[data-design='new'] .nka-item .facts { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 14px; color: var(--nf-muted); margin-top: 8px; align-items: center; }
+html[data-design='new'] .nka-item .facts b { color: var(--nf-ink); font-family: var(--nf-code); font-size: 16px; font-weight: 800; }
+html[data-design='new'] .nka-item .facts button { min-height: 44px; font-size: 15px; }
+html[data-design='new'] .nka-open { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 10px; color: var(--nf-muted); }
+html[data-design='new'] .nka-open:hover { background: var(--nf-inset); color: var(--nf-ink); }
+html[data-design='new'] .nka-sw { flex: none; width: 44px; height: 44px; display: grid; place-items: center; }
+html[data-design='new'] .nka-total { padding: 14px 4px 4px; }
+
+/* ----------------------------------------------------- creatives: the wall */
+html[data-design='new'] .nka-wall { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+@media (min-width: 640px) { html[data-design='new'] .nka-wall { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 1024px) { html[data-design='new'] .nka-wall { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; } }
+@media (min-width: 1400px) { html[data-design='new'] .nka-wall { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+html[data-design='new'] .nka-tile { display: flex; flex-direction: column; text-align: left; min-width: 0; border-radius: 10px; overflow: hidden; background: var(--nf-paper); box-shadow: 0 1px 0 rgb(var(--nf-shade) / 0.05), 0 1px 3px rgb(var(--nf-shade) / 0.08); }
+html[data-design='new'] .nka-tile .pic { position: relative; aspect-ratio: 4 / 5; background: var(--nf-inset); display: grid; place-items: center; color: var(--nk-faint); }
+html[data-design='new'] .nka-tile .pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+html[data-design='new'] .nka-tile .pic .nka-tag { position: absolute; left: 6px; top: 6px; }
+html[data-design='new'] .nka-tile .cap { padding: 8px 10px 10px; min-width: 0; }
+html[data-design='new'] .nka-tile .cap b { display: block; font-size: 14px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html[data-design='new'] .nka-tile .cap .n { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; margin-top: 4px; font-size: 13px; color: var(--nf-muted); }
+html[data-design='new'] .nka-tile .cap .n i { font: 800 22px/1 var(--nf-code); font-style: normal; color: var(--nf-ink); font-variant-numeric: tabular-nums; }
+html[data-design='new'] .nka-dl { display: grid; grid-template-columns: 1fr auto; gap: 0; }
+html[data-design='new'] .nka-dl > dt { padding: 10px 0; font-size: 15px; color: var(--nf-muted); box-shadow: inset 0 -1px 0 var(--nf-line); }
+html[data-design='new'] .nka-dl > dd { padding: 10px 0; text-align: right; font: 800 20px/1.2 var(--nf-code); font-variant-numeric: tabular-nums; box-shadow: inset 0 -1px 0 var(--nf-line); }
+
+/* -------------------------------------------------------------- growth lab */
+html[data-design='new'] .nka-ask-you { display: flex; align-items: center; gap: 14px; min-height: 76px; padding: 14px 16px; border-radius: 10px; border: 1.5px dashed var(--nk-perf); color: var(--nf-ink); }
+html[data-design='new'] .nka-ask-you:hover { background: var(--nf-inset); }
+html[data-design='new'] .nka-ask-you .n { font: 800 52px/0.95 var(--nf-code); font-variant-numeric: tabular-nums; }
+html[data-design='new'] .nka-ask-you b { display: block; font-size: 18px; font-weight: 800; line-height: 1.2; }
+html[data-design='new'] .nka-ask-you small { display: block; font-size: 14px; color: var(--nf-muted); }
+html[data-design='new'] .nka-phase { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; margin-top: 10px; }
+html[data-design='new'] .nka-phase > span { position: relative; height: 10px; background: var(--nf-inset); border-radius: 3px; overflow: hidden; }
+html[data-design='new'] .nka-phase > span > b { position: absolute; inset: 0 auto 0 0; background: var(--nf-ink); }
+html[data-design='new'] .nka-phase-cap { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; font-size: 13px; font-weight: 700; color: var(--nf-muted); margin-top: 6px; }
+html[data-design='new'] .nka-phase-cap > .now { color: var(--nf-ink); }
+html[data-design='new'] .nka-diary > li { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 8px 4px; box-shadow: inset 0 -1px 0 var(--nf-line); min-width: 0; }
+html[data-design='new'] .nka-diary > li:last-child { box-shadow: none; }
+html[data-design='new'] .nka-diary .who { flex: none; width: 92px; font-size: 13px; font-weight: 700; color: var(--nf-muted); }
+html[data-design='new'] .nka-diary .what { flex: 1; min-width: 0; font-size: 15.5px; font-weight: 600; line-height: 1.3; }
+html[data-design='new'] .nka-diary .what small { display: block; font-size: 13px; font-weight: 500; color: var(--nf-muted); }
+html[data-design='new'] .nka-crew > li { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 10px 4px; box-shadow: inset 0 -1px 0 var(--nf-line); min-width: 0; }
+html[data-design='new'] .nka-crew > li:last-child { box-shadow: none; }
+html[data-design='new'] .nka-crew b { display: block; font-size: 16px; font-weight: 700; }
+html[data-design='new'] .nka-crew small { display: block; font-size: 14px; color: var(--nf-muted); line-height: 1.3; }
+html[data-design='new'] .nka-crew .cnt { flex: none; text-align: right; font-size: 13px; color: var(--nf-muted); white-space: nowrap; }
+html[data-design='new'] .nka-crew .cnt i { font: 800 20px/1 var(--nf-code); font-style: normal; color: var(--nf-ink); }
+html[data-design='new'] .nka-two { display: grid; gap: 12px; }
+@media (min-width: 1024px) { html[data-design='new'] .nka-two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; } }
+
+/* Growth Lab + Competitors headers and legacy tabs inside the area. */
+html[data-design='new'] [data-nka~='lab-head'] { background: transparent; border-color: var(--nf-line); }
+html[data-design='new'] [data-nka~='lab-head'] > div:first-child > span:first-child { display: none; }
+@media (max-width: 639px) {
+  html[data-design='new'] [data-nka~='area'] [data-nka~='lab-head'] ~ * button:not([role='switch']),
+  html[data-design='new'] [data-nka~='area'] [data-nka~='lab-head'] ~ * select,
+  html[data-design='new'] [data-nka~='area'] [data-nka~='lab-head'] ~ * input:not([type='checkbox']):not([type='radio']) { min-height: 44px; }
+}

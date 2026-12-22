@@ -1483,3 +1483,4 @@ Full audit of the contacts module (backend 11 files + frontend pages/components)
 
 
 - 2026-12-21 New design: rail groups open/close on click (Money no longer jumps to Orders), view links light the right section, /finance sits under Money, Analytics number tiles are plain paper.
+- 2026-12-22 New design, area build: new views for Today per person, Chats, Orders (slips, pack, scan returns), Money, Team, Settings home, Ads, Marketing, Stock/Tickets/Contacts behind the per-workspace design switch; phone bottom-sheet dialogs; local mock photo tool saved in design/redesign-preview/tools/mock-run. Old design unchanged. Second-pass list in CLAUDE.md.

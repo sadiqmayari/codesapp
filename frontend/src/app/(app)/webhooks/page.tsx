@@ -65,7 +65,7 @@ export default function WebhooksPage() {
 
   if (enabled === false) {
     return (
-      <div className="p-4 sm:p-6 max-w-6xl mx-auto">
+      <div data-nks-tool="webhooks" className="p-4 sm:p-6 max-w-6xl mx-auto">
         <h1 className="text-2xl font-bold text-gray-900 mb-4">Webhooks</h1>
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-6 text-center">
           <p className="text-amber-800 font-medium">
@@ -80,7 +80,7 @@ export default function WebhooksPage() {
   }
 
   return (
-    <div className="p-4 sm:p-6 max-w-6xl mx-auto">
+    <div data-nks-tool="webhooks" className="p-4 sm:p-6 max-w-6xl mx-auto">
       <h1 className="text-2xl font-bold text-gray-900 mb-4">Webhooks</h1>
       <div className="flex gap-2 mb-5 border-b border-gray-200">
         {(['endpoints', 'logs'] as Tab[]).map((t) => (
@@ -245,7 +245,7 @@ function Endpoints({
         </button>
       </div>
 
-      <div className="bg-white border border-gray-200 rounded-xl divide-y divide-gray-100">
+      <div data-nks-tool-list="" className="bg-white border border-gray-200 rounded-xl divide-y divide-gray-100">
         {loading ? (
           <div className="p-10 flex justify-center">
             <div className="w-6 h-6 border-2 border-green-500 border-t-transparent rounded-full animate-spin" />
@@ -266,6 +266,7 @@ function Endpoints({
                     {ep.endpoint_url}
                   </span>
                   <span
+                    data-nks-state={ep.status === 'active' ? 'ok' : 'off'}
                     className={cn(
                       'text-xs px-2 py-0.5 rounded-full',
                       ep.status === 'active'

@@ -8,6 +8,8 @@ import { useAuth } from '@/context/auth-context';
 import { cn } from '@/lib/utils';
 import { settingsNavFor, type SettingsNavItem } from '@/components/settings/nav';
 import { ActiveMarker } from '@/components/motion/active-marker';
+import { useDesign } from '@/lib/design';
+import { SettingsFrameNew } from '@/components/new/settings/frame';
 
 /**
  * Settings shell: a grouped sub-nav (desktop: left column with search;
@@ -15,6 +17,13 @@ import { ActiveMarker } from '@/components/motion/active-marker';
  * `components/settings/nav.ts` — the same list that gates `[section]`.
  */
 export default function SettingsLayout({ children }: { children: React.ReactNode }) {
+  // New design: list of settings + one section (components/new/settings/frame).
+  const design = useDesign();
+  if (design === 'new') return <SettingsFrameNew>{children}</SettingsFrameNew>;
+  return <LegacySettingsLayout>{children}</LegacySettingsLayout>;
+}
+
+function LegacySettingsLayout({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
   const pathname = usePathname() ?? '';
   const active = pathname.split('/')[2] ?? '';

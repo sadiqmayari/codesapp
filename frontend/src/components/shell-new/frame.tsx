@@ -241,7 +241,7 @@ function Rail({ unread, teamUnread }: Counts) {
   const here = placeOfPath(places, pathname, search);
   const hereKey = here?.place.key ?? null;
   const [open, setOpen] = useState<string | null>(hereKey);
-  const today = can('/dashboard') && user?.access?.templateKey !== 'order_desk';
+  const today = can('/dashboard');
   const co = user?.company;
 
   useEffect(() => setCreating(false), [pathname]);

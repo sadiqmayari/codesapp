@@ -19,6 +19,8 @@ import { CompetitorsTab } from '@/components/growth-lab/competitors';
 import { MemoryTab } from '@/components/growth-lab/memory';
 import { BrandTab } from '@/components/growth-lab/brand';
 import { SettingsTab } from '@/components/growth-lab/settings';
+import { LabOverviewNew } from '@/components/new/ads/lab-overview-new';
+import { useDesign } from '@/lib/design';
 
 const TABS = [
   { key: 'overview', label: 'Sprint & team' },
@@ -38,10 +40,12 @@ function GrowthLabPage() {
   const tab = (TABS.find((t) => t.key === sp.get('tab'))?.key ?? 'overview') as TabKey;
   const [data, setData] = useState<GlOverview | null>(null);
   const [running, setRunning] = useState(false);
+  const isNew = useDesign() === 'new';
 
   const load = useCallback(async () => {
     try {
-      setData(await getOverview());
+      const d = await getOverview();
+      setData(d && d.profile && Array.isArray(d.team) ? d : null);
     } catch (e) {
       toast.error(e instanceof ApiError ? e.userMessage : 'Could not load Growth Lab');
     }
@@ -70,15 +74,15 @@ function GrowthLabPage() {
     );
 
   return (
-    <div className="mx-auto max-w-[1400px] space-y-4 p-4 sm:p-6">
-      <header className="-mx-4 -mt-4 border-b border-line bg-surface px-4 pt-4 sm:-mx-6 sm:-mt-6 sm:px-6 sm:pt-5">
+    <div data-nka="area" className="mx-auto max-w-[1400px] space-y-4 p-4 sm:p-6">
+      <header data-nka="lab-head" className="-mx-4 -mt-4 border-b border-line bg-surface px-4 pt-4 sm:-mx-6 sm:-mt-6 sm:px-6 sm:pt-5">
         <div className="flex flex-wrap items-center gap-3">
           <span className="grid h-9 w-9 place-items-center rounded-lg bg-violet-50 text-violet-700">
             <FlaskConical className="h-5 w-5" />
           </span>
           <div className="min-w-0">
             <h1 className="text-2xl font-extrabold tracking-tight text-ink">Growth Lab</h1>
-            <p className="text-xs text-muted">Your AI marketing team — it plans, makes, checks, learns, and asks before anything risky.</p>
+            <p className="text-xs text-muted">{isNew ? 'Your marketing helpers. They plan, make and check, and ask you before anything risky.' : 'Your AI marketing team — it plans, makes, checks, learns, and asks before anything risky.'}</p>
           </div>
           <span className="flex-1" />
           {data && !data.profile.settings.enabled && <span className="text-xs font-semibold text-amber-700">Off — switch it on in Settings</span>}
@@ -86,7 +90,7 @@ function GrowthLabPage() {
             <Play className="h-4 w-4" /> Plan this week now
           </Button>
         </div>
-        <nav aria-label="Growth Lab sections" className="-mb-px mt-3 flex items-end gap-0.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <nav aria-label="Growth Lab sections" data-nka="tabs" className="-mb-px mt-3 flex items-end gap-0.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {TABS.map((t) => {
             const a = t.key === tab;
             return (
@@ -108,7 +112,7 @@ function GrowthLabPage() {
           <SkeletonCards />
         </div>
       ) : tab === 'overview' ? (
-        <OverviewTab data={data} reload={load} />
+        isNew ? <LabOverviewNew data={data} /> : <OverviewTab data={data} reload={load} />
       ) : tab === 'approvals' ? (
         <ApprovalsTab onChanged={load} currency={data.currency} />
       ) : tab === 'studio' ? (

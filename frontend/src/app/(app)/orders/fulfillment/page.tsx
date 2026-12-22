@@ -191,6 +191,8 @@ import {
   BulkCancelProgressModal,
 } from '@/components/orders/board/booking-progress';
 import { CourierPerformancePanel } from '@/components/orders/board/courier-performance';
+import { useDesign } from '@/lib/design';
+import { SlipCard, CityCode, MiniRoute, standingOfRow } from '@/components/orders/board/slip-parts';
 
 const STATUS_STYLES: Record<ShipmentStatus, string> = {
   booked: 'bg-blue-50 text-blue-700',
@@ -579,7 +581,7 @@ ${frames}</body></html>`);
       {/* ── Ready to manifest — the staging lane. One-click per courier: it
           manifests every ready parcel and the new batch drops into the
           Manifests list below, so there is no tab-switch mid-dispatch. ── */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div data-nko="dhead" className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="text-sm font-semibold text-ink">Ready to manifest</p>
           <p className="text-xs text-muted">
@@ -606,7 +608,7 @@ ${frames}</body></html>`);
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+      <div data-nko="stage" className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
         {tenantCouriers.configured.map((c) => {
           const st = staging?.couriers.find((x) => x.courier === c);
           const count = st?.total ?? 0;
@@ -1198,7 +1200,7 @@ function BookShipmentModal({
 
   return (
     <Modal open onClose={onClose} title="Book shipment">
-      <div className="space-y-4">
+      <div data-nko="form" className="space-y-4">
         <div>
           <label className="block text-xs text-muted mb-1">
             Shopify order number
@@ -1496,7 +1498,7 @@ function ManifestsPanel({
   const ManifestRow = ({ b }: { b: LoadsheetBatch }) => {
     const failed = b.status === 'failed';
     return (
-      <div className="rounded-xl border border-line bg-surface px-3.5 py-3">
+      <div data-nko="sheet" className="rounded-xl border border-line bg-surface px-3.5 py-3">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <span className="flex items-center gap-2.5">
             <span
@@ -2101,6 +2103,7 @@ function FulfillmentQueue({
   // The scrollable table viewport — bounded height + sticky header live here, and
   // changing page size resets it to the top (see the effects below).
   const tableScrollRef = useRef<HTMLDivElement>(null);
+  const isNew = useDesign() === 'new';
   const [rows, setRows] = useState<QueueOrder[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -3762,7 +3765,7 @@ function FulfillmentQueue({
       />
 
       {/* ── One filter bar: search + filter chips + views. ── */}
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-surface p-2">
+      <div data-nko="tools" className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-surface p-2">
         <form onSubmit={submitSearch} className="relative min-w-0 flex-[1_1_260px]">
           <Search
             size={15}
@@ -3853,7 +3856,7 @@ function FulfillmentQueue({
         <ShortcutsHint />
       </div>
 
-      <div className="flex items-center justify-between gap-2 px-1">
+      <div data-nko="count" className="flex items-center justify-between gap-2 px-1">
         <p className="text-[13px] text-muted">
           <span className="font-bold text-ink">{total.toLocaleString()}</span>{' '}
           {status === 'unfulfilled' ? 'to book' : 'orders'}
@@ -3881,6 +3884,7 @@ function FulfillmentQueue({
         <div
           role="region"
           aria-label="Bulk actions"
+          data-nko="bulk"
           className="animate-rise fixed bottom-20 left-1/2 z-30 flex w-[min(1040px,calc(100vw-1.5rem))] -translate-x-1/2 flex-wrap items-center gap-2 rounded-2xl bg-slate-900 px-3 py-2 text-white shadow-2xl ring-1 ring-white/10 md:bottom-5 md:pl-4"
         >
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">
@@ -4022,7 +4026,7 @@ function FulfillmentQueue({
 
       {/* Comma-separated bulk receive box (RTO views). */}
       {isReceivableView && (
-        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-rose-200 bg-rose-50/60 px-3 py-2">
+        <div data-nko="rto" className="flex flex-wrap items-center gap-2 rounded-xl border border-rose-200 bg-rose-50/60 px-3 py-2">
           <Link
             href="/orders/fulfillment/receive"
             className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-brand-600 px-3 text-xs font-semibold text-white hover:bg-brand-700"
@@ -4070,11 +4074,20 @@ function FulfillmentQueue({
       )}
 
       {loading ? (
-        <div className="overflow-hidden rounded-xl border border-line bg-surface">
-          <SkeletonRows rows={8} />
-        </div>
+        <>
+          {isNew && (
+            <div className="space-y-2 md:hidden" aria-busy="true" aria-label="Loading orders">
+              {[0, 1, 2, 3].map((i) => (
+                <div key={i} data-slip="" data-nko="slip" className="nko-skel" />
+              ))}
+            </div>
+          )}
+          <div className={cn('overflow-hidden rounded-xl border border-line bg-surface', isNew && 'hidden md:block')}>
+            <SkeletonRows rows={8} />
+          </div>
+        </>
       ) : rows.length === 0 ? (
-        <div className="rounded-xl border border-line bg-surface">
+        <div data-nko="empty" className="rounded-xl border border-line bg-surface">
           {loadError ? (
             <EmptyState
               icon={AlertTriangle}
@@ -4125,6 +4138,42 @@ function FulfillmentQueue({
             const sh = r.shipment;
             const isCod = (r.totalOutstanding ?? 0) > 0;
             const exc = rowException(r);
+            if (isNew) {
+              const lock = lockedByOther(r.orderGid);
+              return (
+                <SlipCard
+                  key={r.orderGid}
+                  r={r}
+                  money={(v) => qmoney(v, r.currency)}
+                  picked={picked}
+                  live={laneForStatus(status) === 'tobook' || laneForStatus(status) === 'attention'}
+                  canBook={bookable(r)}
+                  courier={courier}
+                  booking={bookingGid === r.orderGid}
+                  actBusy={actBusyGid === r.orderGid}
+                  locked={!!lock}
+                  lockedName={lock?.name || null}
+                  exception={exc}
+                  onOpen={(e) => {
+                    if (isInteractiveTarget(e.target)) return;
+                    setDrawerGid(r.orderGid);
+                  }}
+                  onPick={(shift) => pickRow(r.orderGid, shift)}
+                  onCourier={(c) => setRowCourier((m) => ({ ...m, [r.orderGid]: c }))}
+                  onBook={() => book(r)}
+                  onAdvice={() => setAdviceRow(r)}
+                  onReceive={() => setReceiveRow(r)}
+                  onTrack={() => setTrackRow(r)}
+                  menu={
+                    <RowMenu
+                      items={rowMenuItems(r)}
+                      label={`More actions for ${r.orderName ?? 'order'}`}
+                      className="h-11 w-11 border-line"
+                    />
+                  }
+                />
+              );
+            }
             return (
               <div
                 key={r.orderGid}
@@ -4268,6 +4317,7 @@ function FulfillmentQueue({
 
         <div
           ref={tableScrollRef}
+          data-nko="otab"
           className="hidden max-h-[calc(100dvh-16rem)] overflow-auto rounded-xl border border-line bg-surface shadow-sm md:block"
         >
           <table className="min-w-full text-sm">
@@ -4313,6 +4363,8 @@ function FulfillmentQueue({
                   <Fragment key={r.orderGid}>
                   <tr
                     data-row-index={idx}
+                    data-cursor={cursor === idx ? '' : undefined}
+                    data-picked={picked ? '' : undefined}
                     onClick={(e) => {
                       if (isInteractiveTarget(e.target)) return;
                       setCursor(idx);
@@ -4345,7 +4397,7 @@ function FulfillmentQueue({
                         name={r.orderName}
                         gid={r.orderGid}
                         adminUrl={r.adminUrl}
-                        className="text-[14px] font-extrabold text-ink"
+                        className="nko-no text-[14px] font-extrabold text-ink"
                       />
                       <div className="mt-1 flex items-center gap-1.5">
                         {r.storeLabel && (
@@ -4375,7 +4427,8 @@ function FulfillmentQueue({
                         <span className="mt-0.5 block font-mono text-xs text-muted">{r.phone}</span>
                       )}
                     </td>
-                    <td className={cn(cell, rowBg)}>
+                    <td className={cn(cell, rowBg, 'nko-dest')}>
+                      {isNew && <CityCode city={r.city} size="sm" />}
                       <span className="font-semibold text-ink">{r.city || '—'}</span>
                       {r.address && (
                         // Two lines is enough to verify the delivery location at a
@@ -4396,7 +4449,7 @@ function FulfillmentQueue({
                       />
                     </td>
                     <td className={cn(cell, rowBg, 'whitespace-nowrap text-right')}>
-                      <span className="font-extrabold tabular-nums text-ink">
+                      <span className="nko-amt font-extrabold tabular-nums text-ink">
                         {qmoney(
                           (r.totalOutstanding ?? 0) > 0 ? r.totalOutstanding : r.totalPrice,
                           r.currency,
@@ -4545,6 +4598,7 @@ function FulfillmentQueue({
                         })()}
                     </td>
                     <td className={cn(cell, rowBg)}>
+                      {isNew && <MiniRoute {...standingOfRow(r)} className="nko-where" />}
                       {sh && sh.status !== 'address_issue' ? (
                         // Booked → the ACTUAL courier + its tracking number (an
                         // address-issue parcel isn't booked yet — it falls
@@ -4720,6 +4774,8 @@ function FulfillmentQueue({
                     <tr className="border-b border-line/70">
                       <td colSpan={9} className={cn('pb-3 pl-14 pr-4 pt-0', picked && 'bg-brand-50/60')}>
                         <div
+                          data-nko="exc"
+                          data-tone={exc.tone}
                           className={cn(
                             'flex flex-wrap items-center gap-2 rounded-lg border px-3 py-1.5 text-[13px]',
                             exc.tone === 'amber'
@@ -4752,7 +4808,7 @@ function FulfillmentQueue({
       )}
 
       {rows.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 px-1 text-sm text-muted">
+        <div data-nko="pager" className="flex flex-wrap items-center justify-between gap-3 px-1 text-sm text-muted">
           <div className="flex items-center gap-2">
             <span className="text-xs text-muted">Rows per page</span>
             <select
@@ -5202,7 +5258,7 @@ function ShipperAdviceModal({
 
   return (
     <Modal open onClose={onClose} title={`Shipper advice — ${row.orderName ?? 'order'}`}>
-      <div className="space-y-4">
+      <div data-nko="form" className="space-y-4">
         <p className="text-xs text-muted">
           {row.shipment && COURIER_LABELS[row.shipment.courierType]} ·{' '}
           {row.shipment?.trackingNumber || '—'}
@@ -5288,7 +5344,7 @@ function BulkShipperAdviceModal({
   const [remarks, setRemarks] = useState('');
   return (
     <Modal open onClose={onClose} title={`Shipper advice — ${count} parcel${count === 1 ? '' : 's'}`}>
-      <div className="space-y-4">
+      <div data-nko="form" className="space-y-4">
         <p className="text-xs text-muted">
           Posts the same decision to all {count} selected parcel{count === 1 ? '' : 's'}. Parcels on
           couriers without a shipper-advice API (M&amp;P / manual) are skipped and reported.
@@ -5394,7 +5450,7 @@ function SendToAnotherNumberModal({
       onClose={onClose}
       title={`Send confirmation — ${order.orderName ?? 'order'}`}
     >
-      <div className="space-y-3">
+      <div data-nko="form" className="space-y-3">
         <p className="text-xs text-muted">
           The order&apos;s number{order.phone ? ` (${order.phone})` : ''} has no
           WhatsApp. Enter another number to send the confirmation there — the

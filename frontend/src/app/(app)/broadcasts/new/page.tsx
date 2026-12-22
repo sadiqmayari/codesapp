@@ -30,6 +30,8 @@ import type {
   Broadcast,
   Template,
 } from '@/lib/crm-types';
+import { useDesign } from '@/lib/design';
+import { BroadcastBuilderNew } from '@/components/new/marketing/broadcast-builder-new';
 
 export const dynamic = 'force-dynamic';
 
@@ -66,6 +68,7 @@ function audienceValid(a: AudienceValue): boolean {
 export default function BroadcastWizardPage() {
   const router = useRouter();
   const toast = useToast();
+  const isNew = useDesign() === 'new';
 
   const [step, setStep] = useState<StepIdx>(0);
   const [editId, setEditId] = useState<number | null>(null);
@@ -331,6 +334,42 @@ export default function BroadcastWizardPage() {
   };
 
   if (loading) return <div className="p-6 text-gray-400">Loading…</div>;
+
+  if (isNew)
+    return (
+      <BroadcastBuilderNew
+        editId={editId}
+        step={step}
+        setStep={setStep}
+        saving={saving}
+        name={name}
+        setName={setName}
+        templates={templates}
+        templateId={templateId}
+        setTemplateId={setTemplateId}
+        template={template}
+        placeholders={placeholders}
+        vars={vars}
+        setVar={setVar}
+        setKind={setKind}
+        personalizationComplete={personalizationComplete}
+        audience={audience}
+        setAudience={setAudience}
+        audienceOk={audienceValid(audience)}
+        preview={preview}
+        previewing={previewing}
+        testPhone={testPhone}
+        setTestPhone={setTestPhone}
+        testing={testing}
+        onTestSend={onTestSend}
+        scheduleAt={scheduleAt}
+        setScheduleAt={setScheduleAt}
+        onSaveDraft={onSaveDraft}
+        onSendNow={onSendNow}
+        onSchedule={onSchedule}
+        onExit={() => router.push('/broadcasts')}
+      />
+    );
 
   return (
     <div className="p-4 sm:p-6 max-w-5xl mx-auto">

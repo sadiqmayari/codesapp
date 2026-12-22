@@ -273,6 +273,8 @@ export function NextStepCallout({
   const actions = step.actions.filter((a) => handlers[a]);
   return (
     <section
+      data-nko="stub"
+      data-tone={step.tone}
       className={cn('grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 rounded-2xl border p-3.5', t.box)}
       aria-label="Next step"
     >

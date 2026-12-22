@@ -14,14 +14,15 @@ export default function OrderDetailPage() {
   const orderNo = String(params?.orderNo ?? '').replace(/[^0-9]/g, '');
 
   return (
-    <div className="mx-auto w-full max-w-3xl px-3 py-4 sm:px-5">
+    <div data-nko="opage-wrap" className="mx-auto w-full max-w-3xl px-3 py-4 sm:px-5">
       <button
         onClick={() => router.back()}
+        data-nko="opage-back"
         className="mb-3 inline-flex items-center gap-1.5 text-sm font-medium text-gray-500 hover:text-gray-800"
       >
         <ArrowLeft size={16} /> Back
       </button>
-      <div className="overflow-hidden rounded-2xl border border-gray-200 bg-slate-50 shadow-sm">
+      <div data-nko="opage" className="overflow-hidden rounded-2xl border border-gray-200 bg-slate-50 shadow-sm">
         <OrderDetailContent orderKey={{ number: orderNo }} />
       </div>
     </div>

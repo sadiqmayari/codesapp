@@ -121,7 +121,7 @@ export function RowMenu({
           }
         }}
         className={cn(
-          'inline-flex h-8 min-w-[2rem] items-center justify-center gap-1 rounded-lg border border-transparent px-1.5 text-muted hover:border-line hover:bg-surface hover:text-ink',
+          'nko-menu-btn inline-flex h-8 min-w-[2rem] items-center justify-center gap-1 rounded-lg border border-transparent px-1.5 text-muted hover:border-line hover:bg-surface hover:text-ink',
           open && 'border-line bg-surface text-ink',
           className,
         )}
@@ -134,6 +134,7 @@ export function RowMenu({
         <div
           ref={menuRef}
           role="menu"
+          data-nko="menu"
           onKeyDown={onKey}
           onClick={(e) => e.stopPropagation()}
           style={{

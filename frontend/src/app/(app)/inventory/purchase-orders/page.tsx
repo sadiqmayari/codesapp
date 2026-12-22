@@ -16,7 +16,11 @@ import { getReorderSuggestions, listPOs, PO_STATUS_META, type PoSummary, type Re
 import { money } from '@/components/inventory/shared';
 
 /** Purchase orders + reorder suggestions (what to buy next, from sales velocity). */
+import { useDesign } from '@/lib/design';
+import { PoCards } from '@/components/new/stock/po-new';
+
 export default function PurchaseOrdersPage() {
+  const isNew = useDesign() === 'new';
   const router = useRouter();
   const { values, set, ready } = useUrlFilters({ status: 'open', q: '' });
   const [input, setInput] = useSearchBox(values.q, ready, (q) => set({ q }));
@@ -60,8 +64,14 @@ export default function PurchaseOrdersPage() {
     return a;
   }, {});
 
+  const emptyNode = values.q ? (
+    <NoResults query={values.q} noun="purchase orders" onClear={() => set({ q: '' })} />
+  ) : (
+    <EmptyState icon={ClipboardList} title="No purchase orders here" description="Raise one from the reorder suggestions above or from scratch." />
+  );
+
   return (
-    <div className="mx-auto flex max-w-[1400px] flex-col gap-4 px-4 py-5 sm:px-6">
+    <div className="mx-auto flex max-w-[1400px] flex-col gap-4 px-4 py-5 sm:px-6" data-nkx={isNew ? 'po-list' : undefined}>
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-extrabold text-ink">Purchase orders</h1>
@@ -113,21 +123,15 @@ export default function PurchaseOrdersPage() {
           value={values.status}
           onChange={(v) => set({ status: v })}
         />
-        <DataTable
+        {isNew ? <PoCards rows={rows} empty={emptyNode} /> : <DataTable
           rows={rows ?? []}
           columns={columns}
           rowKey={(p) => p.id}
           loading={rows == null}
           onRowClick={(p) => router.push(`/inventory/purchase-orders/${p.id}`)}
           maxHeight="none"
-          emptyNode={
-            values.q ? (
-              <NoResults query={values.q} noun="purchase orders" onClear={() => set({ q: '' })} />
-            ) : (
-              <EmptyState icon={ClipboardList} title="No purchase orders here" description="Raise one from the reorder suggestions above or from scratch." />
-            )
-          }
-        />
+          emptyNode={emptyNode}
+        />}
       </div>
     </div>
   );

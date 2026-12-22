@@ -1,5 +1,7 @@
 'use client';
 
+import { useDesign } from '@/lib/design';
+import { PayHeroNew } from '@/components/new/team/pay-new';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Download, FileDown, Lock, Plus, RotateCcw, Trash2, Wallet } from 'lucide-react';
 import { useAuth } from '@/context/auth-context';
@@ -263,6 +265,7 @@ export default function PayrollTab() {
   const [confirm, setConfirm] = useState<'approve' | 'paid' | 'reopen' | null>(null);
   const [busy, setBusy] = useState(false);
   const [csvBusy, setCsvBusy] = useState(false);
+  const design = useDesign();
 
   const load = useCallback(() => {
     setError(null);
@@ -350,12 +353,12 @@ export default function PayrollTab() {
         >
           <Download size={14} /> CSV
         </Button>
-        {status === 'draft' && (
+        {design !== 'new' && status === 'draft' && (
           <Button size="sm" disabled={!data?.rows.length} onClick={() => setConfirm('approve')}>
             <Lock size={14} /> Approve &amp; lock
           </Button>
         )}
-        {status === 'approved' && (
+        {design !== 'new' && status === 'approved' && (
           <Button size="sm" onClick={() => setConfirm('paid')}>
             <Wallet size={14} /> Mark paid
           </Button>
@@ -383,6 +386,17 @@ export default function PayrollTab() {
         </>
       ) : (
         <>
+          {design === 'new' ? (
+            <PayHeroNew
+              monthLabel={monthLabel(month)}
+              status={status}
+              currency={cur}
+              totals={data.totals}
+              canAct={data.rows.length > 0}
+              onApprove={() => setConfirm('approve')}
+              onPaid={() => setConfirm('paid')}
+            />
+          ) : (
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             {[
               ['Net payable', money(data.totals.net), `${data.totals.people} people`],
@@ -397,6 +411,7 @@ export default function PayrollTab() {
               </Card>
             ))}
           </div>
+          )}
           {!!data.hiddenCount && (
             <p className="rounded-lg border border-line bg-sunken px-3 py-2 text-xs text-muted">
               {data.hiddenCount} {data.hiddenCount === 1 ? 'person is' : 'people are'} hidden: admins and your own pay are managed by the owner.

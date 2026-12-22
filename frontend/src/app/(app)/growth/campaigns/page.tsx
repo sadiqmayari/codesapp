@@ -18,6 +18,8 @@ import type { Opportunity } from '@/lib/growth';
 import { StagedProvider, useStaged } from '@/components/growth/manage/staged';
 import { BudgetCell, StatusSwitch } from '@/components/growth/manage/budget-cell';
 import { Inspector } from '@/components/growth/manage/inspector';
+import { useDesign } from '@/lib/design';
+import { CampaignList } from '@/components/new/ads/campaign-list';
 
 type ColId =
   | 'spend' | 'trend' | 'platformRoas' | 'firstRoas' | 'lastRoas' | 'roas' | 'expRoas' | 'net' | 'expected' | 'delivered'
@@ -182,6 +184,7 @@ function SuggestedActions({ names }: { names: Map<string, string> }) {
 
 function CampaignsView() {
   const { pendingFor, scaleFor, setCurrency } = useStaged();
+  const isNew = useDesign() === 'new';
   const [access, setAccess] = useState<AccessRow[] | null>(null);
   const [inspect, setInspect] = useState<CampaignNode | null>(null);
   useEffect(() => {
@@ -227,7 +230,7 @@ function CampaignsView() {
     }
   };
 
-  const be = (ov?.kpis.breakEvenRoas?.value as number | null) ?? null;
+  const be = (ov?.kpis?.breakEvenRoas?.value as number | null | undefined) ?? null;
   const cur = data?.currency ?? null;
   useEffect(() => setCurrency(cur), [cur, setCurrency]);
   const visible = COLS.filter((c) => cols.includes(c.id));
@@ -346,7 +349,7 @@ function CampaignsView() {
       {anyEditable && <SuggestedActions names={names} />}
       {inspect && <Inspector node={inspect} breakEven={be} canEdit={canEdit(inspect.platform)} onClose={() => setInspect(null)} />}
       <Panel
-        title="Campaigns → ad sets → ads"
+        title={isNew ? 'Campaigns, ad sets and ads' : 'Campaigns → ad sets → ads'}
         hint={<>Highlighted column follows the attribution model ({MODEL_LABEL[filters.model]}). Model ROAS = net sales ÷ spend{be != null ? `; break-even is ${be.toFixed(2)}×` : ''}.</>}
         action={
           <div className="flex flex-wrap items-center gap-2">
@@ -407,8 +410,27 @@ function CampaignsView() {
             <EmptyState icon={Megaphone} title="No campaign data for this period" description="Connect an ad account, or widen the period. Orders with UTM campaigns also appear here." compact />
           )
         ) : (
-          <div className="-mx-3 max-h-[70vh] overflow-auto sm:-mx-4">
-            <table className="w-full min-w-[960px] border-collapse text-sm">
+          <>
+          {isNew && (
+            <div className="nka-only-phone">
+              <CampaignList
+                rows={rows}
+                total={total}
+                be={be}
+                cur={cur}
+                mode={mode}
+                canEdit={canEdit}
+                onInspect={setInspect}
+                roasOf={(n) => COLS.find((c) => c.id === modelCol)!.get(n)}
+                roasLabel={`Net sales ÷ spend (${MODEL_LABEL[filters.model]})`}
+                sortOptions={COLS.filter((c) => c.kind !== 'spark').map((c) => [c.id, c.label])}
+                sortId={sort.id}
+                onSort={(id) => setSort({ id: id as ColId, dir: -1 })}
+              />
+            </div>
+          )}
+          <div className={cn('-mx-3 max-h-[70vh] overflow-auto sm:-mx-4', isNew && 'nka-only-wide')}>
+            <table data-keep-table className="w-full min-w-[960px] border-collapse text-sm">
               <thead className="sticky top-0 z-[2] bg-surface">
                 <tr className="border-b border-line text-xs uppercase tracking-wide text-muted">
                   <th className="sticky left-0 z-[3] bg-surface py-2 pl-3 text-left font-bold"><span className="inline-block w-10" />Name</th>
@@ -448,6 +470,7 @@ function CampaignsView() {
               )}
             </table>
           </div>
+          </>
         )}
       </Panel>
 

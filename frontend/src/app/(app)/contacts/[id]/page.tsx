@@ -67,6 +67,8 @@ import {
   summarizeContactOrders,
 } from '@/lib/contact-orders';
 import { ActiveMarker } from '@/components/motion/active-marker';
+import { useDesign } from '@/lib/design';
+import { PersonSay } from '@/components/new/people/people-parts';
 
 type Tab = 'timeline' | 'conversations' | 'orders' | 'tickets' | 'calls' | 'notes';
 
@@ -88,6 +90,7 @@ export default function ContactDetailPage() {
   const id = Number(params.id);
   const validId = Number.isInteger(id) && id > 0;
   const router = useRouter();
+  const isNew = useDesign() === 'new';
   const toast = useToast();
   const { user } = useAuth();
   const { on } = useSocket();
@@ -380,9 +383,9 @@ export default function ContactDetailPage() {
   ];
 
   return (
-    <div className="p-4 sm:p-6 max-w-7xl mx-auto">
+    <div className="p-4 sm:p-6 max-w-7xl mx-auto" data-nkx={isNew ? 'person' : undefined}>
       {/* Header */}
-      <div className="flex flex-wrap items-end gap-3 mb-4">
+      <div className="flex flex-wrap items-end gap-3 mb-4" data-nkx-acts={isNew ? '' : undefined}>
         <div className="mr-auto min-w-0">
           <button
             type="button"
@@ -519,8 +522,22 @@ export default function ContactDetailPage() {
         </Card>
 
         <div className="min-w-0 space-y-4">
+          {isNew && !ordersLoading && (
+            <PersonSay
+              sub={
+                <>
+                  {contact.last_message_at ? `Last wrote ${fmtListTime(contact.last_message_at)}.` : 'Never wrote.'}
+                  {windowOpen ? ' You can reply freely now.' : ' Outside 24 hours only a template can be sent.'}
+                </>
+              }
+            >
+              {summary && summary.count > 0
+                ? `${summary.count} ${summary.count === 1 ? 'order' : 'orders'}, ${moneyCompact(summary.ltv, summary.currency)} kept.`
+                : 'No orders yet.'}
+            </PersonSay>
+          )}
           {/* Stats */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3" data-nkx-stats={isNew ? '' : undefined}>
             <Stat label="Net sales (lifetime)" value={ordersLoading ? null : summary ? moneyCompact(summary.ltv, summary.currency) : '—'} />
             <Stat label="Orders" value={ordersLoading ? null : String(summary?.count ?? 0)} sub={summary?.aov ? `AOV ${moneyCompact(summary.aov, summary.currency)}` : undefined} />
             <Stat

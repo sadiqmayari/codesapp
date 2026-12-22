@@ -171,6 +171,7 @@ export function TeamPinsLauncher({ onOpenChat }: { onOpenChat: (conversationId: 
         onClick={() => setOpen(true)}
         aria-haspopup="dialog"
         title="What each agent has pinned"
+        data-nkc-chip=""
         className={cn(
           'inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-xs font-semibold',
           open ? 'border-violet-300 bg-violet-50 text-violet-800' : 'border-dashed border-line text-muted hover:text-ink',

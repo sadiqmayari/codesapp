@@ -232,7 +232,7 @@ export function GrowthControlBar({ showAttribution = true }: { showAttribution?:
   const ago = lastUpdate ? Math.max(0, Math.round((Date.now() - lastUpdate.getTime()) / 1000)) : null;
 
   return (
-    <div className="sticky top-0 z-20 -mx-4 sm:-mx-6 border-b border-line bg-sunken/85 px-4 sm:px-6 py-2.5 backdrop-blur">
+    <div data-nka="bar" className="sticky top-0 z-20 -mx-4 sm:-mx-6 border-b border-line bg-sunken/85 px-4 sm:px-6 py-2.5 backdrop-blur">
       <div className="flex flex-wrap items-center gap-2">
         <Ctl icon={CalendarRange} label="Period">
           <select aria-label="Period" className={selectCls} value={filters.preset} onChange={(e) => set({ preset: e.target.value as Preset })}>
@@ -295,7 +295,7 @@ export function GrowthControlBar({ showAttribution = true }: { showAttribution?:
             className="rounded-lg border border-line bg-surface p-1.5 text-muted shadow-sm hover:text-ink">
             <RefreshCw size={14} className={spin ? 'animate-spin' : ''} />
           </button>
-          <button type="button" onClick={() => setAskOpen(true)}
+          <button type="button" data-nka="ask" onClick={() => setAskOpen(true)}
             className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-br from-violet-600 to-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:opacity-95">
             <Sparkles size={14} /> Ask Growth
           </button>

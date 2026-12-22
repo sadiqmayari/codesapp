@@ -29,12 +29,12 @@ export default function CompetitorsLayout({ children }: { children: React.ReactN
   }
   const isProfile = /^\/competitors\/\d+/.test(pathname);
   return (
-    <div className="px-4 sm:px-6">
+    <div data-nka="area" className="px-4 sm:px-6">
       <div className="pt-4">
         <h1 className="text-2xl font-extrabold tracking-tight text-ink">Competitor intel</h1>
         <p className="mt-0.5 text-sm text-muted">What your competitors sell, what&apos;s moving, which ads work — next to your own numbers. Estimates from public data.</p>
       </div>
-      <nav aria-label="Competitor sections" className="-mx-4 mt-3 flex gap-1 overflow-x-auto border-b border-line px-4 sm:-mx-6 sm:px-6">
+      <nav aria-label="Competitor sections" data-nka="tabs" className="-mx-4 mt-3 flex gap-1 overflow-x-auto border-b border-line px-4 sm:-mx-6 sm:px-6">
         {TABS.map(([href, label]) => {
           const active = href === '/competitors' ? pathname === '/competitors' || isProfile : pathname.startsWith(href);
           return (

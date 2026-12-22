@@ -1,5 +1,6 @@
 'use client';
 
+import { useDesign } from '@/lib/design';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ResponsiveContainer,
@@ -150,6 +151,9 @@ const DOW_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 export default function AnalyticsPage() {
   const toast = useToast();
+  const isNew = useDesign() === 'new';
+  const cSent = isNew ? 'var(--nf-ink)' : '#16a34a';
+  const cRcv = isNew ? 'var(--nf-move)' : '#3b82f6';
   const [data, setData] = useState<Dashboard | null>(null);
   const [loading, setLoading] = useState(true);
   const [preset, setPreset] = useState<PresetKey>('30d');
@@ -213,7 +217,7 @@ export default function AnalyticsPage() {
   const maxHeat = data.hourlyHeatmap.reduce((m, c) => Math.max(m, c.count), 0);
 
   return (
-    <div className="p-4 sm:p-6 max-w-[1400px] mx-auto space-y-4">
+    <div className="p-4 sm:p-6 max-w-[1400px] mx-auto space-y-4" data-nkm={isNew ? 'report' : undefined}>
       {/* Header + sticky filter bar */}
       <div className="flex items-end justify-between flex-wrap gap-3">
         <div>
@@ -320,12 +324,12 @@ export default function AnalyticsPage() {
           <AreaChart data={data.trend}>
             <defs>
               <linearGradient id="sentGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#16a34a" stopOpacity={0.4} />
-                <stop offset="100%" stopColor="#16a34a" stopOpacity={0} />
+                <stop offset="0%" stopColor={cSent} stopOpacity={0.4} />
+                <stop offset="100%" stopColor={cSent} stopOpacity={0} />
               </linearGradient>
               <linearGradient id="rcvGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#3b82f6" stopOpacity={0.35} />
-                <stop offset="100%" stopColor="#3b82f6" stopOpacity={0} />
+                <stop offset="0%" stopColor={cRcv} stopOpacity={0.35} />
+                <stop offset="100%" stopColor={cRcv} stopOpacity={0} />
               </linearGradient>
             </defs>
             <CartesianGrid strokeDasharray="3 3" stroke="#eee" />
@@ -347,14 +351,14 @@ export default function AnalyticsPage() {
             <Area
               type="monotone"
               dataKey="sent"
-              stroke="#16a34a"
+              stroke={cSent}
               fill="url(#sentGrad)"
               strokeWidth={2}
             />
             <Area
               type="monotone"
               dataKey="received"
-              stroke="#3b82f6"
+              stroke={cRcv}
               fill="url(#rcvGrad)"
               strokeWidth={2}
             />

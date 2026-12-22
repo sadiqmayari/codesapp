@@ -15,6 +15,8 @@ import { ConfirmDialog } from '@/components/ui/modal';
 import { BrandMark } from '@/components/icons/brand-logo';
 import { PostComposer, type ComposerMode } from '@/components/social/post-composer';
 import { socialPostsApi, type PostList, type SocialPost } from '@/lib/social-posts';
+import { useDesign } from '@/lib/design';
+import { PostsNew } from '@/components/new/marketing/posts-new';
 
 type Tab = 'scheduled' | 'published' | 'failed' | 'all';
 
@@ -32,6 +34,7 @@ const STATUS: Record<SocialPost['status'], { label: string; tone: 'neutral' | 's
 export default function PostsPage() {
   const toast = useToast();
   const { on } = useSocket();
+  const isNew = useDesign() === 'new';
   const [tab, setTab] = useState<Tab>('scheduled');
   const [data, setData] = useState<PostList | null>(null);
   const [loading, setLoading] = useState(true);
@@ -83,7 +86,20 @@ export default function PostsPage() {
   );
 
   return (
-    <div className="mx-auto max-w-5xl space-y-4 p-4 md:p-6">
+    <div className={isNew ? undefined : 'mx-auto max-w-5xl space-y-4 p-4 md:p-6'}>
+      {isNew ? (
+        <PostsNew
+          data={data}
+          loading={loading}
+          tab={tab}
+          onTab={setTab}
+          onNew={() => setComposer({ kind: 'new' })}
+          onEdit={(p) => setComposer({ kind: 'edit', post: p })}
+          onCancel={(p) => setCancelId(p.id)}
+          onRetry={(p) => void act(() => socialPostsApi.retry(p.id), 'Retrying')}
+        />
+      ) : (
+      <>
       <div className="flex flex-wrap items-center gap-3">
         <div className="min-w-0 flex-1">
           <h1 className="text-xl font-bold text-ink">Posts</h1>
@@ -170,6 +186,8 @@ export default function PostsPage() {
             );
           })}
         </div>
+      )}
+      </>
       )}
 
       {composer && (

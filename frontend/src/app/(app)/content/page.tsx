@@ -51,6 +51,8 @@ import {
   PlanInput,
   Assignee,
 } from '@/lib/content';
+import { useDesign } from '@/lib/design';
+import { ContentBoardNew } from '@/components/new/marketing/content-board-new';
 
 const FILTERS: { key: string; label: string }[] = [
   { key: 'all', label: 'All' },
@@ -74,6 +76,7 @@ export default function ContentPage() {
   const { user } = useAuth();
   const toast = useToast();
   const params = useSearchParams();
+  const isNew = useDesign() === 'new';
   const canManageDrive = user?.role === 'owner' || user?.role === 'admin';
   // Managers plan/assign/upload-new; uploaders only attach media to their tasks.
   const canManage =
@@ -191,7 +194,29 @@ export default function ContentPage() {
     setCollections((prev) => [...prev, c]);
 
   return (
-    <div className="p-4 sm:p-6 max-w-6xl mx-auto">
+    <div className={isNew ? undefined : 'p-4 sm:p-6 max-w-6xl mx-auto'}>
+      {isNew ? (
+        <ContentBoardNew
+          items={shownItems}
+          collections={collections}
+          assignees={assignees}
+          stats={stats}
+          drive={drive}
+          loading={loading}
+          canManage={canManage}
+          canManageDrive={canManageDrive}
+          driveReady={driveReady}
+          filter={filter}
+          onFilter={setFilter}
+          query={query}
+          onQuery={setQuery}
+          onPlan={openPlan}
+          onUpload={() => setUploadOpen(true)}
+          onNewCampaign={() => setCampaignModal('campaign')}
+          onConnectDrive={connectDrive}
+        />
+      ) : (
+      <>
       <div className="flex items-center justify-between gap-3 mb-5">
         <div className="flex items-center gap-2">
           <Clapperboard className="text-violet-600" />
@@ -330,6 +355,8 @@ export default function ContentPage() {
           onPlanInto={openPlan}
         />
         )
+      )}
+      </>
       )}
 
       {uploadOpen && (

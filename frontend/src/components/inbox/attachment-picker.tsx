@@ -146,6 +146,7 @@ export default function AttachmentPicker({
     <button
       type="button"
       onClick={onClick}
+      data-nkc="tr"
       className="flex items-center gap-3 w-full px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50"
     >
       {icon}
@@ -160,6 +161,8 @@ export default function AttachmentPicker({
         disabled={disabled}
         onClick={() => setMenuOpen((o) => !o)}
         title={disabled ? 'Send a template first' : 'Attach'}
+        aria-label="Attach"
+        data-nkc="ib"
         className={
           disabled
             ? 'p-2 text-gray-300 cursor-not-allowed'
@@ -176,7 +179,7 @@ export default function AttachmentPicker({
       </button>
 
       {menuOpen && !disabled && (
-        <div className="absolute bottom-12 right-0 z-20 origin-bottom-right animate-pop-up w-56 bg-white border border-gray-200 rounded-xl shadow-lg overflow-hidden py-1 max-h-[70vh] overflow-y-auto">
+        <div data-nkc="tray" className="absolute bottom-12 right-0 z-20 origin-bottom-right animate-pop-up w-56 bg-white border border-gray-200 rounded-xl shadow-lg overflow-hidden py-1 max-h-[70vh] overflow-y-auto">
           <MenuItem
             icon={<ImageIcon size={18} className="text-purple-500" />}
             label="Photos & Videos"
@@ -204,7 +207,7 @@ export default function AttachmentPicker({
           />
 
           {(onCatalog || onQuickReply || onTemplate || onShopify || onTrackOrder) && (
-            <div className="my-1 border-t border-gray-100" />
+            <div data-nkc="tray-sep" className="my-1 border-t border-gray-100" />
           )}
           {onCatalog && (
             <MenuItem

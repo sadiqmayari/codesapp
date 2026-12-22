@@ -17,6 +17,8 @@ import { EmptyState, NoResults } from '@/components/ui/empty-state';
 import { SearchInput } from '@/components/ui/search-input';
 import { StatusChips } from '@/components/ui/filter-bar';
 import { commentsApi, PLATFORM_CHIP, PLATFORM_NAME, type CommentList, type CommentPlatform, type CommentStatus, type SocialComment } from '@/lib/social-comments';
+import { useDesign } from '@/lib/design';
+import { CommentRowNew, CommentsNew } from '@/components/new/marketing/comments-new';
 
 const err = (e: unknown, fb: string) => (e instanceof ApiError ? e.userMessage : fb);
 
@@ -26,6 +28,7 @@ function CommentCard({ c, onChanged }: { c: SocialComment; onChanged: (row: Soci
   const [open, setOpen] = useState<false | 'public' | 'private'>(false);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
+  const isNew = useDesign() === 'new';
 
   const act = async (key: string, fn: () => Promise<SocialComment>, ok: string) => {
     setBusy(key);
@@ -63,6 +66,21 @@ function CommentCard({ c, onChanged }: { c: SocialComment; onChanged: (row: Soci
       setBusy(null);
     }
   };
+  if (isNew)
+    return (
+      <CommentRowNew
+        c={c}
+        open={open}
+        onOpen={setOpen}
+        text={text}
+        onText={setText}
+        busy={busy}
+        onReply={() => void act('reply', () => commentsApi.reply(c.id, text), `Reply posted on ${pname}`)}
+        onPrivate={() => void sendPrivate()}
+        onHide={() => void act('hide', () => commentsApi.hide(c.id), yt ? 'Comment held for review on YouTube' : `Comment hidden on ${pname}`)}
+        onUnhide={() => void act('hide', () => commentsApi.unhide(c.id), 'Comment visible again')}
+      />
+    );
   return (
     <Card className="p-4">
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
@@ -130,6 +148,7 @@ export default function CommentsPage() {
   const [data, setData] = useState<CommentList | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const isNew = useDesign() === 'new';
   const ctrl = useRef<AbortController | null>(null);
 
   const load = useCallback(async (silent = false) => {
@@ -185,6 +204,28 @@ export default function CommentsPage() {
   )
     .filter(([, has]) => has)
     .map(([value]) => ({ value, label: PLATFORM_NAME[value], count: data?.unrepliedByPlatform?.[value] ?? null }));
+
+  if (isNew)
+    return (
+      <CommentsNew
+        data={data}
+        loading={loading}
+        canManage={canManage}
+        refreshing={refreshing}
+        onRefresh={() => void refresh()}
+        status={status}
+        onStatus={(v) => { setStatus(v); setPage(1); }}
+        platform={platform}
+        onPlatform={(v) => { setPlatform(v); setPage(1); }}
+        platformOptions={platformOptions}
+        q={q}
+        onQ={(v) => { setQ(v); setPage(1); }}
+        page={page}
+        pages={pages}
+        onPage={setPage}
+        renderRow={(c) => <CommentCard key={c.id} c={c} onChanged={patch} />}
+      />
+    );
 
   return (
     <div className="mx-auto max-w-3xl space-y-4 p-4 md:p-6">

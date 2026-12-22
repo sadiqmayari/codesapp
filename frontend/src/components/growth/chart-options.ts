@@ -62,7 +62,7 @@ export function trendOption(
             .map((p) => [p.marker ?? '', p.seriesName ?? '', p.seriesName === 'ROAS' ? ratio(Number(p.value)) : fullMoney(Number(p.value), cur)]),
         ),
     },
-    dataZoom: s.length > 20 ? [{ type: 'inside' }, { type: 'slider', height: 18, bottom: 6, borderColor: t.line, fillerColor: 'rgba(22,163,74,0.12)', handleStyle: { color: t.brand }, textStyle: { color: t.muted }, brushSelect: false }] : [],
+    dataZoom: s.length > 20 ? [{ type: 'inside' }, { type: 'slider', height: 18, bottom: 6, borderColor: t.line, fillerColor: t.zoomFill ?? 'rgba(22,163,74,0.12)', handleStyle: { color: t.brand }, textStyle: { color: t.muted }, brushSelect: false }] : [],
     xAxis: { type: 'category', data: labels, ...axis(t), splitLine: { show: false } },
     yAxis: [
       { type: 'value', ...axis(t), axisLabel: { color: t.muted, fontSize: 12, formatter: (v: number) => axisNumber(v, mode) } },
@@ -264,7 +264,7 @@ export function cohortHeatmap(c: Customers, t: ChartTheme, mode: NumberMode, cur
   const data: Array<[number, number, number]> = [];
   c.cohorts.forEach((row, y) => row.values.forEach((v, x) => data.push([x, y, Math.round(v)])));
   const vals = data.map((d) => d[2]);
-  const ramp = t.dark ? ['#0f2a1c', '#14532d', '#15803d', '#22c55e', '#86efac'] : ['#f0fdf4', '#bbf7d0', '#4ade80', '#16a34a', '#14532d'];
+  const ramp = t.ramp ?? (t.dark ? ['#0f2a1c', '#14532d', '#15803d', '#22c55e', '#86efac'] : ['#f0fdf4', '#bbf7d0', '#4ade80', '#16a34a', '#14532d']);
   return {
     ...baseOption(t),
     grid: { left: 8, right: 8, top: 8, bottom: 52, containLabel: true },

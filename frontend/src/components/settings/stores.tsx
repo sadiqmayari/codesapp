@@ -158,6 +158,7 @@ export function StoresSection() {
             <button
               type="button"
               onClick={() => setAdding(true)}
+              data-conn="add"
               className="flex min-h-[150px] flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-line p-4 text-muted transition-colors hover:border-brand-400 hover:bg-brand-50/40 dark:hover:bg-brand-900/20"
             >
               <span className="grid h-9 w-9 place-items-center rounded-full bg-brand-50 text-brand-700 dark:bg-brand-900/40 dark:text-brand-300">
@@ -169,7 +170,7 @@ export function StoresSection() {
               </span>
             </button>
           ) : (
-            <div className="flex min-h-[150px] flex-col items-center justify-center gap-1 rounded-2xl border border-dashed border-line p-4 text-center text-xs text-muted">
+            <div data-conn="add" className="flex min-h-[150px] flex-col items-center justify-center gap-1 rounded-2xl border border-dashed border-line p-4 text-center text-xs text-muted">
               <span className="font-semibold text-ink">Store limit reached</span>
               Contact support to connect more stores.
             </div>
@@ -223,6 +224,7 @@ function StoreTile({ store: s, onOpen }: { store: ShopifyStoreRow; onOpen: () =>
     <button
       type="button"
       onClick={onOpen}
+      data-conn={s.tokenInvalid ? 'stop' : s.status === 'active' ? 'ok' : 'warn'}
       className="flex flex-col gap-3 rounded-2xl border border-line bg-surface p-4 text-left shadow-sm transition hover:-translate-y-px hover:border-brand-400"
     >
       <div className="flex min-w-0 items-center gap-3">
@@ -250,7 +252,7 @@ function StoreTile({ store: s, onOpen }: { store: ShopifyStoreRow; onOpen: () =>
         {!woo && s.authMode === 'client_credentials' && <Badge tone="violet">⟳ Auto-token</Badge>}
         {woo && <Badge tone="violet">WooCommerce</Badge>}
       </div>
-      <div className="mt-auto flex items-center justify-between gap-2 border-t border-line pt-3 text-[13px] text-muted">
+      <div data-conn-foot="" className="mt-auto flex items-center justify-between gap-2 border-t border-line pt-3 text-[13px] text-muted">
         <span>{woo ? 'REST API' : s.apiVersion ? `API ${s.apiVersion}` : 'Shopify Admin API'}</span>
         <span className={cn('font-semibold', s.tokenInvalid ? 'text-red-600' : 'text-brand-700 dark:text-brand-300')}>
           {s.tokenInvalid ? 'Fix →' : 'Manage →'}

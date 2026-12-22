@@ -18,6 +18,7 @@ import {
   type ContactOrder,
 } from '@/lib/contact-orders';
 import { CourierPaymentsBoard } from '@/components/orders/courier-payments-board';
+import { useDesign } from '@/lib/design';
 import { ActiveMarker } from '@/components/motion/active-marker';
 
 /**
@@ -49,6 +50,7 @@ export default function FinancePage() {
 
 function FinanceInner() {
   const toast = useToast();
+  const isNew = useDesign() === 'new';
   const router = useRouter();
   const params = useSearchParams();
   const raw = params.get('tab');
@@ -58,12 +60,21 @@ function FinanceInner() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6">
-      <div>
-        <h1 className="text-2xl font-bold text-gray-900">Finance</h1>
-        <p className="text-sm text-gray-500">
-          Courier payments, settlements, dispatch lists and returns.
-        </p>
-      </div>
+      {isNew ? (
+        <div className="nk-head">
+          <div>
+            <h1>Money</h1>
+            <p>What couriers owe, their statements, dispatch lists and returns.</p>
+          </div>
+        </div>
+      ) : (
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900">Finance</h1>
+          <p className="text-sm text-gray-500">
+            Courier payments, settlements, dispatch lists and returns.
+          </p>
+        </div>
+      )}
 
       {/* Look up any order (read-only) — number or customer phone */}
       <OrderSearch />

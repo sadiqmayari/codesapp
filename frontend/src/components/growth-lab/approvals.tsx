@@ -13,6 +13,8 @@ import { cn, fmtDateTime } from '@/lib/utils';
 import { formatMoney } from '@/lib/money';
 import { approveAction, KIND_LABEL, listActions, rejectAction, retryAction, ROLE_LABEL, undoAction, usd, type GlAction } from '@/lib/growth-lab';
 import { STATUS_TONE } from './overview';
+import { describePatch, type EntityPatch } from '@/lib/growth-manage';
+import { useDesign } from '@/lib/design';
 
 const FILTERS = [
   { key: 'waiting', label: 'Waiting for you' },
@@ -180,6 +182,9 @@ function ActionCard({
 }
 
 function Preview({ a, text, setText, currency }: { a: GlAction; text: string; setText: ((v: string) => void) | null; currency: string }) {
+  const isNew = useDesign() === 'new';
+  // New design: say an ad change in words (same describePatch as the publish review), never raw JSON.
+  const words = (v: Record<string, unknown>) => describePatch(v as EntityPatch, (n) => formatMoney(Math.round(n), currency)).join(' · ') || JSON.stringify(v);
   const p = (a.payload ?? {}) as Record<string, unknown>;
   switch (a.kind) {
     case 'post': {
@@ -257,7 +262,7 @@ function Preview({ a, text, setText, currency }: { a: GlAction; text: string; se
           {p.reason ? <p className="text-ink">{String(p.reason)}</p> : null}
           {prev.map((x, i) => (
             <div key={i} className="rounded-lg bg-sunken p-2.5 text-xs">
-              <b>{x.entityName}</b>: {JSON.stringify(x.before)} → {JSON.stringify(x.after)}
+              <b>{x.entityName}</b>: {isNew ? <>{words(x.before)} → <b>{words(x.after)}</b></> : <>{JSON.stringify(x.before)} → {JSON.stringify(x.after)}</>}
               {x.spendDeltaMonthly != null && <span> · spend {x.spendDeltaMonthly >= 0 ? '+' : ''}{formatMoney(Math.round(x.spendDeltaMonthly), currency)}/month</span>}
               {x.warnings?.map((w, j) => <p key={j} className="mt-0.5 text-amber-800">{w}</p>)}
             </div>

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { ScanLine } from 'lucide-react';
 import { useAuth } from '@/context/auth-context';
+import { useDesign } from '@/lib/design';
 import { useToast } from '@/components/toast';
 import { ApiError } from '@/lib/api';
 import { cn } from '@/lib/utils';
@@ -49,6 +50,7 @@ export default function CountPage() {
   const params = useParams<{ id: string }>();
   const id = Number(params?.id);
   const router = useRouter();
+  const isNew = useDesign() === 'new';
   const toast = useToast();
   const { user } = useAuth();
   const canManage = user?.role === 'owner' || user?.role === 'admin';
@@ -169,7 +171,7 @@ export default function CountPage() {
   );
 
   return (
-    <div className="mx-auto flex max-w-[1200px] flex-col gap-4 px-4 py-5 sm:px-6">
+    <div className="mx-auto flex max-w-[1200px] flex-col gap-4 px-4 py-5 sm:px-6" data-nkx={isNew ? 'count' : undefined}>
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <Link href="/inventory/counts" className="text-sm font-bold text-brand-700">← Counts</Link>

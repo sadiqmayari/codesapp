@@ -127,6 +127,7 @@ export function IntegrationsSection() {
           <Link
             key={t.key}
             href={t.href}
+            data-conn={t.status?.tone === 'success' ? 'ok' : t.status?.tone === 'warn' ? 'warn' : t.status?.tone === 'danger' ? 'stop' : 'off'}
             className={
               'flex flex-col gap-3 rounded-2xl border border-line bg-surface p-4 shadow-sm transition hover:-translate-y-px hover:border-brand-400' +
               (t.muted ? ' opacity-75' : '')
@@ -140,7 +141,7 @@ export function IntegrationsSection() {
               </div>
             </div>
             <div className="min-h-[22px]">{t.status && <Badge tone={t.status.tone}>{t.status.text}</Badge>}</div>
-            <div className="mt-auto flex items-center justify-between gap-2 border-t border-line pt-3 text-[13px] text-muted">
+            <div data-conn-foot="" className="mt-auto flex items-center justify-between gap-2 border-t border-line pt-3 text-[13px] text-muted">
               <span>{t.where}</span>
               <span className="inline-flex items-center gap-1 font-semibold text-brand-700 dark:text-brand-300">
                 {t.cta} <ArrowUpRight size={14} />
