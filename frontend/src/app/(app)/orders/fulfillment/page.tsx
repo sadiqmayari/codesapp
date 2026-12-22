@@ -4427,7 +4427,9 @@ function FulfillmentQueue({
                         <span className="mt-0.5 block font-mono text-xs text-muted">{r.phone}</span>
                       )}
                     </td>
-                    <td className={cn(cell, rowBg, 'nko-dest')}>
+                    <td className={cn(cell, rowBg)}>
+                      {/* flex lives on a div: a flex <td> stops stretching to the row height */}
+                      <div className="nko-dest">
                       {isNew && <CityCode city={r.city} size="sm" />}
                       <span className="font-semibold text-ink">{r.city || '—'}</span>
                       {r.address && (
@@ -4440,6 +4442,7 @@ function FulfillmentQueue({
                           {r.address}
                         </span>
                       )}
+                      </div>
                     </td>
                     <td className={cn(cell, rowBg, 'hidden text-muted xl:table-cell')}>
                       <ItemsPopover
