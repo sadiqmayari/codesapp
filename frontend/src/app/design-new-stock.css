@@ -172,3 +172,141 @@ html[data-design='new'] [data-nkx='person'] .nkx-say { margin-bottom: 12px; }
 html[data-design='new'] [data-nkx='clean'] .nkx-say,
 html[data-design='new'] [data-nkx='people'] .nkx-say { margin: 8px 0 14px; }
 html[data-design='new'] [data-nkx='tickets'] .nkx-say { margin: 8px 0 14px; }
+
+/* ============================== second pass ============================== */
+
+/* select-all on phones: a quiet line, not an empty card */
+@media (max-width: 639px) {
+  html[data-design='new'] [data-nkx] table[data-ui='table'] > thead,
+  html[data-design='new'] [data-nkx] table[data-ui='table'] > thead > tr { background: transparent !important; box-shadow: none !important; border: 0 !important; border-radius: 0; padding: 0; margin: 0; }
+  html[data-design='new'] [data-nkx] table[data-ui='table'] > thead th[data-sel] { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-height: 44px; padding: 0 14px; background: transparent; box-shadow: none; }
+  html[data-design='new'] [data-nkx] table[data-ui='table'] > thead th[data-sel]::before { content: 'Pick all'; font-size: 14px; font-weight: 600; color: var(--nf-muted); }
+}
+
+/* stepper: minus, number, plus */
+html[data-design='new'] .nkx-step { display: inline-flex; align-items: center; border-radius: 10px; background: var(--nf-paper); box-shadow: inset 0 0 0 1.5px var(--nf-line); flex: none; }
+html[data-design='new'] .nkx-step > button { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 10px; color: var(--nf-ink); }
+html[data-design='new'] .nkx-step > button:hover { background: var(--nf-inset); }
+html[data-design='new'] .nkx-step > button:disabled { opacity: 0.35; }
+html[data-design='new'] .nkx-step > b { min-width: 44px; padding: 0 4px; text-align: center; font-size: 24px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+html[data-design='new'] .nkx-step.big { width: 100%; justify-content: space-between; margin-top: 10px; }
+html[data-design='new'] .nkx-step.big > button { width: 72px; height: 72px; background: var(--nf-inset); }
+html[data-design='new'] .nkx-step.big > b { font-size: 64px; }
+
+/* the main action stays under the thumb */
+html[data-design='new'] .nkx-foot { position: sticky; bottom: 0; z-index: 5; padding: 10px 0 12px; background: linear-gradient(to top, var(--nf-table, var(--nf-inset)) 70%, transparent); }
+html[data-design='new'] .nkx-seg2 { display: flex; margin-top: 12px; }
+html[data-design='new'] .nkx-seg2 > button { flex: 1; min-height: 44px; }
+
+/* count: just scanned + lines */
+html[data-design='new'] .nkx-last { display: grid; gap: 2px; box-shadow: inset 0 0 0 2px var(--nf-ink); }
+html[data-design='new'] .nkx-last > small { font-size: 13px; font-weight: 700; color: var(--nf-muted); }
+html[data-design='new'] .nkx-last > b { font-size: 20px; font-weight: 800; line-height: 1.2; }
+html[data-design='new'] .nkx-lines { display: grid; gap: 8px; list-style: none; margin: 0; padding: 0; }
+html[data-design='new'] .nkx-lines.nkx-pad { padding: 12px; }
+html[data-design='new'] .nkx-lines > li { display: grid; gap: 10px; }
+html[data-design='new'] .nkx-lines > li[data-on] { box-shadow: inset 0 0 0 2px var(--nf-move); }
+html[data-design='new'] .nkx-line-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+html[data-design='new'] .nkx-line-h > span:first-child { min-width: 0; flex: 1; }
+html[data-design='new'] .nkx-line-h b { display: block; font-size: 16px; font-weight: 700; line-height: 1.25; }
+html[data-design='new'] .nkx-line-h small { display: block; font-size: 13px; color: var(--nf-muted); }
+html[data-design='new'] .nkx-num { font-size: 26px; }
+html[data-design='new'] .nkx-line-f { display: flex; flex-wrap: wrap; gap: 10px; }
+html[data-design='new'] .nkx-line-f > label { display: grid; gap: 4px; font-size: 13px; font-weight: 600; color: var(--nf-muted); }
+html[data-design='new'] .nkx-line-f input { min-height: 44px; max-width: 100%; border-radius: 10px; padding: 0 12px; font-size: 16px; font-weight: 600; background: var(--nf-paper); color: var(--nf-ink); border: 0; box-shadow: inset 0 0 0 1.5px var(--nf-line); }
+html[data-design='new'] .nkx-diff { min-height: 56px; }
+
+/* order again */
+html[data-design='new'] .nkx-sup-h { padding-bottom: 6px; }
+html[data-design='new'] .nkx-sup-h h2 { font-size: 18px; font-weight: 800; color: var(--nf-ink); }
+html[data-design='new'] .nkx-sup-h > b { font-size: 24px; }
+html[data-design='new'] .nkx-ro { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 14px; padding: 12px 16px; box-shadow: inset 0 1px 0 var(--nf-line); }
+html[data-design='new'] .nkx-ro-t { flex: 1 1 240px; min-width: 0; display: grid; gap: 2px; }
+html[data-design='new'] .nkx-ro-t > a { font-size: 16px; font-weight: 700; color: var(--nf-ink); }
+html[data-design='new'] .nkx-ro-t > a:hover { text-decoration: underline; }
+html[data-design='new'] .nkx-ro-t > small { font-size: 13px; line-height: 1.35; color: var(--nf-muted); }
+html[data-design='new'] .nkx-ro-q { display: grid; gap: 2px; justify-items: end; }
+html[data-design='new'] .nkx-ro-q > small { font-size: 14px; color: var(--nf-muted); }
+html[data-design='new'] .nkx-sup-f { padding: 12px 16px 14px; box-shadow: inset 0 1px 0 var(--nf-line); }
+
+/* between places: two stops and the line between */
+html[data-design='new'] .nkx-two-place { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 700; }
+html[data-design='new'] .nkx-two-place > span { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
+html[data-design='new'] .nkx-two-place > span > i { flex: none; width: 13px; height: 13px; border-radius: 50%; box-shadow: inset 0 0 0 3px var(--nf-line); }
+html[data-design='new'] .nkx-two-place > em { flex: 1; min-width: 24px; height: 3px; background: var(--nf-line); }
+html[data-design='new'] .nkx-two-place[data-at='1'] > span:first-child > i,
+html[data-design='new'] .nkx-two-place[data-at='2'] > span > i { background: var(--nf-ink); box-shadow: none; }
+html[data-design='new'] .nkx-two-place[data-at='1'] > em { background: linear-gradient(to right, var(--nf-move) 50%, var(--nf-line) 50%); }
+html[data-design='new'] .nkx-two-place[data-at='2'] > em { background: var(--nf-ink); }
+html[data-design='new'] .nkx-two-place[data-at='x'] { color: var(--nf-muted); }
+html[data-design='new'] .nkx-big { font-size: 18px !important; font-weight: 800 !important; }
+html[data-design='new'] .nkx-owe { flex: none; font-size: 14px; font-weight: 600; color: var(--nk-wait-text); }
+html[data-design='new'] .nkx-owe > b { font-size: 20px; }
+
+/* item sheet and history */
+html[data-design='new'] [data-nkx='item'] > .nkx-sum { box-shadow: inset 0 0 0 1.5px var(--nf-line); }
+html[data-design='new'] [data-nkx-tabs] { overflow-x: auto; scrollbar-width: none; border-color: var(--nf-line); }
+html[data-design='new'] [data-nkx-tabs]::-webkit-scrollbar { display: none; }
+html[data-design='new'] [data-nkx-tabs] > button { flex: none; min-height: 44px; font-size: 15px; white-space: nowrap; }
+html[data-design='new'] [data-nkx='ledger'] .nf-code { font-size: 20px; }
+html[data-design='new'] [data-nkx='ledger'] > header h1,
+html[data-design='new'] [data-nkx='stock'] > div > div > header h1 { font-size: 28px; font-weight: 800; letter-spacing: -0.02em; }
+@media (max-width: 639px) {
+  html[data-design='new'] [data-nkx='item'] input,
+  html[data-design='new'] [data-nkx='item'] select { min-height: 44px; font-size: 16px; }
+}
+
+/* ticket page: one column, the story under the case, a foot in reach */
+html[data-design='new'] [data-nkx='ticket'] { display: block; max-width: 760px; margin: 0 auto; }
+html[data-design='new'] [data-nkx='ticket'] > [data-nkx-col] { border: 0 !important; }
+html[data-design='new'] [data-nkx='ticket'] > [data-nkx-col='story'] { background: transparent; border-radius: 0; padding-top: 4px; box-shadow: inset 0 1px 0 var(--nf-line); }
+html[data-design='new'] [data-nkx='ticket'] > [data-nkx-col='story'] > div.relative { max-height: none; overflow: visible; }
+html[data-design='new'] [data-nkx='ticket'] h3 { font-size: 24px; font-weight: 800; letter-spacing: -0.01em; }
+html[data-design='new'] .nkx-tfoot { position: sticky; bottom: 0; z-index: 5; display: grid; gap: 6px; padding: 10px 20px 14px; background: var(--nf-paper); box-shadow: 0 -1px 0 var(--nf-line); }
+html[data-design='new'] .nkx-tfoot > p { font-size: 14px; font-weight: 700; color: var(--nk-stop-text); }
+html[data-design='new'] .nkx-tfoot > div { display: flex; gap: 8px; }
+html[data-design='new'] .nkx-tfoot .nkx-btn { min-height: 52px; flex: 0 0 auto; }
+html[data-design='new'] .nkx-tfoot .nk-btn { flex: 1; width: auto; }
+html[data-design='new'] .nkx-tfoot .nkx-btn:only-child { flex: 1; }
+
+/* new ticket and parcel forms, parcels card */
+html[data-design='new'] [data-nkx-parcels] { border: 0; border-radius: 10px; background: var(--nf-inset); }
+html[data-design='new'] [data-nkx-form] > div:last-child { background: var(--nf-inset); }
+@media (max-width: 767px) {
+  html[data-design='new'] [data-nkx-form] input:not([type='checkbox']):not([type='radio']),
+  html[data-design='new'] [data-nkx-form] select,
+  html[data-design='new'] [data-nkx-form] textarea { min-height: 44px; font-size: 16px; }
+  html[data-design='new'] [data-nkx-form] button,
+  html[data-design='new'] [data-nkx-parcels] button,
+  html[data-design='new'] [data-nkx-parcels] a { min-height: 44px; }
+}
+
+/* person page: who, then orders, chats, notes */
+html[data-design='new'] [data-nkx='person'] [data-nkx-stats] { display: flex; flex-wrap: wrap; gap: 0; border-radius: 10px; background: var(--nf-paper); box-shadow: 0 1px 3px rgb(var(--nf-shade) / 0.08); }
+html[data-design='new'] [data-nkx='person'] [data-nkx-stats] > * { flex: 1 1 50%; min-width: 0; background: transparent !important; box-shadow: inset 0 -1px 0 var(--nf-line) !important; border: 0 !important; border-radius: 0 !important; animation: none; }
+html[data-design='new'] [data-nkx='person'] [data-nkx-stats] > * > p:nth-child(2) { font-family: var(--nf-code); font-size: 28px; font-weight: 800; line-height: 1.05; }
+@media (min-width: 1024px) {
+  html[data-design='new'] [data-nkx='person'] [data-nkx-stats] > * { flex-basis: 25%; box-shadow: inset -1px 0 0 var(--nf-line) !important; }
+}
+html[data-design='new'] [data-nkx='person'] [aria-hidden].rounded-full { border-radius: 12px; background: var(--nf-inset); color: var(--nf-ink); }
+html[data-design='new'] [data-nkx='person'] dl { font-size: 15px; }
+html[data-design='new'] [data-nkx='person'] [data-nkx-tabs] { padding: 0 8px; }
+@media (max-width: 639px) {
+  html[data-design='new'] [data-nkx='person'] [data-nkx-acts] > button,
+  html[data-design='new'] [data-nkx='person'] [data-nkx-acts] > a { flex: 1 1 calc(50% - 6px); min-height: 44px; }
+  html[data-design='new'] [data-nkx='person'] [data-nkx-acts] > div:first-child { flex: 1 1 100%; }
+}
+
+/* clean-up: which one to keep */
+html[data-design='new'] [data-nkx-dup] { border: 0 !important; background: var(--nf-inset) !important; box-shadow: none !important; min-height: 44px; }
+html[data-design='new'] [data-nkx-dup='keep'] { background: var(--nf-paper) !important; box-shadow: inset 0 0 0 2px var(--nf-ink) !important; }
+html[data-design='new'] [data-nkx-dup] > span:first-of-type > span:first-child > span:first-child { font-size: 16px; font-weight: 800; }
+
+/* groups (segments) */
+html[data-design='new'] [data-nkx-segs] { border: 0; border-radius: 10px; background: var(--nf-inset); }
+html[data-design='new'] [data-nkx-segs] > li { min-height: 60px; }
+html[data-design='new'] [data-nkx-segs] > li > div:first-child span.font-semibold { font-size: 16px; font-weight: 800; }
+@media (max-width: 639px) {
+  html[data-design='new'] [data-nkx-segs] > li button,
+  html[data-design='new'] [data-nkx-segs] > li a { min-width: 44px; min-height: 44px; }
+}

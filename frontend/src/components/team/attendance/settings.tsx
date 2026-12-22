@@ -44,7 +44,7 @@ import { Field, WeekdayPicker, errMsg, inputCls } from './shared';
 
 function Row({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
   return (
-    <div className="flex flex-col gap-2 border-b border-line py-3 last:border-0 sm:flex-row sm:items-center sm:justify-between">
+    <div data-nkp="rule" className="flex flex-col gap-2 border-b border-line py-3 last:border-0 sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0">
         <p className="text-sm font-semibold text-ink">{title}</p>
         {hint && <p className="text-xs text-muted">{hint}</p>}
@@ -303,7 +303,7 @@ export default function SettingsTab() {
   };
 
   return (
-    <div className="grid gap-4 pb-24 xl:grid-cols-2">
+    <div data-nkp="rules" className="grid gap-4 pb-24 xl:grid-cols-2">
       <Card>
         <CardHeader title="Schedule & calendar" description={`Company clock: ${draft.timezone ?? 'UTC (set a timezone in Settings → General)'}`} />
         <CardBody>

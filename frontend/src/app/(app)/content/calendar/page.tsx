@@ -11,9 +11,12 @@ import {
   STATUS_META,
   getContentCalendar,
 } from '@/lib/content';
+import { useDesign } from '@/lib/design';
+import { ContentCalendarNew } from '@/components/new/marketing/content-calendar-new';
 
 export default function ContentCalendarPage() {
   const toast = useToast();
+  const isNew = useDesign() === 'new';
   const [cursor, setCursor] = useState(() => {
     const n = new Date();
     return new Date(n.getFullYear(), n.getMonth(), 1);
@@ -73,6 +76,9 @@ export default function ContentCalendarPage() {
 
   const shift = (delta: number) =>
     setCursor((c) => new Date(c.getFullYear(), c.getMonth() + delta, 1));
+
+  if (isNew)
+    return <ContentCalendarNew label={label} cursor={cursor} cells={cells} loading={loading} onShift={shift} />;
 
   return (
     <div className="p-4 sm:p-6 max-w-5xl mx-auto">

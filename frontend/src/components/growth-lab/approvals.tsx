@@ -62,10 +62,11 @@ export function ApprovalsTab({ onChanged, currency }: { onChanged: () => void; c
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap gap-1.5">
+      <div data-nka="chips" className="flex flex-wrap gap-1.5">
         {FILTERS.map((f) => (
           <button
             key={f.key}
+            aria-pressed={status === f.key}
             onClick={() => setStatus(f.key)}
             className={cn('rounded-full border px-3 py-1 text-xs font-semibold', status === f.key ? 'border-violet-600 bg-violet-50 text-violet-700' : 'border-line text-muted hover:text-ink')}
           >
@@ -95,6 +96,9 @@ export function ApprovalsTab({ onChanged, currency }: { onChanged: () => void; c
   );
 }
 
+const LETTER_STATUS: Record<string, string> = { proposed: 'Waits for you', approved: 'Approved', running: 'Working', done: 'Done', failed: 'Failed', rejected: 'You said no', undone: 'Undone' };
+const LETTER_TONE: Record<string, string> = { proposed: 'wait', approved: 'move', running: 'move', done: 'go', failed: 'stop' };
+
 function ActionCard({
   a,
   currency,
@@ -119,19 +123,27 @@ function ActionCard({
   const [reason, setReason] = useState('');
   const changed = editKey && text !== String(p[editKey] ?? '');
   const problems = a.checks?.problems ?? [];
+  const isNew = useDesign() === 'new';
+  const asks = a.status === 'proposed';
 
   return (
-    <Card className="p-4">
+    <Card className="p-4" data-nka="letter" data-asks={asks ? 'true' : undefined}>
       <div className="flex flex-wrap items-start gap-2">
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-1.5">
+          {isNew && (
+            <div className="nka-row nka-between nka-wrap">
+              <span className="nka-lbl">{ROLE_LABEL[a.role] ?? a.role} {asks ? 'asks' : ''} · {KIND_LABEL[a.kind] ?? a.kind}</span>
+              <span className={LETTER_TONE[a.status] ? `nka-tag ${LETTER_TONE[a.status]}` : 'nka-tag'}>{LETTER_STATUS[a.status] ?? a.status}</span>
+            </div>
+          )}
+          <div className={cn('flex flex-wrap items-center gap-1.5', isNew && 'hidden')}>
             <Badge tone="neutral">{ROLE_LABEL[a.role] ?? a.role}</Badge>
             <Badge tone="violet">{KIND_LABEL[a.kind] ?? a.kind}</Badge>
             <Badge tone={STATUS_TONE[a.status] ?? 'neutral'}>{a.status}</Badge>
             {a.autonomy === 'suggest' && <Badge tone="neutral">suggestion</Badge>}
           </div>
-          <h3 className="mt-1.5 text-sm font-bold text-ink">{a.title}</h3>
-          <p className="text-xs text-muted">{fmtDateTime(a.created_at)}{a.ask_reason && a.status === 'proposed' ? ` · ${a.ask_reason}` : ''}</p>
+          <h3 data-nka="letter-title" className="mt-1.5 text-sm font-bold text-ink">{a.title}</h3>
+          <p className="text-xs text-muted">{fmtDateTime(a.created_at)}{a.ask_reason && a.status === 'proposed' ? (isNew ? ` · It asks because: ${a.ask_reason}` : ` · ${a.ask_reason}`) : ''}</p>
         </div>
       </div>
 
@@ -151,10 +163,10 @@ function ActionCard({
         {a.status === 'proposed' && !rejecting && (
           <>
             <Button size="sm" onClick={() => onApprove(changed && editKey ? { [editKey]: text } : undefined)} loading={busy}>
-              <Check className="h-4 w-4" /> {changed ? 'Approve my edit' : a.autonomy === 'suggest' ? 'Do it' : 'Approve'}
+              <Check className="h-4 w-4" /> {changed ? (isNew ? 'Yes, with my edit' : 'Approve my edit') : a.autonomy === 'suggest' ? 'Do it' : isNew ? 'Yes, do it' : 'Approve'}
             </Button>
             <Button size="sm" variant="secondary" onClick={() => setRejecting(true)} disabled={busy}>
-              <X className="h-4 w-4" /> Reject
+              <X className="h-4 w-4" /> {isNew ? 'No' : 'Reject'}
             </Button>
           </>
         )}

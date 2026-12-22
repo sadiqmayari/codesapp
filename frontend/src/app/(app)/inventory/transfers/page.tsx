@@ -23,7 +23,11 @@ const STATUS: Record<TransferSummary['status'], { label: string; tone: 'neutral'
 };
 
 /** Move stock between your locations: send (leaves the source) → receive (arrives). */
+import { useDesign } from '@/lib/design';
+import { TransferCards } from '@/components/new/stock/moves-new';
+
 export default function TransfersPage() {
+  const isNew = useDesign() === 'new';
   const toast = useToast();
   const [rows, setRows] = useState<TransferSummary[] | null>(null);
   const [locations, setLocations] = useState<InventoryLocation[]>([]);
@@ -77,7 +81,7 @@ export default function TransfersPage() {
     <div className="mx-auto flex max-w-[1400px] flex-col gap-4 px-4 py-5 sm:px-6">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-extrabold text-ink">Transfers</h1>
+          <h1 className="text-2xl font-extrabold text-ink">{isNew ? 'Between places' : 'Transfers'}</h1>
           <p className="mt-1 text-sm text-muted">Move stock between locations. Stores fed by each location update automatically.</p>
         </div>
         <Button onClick={() => setOpen(true)} disabled={locations.length < 2}>
@@ -87,7 +91,8 @@ export default function TransfersPage() {
       {locations.length < 2 && (
         <p className="rounded-xl border border-line bg-sunken px-4 py-3 text-sm text-muted">Add a second location in Settings → Inventory to move stock between them.</p>
       )}
-      <div className="rounded-2xl border border-line bg-surface p-3">
+      {isNew && <TransferCards rows={rows} empty={<EmptyState icon={Truck} title="No transfers yet" />} onAct={(t, action) => setAct({ t, action })} />}
+      {!isNew && <div className="rounded-2xl border border-line bg-surface p-3">
         <DataTable
           rows={rows ?? []}
           columns={columns}
@@ -96,7 +101,7 @@ export default function TransfersPage() {
           maxHeight="none"
           emptyNode={<EmptyState icon={Truck} title="No transfers yet" />}
         />
-      </div>
+      </div>}
       <NewTransfer open={open} locations={locations} onClose={() => setOpen(false)} onDone={() => { setOpen(false); void load(); }} />
       <ConfirmDialog
         open={!!act}

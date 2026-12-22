@@ -358,7 +358,7 @@ export function ContestsPanel() {
 
 function IconBtn({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
   return (
-    <button type="button" aria-label={label} title={label} onClick={onClick} className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line text-muted hover:bg-sunken hover:text-ink">
+    <button type="button" data-nkp="icon" aria-label={label} title={label} onClick={onClick} className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-line text-muted hover:bg-sunken hover:text-ink">
       {children}
     </button>
   );
@@ -390,7 +390,7 @@ function ContestCard({
   const goalPct = c.targetValue && c.team?.value != null ? Math.min(100, Math.round((c.lowerIsBetter ? c.targetValue / Math.max(c.team.value, 1e-9) : c.team.value / c.targetValue) * 100)) : 0;
 
   return (
-    <article className="flex flex-col gap-4 rounded-2xl border border-line bg-surface p-5 shadow-[0_1px_2px_rgba(16,24,40,.04)]">
+    <article data-nkp="contest" className="flex flex-col gap-4 rounded-2xl border border-line bg-surface p-5 shadow-[0_1px_2px_rgba(16,24,40,.04)]">
       <header className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
@@ -519,7 +519,7 @@ function TargetRow({ t, canDelete, onDelete }: { t: TargetItem; canDelete: boole
   const barColor =
     t.status === 'done' ? 'bg-emerald-500' : t.status === 'behind' ? 'bg-red-500' : t.status === 'ahead' ? 'bg-emerald-500' : 'bg-brand-500';
   return (
-    <div className="flex flex-col gap-1.5 rounded-xl bg-sunken/50 p-3">
+    <div data-nkp="target" className="flex flex-col gap-1.5 rounded-xl bg-sunken/50 p-3">
       <div className="flex items-center justify-between gap-2">
         <span className="text-[13px] font-semibold text-ink">
           {t.metricLabel} · {PERIOD_LABEL[t.periodType].toLowerCase()}

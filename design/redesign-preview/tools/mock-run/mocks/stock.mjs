@@ -353,8 +353,30 @@ export default function stock(u, ctx) {
   }
   if (path === '/inventory/counts') return COUNTS;
   if ((m = path.match(/^\/inventory\/counts\/(\d+)$/))) return { ...countDetail(role), id: Number(m[1]) };
-  if (path === '/inventory/transfers') return [];
-  if (path === '/inventory/suppliers') return [];
+  if (path === '/inventory/transfers') {
+    return [
+      { id: 5, number: 'TR-0005', status: 'in_transit', from: 'Main warehouse', to: 'Studio shelf', units: 24, lines: 3, note: 'For the Saturday shoot', createdAt: ago(30), sentAt: ago(5), receivedAt: null },
+      { id: 6, number: 'TR-0006', status: 'draft', from: 'Studio shelf', to: 'Main warehouse', units: 8, lines: 2, note: null, createdAt: ago(2), sentAt: null, receivedAt: null },
+      { id: 4, number: 'TR-0004', status: 'received', from: 'Main warehouse', to: 'Studio shelf', units: 40, lines: 5, note: null, createdAt: ago(24 * 8), sentAt: ago(24 * 8 - 2), receivedAt: ago(24 * 7) },
+    ];
+  }
+  if (path === '/inventory/suppliers') {
+    return [
+      { id: 1, name: 'Sadaf Textiles', contactName: 'Imran Sadaf', phone: '923005550141', email: 'sales@sadaftextiles.example', address: 'Faisalabad', notes: null, leadTimeDays: 10, items: 58, openOrders: 2, balance: 214800 },
+      { id: 2, name: 'Karakoram Weaves', contactName: 'Shahida Baltistani', phone: '923005550142', email: 'orders@karakoramweaves.example', address: 'Gilgit', notes: null, leadTimeDays: 14, items: 21, openOrders: 1, balance: 92000 },
+      { id: 3, name: 'Indus Buttons & Trims', contactName: null, phone: '923005550143', email: null, address: 'Karachi', notes: null, leadTimeDays: null, items: 9, openOrders: 0, balance: 0 },
+    ];
+  }
+  if (path === '/inventory/ledger') {
+    const mv = (id, h, item, sku, delta, after, reason, ref, by) => ({ id, at: ago(h), itemId: id, item, sku, location: 'Main warehouse', delta, after, reason, ref, refType: ref ? 'order' : null, note: null, by });
+    return [
+      mv(1, 1, 'Sitara 2-piece cotton · Mustard / L', 'ML-ST-MU-L', -1, 62, 'sale', '#4190', null),
+      mv(2, 3, 'Zari chiffon dupatta · Rose', 'ML-ZD-RS', -2, 9, 'sale', '#4188', null),
+      mv(3, 26, 'Bela printed trousers · Black / M', 'ML-BT-BK-M', 1, 118, 'return', '#4102', 'Bilal Yousaf'),
+      mv(4, 50, 'Meher signature shawl · Charcoal', 'ML-SH-CH', 40, 54, 'po_receive', 'PO-0032', 'Bilal Yousaf'),
+      mv(5, 150, 'Bela printed trousers · Black / M', 'ML-BT-BK-M', -4, 117, 'count', 'SC-0011', 'Meher Aslam'),
+    ];
+  }
 
   // ---------------------------------------------------------- tickets
   if (path === '/tickets') {

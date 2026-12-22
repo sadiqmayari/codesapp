@@ -8,7 +8,7 @@
 import type { ReactNode } from 'react';
 import { Check, Loader2, MessageCircle, RefreshCw, Search, ShieldAlert, ShieldCheck, Clock } from 'lucide-react';
 import { fmtDate, fmtDateTime } from '@/lib/utils';
-import { PR_FLAG_META, type PrCampaign, type PrOrderRow, type PrSubmission } from '@/lib/pr';
+import { PR_FLAG_META, type PrCampaign, type PrChat, type PrInfluencer, type PrOrderRow, type PrSubmission } from '@/lib/pr';
 import {
   orderDisplayStatus,
   orderIsActive,
@@ -623,5 +623,223 @@ export function PrCampaignsNew({
         </button>
       </div>
     </>
+  );
+}
+
+// ----------------------------------------------------------------- chats
+
+export function PrChatsNew({
+  rows,
+  loading,
+  onOpen,
+  onRefresh,
+}: {
+  rows: PrChat[];
+  loading: boolean;
+  onOpen: (r: PrChat) => void;
+  onRefresh: () => void;
+}) {
+  const unread = rows.reduce((n, r) => n + (r.unread > 0 ? 1 : 0), 0);
+  if (loading)
+    return (
+      <div className="nk-stack">
+        <Skel h={72} />
+        <Skel h={72} />
+      </div>
+    );
+  return (
+    <>
+      <div className="nkg-row">
+        <p className="nkg-say nkg-grow">
+          {rows.length === 0
+            ? 'No chats with creators yet.'
+            : unread > 0
+              ? `${num(unread)} ${unread === 1 ? 'creator waits' : 'creators wait'} for your answer.`
+              : 'No creator waits for an answer.'}
+        </p>
+        <button type="button" className="nkg-icon" onClick={onRefresh} aria-label="Check again">
+          <RefreshCw size={18} />
+        </button>
+      </div>
+      <p className="nk-muted nk-sm" style={{ padding: '0 4px' }}>
+        A chat shows up when a creator sends their code on WhatsApp. The AI stays off in these chats.
+      </p>
+      {rows.length > 0 && (
+        <section className="nk-card nk-flush">
+          {rows.map((r) => {
+            const st = ASK_STATUS[r.status] ?? { word: r.status, tone: '' };
+            const sub = [
+              r.assignedTo ? r.assignedTo.name : 'Nobody has it',
+              r.lastMessageAt ? fmtDateTime(r.lastMessageAt) : null,
+              !r.windowOpen ? '24 hours are over' : null,
+            ]
+              .filter(Boolean)
+              .join(' · ');
+            return (
+              <button key={r.conversationId} type="button" className="nkg-line" onClick={() => onOpen(r)}>
+                <span className="nk-av">{initials(r.influencerName)}</span>
+                <span className="nkg-grow">
+                  <span className="nkg-row nkg-wrap" style={{ gap: 6 }}>
+                    <b>{r.influencerName}</b>
+                    <span className={`nkg-tag ${st.tone}`}>{st.word}</span>
+                    {r.unread > 0 && <span className="nkg-tag wait">{r.unread} new</span>}
+                  </span>
+                  <span className="nk-cut" style={{ display: 'block', fontWeight: r.unread > 0 ? 700 : 400 }}>
+                    {r.lastMessage ?? ''}
+                  </span>
+                  <small className="nk-muted nk-sm">
+                    {r.campaign ? `${r.campaign.name} · ` : ''}
+                    {sub}
+                  </small>
+                </span>
+              </button>
+            );
+          })}
+        </section>
+      )}
+    </>
+  );
+}
+
+// -------------------------------------------------------------- creators
+
+const CREATOR_CHIPS: Array<{ key: string; label: string }> = [
+  { key: 'all', label: 'All' },
+  { key: 'active', label: 'Active' },
+  { key: 'vip', label: 'VIP' },
+  { key: 'blacklisted', label: 'Blocked' },
+];
+const CREATOR_STATE: Record<string, { word: string; tone: string }> = {
+  active: { word: 'Active', tone: '' },
+  vip: { word: 'VIP', tone: 'go' },
+  blacklisted: { word: 'Blocked', tone: 'stop' },
+};
+
+export function PrCreatorsNew({
+  rows,
+  loading,
+  q,
+  onQ,
+  status,
+  onStatus,
+  onOpen,
+}: {
+  rows: PrInfluencer[];
+  loading: boolean;
+  q: string;
+  onQ: (v: string) => void;
+  status: string;
+  onStatus: (s: string) => void;
+  onOpen: (id: number) => void;
+}) {
+  const filtered = !!q.trim() || status !== 'all';
+  return (
+    <>
+      <label className="nkg-row" style={{ position: 'relative' }}>
+        <Search size={18} style={{ position: 'absolute', left: 12, color: 'var(--nf-muted)' }} />
+        <input
+          className="nkg-inp"
+          style={{ paddingLeft: 38 }}
+          value={q}
+          onChange={(e) => onQ(e.target.value)}
+          placeholder="Find by name, handle, phone or email"
+          aria-label="Find a creator"
+        />
+      </label>
+      <div className="nkg-side">
+        {CREATOR_CHIPS.map((f) => (
+          <button
+            key={f.key}
+            type="button"
+            className="nkg-chip"
+            aria-pressed={status === f.key}
+            onClick={() => onStatus(f.key)}
+          >
+            {f.label}
+          </button>
+        ))}
+      </div>
+      {loading ? (
+        <div className="nk-stack">
+          <Skel h={72} />
+          <Skel h={72} />
+        </div>
+      ) : rows.length === 0 ? (
+        <section className="nk-card">
+          <p className="nkg-say">{filtered ? 'Nothing matches.' : 'No creators yet.'}</p>
+          {filtered ? (
+            <button
+              type="button"
+              className="nkg-btn"
+              style={{ marginTop: 12 }}
+              onClick={() => {
+                onQ('');
+                onStatus('all');
+              }}
+            >
+              Show all
+            </button>
+          ) : (
+            <p className="nk-muted" style={{ padding: '6px 4px 0' }}>
+              Everyone who asks through a campaign form is kept here.
+            </p>
+          )}
+        </section>
+      ) : (
+        <section className="nk-card nk-flush">
+          {rows.map((inf) => {
+            const st = CREATOR_STATE[inf.status] ?? { word: inf.status, tone: '' };
+            const sub = [
+              inf.instagram ? socialHandle(inf.instagram) : null,
+              inf.follower_count != null ? `${inf.follower_count.toLocaleString()} followers` : null,
+              inf.niche,
+            ]
+              .filter(Boolean)
+              .join(' · ');
+            return (
+              <button key={inf.id} type="button" className="nkg-line" onClick={() => onOpen(inf.id)}>
+                <span className="nk-av">{initials(inf.name)}</span>
+                <span className="nkg-grow">
+                  <span className="nkg-row nkg-wrap" style={{ gap: 6 }}>
+                    <b>{inf.name}</b>
+                    {inf.status !== 'active' && <span className={`nkg-tag ${st.tone}`}>{st.word}</span>}
+                  </span>
+                  {sub && <small className="nk-muted nk-sm nk-cut" style={{ display: 'block' }}>{sub}</small>}
+                </span>
+                <span style={{ textAlign: 'right', flex: 'none' }}>
+                  <span className="nk-code" style={{ fontSize: 24, display: 'block', lineHeight: 1 }}>{inf.packages_count}</span>
+                  <small className="nk-muted nk-sm">{inf.packages_count === 1 ? 'parcel' : 'parcels'}</small>
+                </span>
+              </button>
+            );
+          })}
+        </section>
+      )}
+    </>
+  );
+}
+
+/** Loading and empty states of the asks list. */
+export function AsksStateNew({ loading, filtered, onClear }: { loading: boolean; filtered: boolean; onClear: () => void }) {
+  if (loading)
+    return (
+      <div className="nkg-asks">
+        <Skel h={180} />
+        <Skel h={180} />
+      </div>
+    );
+  return (
+    <section className="nk-card">
+      <p className="nkg-say">{filtered ? 'Nothing matches.' : 'No asks yet.'}</p>
+      {filtered ? (
+        <button type="button" className="nkg-btn" style={{ marginTop: 12 }} onClick={onClear}>
+          Show all
+        </button>
+      ) : (
+        <p className="nk-muted" style={{ padding: '6px 4px 0' }}>
+          Share a campaign form link. Asks show up here once the creator confirms on WhatsApp.
+        </p>
+      )}
+    </section>
   );
 }

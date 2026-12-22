@@ -10,6 +10,8 @@ import { SkeletonRows } from '@/components/ui/skeleton';
 import { fmtHours, getSummary, type MonthlySummary, type MonthlySummaryRow } from '@/lib/attendance';
 import { zonedMonthString } from '@/lib/utils';
 import { MonthInput, errMsg } from './shared';
+import { useDesign } from '@/lib/design';
+import { SummaryNew } from '@/components/new/team/summary-new';
 
 function pctTone(p: number) {
   return p >= 95 ? 'success' : p >= 85 ? 'warn' : 'danger';
@@ -19,6 +21,7 @@ export default function SummaryTab() {
   const [month, setMonth] = useState(() => zonedMonthString());
   const [data, setData] = useState<MonthlySummary | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const design = useDesign();
 
   const load = () => {
     setData(null);
@@ -65,6 +68,8 @@ export default function SummaryTab() {
         <EmptyState title="Could not load the summary" description={error} action={<Button onClick={load}>Retry</Button>} />
       ) : !data ? (
         <SkeletonRows rows={6} />
+      ) : design === 'new' && data.rows.length > 0 ? (
+        <SummaryNew rows={data.rows} />
       ) : (
         <DataTable<MonthlySummaryRow>
           rows={data.rows}

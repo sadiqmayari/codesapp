@@ -622,7 +622,7 @@ function targets(userId) {
       periodKey: MONTH,
       targetValue: 700000,
       current: cur,
-      pct: Math.min(1, cur / 700000),
+      pct: Math.min(100, Math.round((cur / 700000) * 100)),
       status: cur >= 700000 ? 'done' : cur > 520000 ? 'ahead' : 'behind',
       expected: 520000,
       needPerDay: cur >= 700000 ? 0 : Math.round((700000 - cur) / 8),

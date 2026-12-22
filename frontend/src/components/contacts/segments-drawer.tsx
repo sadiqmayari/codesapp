@@ -434,7 +434,7 @@ export function SegmentsDrawer({
                   description="Group contacts by tag, city, orders, spend or products — e.g. “bought Oud, spent 10,000+, no order in 60 days”."
                 />
               ) : (
-                <ul className="divide-y divide-line rounded-xl border border-line">
+                <ul className="divide-y divide-line rounded-xl border border-line" data-nkx-segs="">
                   {mine.map((s) => {
                     const c = counts[s.id];
                     return (

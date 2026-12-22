@@ -68,6 +68,7 @@ import { useDesign } from '@/lib/design';
 import {
   AskCardNew,
   AsksControlsNew,
+  AsksStateNew,
   PrCampaignsNew,
   PrFrameNew,
   PrParcelsNew,
@@ -320,7 +321,18 @@ function Submissions({ toast }: { toast: ReturnType<typeof useToast> }) {
       </>
       )}
 
-      {loading ? (
+      {isNew && (loading || shown.length === 0) ? (
+        <AsksStateNew
+          loading={loading}
+          filtered={!!(query.trim() || campaignId || flag || status !== 'all')}
+          onClear={() => {
+            setQuery('');
+            setCampaignId('');
+            setFlag('');
+            setStatus('all');
+          }}
+        />
+      ) : loading ? (
         <div className="flex justify-center py-16 text-gray-400">
           <Loader2 className="animate-spin" />
         </div>
@@ -1153,7 +1165,8 @@ function AddInfluencerModal({
           <button
             onClick={submit}
             disabled={busy || loadingCamps || campaigns.length === 0}
-            className="px-4 py-2 text-sm rounded-lg bg-pink-600 text-white font-medium hover:bg-pink-700 disabled:opacity-50 flex items-center gap-1.5"
+            data-nkg="go"
+              className="px-4 py-2 text-sm rounded-lg bg-pink-600 text-white font-medium hover:bg-pink-700 disabled:opacity-50 flex items-center gap-1.5"
           >
             {busy && <Loader2 size={16} className="animate-spin" />}
             Add influencer
@@ -1161,7 +1174,7 @@ function AddInfluencerModal({
         </>
       }
     >
-      <div className="space-y-3 p-4">
+      <div data-nkg="form" className="space-y-3 p-4">
         <p className="text-xs text-gray-500">
           Creates a pre-approved submission under a campaign and a CRM profile. Ship
           later with <span className="font-medium">Send PR package</span>. Needs a
@@ -1490,6 +1503,7 @@ function Campaigns({ toast }: { toast: ReturnType<typeof useToast> }) {
             <button
               onClick={create}
               disabled={busy}
+              data-nkg="go"
               className="px-4 py-2 text-sm rounded-lg bg-pink-600 text-white font-medium hover:bg-pink-700 disabled:opacity-50 flex items-center gap-1.5"
             >
               {busy && <Loader2 size={16} className="animate-spin" />}
@@ -1498,7 +1512,7 @@ function Campaigns({ toast }: { toast: ReturnType<typeof useToast> }) {
           </>
         }
       >
-        <div className="space-y-3 p-4">
+        <div data-nkg="form" className="space-y-3 p-4">
           <label className="block">
             <span className="text-xs font-medium text-gray-600">Campaign name</span>
             <input

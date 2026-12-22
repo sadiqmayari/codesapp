@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { SkuPushModal } from './sku-push-modal';
 import { Download, Link2, Minus, Plus, RefreshCw, Unlink } from 'lucide-react';
+import { useDesign } from '@/lib/design';
+import { Sum } from '@/components/new/stock/stock-parts';
 import { SideSheet } from '@/components/ui/side-sheet';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -59,6 +61,7 @@ export function ItemSheet({
   /** bump to refetch (live socket change) */
   version: number;
 }) {
+  const isNew = useDesign() === 'new';
   const toast = useToast();
   const [item, setItem] = useState<ItemDetail | null>(null);
   const [tab, setTab] = useState<Tab>('stock');
@@ -120,7 +123,21 @@ export function ItemSheet({
       {loading || !item ? (
         <SkeletonRows rows={6} />
       ) : (
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-4" data-nkx={isNew ? 'item' : undefined}>
+          {isNew && !item.isBundle && item.counted !== false && (
+            <Sum
+              parts={[
+                { v: item.available, label: 'on the shelf' },
+                { v: item.held ?? 0, label: 'held for orders', sign: '−' },
+                {
+                  v: item.readyToSell ?? item.available - (item.held ?? 0),
+                  label: 'ready to sell',
+                  sign: '=',
+                  tone: (item.readyToSell ?? item.available - (item.held ?? 0)) <= 0 ? 'stop' : undefined,
+                },
+              ]}
+            />
+          )}
           <div className="flex flex-wrap gap-2">
             {item.counted === false && !item.isBundle ? (
               <Badge tone="warn">Not counted yet</Badge>
@@ -134,7 +151,7 @@ export function ItemSheet({
             {item.listings.length > 1 && <Badge tone="brand">Shared stock · {item.listings.length} stores</Badge>}
             {item.conflict && <Badge tone="warn">Stores disagree</Badge>}
           </div>
-          <div role="tablist" aria-label="Item sections" className="flex gap-1 border-b border-line">
+          <div role="tablist" aria-label="Item sections" className="flex gap-1 border-b border-line" data-nkx-tabs={isNew ? '' : undefined}>
             {(
               [
                 ['stock', 'Stock'],

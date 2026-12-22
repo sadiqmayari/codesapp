@@ -9,6 +9,7 @@ import { fmtDate } from '@/lib/utils';
 import { PO_STATUS_META, type PoSummary } from '@/lib/inventory-ops';
 import { money } from '@/components/inventory/shared';
 import { Path, PO_STEPS, poAt, Word } from './stock-parts';
+import { Stepper } from './count-new';
 
 export function PoCards({ rows, empty }: { rows: PoSummary[] | null; empty: React.ReactNode }) {
   if (!Array.isArray(rows)) {
@@ -47,6 +48,80 @@ export function PoCards({ rows, empty }: { rows: PoSummary[] | null; empty: Reac
                 {p.autoDrafted && p.status === 'draft' ? ' Drafted by the planner.' : ''}
               </p>
             </Link>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+type PoLine = { itemId: number; title: string; sku: string | null; currentCost: number | null; ordered: number; received: number; unitCost: number };
+
+/** Receive a delivery, new design: one card per product with a stepper for what arrived now. */
+export function PoReceiveLines({
+  lines,
+  open,
+  canManage,
+  recv,
+  onQty,
+  flashId,
+  expiry,
+  lot,
+  onExpiry,
+  onLot,
+}: {
+  lines: PoLine[];
+  open: boolean;
+  canManage: boolean;
+  recv: Record<number, string>;
+  onQty: (itemId: number, n: number) => void;
+  flashId: number | null;
+  expiry: Record<number, string>;
+  lot: Record<number, string>;
+  onExpiry: (itemId: number, v: string) => void;
+  onLot: (itemId: number, v: string) => void;
+}) {
+  return (
+    <ul className="nkx-lines nkx-pad">
+      {lines.map((l) => {
+        const now = Number(recv[l.itemId] || 0);
+        const left = Math.max(0, l.ordered - l.received);
+        const over = now > left;
+        return (
+          <li key={l.itemId} className="nk-card" data-on={flashId === l.itemId ? '' : undefined}>
+            <div className="nkx-line-h">
+              <span>
+                <b>{l.title}</b>
+                <small>
+                  {l.sku ? `${l.sku} · ` : ''}
+                  {l.received} of {l.ordered} here{left > 0 ? `, ${left} to come` : ''}
+                  {canManage ? ` · ${money(l.unitCost)} each` : ''}
+                </small>
+              </span>
+              {open ? (
+                <Stepper value={now} onChange={(n) => onQty(l.itemId, n)} label={`Arrived now for ${l.title}`} />
+              ) : (
+                <b className="nk-code nkx-num">{l.received}</b>
+              )}
+            </div>
+            {open && left > 0 && now !== left && (
+              <button type="button" className="nkx-btn" onClick={() => onQty(l.itemId, left)}>
+                All {left} came
+              </button>
+            )}
+            {over && <Word tone="wait">More than ordered</Word>}
+            {open && now > 0 && (
+              <div className="nkx-line-f">
+                <label>
+                  Use by (optional)
+                  <input type="date" value={expiry[l.itemId] ?? ''} onChange={(e) => onExpiry(l.itemId, e.target.value)} />
+                </label>
+                <label>
+                  Lot (optional)
+                  <input maxLength={64} value={lot[l.itemId] ?? ''} onChange={(e) => onLot(l.itemId, e.target.value)} />
+                </label>
+              </div>
+            )}
           </li>
         );
       })}

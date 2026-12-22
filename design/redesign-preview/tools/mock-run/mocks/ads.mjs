@@ -568,6 +568,151 @@ function competitors() {
   };
 }
 
+
+/* ------------------------------------- second pass: more read pages + lab */
+function attribution(u) {
+  const bm = (base, first, last) => ({ first: Math.round(base * first), last: Math.round(base * last), lnd: Math.round(base * (last + 0.03)), linear: base, position: Math.round(base * ((first + last) / 2)), decay: Math.round(base * (last * 0.6 + 0.4)) });
+  const L = CATALOG.channels;
+  return {
+    win: Number(u.searchParams.get('win')) || 7,
+    models: CATALOG.models,
+    channels: [
+      { channel: 'meta_ads', label: L.meta_ads, byModel: bm(1_640_000, 1.18, 0.9) },
+      { channel: 'whatsapp_ctwa', label: L.whatsapp_ctwa, byModel: bm(498_000, 0.82, 1.21) },
+      { channel: 'tiktok_ads', label: L.tiktok_ads, byModel: bm(322_000, 1.26, 0.78) },
+      { channel: 'direct', label: L.direct, byModel: bm(396_000, 0.74, 1.2) },
+      { channel: 'organic_social', label: L.organic_social, byModel: bm(358_000, 1.02, 0.96) },
+      { channel: 'google_ads', label: L.google_ads, byModel: bm(142_000, 0.9, 1.1) },
+      { channel: 'organic_search', label: L.organic_search, byModel: bm(141_000, 0.95, 1.04) },
+    ],
+    campaigns: [
+      { id: '120211400001', name: 'Lawn 3-piece | Sales | Punjab', channel: 'meta_ads', byModel: bm(1_180_000, 1.2, 0.88) },
+      { id: '120211400002', name: 'Eid edit | Sales | All Pakistan', channel: 'meta_ads', byModel: bm(742_000, 1.15, 0.9) },
+      { id: '120211400004', name: 'Retargeting | cart and viewers', channel: 'meta_ads', byModel: bm(381_000, 0.42, 1.52) },
+      { id: '120211400003', name: 'Click to WhatsApp | Karachi', channel: 'whatsapp_ctwa', byModel: bm(372_000, 0.85, 1.2) },
+      { id: '7412400006', name: 'TikTok | Spark ads | unboxing', channel: 'tiktok_ads', byModel: bm(298_000, 1.27, 0.77) },
+      { id: 'name:insta_story_link', name: 'insta_story_link (UTM)', channel: 'organic_social', byModel: bm(88_000, 1, 1) },
+    ],
+    journey: [
+      { from: 'meta_ads', to: 'meta_ads', orders: 412, net: 1_210_000 },
+      { from: 'meta_ads', to: 'whatsapp_ctwa', orders: 96, net: 291_000 },
+      { from: 'meta_ads', to: 'direct', orders: 88, net: 262_000 },
+      { from: 'tiktok_ads', to: 'meta_ads', orders: 54, net: 158_000 },
+      { from: 'tiktok_ads', to: 'tiktok_ads', orders: 61, net: 171_000 },
+      { from: 'organic_social', to: 'direct', orders: 47, net: 139_000 },
+      { from: 'whatsapp_ctwa', to: 'whatsapp_ctwa', orders: 72, net: 214_000 },
+    ],
+    lag: [
+      { label: 'Same day', orders: 512, pct: 46.1 }, { label: '1 day', orders: 188, pct: 16.9 }, { label: '2-3 days', orders: 164, pct: 14.8 },
+      { label: '4-7 days', orders: 131, pct: 11.8 }, { label: '8-14 days', orders: 71, pct: 6.4 }, { label: '15-28 days', orders: 44, pct: 4.0 },
+    ],
+    touches: [{ touches: 0, orders: 96 }, { touches: 1, orders: 498 }, { touches: 2, orders: 287 }, { touches: 3, orders: 141 }, { touches: 4, orders: 58 }, { touches: 5, orders: 30 }],
+    ctwa: { adClicks: 6_420, chatsStarted: 1_840, chatsInInbox: 1_712, orders: 168, delivered: 131, deliveredValue: 512_400 },
+    labels: L,
+  };
+}
+
+function customers(u) {
+  const { from, days } = range(u);
+  const r = rnd(days + 91);
+  const series = Array.from({ length: Math.min(days, 92) }, (_, i) => {
+    const newNet = Math.round(78_000 * (0.8 + r() * 0.5));
+    const returningNet = Math.round(46_000 * (0.75 + r() * 0.6));
+    return { date: ymd(Date.parse(from) + i * DAY), newNet, returningNet, newOrders: Math.round(newNet / 3900), returningOrders: Math.round(returningNet / 4300) };
+  });
+  const now = new Date();
+  const cohorts = Array.from({ length: 6 }, (_, i) => {
+    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - (5 - i), 1));
+    const base = 3_900 + i * 60;
+    return { cohort: d.toISOString().slice(0, 7), size: 520 + i * 38, values: Array.from({ length: 6 - i }, (_, k) => Math.round(base * (1 + k * 0.17 - k * k * 0.008))) };
+  });
+  return { cohorts, series, newCustomers: 612, returningShare: 37.2, ncac: 1_935, ltv90: 5_840, ltvToCac: 3.0, paybackDays: 34 };
+}
+
+function forecast() {
+  const now = new Date();
+  const y = now.getUTCFullYear();
+  const mo = now.getUTCMonth();
+  const dim = new Date(Date.UTC(y, mo + 1, 0)).getUTCDate();
+  const day = now.getUTCDate();
+  const start = Date.UTC(y, mo, 1);
+  const r = rnd(day * 13 + 5);
+  const actual = Array.from({ length: day }, (_, i) => {
+    const net = Math.round(128_000 * (0.8 + r() * 0.45));
+    return { date: ymd(start + i * DAY), net, expected: Math.round(net * 0.95), spend: Math.round(41_000 * (0.9 + r() * 0.2)), gross: Math.round(net / 0.69) };
+  });
+  const metric = (key, perDay, last) => {
+    const mtd = actual.reduce((a, x) => a + x[key], 0);
+    const left = dim - day;
+    const p50 = mtd + left * perDay;
+    return {
+      mtd, projected: { p10: Math.round(p50 * 0.93), p50: Math.round(p50), p90: Math.round(p50 * 1.07) },
+      lastMonthTotal: last, lastMonthToDate: Math.round((last * day) / dim * 0.97),
+      daily: Array.from({ length: left }, (_, i) => ({ date: ymd(start + (day + i) * DAY), mid: perDay, lo: Math.round(perDay * 0.78), hi: Math.round(perDay * 1.24) })),
+    };
+  };
+  const sim = (campaignId, name, dailySpend, roas, b) => ({ campaignId, name, status: 'ACTIVE', a: (dailySpend * roas) / Math.pow(dailySpend, b), b, dailySpend, dailyExpected: Math.round(dailySpend * roas) });
+  return {
+    today: ymd(Date.now()), month: ymd(start).slice(0, 7), monthStart: ymd(start), monthEnd: ymd(Date.UTC(y, mo, dim)), currency: CUR, actual,
+    net: metric('net', 131_000, 3_780_000), expected: metric('expected', 124_000, 3_590_000),
+    spend: metric('spend', 41_500, 1_190_000), gross: metric('gross', 190_000, 5_470_000),
+    simulator: [
+      sim('120211400001', 'Lawn 3-piece | Sales | Punjab', 14_000, 3.2, 0.72),
+      sim('120211400002', 'Eid edit | Sales | All Pakistan', 12_000, 2.4, 0.64),
+      sim('120211400004', 'Retargeting | cart and viewers', 3_500, 4.4, 0.55),
+      sim('120211400003', 'Click to WhatsApp | Karachi', 5_000, 2.8, 0.7),
+      sim('7412400006', 'TikTok | Spark ads | unboxing', 6_000, 2.0, 0.6),
+    ],
+    calibration: {
+      weeks: [
+        { week: ymd(Date.now() - 63 * DAY), predicted: 812_000, actual: 798_400, errorPct: 1.7 },
+        { week: ymd(Date.now() - 56 * DAY), predicted: 846_000, actual: 861_200, errorPct: -1.8 },
+        { week: ymd(Date.now() - 49 * DAY), predicted: 902_000, actual: 838_100, errorPct: 7.6 },
+        { week: ymd(Date.now() - 42 * DAY), predicted: 874_000, actual: 869_900, errorPct: 0.5 },
+        { week: ymd(Date.now() - 35 * DAY), predicted: 921_000, actual: 897_300, errorPct: 2.6 },
+      ],
+      errorPct: 2.1, settleDays: 21,
+    },
+  };
+}
+
+function labAssets() {
+  const a = (id, kind, concept, status, webPath, extra = {}) => ({ id, kind, concept, status, outputs: webPath ? { files: [{ webPath, aspect: '4:5', type: 'image' }] } : null, qa: null, error: null, cost_micros: kind === 'video' ? 3_200_000 : 180_000, created_at: iso(id % 9, 3), ...extra });
+  const rows = [
+    a(71, 'image', 'Noor print lawn 3-piece, daylight flat lay', 'done', T.lawn),
+    a(72, 'image', 'Eid edit, embroidered kurta set on a hanger', 'done', T.eid),
+    a(73, 'video', 'Try-on reel: three prints, one easy fit', 'running', null),
+    a(74, 'image', 'Rose silk dupatta, three ways to wear it', 'review', T.dupatta, { qa: { ok: false, problems: ['Price on the picture does not match the store'] } }),
+    a(75, 'video', 'Unboxing: open the parcel before you pay', 'failed', null, { error: 'The product photo was too small to use.' }),
+    a(76, 'image', 'Customer review card, Lahore', 'done', T.review),
+  ];
+  return { rows, total: rows.length, page: 1 };
+}
+
+function labRanking() {
+  const own = (id, name, thumb, verdict, score, m, tags) => ({ id, source: 'own', ref_id: String(id), name, thumb, metrics: m, tags, score, verdict });
+  return {
+    own: [
+      own(1, 'Lawn 3-piece | try-on reel', T.lawn, 'winner', 88, { spend: 151_900, orders: 148, expRoas: 3.77, hookRate: 34, holdRate: 24, ctr: 1.9 }, { format: 'try_on', hook: 'problem_first', length: 'under_20s' }),
+      own(2, 'Still thinking? | weekend sale', T.sale, 'fatigued', 74, { spend: 96_200, orders: 112, expRoas: 4.41, hookRate: 27, holdRate: 19, ctr: 2.4 }, { format: 'offer_card', hook: 'discount' }),
+      own(3, 'Lawn 3-piece | customer review', T.review, 'promising', 69, { spend: 116_400, orders: 93, expRoas: 3.04, hookRate: 26, holdRate: 21, ctr: 1.5 }, { format: 'review', hook: 'social_proof' }),
+      own(4, 'Eid edit | model walk', T.eid, 'promising', 61, { spend: 201_700, orders: 139, expRoas: 2.74, hookRate: 31, holdRate: 18, ctr: 1.4 }, { format: 'model_walk', hook: 'occasion' }),
+      own(5, 'Unboxing | creator cut', T.unbox, 'testing', 48, { spend: 163_400, orders: 82, expRoas: 2.03, hookRate: 38, holdRate: 14, ctr: 1.3 }, { format: 'unboxing' }),
+      own(6, 'Khaddar | studio shots', T.khaddar, 'loser', 21, { spend: 121_800, orders: 38, expRoas: 1.25, hookRate: 15, holdRate: 12, ctr: 0.8 }, { format: 'studio' }),
+    ],
+    competitor: [
+      { id: 101, source: 'competitor', ref_id: 'c1', name: 'Zarqa Studio: "Stitched, pressed, ready"', thumb: T.kurta, metrics: { daysRunning: 64 }, tags: { format: 'try_on', hook: 'convenience' }, score: null, verdict: null },
+      { id: 102, source: 'competitor', ref_id: 'c2', name: 'Sahar Prints: lawn volume 2 carousel', thumb: T.dupatta, metrics: { daysRunning: 41 }, tags: { format: 'carousel', hook: 'new_arrival' }, score: null, verdict: null },
+      { id: 103, source: 'competitor', ref_id: 'c3', name: 'Zarqa Studio: mother and daughter set', thumb: T.eid, metrics: { daysRunning: 37 }, tags: { format: 'lifestyle', hook: 'occasion' }, score: null, verdict: null },
+    ],
+    recipe: [
+      { id: 1, kind: 'recipe', text: 'Show the dress worn in the first 2 seconds. Try-on clips beat studio shots by about 2 to 1.', confidence: 0.8, pinned: false, source: 'lab', expires_at: null },
+      { id: 2, kind: 'recipe', text: 'Keep videos under 20 seconds and end on "open the parcel before you pay".', confidence: 0.8, pinned: false, source: 'lab', expires_at: null },
+      { id: 3, kind: 'recipe', text: 'A real customer review in the caption lifts link clicks.', confidence: 0.8, pinned: false, source: 'lab', expires_at: null },
+    ],
+  };
+}
+
 /* --------------------------------------------------------------- router */
 export default function ads(u, ctx = {}) {
   if ((ctx.method ?? 'GET').toUpperCase() !== 'GET') return undefined;
@@ -586,6 +731,11 @@ export default function ads(u, ctx = {}) {
     case '/growth/manage/access': return ACCESS;
     case '/growth/manage/log': return [];
     case '/growth/rules/events': return { open: 0, rows: [] };
+    case '/growth/attribution': return attribution(u);
+    case '/growth/customers': return customers(u);
+    case '/growth/forecast': return forecast();
+    case '/growth-lab/assets': return labAssets();
+    case '/growth-lab/lab': return labRanking();
     case '/growth-lab/overview': return labOverview();
     case '/growth-lab/actions': return labActions(u);
     case '/competitors': return competitors();

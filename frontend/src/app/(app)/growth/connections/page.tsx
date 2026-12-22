@@ -156,7 +156,7 @@ export default function GrowthConnectionsPage() {
   };
 
   return (
-    <div className="space-y-4">
+    <div data-nka="tap" className="space-y-4">
       <Panel title="Ad accounts" hint={acc?.baseCurrency ? `Spend is converted to ${acc.baseCurrency} (your store currency) at the daily exchange rate.` : undefined}>
         {!acc ? <Skeleton className="h-24 w-full" /> : acc.accounts.length === 0 ? (
           <p className="py-3 text-sm text-muted">No ad account connected yet. Connect one below to bring spend in next to your orders.</p>

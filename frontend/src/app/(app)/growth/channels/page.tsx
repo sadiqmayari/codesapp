@@ -10,6 +10,8 @@ import { useGrowth } from '@/components/growth/growth-filters';
 import { EChart, useChartTheme } from '@/components/growth/echart';
 import { channelDonut } from '@/components/growth/chart-options';
 import { ErrorNote, Panel, useGrowthData } from '@/components/growth/ui';
+import { useDesign } from '@/lib/design';
+import { ChannelsNew } from '@/components/new/ads/read-pages-new';
 
 const PLATFORM_LOGO: Record<string, [string, string]> = {
   meta: ['M', '#1877f2'],
@@ -19,6 +21,10 @@ const PLATFORM_LOGO: Record<string, [string, string]> = {
 };
 
 export default function GrowthChannelsPage() {
+  return useDesign() === 'new' ? <ChannelsNew /> : <LegacyGrowthChannelsPage />;
+}
+
+function LegacyGrowthChannelsPage() {
   const { mode } = useGrowth();
   const theme = useChartTheme();
   const { data, loading, error } = useGrowthData<Overview>((q, signal) => growthApi.overview({ ...q, compare: 'none' }, { signal }));

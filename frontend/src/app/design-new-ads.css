@@ -227,3 +227,57 @@ html[data-design='new'] [data-nka~='lab-head'] > div:first-child > span:first-ch
   html[data-design='new'] [data-nka~='area'] [data-nka~='lab-head'] ~ * select,
   html[data-design='new'] [data-nka~='area'] [data-nka~='lab-head'] ~ * input:not([type='checkbox']):not([type='radio']) { min-height: 44px; }
 }
+
+/* ------------------------------------------------ second pass: more pages */
+html[data-design='new'] .nka-bar { display: block; position: relative; height: 8px; border-radius: 4px; background: var(--nf-inset); overflow: hidden; min-width: 40px; }
+html[data-design='new'] .nka-bar > b { position: absolute; inset: 0 auto 0 0; background: var(--nf-ink); border-radius: 4px; }
+html[data-design='new'] .nka-sub > summary { list-style: none; cursor: pointer; display: block; min-height: 44px; }
+html[data-design='new'] .nka-sub > summary::-webkit-details-marker { display: none; }
+html[data-design='new'] .nka-sub[open] { background: var(--nf-inset); padding-left: 10px; padding-right: 10px; border-radius: 8px; }
+html[data-design='new'] .nka-range { display: block; width: 100%; height: 44px; accent-color: var(--nf-ink); }
+html[data-design='new'] .nka-form { display: grid; gap: 10px; }
+@media (min-width: 768px) { html[data-design='new'] .nka-form { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+html[data-design='new'] .nka-form label { display: block; min-width: 0; }
+html[data-design='new'] .nka-form label > span { display: block; font-size: 14px; font-weight: 600; color: var(--nf-muted); margin-bottom: 4px; }
+html[data-design='new'] .nka-form select,
+html[data-design='new'] .nka-form input { width: 100%; min-height: 48px; border-radius: 10px; padding: 0 12px; font-size: 16px; font-weight: 600; background: var(--nf-paper); color: var(--nf-ink); border: 0; box-shadow: inset 0 0 0 1.5px var(--nf-line); }
+
+/* Filter chips (approvals): one line, sideways. */
+html[data-design='new'] [data-nka='chips'] { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 8px; }
+html[data-design='new'] [data-nka='chips']::-webkit-scrollbar { display: none; }
+html[data-design='new'] [data-nka~='area'] [data-nka='chips'] > button { flex: none; min-height: 44px; padding: 0 14px; border-radius: 22px; font-size: 15px; font-weight: 700; border: 0; border-style: solid; background: var(--nf-paper); color: var(--nf-ink); box-shadow: inset 0 0 0 1px var(--nf-line); }
+html[data-design='new'] [data-nka~='area'] [data-nka='chips'] > button[aria-pressed='true'] { background: var(--nf-ink); color: var(--nf-paper); box-shadow: none; }
+
+/* Approvals as letters: what waits for a yes is dotted. */
+html[data-design='new'] [data-nka='letter'][data-asks='true'] { box-shadow: none; border: 1.5px dashed var(--nk-perf); background: var(--nf-paper); }
+html[data-design='new'] [data-nka='letter'] [data-nka='letter-title'] { font-size: 18px; line-height: 1.25; font-weight: 800; margin-top: 6px; }
+html[data-design='new'] [data-nka='letter'] button { min-height: 44px; }
+html[data-design='new'] [data-nka='letter'] input { min-height: 44px; font-size: 16px; }
+
+/* The brief and the Ask panel: the assistant is dotted, no gradient, no sparkle. */
+html[data-design='new'] [data-nka='brief'] { background: none; background-image: none; border: 1.5px dashed var(--nk-perf); box-shadow: none; }
+html[data-design='new'] [data-nka='brief'] > div > div:first-child { display: none; }
+html[data-design='new'] [data-nka='brief'] h2 { font-size: 18px; font-weight: 800; }
+html[data-design='new'] [data-nka='askpanel'] { background: var(--nf-paper); border-color: var(--nf-line); }
+html[data-design='new'] [data-nka='askpanel'] > header > div > div:first-child { display: none; }
+html[data-design='new'] [data-nka='askpanel'] > header > div > div > div:first-child { font-size: 18px; font-weight: 800; }
+html[data-design='new'] [data-nka='askpanel'] > header > div > div > div:last-child { font-size: 13px; }
+html[data-design='new'] [data-nka='askpanel'] > header > button { width: 44px; height: 44px; display: grid; place-items: center; }
+html[data-design='new'] [data-nka='askpanel'] > div button { min-height: 44px; font-size: 15px; border-radius: 22px; padding-left: 14px; padding-right: 14px; border: 1.5px dashed var(--nk-perf); }
+html[data-design='new'] [data-nka='askpanel'] > div > div[class*='rounded-2xl'] { font-size: 16px; border-radius: 12px; }
+html[data-design='new'] [data-nka='askpanel'] > div > div[class*='bg-sunken'] { background: none; border: 1.5px dashed var(--nk-perf); }
+html[data-design='new'] [data-nka='askpanel'] > form input { min-height: 48px; font-size: 16px; border-radius: 10px; border-color: var(--nf-line); background: var(--nf-inset); }
+html[data-design='new'] [data-nka='askpanel'] > form button { min-height: 48px; min-width: 64px; border-radius: 10px; background: var(--nf-ink); background-image: none; color: var(--nf-paper); font-size: 16px; font-weight: 800; }
+
+/* Rules, playbooks, activity, connections, competitors: touch sizes on phones. */
+@media (max-width: 639px) {
+  html[data-design='new'] [data-nka='tap'] button:not([role='switch']):not([aria-label^='How ']),
+  html[data-design='new'] [data-nka='tap'] a[class*='rounded-'],
+  html[data-design='new'] [data-nka='tap'] select,
+  html[data-design='new'] [data-nka='tap'] input:not([type='checkbox']):not([type='radio']):not([type='range']),
+  html[data-design='new'] [data-nka~='area'] [data-nka='panel'] ol button { min-height: 44px; }
+  html[data-design='new'] [data-nka='tap'] a[class*='rounded-'] { display: inline-flex; align-items: center; }
+  html[data-design='new'] [data-nka='tap'] select,
+  html[data-design='new'] [data-nka='tap'] input:not([type='checkbox']):not([type='radio']):not([type='range']),
+  html[data-design='new'] [data-nka='tap'] textarea { font-size: 16px; }
+}

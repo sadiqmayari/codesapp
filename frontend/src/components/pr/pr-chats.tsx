@@ -8,6 +8,8 @@ import { useSocket } from '@/context/socket-context';
 import { ApiError } from '@/lib/api';
 import { cn, fmtDateTime } from '@/lib/utils';
 import { PrChat, SUBMISSION_STATUS_META, listPrChats } from '@/lib/pr';
+import { useDesign } from '@/lib/design';
+import { PrChatsNew } from '@/components/new/marketing/pr-new';
 
 /**
  * WhatsApp chats with creators who confirmed their application with the code.
@@ -19,6 +21,7 @@ export function PrChats({ toast }: { toast: ReturnType<typeof useToast> }) {
   const [rows, setRows] = useState<PrChat[]>([]);
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState<PrChat | null>(null);
+  const isNew = useDesign() === 'new';
 
   const load = useCallback(
     async (silent = false) => {
@@ -47,6 +50,23 @@ export function PrChats({ toast }: { toast: ReturnType<typeof useToast> }) {
     ];
     return () => offs.forEach((off) => off?.());
   }, [on, load]);
+
+  if (isNew)
+    return (
+      <div className="nk-stack">
+        <PrChatsNew rows={rows} loading={loading} onOpen={setOpen} onRefresh={() => load()} />
+        {open && (
+          <ChatSheet
+            conversationId={open.conversationId}
+            title={open.influencerName}
+            onClose={() => {
+              setOpen(null);
+              void load(true);
+            }}
+          />
+        )}
+      </div>
+    );
 
   if (loading) {
     return (

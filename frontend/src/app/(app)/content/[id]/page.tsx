@@ -43,6 +43,8 @@ import {
   attachReference,
   removeReference,
 } from '@/lib/content';
+import { useDesign } from '@/lib/design';
+import { ContentDetailNew } from '@/components/new/marketing/content-detail-new';
 
 const EVENT_LABEL: Record<string, string> = {
   created: 'created',
@@ -82,6 +84,7 @@ export default function ContentDetailPage() {
   const canPost = user?.company?.modules ? user.company.modules.social_publish === true : false;
   const [composerOpen, setComposerOpen] = useState(false);
   const toast = useToast();
+  const isNew = useDesign() === 'new';
   const canReview = user?.role === 'owner' || user?.role === 'admin';
   const canManage =
     user?.role === 'owner' ||
@@ -269,7 +272,36 @@ export default function ContentDetailPage() {
     item.status !== 'published';
 
   return (
-    <div className="p-4 sm:p-6 max-w-5xl mx-auto">
+    <div className={isNew ? undefined : 'p-4 sm:p-6 max-w-5xl mx-auto'}>
+      {isNew ? (
+        <ContentDetailNew
+          item={item}
+          events={events}
+          assignees={assignees}
+          canReview={canReview}
+          canManage={canManage}
+          canPost={canPost}
+          busy={busy}
+          uploading={uploading}
+          playing={playing}
+          onPlay={startPlay}
+          onView={(fid, type) => setViewer({ fileId: fid, type })}
+          feedback={feedback}
+          onFeedback={setFeedback}
+          scheduledLocal={scheduledLocal}
+          deadlineLocal={deadlineLocal}
+          onAssign={changeAssignee}
+          onReview={doReview}
+          onSchedule={doSchedule}
+          onPublish={doPublish}
+          onOpenComposer={() => setComposerOpen(true)}
+          onPickMedia={onPickMedia}
+          onPickReference={onPickReference}
+          onDropReference={dropReference}
+          onDelete={() => setConfirmDelete(true)}
+        />
+      ) : (
+      <>
       <Link
         href="/content"
         className="inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-800 mb-4"
@@ -674,6 +706,8 @@ export default function ContentDetailPage() {
           </div>
         </div>
       </div>
+      </>
+      )}
 
       {composerOpen && (
         <PostComposer

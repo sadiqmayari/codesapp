@@ -105,6 +105,10 @@ export default function ContactDetailPage() {
   const [ordersLoading, setOrdersLoading] = useState(true);
   const [tagOptions, setTagOptions] = useState<string[]>([]);
   const [tab, setTab] = useState<Tab>('timeline');
+  // new design opens on the orders
+  useEffect(() => {
+    if (isNew) setTab('orders');
+  }, [isNew]);
   const [editOpen, setEditOpen] = useState(false);
   const [fieldsEditing, setFieldsEditing] = useState(false);
   const [fieldRows, setFieldRows] = useState<FieldRow[]>([]);
@@ -381,6 +385,11 @@ export default function ContactDetailPage() {
     { key: 'calls', label: 'Calls', count: ov.calls.length },
     { key: 'notes', label: 'Notes', count: ov.notes.length },
   ];
+  // new design: who, then orders, chats, notes; the rest after
+  const NEW_ORDER: Tab[] = ['orders', 'conversations', 'notes', 'tickets', 'calls', 'timeline'];
+  const shownTabs = isNew
+    ? NEW_ORDER.map((k) => tabs.find((t) => t.key === k)).filter((t): t is (typeof tabs)[number] => !!t).map((t) => (t.key === 'timeline' ? { ...t, label: 'Everything' } : t))
+    : tabs;
 
   return (
     <div className="p-4 sm:p-6 max-w-7xl mx-auto" data-nkx={isNew ? 'person' : undefined}>
@@ -551,8 +560,8 @@ export default function ContactDetailPage() {
 
           {/* Tabs */}
           <Card>
-            <div role="tablist" aria-label="Contact activity" className="flex gap-1 overflow-x-auto border-b border-line px-3">
-              {tabs.map((t) => (
+            <div role="tablist" aria-label="Contact activity" className="flex gap-1 overflow-x-auto border-b border-line px-3" data-nkx-tabs={isNew ? '' : undefined}>
+              {shownTabs.map((t) => (
                 <button
                   key={t.key}
                   role="tab"

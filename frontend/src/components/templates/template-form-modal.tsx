@@ -259,6 +259,7 @@ export function TemplateFormModal({
           <button
             onClick={submit}
             disabled={submitting}
+            data-nkg="go"
             className="px-4 py-2 text-sm rounded-lg bg-green-600 hover:bg-green-700 text-white font-medium disabled:opacity-50"
           >
             {submitting ? 'Submitting…' : 'Submit to Meta'}
@@ -266,7 +267,7 @@ export function TemplateFormModal({
         </>
       }
     >
-      <div className="grid md:grid-cols-2 gap-6">
+      <div data-nkg="form" className="grid md:grid-cols-2 gap-6">
         <div className="space-y-4">
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">

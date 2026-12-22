@@ -170,6 +170,7 @@ export default function DuplicatesPage() {
                     return (
                       <label
                         key={c.id}
+                        data-nkx-dup={isNew ? (isP ? 'keep' : '') : undefined}
                         className={cn(
                           'relative cursor-pointer rounded-xl border p-3 transition-colors',
                           isP ? 'border-brand-500 bg-brand-50 ring-1 ring-brand-500' : 'border-line hover:bg-sunken',
@@ -187,7 +188,9 @@ export default function DuplicatesPage() {
                             <span className="block font-semibold text-ink truncate">{c.name}</span>
                             <span className="block text-xs text-muted tabular-nums">saved as {c.phone}</span>
                           </span>
-                          {isP ? <Badge tone="brand">Primary</Badge> : <span className="text-xs font-semibold text-muted">Make primary</span>}
+                          {isNew ? (
+                            isP ? <span className="nkx-word go">Keep this one</span> : <span className="nkx-word">Tap to keep</span>
+                          ) : isP ? <Badge tone="brand">Primary</Badge> : <span className="text-xs font-semibold text-muted">Make primary</span>}
                         </span>
                         <span className="mt-2 block text-xs text-muted">
                           {c.conversations} chat{c.conversations === 1 ? '' : 's'} · {c.calls} call{c.calls === 1 ? '' : 's'}
@@ -221,7 +224,7 @@ export default function DuplicatesPage() {
                     and all tags into the primary.
                   </p>
                   <Button size="sm" onClick={() => void mergeOne(g)} loading={merging === g.phone} disabled={!!bulkProgress}>
-                    <GitMerge size={14} /> Merge
+                    <GitMerge size={14} /> {isNew ? `Join ${g.contacts.length} into one` : 'Merge'}
                   </Button>
                 </div>
               </Card>

@@ -6,6 +6,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { ScanLine } from 'lucide-react';
 import { useAuth } from '@/context/auth-context';
 import { useDesign } from '@/lib/design';
+import { CountNew } from '@/components/new/stock/count-new';
 import { useToast } from '@/components/toast';
 import { ApiError } from '@/lib/api';
 import { cn } from '@/lib/utils';
@@ -186,7 +187,7 @@ export default function CountPage() {
         </div>
         <div className="flex gap-2">
           {open && canManage && <Button variant="ghost" onClick={() => setConfirm('cancel')}>Cancel count</Button>}
-          {open && canManage && (
+          {open && canManage && !isNew && (
             <Button onClick={() => setConfirm('apply')} disabled={!counted.length}>
               {opening ? `Start stock for ${changes} product${changes === 1 ? '' : 's'}` : `Apply ${changes} change${changes === 1 ? '' : 's'}`}
             </Button>
@@ -195,7 +196,7 @@ export default function CountPage() {
         </div>
       </header>
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      {!isNew && <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Stat label="Lines counted" value={`${counted.length} / ${c.lines.length}`} />
         {opening ? (
           <>
@@ -210,7 +211,7 @@ export default function CountPage() {
             <Stat label="Variance value" value={c.lines.some((l) => l.variance != null) ? money(varianceValue) : '—'} tone={varianceValue < 0 ? 'danger' : undefined} />
           </>
         )}
-      </div>
+      </div>}
 
       {open && (
         <div className="flex flex-col gap-2 rounded-2xl border border-line bg-surface p-3">
@@ -243,8 +244,27 @@ export default function CountPage() {
         </div>
       )}
 
+      {isNew && (
+        <CountNew
+          c={c}
+          open={open}
+          opening={opening}
+          canManage={canManage}
+          flashItemId={flash?.itemId}
+          changes={changes}
+          varianceUnits={varianceUnits}
+          varianceValue={varianceValue}
+          openingValue={openingValue}
+          onSet={(l, n) => void saveLine(l, { counted: n })}
+          countedInput={countedInput}
+          costInput={costInput}
+          expiryInput={expiryInput}
+          onApply={() => setConfirm('apply')}
+        />
+      )}
+
       {/* phones: one card per product */}
-      <div className="flex flex-col gap-2 sm:hidden">
+      {!isNew && <div className="flex flex-col gap-2 sm:hidden">
         {c.lines.map((l) => (
           <div key={l.itemId} className={cn('rounded-2xl border border-line bg-surface p-3', flash?.itemId === l.itemId && 'ring-2 ring-brand-500')}>
             <div className="font-semibold text-ink">{l.title}</div>
@@ -262,9 +282,9 @@ export default function CountPage() {
           </div>
         ))}
         {!c.lines.length && <p className="rounded-2xl border border-line bg-surface p-6 text-center text-muted">Scan the first item to start.</p>}
-      </div>
+      </div>}
 
-      <div className="hidden overflow-x-auto rounded-2xl border border-line bg-surface sm:block">
+      {!isNew && <div className="hidden overflow-x-auto rounded-2xl border border-line bg-surface sm:block">
         <table className="w-full text-sm">
           <thead className="bg-sunken text-left text-xs text-muted">
             <tr>
@@ -315,7 +335,7 @@ export default function CountPage() {
             )}
           </tbody>
         </table>
-      </div>
+      </div>}
 
       <ConfirmDialog
         open={confirm === 'apply'}

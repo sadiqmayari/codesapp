@@ -267,7 +267,7 @@ export function ReplacementShipmentModal({
 
   return (
     <Modal open onClose={onClose} size="xl" title={isExchange ? 'Replacement parcel' : 'Re-ship missing item'}>
-      <div className="grid md:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
+      <div className="grid md:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]" data-nkx-form="">
         <div className="grid content-start gap-5 p-5">
           <p className="-mt-2 text-sm text-muted">
             {context.ticket.ticketNumber} · {context.ticket.linkedOrderName || 'no order linked'}

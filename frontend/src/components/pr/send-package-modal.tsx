@@ -128,6 +128,7 @@ export function SendPackageModal({
           <button
             onClick={submit}
             disabled={busy || lines.length === 0}
+            data-nkg="go"
             className="px-4 py-2 text-sm rounded-lg bg-pink-600 text-white font-medium hover:bg-pink-700 disabled:opacity-50 flex items-center gap-1.5"
           >
             {busy ? <Loader2 size={16} className="animate-spin" /> : <Gift size={16} />}
@@ -136,7 +137,7 @@ export function SendPackageModal({
         </>
       }
     >
-      <div className="p-4 space-y-4">
+      <div data-nkg="form" className="p-4 space-y-4">
         <p className="text-xs text-gray-500">
           The order is created at <span className="font-medium">PKR 0</span> (100%
           discount), marked paid, and tagged <span className="font-medium">PR</span>.

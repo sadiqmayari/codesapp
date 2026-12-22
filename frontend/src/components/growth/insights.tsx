@@ -49,7 +49,7 @@ const TONE: Record<string, string> = {
 export function BriefCard() {
   const { data, loading } = useGrowthData<Brief>((q, signal) => growthApi.brief({ ...q, compare: 'prev' }, { signal }));
   return (
-    <section className="relative overflow-hidden rounded-xl border border-violet-200 bg-gradient-to-br from-violet-50 via-surface to-surface p-4 shadow-sm dark:border-violet-900/60 dark:from-violet-950/40">
+    <section data-nka="brief" className="relative overflow-hidden rounded-xl border border-violet-200 bg-gradient-to-br from-violet-50 via-surface to-surface p-4 shadow-sm dark:border-violet-900/60 dark:from-violet-950/40">
       <div className="flex items-start gap-3">
         <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-gradient-to-br from-violet-600 to-indigo-600 text-white shadow">
           <Sparkles size={17} />
@@ -203,6 +203,7 @@ export function AskPanel() {
       <aside
         aria-label="Ask Growth"
         aria-hidden={!askOpen}
+        data-nka="askpanel"
         className={cn(
           'fixed right-0 top-0 z-50 flex h-[100dvh] w-full max-w-md flex-col border-l border-line bg-surface shadow-2xl transition-transform duration-200 motion-reduce:transition-none',
           askOpen ? 'translate-x-0' : 'translate-x-full',

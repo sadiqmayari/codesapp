@@ -14,6 +14,7 @@ import { cn, fmtDateTime } from '@/lib/utils';
 import { periodRange, type PeriodKey } from '@/lib/date-period';
 import { downloadLedgerCsv, getLocations, listMovements, MOVEMENT_REASON_LABEL, type InventoryLocation, type Movement } from '@/lib/inventory';
 import { RefLink } from '@/components/inventory/item-sheet';
+import { useDesign } from '@/lib/design';
 
 const REASONS = Object.entries(MOVEMENT_REASON_LABEL)
   .filter(([k]) => !['order_sale', 'order_cancel', 'return_restock', 'manual_adjust'].includes(k))
@@ -21,6 +22,7 @@ const REASONS = Object.entries(MOVEMENT_REASON_LABEL)
 
 /** Company-wide stock ledger: every movement, who did it, why, with filters + CSV. */
 export default function InventoryLedgerPage() {
+  const isNew = useDesign() === 'new';
   const toast = useToast();
   const { values, set, clearAll, ready } = useUrlFilters({ reason: '', loc: '', period: '30d', from: '', to: '', page: '1' });
   const run = useLatestRequest();
@@ -85,7 +87,7 @@ export default function InventoryLedgerPage() {
       header: 'Change',
       align: 'right',
       render: (m) => (
-        <span className={cn('font-extrabold tabular-nums', m.delta < 0 ? 'text-red-700' : 'text-brand-700')}>
+        <span className={cn('nf-code font-extrabold tabular-nums', m.delta < 0 ? 'text-red-700' : 'text-brand-700')}>
           {m.delta > 0 ? `+${m.delta}` : m.delta < 0 ? `−${Math.abs(m.delta)}` : '0'}
         </span>
       ),
@@ -103,10 +105,10 @@ export default function InventoryLedgerPage() {
   ];
 
   return (
-    <div className="mx-auto flex max-w-[1400px] flex-col gap-4 px-4 py-5 sm:px-6">
+    <div className="mx-auto flex max-w-[1400px] flex-col gap-4 px-4 py-5 sm:px-6" data-nkx={isNew ? 'ledger' : undefined}>
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-extrabold text-ink">Stock ledger</h1>
+          <h1 className="text-2xl font-extrabold text-ink">{isNew ? 'History' : 'Stock ledger'}</h1>
           <p className="mt-1 text-sm text-muted">Every stock change — sales, returns, receiving, counts and adjustments — with who made it.</p>
         </div>
         <Button variant="secondary" onClick={() => void downloadLedgerCsv(q)}>

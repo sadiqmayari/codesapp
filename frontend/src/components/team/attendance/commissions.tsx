@@ -1,5 +1,7 @@
 'use client';
 
+import { useDesign } from '@/lib/design';
+import { Tag } from '@/components/new/team/team-parts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { History, Pencil, Plus, Trash2, Trophy } from 'lucide-react';
 import { useToast } from '@/components/toast';
@@ -501,6 +503,7 @@ function PlanEditor({
 }
 
 export default function CommissionsTab() {
+  const design = useDesign();
   const toast = useToast();
   const [plans, setPlans] = useState<CommissionPlan[] | null>(null);
   const [members, setMembers] = useState<AttendanceMember[]>([]);
@@ -590,6 +593,39 @@ export default function CommissionsTab() {
         <div className="grid gap-3 md:grid-cols-2">
           {plans.map((p) => {
             const s = stmtByPlan.get(p.id);
+            if (design === 'new') {
+              const who = [
+                ...(p.appliesTo.roles.length ? p.appliesTo.roles : p.appliesTo.userIds.length ? [] : ['everyone']).map((r) => (ROLE_LABELS[r] ?? r).replace(/ \(.*\)$/, '')),
+                ...(p.appliesTo.userIds.length ? [`${p.appliesTo.userIds.length} people`] : []),
+              ].join(', ');
+              const notes = [
+                METRIC_LABELS[p.metric],
+                p.config.startsOn ? `from ${fmtStartDay(p.config.startsOn)}` : '',
+                p.metric === 'orders' && p.config.reverse ? 'a return takes it back' : '',
+                isTeamMetric(p.metric) ? 'counted for the whole store' : '',
+              ].filter(Boolean);
+              return (
+                <article key={p.id} className="nk-card nkp-rule">
+                  <p className="nk-muted nk-sm">
+                    {p.name} · for {who} <Tag tone={p.active ? 'go' : undefined}>{p.active ? 'On' : 'Paused'}</Tag>
+                  </p>
+                  <h3>{describePlan(p)}</h3>
+                  <p className="nk-muted nk-sm">{notes.join(' · ')}</p>
+                  <div className="foot">
+                    <span className="grow">
+                      <small>Earned in {month}</small>
+                      <b className="nk-code">{s ? fmtMoney(s.total) : p.active ? '…' : '—'}</b>
+                    </span>
+                    <button type="button" className="nkp-ghost" onClick={() => setEdit({ id: p.id, name: p.name, active: p.active, metric: p.metric, config: p.config, appliesTo: p.appliesTo })}>
+                      <Pencil size={16} aria-hidden="true" /> Change
+                    </button>
+                    <button type="button" className="nkp-ghost" aria-label={`Delete ${p.name}`} onClick={() => setDel(p)}>
+                      <Trash2 size={16} aria-hidden="true" />
+                    </button>
+                  </div>
+                </article>
+              );
+            }
             return (
               <Card key={p.id} className="p-4 space-y-2">
                 <div className="flex items-start gap-2">

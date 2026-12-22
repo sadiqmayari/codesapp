@@ -21,6 +21,8 @@ import {
   updateInfluencer,
   setSubmissionOutcome,
 } from '@/lib/pr';
+import { useDesign } from '@/lib/design';
+import { PrCreatorsNew } from '@/components/new/marketing/pr-new';
 
 const STATUS_FILTERS = ['all', 'active', 'vip', 'blacklisted'];
 
@@ -34,6 +36,7 @@ export function InfluencersTab({
   const [q, setQ] = useState('');
   const [loading, setLoading] = useState(true);
   const [openId, setOpenId] = useState<number | null>(null);
+  const isNew = useDesign() === 'new';
 
   // Stale-response guard: the debounce only delayed the START of a fetch, an
   // earlier slow search could still land after a newer one.
@@ -56,6 +59,24 @@ export function InfluencersTab({
     const t = setTimeout(load, 250);
     return () => clearTimeout(t);
   }, [load]);
+
+  if (isNew)
+    return (
+      <div className="nk-stack">
+        <PrCreatorsNew
+          rows={rows}
+          loading={loading}
+          q={q}
+          onQ={setQ}
+          status={status}
+          onStatus={setStatus}
+          onOpen={setOpenId}
+        />
+        {openId != null && (
+          <ProfileModal id={openId} toast={toast} onClose={() => setOpenId(null)} onSaved={load} />
+        )}
+      </div>
+    );
 
   return (
     <div>
@@ -231,7 +252,7 @@ function ProfileModal({
           <Loader2 className="animate-spin" />
         </div>
       ) : (
-        <div className="p-4 space-y-5">
+        <div data-nkg="form" className="p-4 space-y-5">
           {/* Contact (read-only summary) */}
           <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
             {profile.instagram && (
@@ -304,6 +325,7 @@ function ProfileModal({
             <button
               onClick={save}
               disabled={busy}
+              data-nkg="go"
               className="px-4 py-2 text-sm rounded-lg bg-pink-600 text-white font-medium hover:bg-pink-700 disabled:opacity-50"
             >
               Save profile

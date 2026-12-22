@@ -141,7 +141,7 @@ export default function GrowthRulesPage() {
   };
 
   return (
-    <div className="space-y-4">
+    <div data-nka="tap" className="space-y-4">
       <Panel
         title="New rule"
         hint="Write it the way you'd tell a teammate. CodesApp turns it into a fixed check and runs it on a schedule. It only alerts you or suggests a change — nothing on your ads changes until you press Publish."

@@ -446,6 +446,29 @@ const commentsFor = (sp) => {
   };
 };
 
+// creators kept from the asks (one per submission), plus who is VIP / blocked
+const INFLUENCERS = SUBMISSIONS.map((x, i) => ({
+  id: x.influencer_id,
+  company_id: CO,
+  name: x.influencer_name,
+  phone: x.phone,
+  email: x.email,
+  city: x.city,
+  address: x.address,
+  instagram: x.instagram,
+  tiktok: x.tiktok,
+  other_social: null,
+  follower_count: x.follower_count,
+  niche: x.form_data?.category ?? null,
+  status: i === 2 ? 'vip' : i === 4 ? 'blacklisted' : 'active',
+  notes: i === 4 ? 'Did not post for two parcels.' : null,
+  tags: [],
+  packages_count: (x.influencer?.packages_count ?? 0) + (x.status === 'sent' ? 1 : 0),
+  last_package_at: x.status === 'sent' ? x.decided_at : null,
+  created_at: x.created_at,
+  updated_at: x.created_at,
+}));
+
 // ---------------------------------------------------------------- router
 export default function marketingMock(u, ctx) {
   const method = (ctx && ctx.method ? String(ctx.method) : 'GET').toUpperCase();
@@ -505,6 +528,32 @@ export default function marketingMock(u, ctx) {
     return { connected: true, email: 'studio@meherlane.example', connectedAt: ago(60 * D) };
   }
 
+  if (path === '/content/calendar') {
+    const from = new Date(sp.get('from') ?? 0).getTime();
+    const to = new Date(sp.get('to') ?? 8.64e15).getTime();
+    return CONTENT.filter((it) => {
+      if (!it.scheduled_publish_at) return false;
+      const t = new Date(it.scheduled_publish_at).getTime();
+      return t >= from && t <= to;
+    });
+  }
+  if ((m = /^\/content\/(\d+)\/events$/.exec(path))) {
+    const it = CONTENT.find((x) => x.id === Number(m[1])) ?? CONTENT[0];
+    const ev = (id, type, actor, hours, detail = null) => ({
+      id, content_item_id: it.id, actor_user_id: 24, actor_name: actor, type, detail, created_at: ago(hours * H),
+    });
+    const out = [ev(1, 'planned', 'Bilal Yousaf', 150), ev(2, 'assigned', 'Bilal Yousaf', 149)];
+    if (it.reference_drive_file_id) out.push(ev(3, 'reference', 'Bilal Yousaf', 148));
+    if (it.drive_file_id) out.push(ev(4, 'uploaded', 'Hamza Iqbal', 60));
+    if (it.review_feedback) out.push(ev(5, it.status === 'rejected' ? 'rejected' : 'needs_changes', 'Meher Aslam', 24, it.review_feedback));
+    if (it.status === 'approved' || it.status === 'published') out.push(ev(6, 'approved', 'Meher Aslam', 20));
+    if (it.status === 'published') out.push(ev(7, 'published', 'Mahnoor Sheikh', 10));
+    return out.reverse();
+  }
+  if ((m = /^\/content\/(\d+)$/.exec(path))) {
+    return CONTENT.find((x) => x.id === Number(m[1])) ?? CONTENT[0];
+  }
+
   // posts
   if (path === '/social-posts/accounts') return { accounts: ACCOUNTS };
   if (path === '/social-posts') return postsFor(sp.get('tab') ?? 'all');
@@ -528,6 +577,17 @@ export default function marketingMock(u, ctx) {
   if (path === '/pr/campaigns') return CAMPAIGNS;
   if (path === '/pr/chats') return PR_CHATS;
   if (path === '/pr/team') return PR_TEAM;
+  if (path === '/pr/influencers') {
+    const status = sp.get('status');
+    const q = (sp.get('q') ?? '').toLowerCase();
+    return INFLUENCERS.filter(
+      (i) => (!status || i.status === status) && (!q || `${i.name} ${i.instagram ?? ''} ${i.phone ?? ''}`.toLowerCase().includes(q)),
+    );
+  }
+  if ((m = /^\/pr\/influencers\/(\d+)$/.exec(path))) {
+    const profile = INFLUENCERS.find((i) => i.id === Number(m[1])) ?? INFLUENCERS[0];
+    return { profile, submissions: SUBMISSIONS.filter((x) => x.influencer_id === profile.id) };
+  }
 
   // comments
   if (path === '/social-comments') return commentsFor(sp);

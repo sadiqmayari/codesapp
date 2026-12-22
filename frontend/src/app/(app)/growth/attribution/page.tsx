@@ -12,10 +12,16 @@ import { EChart, useChartTheme } from '@/components/growth/echart';
 import { barOption, funnelOption, journeySankey } from '@/components/growth/chart-options';
 import { ErrorNote, Panel, useGrowthData } from '@/components/growth/ui';
 import { useBaseCurrency } from '@/components/growth/insights';
+import { useDesign } from '@/lib/design';
+import { AttributionNew } from '@/components/new/ads/read-pages-new';
 
 const MODELS: Model[] = ['first', 'last', 'lnd', 'linear', 'position', 'decay'];
 
 export default function GrowthAttributionPage() {
+  return useDesign() === 'new' ? <AttributionNew /> : <LegacyGrowthAttributionPage />;
+}
+
+function LegacyGrowthAttributionPage() {
   const { filters, mode } = useGrowth();
   const theme = useChartTheme();
   const { data, loading, error } = useGrowthData<Attribution>((q, signal) => growthApi.attribution(q, { signal }));

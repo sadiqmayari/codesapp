@@ -34,7 +34,7 @@ import {
 import { ReplacementShipmentModal } from '@/components/tickets/replacement-shipment-modal';
 import { TicketParcels } from '@/components/tickets/ticket-parcels';
 import { useDesign } from '@/lib/design';
-import { TicketNext } from '@/components/new/help/ticket-next';
+import { TicketFoot, TicketNext } from '@/components/new/help/ticket-next';
 import {
   addTicketNote,
   durationLabel,
@@ -342,7 +342,7 @@ export function TicketDetailModal({
         ) : (
           <div className="grid gap-0 divide-line md:grid-cols-[1.35fr_1fr] md:divide-x" data-nkx={isNew ? 'ticket' : undefined}>
             {/* ───────── Left: the case + actions ───────── */}
-            <div className="min-w-0 space-y-4 p-5">
+            <div className="min-w-0 space-y-4 p-5" data-nkx-col={isNew ? 'case' : undefined}>
               {/* Header */}
               <div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -390,13 +390,7 @@ export function TicketDetailModal({
               </div>
 
               {isNew && (
-                <TicketNext
-                  ticket={ticket}
-                  meId={user?.id ?? null}
-                  saving={saving}
-                  onTake={() => void patch({ assignedUserId: user?.id ?? null })}
-                  onClose={() => void patch({ status: 'resolved' })}
-                />
+                <TicketNext ticket={ticket} meId={user?.id ?? null} />
               )}
 
               {/* No linked order (or re-linking) */}
@@ -786,7 +780,7 @@ export function TicketDetailModal({
             </div>
 
             {/* ───────── Right: activity ───────── */}
-            <div className="min-w-0 bg-sunken/40 p-5 md:rounded-r-2xl">
+            <div className="min-w-0 bg-sunken/40 p-5 md:rounded-r-2xl" data-nkx-col={isNew ? 'story' : undefined}>
               <div className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted">Activity</div>
               <div className="relative max-h-[30rem] overflow-y-auto pr-1">
                 <div className="absolute bottom-1 left-[5px] top-1 w-px bg-line" />
@@ -844,6 +838,16 @@ export function TicketDetailModal({
                 </button>
               </div>
             </div>
+            {isNew && (
+              <TicketFoot
+                ticket={ticket}
+                meId={user?.id ?? null}
+                saving={saving}
+                error={closeErr}
+                onTake={() => void patch({ assignedUserId: user?.id ?? null })}
+                onClose={() => void patch({ status: 'resolved' })}
+              />
+            )}
           </div>
         )}
       </Modal>

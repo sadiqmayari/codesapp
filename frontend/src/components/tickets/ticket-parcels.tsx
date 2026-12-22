@@ -225,7 +225,7 @@ export function TicketParcels({
   };
 
   return (
-    <div className="grid gap-3 rounded-xl border border-line p-3.5">
+    <div className="grid gap-3 rounded-xl border border-line p-3.5" data-nkx-parcels="">
       <div className="flex items-center gap-2">
         <Package size={15} className="text-muted" />
         <span className="text-sm font-bold text-ink">Parcels for this ticket</span>

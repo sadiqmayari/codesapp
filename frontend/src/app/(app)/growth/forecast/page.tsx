@@ -11,11 +11,17 @@ import { EChart, useChartTheme } from '@/components/growth/echart';
 import { pacingOption } from '@/components/growth/chart-options';
 import { ErrorNote, Panel } from '@/components/growth/ui';
 import { TargetCoachCard } from '@/components/growth/target-coach';
+import { useDesign } from '@/lib/design';
+import { ForecastNew } from '@/components/new/ads/read-pages-new';
 
 type Metric = 'net' | 'gross' | 'spend';
 const LABEL: Record<Metric, string> = { gross: 'Gross sales', net: 'Net sales', spend: 'Ad spend' };
 
 export default function GrowthForecastPage() {
+  return useDesign() === 'new' ? <ForecastNew /> : <LegacyGrowthForecastPage />;
+}
+
+function LegacyGrowthForecastPage() {
   const { filters, version, mode } = useGrowth();
   const theme = useChartTheme();
   const [data, setData] = useState<Forecast | null>(null);

@@ -16,6 +16,7 @@ import { SkeletonRows } from '@/components/ui/skeleton';
 import { money, inputCls } from '@/components/inventory/shared';
 import { useDesign } from '@/lib/design';
 import { Say } from '@/components/new/stock/stock-parts';
+import { ReorderNew } from '@/components/new/stock/reorder-new';
 import { draftPoFromPlan, getReorderPlan, type PlanRow } from '@/lib/inventory-v3';
 
 type Show = 'due' | 'all' | 'not_counted';
@@ -79,6 +80,33 @@ export default function ReorderPage() {
     }
   };
 
+  // new design: every supplier's draft in one go (same call as one draft, once per supplier)
+  const draftAll = async () => {
+    const jobs = groups
+      .filter((g) => g.supplierId)
+      .map((g) => ({
+        supplierId: g.supplierId as number,
+        lines: g.rows.map((r) => ({ itemId: r.itemId, qty: Math.trunc(Number(qty[r.itemId]) || 0) })).filter((l) => l.qty > 0),
+      }))
+      .filter((j) => j.lines.length > 0);
+    if (!jobs.length) return toast.error('Enter a quantity for at least one product');
+    setBusy('all');
+    let made = 0;
+    try {
+      for (const j of jobs) {
+        await draftPoFromPlan(j);
+        made += 1;
+      }
+      toast.success(`${made} draft ${made === 1 ? 'order' : 'orders'} made`);
+      router.push('/inventory/purchase-orders?status=draft');
+    } catch (e) {
+      toast.error(`${made} made. ${e instanceof ApiError ? e.userMessage : 'Could not make the next order'}`);
+      if (made > 0) router.push('/inventory/purchase-orders?status=draft');
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const s = data?.settings;
   const dueRows = data ? data.rows.filter((r) => r.counted && (r.suggested > 0 || r.low || r.out)) : [];
   const dueCost = dueRows.reduce((a, r) => a + (Number(qty[r.itemId]) || 0) * (r.unitCost ?? 0), 0);
@@ -136,6 +164,15 @@ export default function ReorderPage() {
         <Card className="p-4"><SkeletonRows rows={6} /></Card>
       ) : !groups.length ? (
         <EmptyState icon={Lightbulb} title="Nothing to reorder" description="Every counted product has enough stock to last until a new delivery." />
+      ) : isNew ? (
+        <ReorderNew
+          groups={groups}
+          qty={qty}
+          onQty={(itemId, v) => setQty((q) => ({ ...q, [itemId]: v > 0 ? String(v) : '' }))}
+          busy={busy}
+          onDraft={(g) => void draft(g.supplierId as number, g.rows)}
+          onDraftAll={() => void draftAll()}
+        />
       ) : (
         groups.map((g) => (
           <Card key={g.supplierId ?? 'none'} className="overflow-hidden">

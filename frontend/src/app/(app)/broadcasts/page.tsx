@@ -471,6 +471,7 @@ export default function BroadcastsPage() {
             <button
               onClick={submitSchedule}
               disabled={busy || !scheduleAt}
+              data-nkg="go"
               className="px-4 py-2 text-sm rounded-lg bg-green-600 hover:bg-green-700 text-white font-medium disabled:opacity-50"
             >
               {busy ? 'Scheduling…' : 'Schedule'}
@@ -478,6 +479,7 @@ export default function BroadcastsPage() {
           </>
         }
       >
+        <div data-nkg="form">
         <label className="block text-sm font-medium text-gray-700 mb-1">
           Send at
         </label>
@@ -490,6 +492,7 @@ export default function BroadcastsPage() {
         <p className="text-xs text-gray-400 mt-1">
           Must be in the future. Uses your local timezone.
         </p>
+        </div>
       </Modal>
 
       <ConfirmDialog

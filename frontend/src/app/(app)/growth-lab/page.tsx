@@ -20,6 +20,7 @@ import { MemoryTab } from '@/components/growth-lab/memory';
 import { BrandTab } from '@/components/growth-lab/brand';
 import { SettingsTab } from '@/components/growth-lab/settings';
 import { LabOverviewNew } from '@/components/new/ads/lab-overview-new';
+import { CreativeLabNew, StudioNew } from '@/components/new/ads/lab-tabs-new';
 import { useDesign } from '@/lib/design';
 
 const TABS = [
@@ -116,9 +117,9 @@ function GrowthLabPage() {
       ) : tab === 'approvals' ? (
         <ApprovalsTab onChanged={load} currency={data.currency} />
       ) : tab === 'studio' ? (
-        <StudioTab data={data} />
+        isNew ? <StudioNew data={data} /> : <StudioTab data={data} />
       ) : tab === 'lab' ? (
-        <LabTab currency={data.currency} />
+        isNew ? <CreativeLabNew currency={data.currency} /> : <LabTab currency={data.currency} />
       ) : tab === 'competitors' ? (
         <CompetitorsTab adLibrary={data.providers.adLibrary} />
       ) : tab === 'memory' ? (

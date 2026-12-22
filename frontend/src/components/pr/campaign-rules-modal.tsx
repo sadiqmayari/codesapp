@@ -82,6 +82,7 @@ export function CampaignRulesModal({
           <button
             onClick={save}
             disabled={busy}
+            data-nkg="go"
             className="px-4 py-2 text-sm rounded-lg bg-pink-600 text-white font-medium hover:bg-pink-700 disabled:opacity-50 flex items-center gap-1.5"
           >
             {busy && <Loader2 size={16} className="animate-spin" />}
@@ -90,7 +91,7 @@ export function CampaignRulesModal({
         </>
       }
     >
-      <div className="space-y-4 p-4 text-sm">
+      <div data-nkg="form" className="space-y-4 p-4 text-sm">
         <label className="flex items-center gap-2">
           <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} />
           <span>Form is open (link works)</span>

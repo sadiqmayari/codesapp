@@ -1,7 +1,7 @@
 'use client';
 
 import { useDesign } from '@/lib/design';
-import { PayHeroNew } from '@/components/new/team/pay-new';
+import { PayHeroNew, PayLookNew } from '@/components/new/team/pay-new';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Download, FileDown, Lock, Plus, RotateCcw, Trash2, Wallet } from 'lucide-react';
 import { useAuth } from '@/context/auth-context';
@@ -417,6 +417,7 @@ export default function PayrollTab() {
               {data.hiddenCount} {data.hiddenCount === 1 ? 'person is' : 'people are'} hidden: admins and your own pay are managed by the owner.
             </p>
           )}
+          {design === 'new' && <PayLookNew rows={data.rows} currency={cur} onOpen={setOpen} />}
           <DataTable<Payslip>
             rows={data.rows}
             rowKey={(r) => r.userId}

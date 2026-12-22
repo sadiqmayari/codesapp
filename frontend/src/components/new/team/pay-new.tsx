@@ -4,6 +4,7 @@
  * New design: the top of a payroll run. One sum, where it stands, and the
  * one button that moves it on. Figures and actions come from PayrollTab.
  */
+import type { Payslip } from '@/lib/attendance';
 import { Money, Tag, count } from './team-parts';
 
 export function PayHeroNew({
@@ -72,6 +73,54 @@ export function PayHeroNew({
           Mark {sum} as paid
         </button>
       )}
+    </section>
+  );
+}
+
+/** Why a payslip is worth a look before approving (empty = nothing special). */
+function payNotes(r: Payslip): string[] {
+  return [
+    !r.salary ? 'no salary set' : '',
+    r.prorated ? 'part of the month' : '',
+    r.absent ? `missed ${count(r.absent, 'day')}` : '',
+    r.unpaidLeave ? `${count(r.unpaidLeave, 'day')} unpaid leave` : '',
+    r.lateDeduction ? `late ${r.lateCount} ${r.lateCount === 1 ? 'time' : 'times'}` : '',
+    r.halfDayDeduction ? count(r.halfDay, 'half day') : '',
+    r.autoCheckoutDeduction ? `${count(r.autoClosed, 'day')} closed on ${r.autoClosed === 1 ? 'its' : 'their'} own` : '',
+    r.overtimePay ? 'overtime' : '',
+    r.adjustmentsPlus ? 'extra added by hand' : '',
+    r.adjustmentsMinus ? 'amount taken off by hand' : '',
+  ].filter(Boolean);
+}
+
+export function PayLookNew({ rows, currency, onOpen }: { rows: Payslip[]; currency: string; onOpen: (r: Payslip) => void }) {
+  const look = rows.map((r) => ({ r, notes: payNotes(r) })).filter((x) => x.notes.length);
+  if (!rows.length) return null;
+  const plain = rows.length - look.length;
+  return (
+    <section className="nk-card nkp-look">
+      <div className="nk-card-h">
+        <h2>{look.length ? `Look at these ${look.length}` : 'Nothing special this month'}</h2>
+        {look.length > 0 && <span className="nk-count wait">{look.length}</span>}
+      </div>
+      {look.length > 0 && (
+        <ul className="nkp-plain">
+          {look.map(({ r, notes }) => (
+            <li key={r.userId}>
+              <button type="button" onClick={() => onOpen(r)} aria-label={`Open ${r.name}'s payslip`}>
+                <span className="grow">
+                  <b>{r.name}</b>
+                  <small>{notes.join(', ')}</small>
+                </span>
+                <Money v={r.netPayable} cur={currency} size={20} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="nk-muted nk-sm">
+        {plain ? `${count(plain, 'person', 'people')} with nothing special. ` : ''}Everyone is in the list below. Tap a name for the payslip.
+      </p>
     </section>
   );
 }

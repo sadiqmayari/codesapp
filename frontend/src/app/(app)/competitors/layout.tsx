@@ -50,7 +50,7 @@ export default function CompetitorsLayout({ children }: { children: React.ReactN
           );
         })}
       </nav>
-      <div className="pb-24 pt-4">{children}</div>
+      <div data-nka="tap" className="pb-24 pt-4">{children}</div>
     </div>
   );
 }

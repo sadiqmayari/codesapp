@@ -10,8 +10,9 @@ import { CourierLogo, isCourierBrand } from '@/components/icons/brand-logo';
 import { COURIER_LABELS, type CourierType, type ReceivableAging } from '@/lib/couriers';
 
 export const sym = (cur: string | null | undefined) => (!cur || cur === 'PKR' ? 'Rs' : cur);
+/** Whole rupees from 1,000 up: paisa there is noise. Small amounts keep two places. */
 export const num = (n: number | null | undefined) =>
-  n == null || !Number.isFinite(n) ? '—' : n.toLocaleString('en-US', { maximumFractionDigits: 2 });
+  n == null || !Number.isFinite(n) ? '—' : n.toLocaleString('en-US', { maximumFractionDigits: Math.abs(n) >= 1000 ? 0 : 2 });
 export const short = (v: number) =>
   Math.abs(v) >= 1e6 ? `${(v / 1e6).toFixed(2)}m` : Math.abs(v) >= 1e4 ? `${Math.round(v / 1e3)}k` : num(Math.round(v));
 

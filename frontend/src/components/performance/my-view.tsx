@@ -1,5 +1,7 @@
 'use client';
 
+import { useDesign } from '@/lib/design';
+import { MyPerfNew } from '@/components/new/team/my-perf-new';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Award, Zap, Crown, Flame, PackageCheck, ShieldCheck, ShoppingCart, Star, Target, type LucideIcon } from 'lucide-react';
@@ -37,6 +39,7 @@ function greeting() {
 export function MyViewPanel({ range, firstName, userId }: { range: { from: string; to: string }; firstName: string; userId: number }) {
   const [data, setData] = useState<MyView | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const design = useDesign();
 
   useEffect(() => {
     let alive = true;
@@ -77,6 +80,10 @@ export function MyViewPanel({ range, firstName, userId }: { range: { from: strin
   return (
     <div className="flex flex-col gap-5">
       {/* Hero */}
+      {design === 'new' ? (
+        <MyPerfNew data={data} firstName={firstName} />
+      ) : (
+      <>
       <section className="flex flex-wrap items-center gap-7 rounded-[18px] bg-navy p-6 text-white">
         <svg width="120" height="120" viewBox="0 0 120 120" role="img" aria-label={me ? `Rank ${me.rank} of ${data.rankOf}` : 'Not ranked yet'} className="shrink-0">
           <circle cx="60" cy="60" r="50" fill="none" stroke="rgb(var(--navy-line))" strokeWidth="10" />
@@ -165,6 +172,8 @@ export function MyViewPanel({ range, firstName, userId }: { range: { from: strin
             subTone={me?.returnRate != null && data.teamAvg.returnRate != null ? (me.returnRate <= data.teamAvg.returnRate ? 'good' : 'bad') : 'flat'}
           />
         </div>
+      )}
+      </>
       )}
 
       <div className="flex flex-wrap gap-5">

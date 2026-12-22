@@ -17,6 +17,7 @@ import { getPO, poAction, PO_STATUS_META, receivePO, recordPoPayment, stockLooku
 import { inputCls, money, parseMoney } from '@/components/inventory/shared';
 import { useDesign } from '@/lib/design';
 import { Path, PO_STEPS, poAt } from '@/components/new/stock/stock-parts';
+import { PoReceiveLines } from '@/components/new/stock/po-new';
 
 type Html2PdfWorker = { set: (o: unknown) => Html2PdfWorker; from: (el: HTMLElement) => Html2PdfWorker; save: () => Promise<void> };
 type Html2PdfFactory = () => Html2PdfWorker;
@@ -165,7 +166,21 @@ export default function PurchaseOrderPage() {
               </Button>
             </div>
           )}
-          <div className="overflow-x-auto">
+          {isNew && (
+            <PoReceiveLines
+              lines={po.lines}
+              open={open}
+              canManage={canManage}
+              recv={recv}
+              onQty={(itemId, n) => setRecv((r) => ({ ...r, [itemId]: n > 0 ? String(n) : '' }))}
+              flashId={flashId}
+              expiry={expiry}
+              lot={lot}
+              onExpiry={(itemId, v) => setExpiry((x) => ({ ...x, [itemId]: v }))}
+              onLot={(itemId, v) => setLot((x) => ({ ...x, [itemId]: v }))}
+            />
+          )}
+          {!isNew && <div className="overflow-x-auto">
             <table className="w-full min-w-[640px] text-sm">
               <thead className="bg-sunken text-left text-xs text-muted">
                 <tr>
@@ -231,7 +246,7 @@ export default function PurchaseOrderPage() {
                 })}
               </tbody>
             </table>
-          </div>
+          </div>}
           {open && (
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line p-3">
               <div className="flex items-center gap-2 text-sm text-muted">
@@ -245,7 +260,7 @@ export default function PurchaseOrderPage() {
                     <input type="checkbox" checked={allowOver} onChange={(e) => setAllowOver(e.target.checked)} /> Received more than ordered
                   </label>
                 )}
-                <Button onClick={() => setConfirm('receive')} disabled={!units || (anyOver && !allowOver)}>Receive {units} &amp; push to stores</Button>
+                <Button onClick={() => setConfirm('receive')} disabled={!units || (anyOver && !allowOver)}>{isNew ? `Take in ${units} ${units === 1 ? 'piece' : 'pieces'}` : <>Receive {units} &amp; push to stores</>}</Button>
               </div>
             </div>
           )}

@@ -215,7 +215,7 @@ export default function GrowthPlaybooksPage() {
   };
 
   return (
-    <div className="space-y-4">
+    <div data-nka="tap" className="space-y-4">
       <Panel
         title="New playbook"
         hint="A routine CodesApp runs for you — write one check per line. Each run gives you one report and one card of suggested changes. Nothing on your ads changes until you press Publish."

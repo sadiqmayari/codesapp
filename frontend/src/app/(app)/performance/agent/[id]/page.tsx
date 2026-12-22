@@ -105,7 +105,7 @@ export default function AgentProfilePage() {
   }));
 
   return (
-    <div className="mx-auto flex max-w-[1280px] flex-col gap-5 px-4 py-5 sm:px-6">
+    <div data-nkp="profile" className="mx-auto flex max-w-[1280px] flex-col gap-5 px-4 py-5 sm:px-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link href="/performance" className="inline-flex items-center gap-1 text-sm font-semibold text-muted hover:text-ink">
           <ChevronLeft size={16} aria-hidden="true" /> Performance

@@ -190,7 +190,7 @@ export function NewTicketModal({
       size="xl"
       title={customerName ? `New ticket · ${customerName}` : 'New ticket'}
     >
-      <div className="grid md:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
+      <div className="grid md:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]" data-nkx-form="">
         <div className="grid content-start gap-4 p-5">
           {customerPhone && <p className="-mt-2 text-sm text-muted">{customerPhone}</p>}
           {existing && (

@@ -164,7 +164,7 @@ function DefaultChip({ children }: { children: React.ReactNode }) {
 
 function Section({ id, title, hint, children }: { id: string; title: string; hint?: string; children: React.ReactNode }) {
   return (
-    <section id={id} className="scroll-mt-14 space-y-3 border-t border-line pt-5 first:border-t-0 first:pt-0">
+    <section id={id} data-nkp="person-sec" className="scroll-mt-14 space-y-3 border-t border-line pt-5 first:border-t-0 first:pt-0">
       <div>
         <h3 className="text-base font-extrabold text-ink">{title}</h3>
         {hint && <p className="text-xs text-muted">{hint}</p>}
@@ -479,7 +479,7 @@ export function PersonForm({
           <p className="text-sm text-muted">This member could not be loaded.</p>
         ) : (
           <>
-            <nav aria-label="Sections" className="sticky -top-5 z-10 -mx-5 -mt-5 flex gap-1.5 overflow-x-auto border-b border-line bg-surface px-5 py-2.5">
+            <nav aria-label="Sections" data-nkp="jump" className="sticky -top-5 z-10 -mx-5 -mt-5 flex gap-1.5 overflow-x-auto border-b border-line bg-surface px-5 py-2.5">
               {sections.map(([k, l]) => (
                 <button
                   key={k}

@@ -11,6 +11,8 @@ import { DataTable, type Column } from '@/components/ui/data-table';
 import { EmptyState } from '@/components/ui/empty-state';
 import { listSuppliers, saveSupplier, type Supplier } from '@/lib/inventory-ops';
 import { inputCls, money } from '@/components/inventory/shared';
+import { useDesign } from '@/lib/design';
+import { SupplierCards } from '@/components/new/stock/moves-new';
 
 /** Suppliers: contact details, lead time, open orders and what you still owe. */
 export default function SuppliersPage() {
@@ -20,6 +22,7 @@ export default function SuppliersPage() {
   useEffect(() => {
     listSuppliers().then(setRows).catch(() => setRows([]));
   }, []);
+  const isNew = useDesign() === 'new';
   const columns: Column<Supplier>[] = [
     { key: 'name', header: 'Supplier', render: (s) => <span className="font-bold">{s.name}</span>, sortValue: (s) => s.name },
     { key: 'contact', header: 'Contact', render: (s) => <span className="text-muted">{[s.contactName, s.phone].filter(Boolean).join(' · ') || '—'}</span> },
@@ -56,7 +59,14 @@ export default function SuppliersPage() {
           <Plus className="h-4 w-4" aria-hidden="true" /> Add supplier
         </Button>
       </header>
-      <div className="rounded-2xl border border-line bg-surface p-3">
+      {isNew && (
+        <SupplierCards
+          rows={rows}
+          empty={<EmptyState icon={Factory} title="No suppliers yet" description="Add the people you buy stock from to raise purchase orders." />}
+          onOpen={(s) => setEdit(s)}
+        />
+      )}
+      {!isNew && <div className="rounded-2xl border border-line bg-surface p-3">
         <DataTable
           rows={rows ?? []}
           columns={columns}
@@ -66,7 +76,7 @@ export default function SuppliersPage() {
           maxHeight="none"
           emptyNode={<EmptyState icon={Factory} title="No suppliers yet" description="Add the people you buy stock from to raise purchase orders." />}
         />
-      </div>
+      </div>}
       <SupplierSheet
         value={edit}
         onClose={() => setEdit(null)}

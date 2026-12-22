@@ -11,6 +11,8 @@ import { EChart, useChartTheme } from '@/components/growth/echart';
 import { cohortHeatmap, newVsReturning } from '@/components/growth/chart-options';
 import { useBaseCurrency } from '@/components/growth/insights';
 import { ErrorNote, Panel, useGrowthData } from '@/components/growth/ui';
+import { useDesign } from '@/lib/design';
+import { CustomersNew } from '@/components/new/ads/read-pages-new';
 
 function Stat({ label, value, title, hint }: { label: string; value: string; title?: string; hint?: string }) {
   return (
@@ -23,6 +25,10 @@ function Stat({ label, value, title, hint }: { label: string; value: string; tit
 }
 
 export default function GrowthCustomersPage() {
+  return useDesign() === 'new' ? <CustomersNew /> : <LegacyGrowthCustomersPage />;
+}
+
+function LegacyGrowthCustomersPage() {
   const { mode } = useGrowth();
   const theme = useChartTheme();
   const cur = useBaseCurrency();

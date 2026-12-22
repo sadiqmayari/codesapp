@@ -31,6 +31,7 @@ import { CorrectionModal, LeaveModal } from './requests';
 import { PayslipSheet } from './payroll';
 import { useDesign } from '@/lib/design';
 import { MyDayNew } from '@/components/new/team/my-day-new';
+import { Legend, Mark, kindOf } from '@/components/new/team/team-parts';
 
 function monthDays(month: string) {
   const [y, m] = month.split('-').map(Number);
@@ -240,17 +241,19 @@ export default function MyAttendanceTab() {
                   aria-label={title}
                   className={cn(
                     'flex aspect-square flex-col items-center justify-center rounded-lg font-semibold tabular-nums disabled:cursor-default',
-                    tone.cls,
-                    ds === todayStr && 'ring-2 ring-brand-500',
+                    design === 'new' ? 'nkp-calday' : tone.cls,
+                    ds === todayStr && (design === 'new' ? 'today' : 'ring-2 ring-brand-500'),
                   )}
                 >
                   {i + 1}
+                  {design === 'new' && <Mark k={kindOf(c, off.has(ds), future)} />}
                   {c?.workedMinutes ? <span className="hidden text-[10px] font-medium opacity-80 sm:block">{fmtHours(c.workedMinutes).replace('h ', ':').replace('m', '')}</span> : null}
                 </button>
               );
             })}
           </div>
-          <div className="mt-3 flex flex-wrap gap-3 text-xs text-muted">
+          {design === 'new' && <Legend keys={['P', 'L', 'A', 'V', 'H', 'C', 'M']} />}
+          <div className="mt-3 flex flex-wrap gap-3 text-xs text-muted" data-nkp="old-legend">
             {[
               ['bg-emerald-50', 'Present'],
               ['bg-amber-50', 'Late'],
