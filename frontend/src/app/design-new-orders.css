@@ -399,6 +399,15 @@ html[data-design='new'] [data-nko='oacts'] > :is(button, a) { min-height: 44px; 
 html[data-design='new'] [data-nko='oacts'] > :is(button, a).bg-brand-600 { background: var(--nf-ink); color: var(--nf-paper); font-weight: 700; }
 html[data-design='new'] [data-nko='oacts'] > :is(button, a).bg-brand-600:hover { background: var(--nf-ink); filter: brightness(1.25); }
 html[data-design='new'] [data-nko='oacts'] .h-9.w-9 { width: 44px; height: 44px; }
+/* Phone: code and amount share the first line, name and address get the full width below; the actions stay on one line. */
+@media (max-width: 639px) {
+  html[data-design='new'] [data-nko='otop'] .nko-who { flex-wrap: wrap; align-items: center; justify-content: space-between; }
+  html[data-design='new'] [data-nko='otop'] .nko-who > .nko-grow { order: 3; flex: 1 0 100%; }
+  html[data-design='new'] [data-nko='otop'] .nko-who .nko-place { overflow-wrap: anywhere; }
+  html[data-design='new'] [data-nko='oacts'] { flex-wrap: nowrap; gap: 6px; }
+  html[data-design='new'] [data-nko='oacts'] > :is(button, a) { flex: 1 1 auto; min-width: 0; justify-content: center; padding-inline: 8px; font-size: 14px; white-space: nowrap; }
+  html[data-design='new'] [data-nko='oacts'] > div { flex: none; }
+}
 html[data-design='new'] [data-nko='otabs'] { background: var(--nf-paper); border-bottom-color: var(--nf-line); padding-inline: 8px; }
 html[data-design='new'] [data-nko='otabs'] [role='tab'] { min-height: 46px; font-size: 15px; }
 html[data-design='new'] [data-nko='otabs'] [role='tab'][aria-selected='true'] { font-weight: 800; }

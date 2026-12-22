@@ -19,6 +19,12 @@
 
 ## Entries
 
+### [New design] White gap on row hover, squeezed address on phones — FIXED 2026-12-23
+- **Symptom:** hovering an Orders table row left a white block under the city; on phones the order page showed the address one word per line and the ⋯ button wrapped to its own line.
+- **Cause:** `display:flex` on a `<td>` (it stops stretching to the row height); city code, address and COLLECT box shared one phone-width row.
+- **Fix:** flex moved to a `div` inside the cell; below 640px the name + address take their own full-width line and the action buttons stay on one line (`design-new-orders.css`).
+- **Lesson:** never put flex/grid on a `<td>`; check new layouts with a long, mixed Urdu/English address at 360px.
+
 ### [Calls] WhatsApp Calling dead for every tenant since 2026-12-04 — FIXED 2026-12-12
 - **Symptom:** call button / softphone dead for Sois and Bin Ali; agents never registered; Asterisk log every ~33 s `res_odbc: Unknown server host 'invalidIP'` + `No database handle available with the name of 'asterisk'`.
 - **Cause:** after the 2026-12-04 VPS reboot, `odbc-ip-heal.sh` ran while `codesapp-mysql` was still booting, read an empty/invalid bridge IP and wrote `Server = invalidIP` into `odbc.ini`. A later run fixed the host file with `sed -i`, which REPLACES the inode — `odbc.ini` is a single-file bind mount, so the container kept the old file with `invalidIP`. No ODBC = no PJSIP realtime endpoints = no agent could register.
