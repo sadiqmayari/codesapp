@@ -483,3 +483,7 @@ html[data-design='new'] main tbody > tr.border-b:not(:last-child) > td.sticky {
   html[data-design='new'] table[data-ui='table'] > thead th[data-sel] { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-height: 44px; padding: 0 14px; background: transparent; box-shadow: none; }
   html[data-design='new'] table[data-ui='table'] > thead th[data-sel]::before { content: 'Pick all'; font-size: 14px; font-weight: 600; color: var(--nf-muted); }
 }
+
+/* A loading spinner keeps its own size, whatever layout rule its parent gets. */
+html[data-design='new'] .animate-spin { flex: none !important; }
+html[data-design='new'] .animate-spin.border-t-transparent { border-top-color: transparent !important; }

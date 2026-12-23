@@ -19,6 +19,10 @@
 
 ## Entries
 
+### [New design] Huge rotating bar while Webhooks loads — FIXED 2026-12-23
+- **Cause:** `[data-nks-tool-list] > div > div:first-child { flex: 1 1 200px }` also matched the loading spinner, so it stretched to the row width and span.
+- **Fix:** the rule skips `.animate-spin`, and `design-new.css` gives every spinner `flex: none` in the new design.
+
 ### [New design] Settings showed its menu and heading twice on laptops — FIXED 2026-12-23
 - **Symptom:** `/settings` had the full settings list on the left AND again in the page, with "Settings" as a heading in the rail, the list and the page.
 - **Fix:** `/settings` shows only the page list (full width); a section keeps the left list, headed by an "All settings" back link; the rail has one Settings link. Webhooks opens from Settings, Integrations and still lights Settings in the rail (`placeOfPath`).
