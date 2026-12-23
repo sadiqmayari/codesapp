@@ -3,8 +3,8 @@
 /**
  * Settings frame, new design (lib/design.ts → "new").
  * Phone: `/settings` is the list of everything that can be set; a section is
- * its own page with Back. Laptop: the list stays on the left, the section (or
- * the overview) is on the right.
+ * its own page with Back. Laptop: `/settings` is the same list, full width; in
+ * a section the list stays on the left. Never both lists at once.
  *
  * The list is the SAME source as the legacy sub-nav and the `[section]` gate:
  * `components/settings/nav.ts` (`settingsNavFor`). Styles: design-new-settings.css.
@@ -97,9 +97,10 @@ export function SettingsFrameNew({ children }: { children: React.ReactNode }) {
   return (
     <Ctx.Provider value={ctx}>
       <div className="nks-frame" data-nks-home={home ? '' : undefined}>
-        <aside className="nks-nav" aria-label="Settings">
-          <Link href="/settings" className="nks-nav-h" aria-current={home ? 'page' : undefined}>
-            Settings
+        {!home && (<aside className="nks-nav" aria-label="Settings">
+          <Link href="/settings" className="nks-nav-h">
+            <ChevronLeft size={18} aria-hidden="true" />
+            All settings
           </Link>
           <SettingsSearchBox placeholder="Search, or press /" />
           <nav>
@@ -120,7 +121,7 @@ export function SettingsFrameNew({ children }: { children: React.ReactNode }) {
               </div>
             ))}
           </nav>
-        </aside>
+        </aside>)}
 
         <div className="nks-main">
           {!home && (

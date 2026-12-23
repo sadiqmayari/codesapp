@@ -123,10 +123,8 @@ const PLACES: Place[] = [
     key: 'setup',
     label: 'Settings',
     icon: Settings,
-    items: [
-      { label: 'Settings', href: '/settings' },
-      { label: 'Webhooks', href: '/webhooks' },
-    ],
+    // One entry: the settings pages carry their own list (webhooks sits under Integrations).
+    items: [{ label: 'All settings', href: '/settings' }],
   },
 ];
 
@@ -186,6 +184,11 @@ export function placeOfPath(
       }
       if (under(pathname, p) && (!best || p.length > best.len)) best = { place, item, len: p.length };
     }
+  // Webhooks opens from Settings, Integrations.
+  if (!best && under(pathname, '/webhooks')) {
+    const place = places.find((x) => x.key === 'setup');
+    if (place) return { place, item: { label: 'Webhooks', href: '/webhooks' } };
+  }
   // The finance page is the money board for people who reach it without a menu entry of its own.
   if (!best && under(pathname, '/finance')) {
     const place = places.find((x) => x.key === 'money');

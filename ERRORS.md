@@ -19,6 +19,10 @@
 
 ## Entries
 
+### [New design] Settings showed its menu and heading twice on laptops — FIXED 2026-12-23
+- **Symptom:** `/settings` had the full settings list on the left AND again in the page, with "Settings" as a heading in the rail, the list and the page.
+- **Fix:** `/settings` shows only the page list (full width); a section keeps the left list, headed by an "All settings" back link; the rail has one Settings link. Webhooks opens from Settings, Integrations and still lights Settings in the rail (`placeOfPath`).
+
 ### [New design] White gap on row hover, squeezed address on phones — FIXED 2026-12-23
 - **Symptom:** hovering an Orders table row left a white block under the city; on phones the order page showed the address one word per line and the ⋯ button wrapped to its own line.
 - **Cause:** `display:flex` on a `<td>` (it stops stretching to the row height); city code, address and COLLECT box shared one phone-width row.
