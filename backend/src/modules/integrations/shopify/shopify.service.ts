@@ -35,6 +35,7 @@ import { AiRagService, RagItem } from '../../ai/ai-rag.service';
 import { COURIER_DISPLAY_NAME, courierTrackingUrl } from '../../couriers/couriers.constants';
 import { formatLineItemsSummary } from '../../../common/utils/line-items-summary';
 import { mirrorLines } from '../../../common/utils/order-lines';
+import { deliveryAddress } from '../../../common/utils/order-address';
 import { runsBackground } from '../../../common/utils/process-role';
 import { classifySearch, likeContains } from '../../../common/utils/search';
 import { SharedStateService } from '../../../common/services/shared-state.service';
@@ -77,7 +78,7 @@ export interface ShopifyOrderPayload {
     first_name?: string;
     last_name?: string;
   };
-  billing_address?: { phone?: string };
+  billing_address?: ShopifyOrderPayload['shipping_address'];
   line_items?: Array<{ quantity?: number; title?: string }>;
   // Links an order back to its checkout (abandoned-cart conversion marking).
   checkout_token?: string;
@@ -1455,7 +1456,7 @@ export class ShopifyService implements OnModuleInit {
     key: string,
   ): string {
     const cust = order.customer ?? {};
-    const ship = order.shipping_address ?? {};
+    const ship = deliveryAddress(order.shipping_address, order.billing_address) ?? {};
     const val = (() => {
       switch (key) {
         case 'order_name':
@@ -1752,7 +1753,7 @@ export class ShopifyService implements OnModuleInit {
         .join(' ') || phone;
     const email = order.email || order.customer?.email || null;
     // Shipping address → stored on the contact for complete CRM info.
-    const ship = order.shipping_address ?? {};
+    const ship = deliveryAddress(order.shipping_address, order.billing_address) ?? {};
     const shipAddress =
       [ship.address1, ship.address2].filter(Boolean).join(', ') || null;
     const shipCity = ship.city || null;
@@ -7649,6 +7650,7 @@ export class ShopifyService implements OnModuleInit {
         currentTotalPriceSet { shopMoney { amount } }
         shippingLine { title discountedPriceSet { shopMoney { amount } } }
         shippingAddress { address1 city countryCodeV2 }
+        billingAddress { address1 city countryCodeV2 }
         lineItems(first: 100) {
           edges { node {
             id title quantity currentQuantity sku
@@ -7671,6 +7673,11 @@ export class ShopifyService implements OnModuleInit {
             discountedPriceSet?: { shopMoney?: { amount?: string | null } } | null;
           } | null;
           shippingAddress?: {
+            address1?: string | null;
+            city?: string | null;
+            countryCodeV2?: string | null;
+          } | null;
+          billingAddress?: {
             address1?: string | null;
             city?: string | null;
             countryCodeV2?: string | null;
@@ -7710,6 +7717,7 @@ export class ShopifyService implements OnModuleInit {
       return Number.isFinite(n) ? n : 0;
     };
     const shipAmt = num(order.shippingLine?.discountedPriceSet);
+    const addr = deliveryAddress(order.shippingAddress, order.billingAddress);
     return {
       fulfillmentStatus: disp || 'unfulfilled',
       // Editing a fulfilled order is refused by Shopify — only offer it while
@@ -7766,11 +7774,11 @@ export class ShopifyService implements OnModuleInit {
       shipping: order.shippingLine
         ? { title: order.shippingLine.title ?? 'Shipping', amount: shipAmt }
         : null,
-      shippingAddress: order.shippingAddress
+      shippingAddress: addr
         ? {
-            address1: order.shippingAddress.address1 ?? null,
-            city: order.shippingAddress.city ?? null,
-            countryCode: order.shippingAddress.countryCodeV2 ?? null,
+            address1: addr.address1 ?? null,
+            city: addr.city ?? null,
+            countryCode: addr.countryCodeV2 ?? null,
           }
         : null,
     };

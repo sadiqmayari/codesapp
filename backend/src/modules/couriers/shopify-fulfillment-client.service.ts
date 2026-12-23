@@ -5,6 +5,7 @@ import { SHOPIFY_API_VERSIONS } from '../integrations/shopify/shopify.service';
 import { ShopifyTokenService } from '../integrations/shopify/shopify-token.service';
 import { formatLineItemsSummary } from '../../common/utils/line-items-summary';
 import { effectiveQty } from '../../common/utils/order-lines';
+import { deliveryAddress } from '../../common/utils/order-address';
 
 // Same default the Shopify module uses, so a version bump there applies here
 // too rather than silently drifting to an older API.
@@ -228,6 +229,13 @@ export class ShopifyFulfillmentClient {
                 address1: string | null;
                 address2: string | null;
               } | null;
+              billingAddress: {
+                name: string | null;
+                phone: string | null;
+                city: string | null;
+                address1: string | null;
+                address2: string | null;
+              } | null;
               cancelledAt?: string | null;
               currentTotalPriceSet?: { shopMoney?: { amount?: string | null } } | null;
               totalOutstandingSet?: { shopMoney?: { amount?: string | null } } | null;
@@ -275,6 +283,7 @@ export class ShopifyFulfillmentClient {
             currentTotalPriceSet { shopMoney { amount } }
             totalOutstandingSet { shopMoney { amount } }
             shippingAddress { name phone city address1 address2 }
+            billingAddress { name phone city address1 address2 }
             lineItems(first: 100) { edges { node { title quantity currentQuantity variantTitle sku variant { id } } } }
             fulfillmentOrders(first: 50) {
               edges { node { id status supportedActions { action } } }
@@ -304,7 +313,7 @@ export class ShopifyFulfillmentClient {
       edges.find(
         (e) => e.node.status !== 'CLOSED' && e.node.status !== 'CANCELLED',
       );
-    const addr = node.shippingAddress;
+    const addr = deliveryAddress(node.shippingAddress, node.billingAddress);
     // Current lines only — after an order edit `quantity` is the ORIGINAL amount.
     const lines = node.lineItems.edges
       .map((e) => ({

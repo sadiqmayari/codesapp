@@ -1317,3 +1317,8 @@ The old `/ad-report` had these defects; each is fixed by the Growth module (see 
 - **Fix:** COLLATE utf8mb4_general_ci on both sides + a 9-day window on the order so the un-indexed compare stays small.
 - **How it was found:** MariaDB `sql_errlog` plugin (`INSTALL SONAME 'sql_errlog'`, on in prod since 2026-12-20) writes every failing statement to `/var/lib/mysql/sql_errors.log` inside `codesapp-mysql`. Read it first whenever Prisma logs an error without SQL. (Error 1158 lines there are normal connection recycling.)
 - **Rule:** tables in prod have two collations (see `information_schema.TABLES`); any raw join on a string column across tables needs COLLATE on both sides.
+
+## [Orders] Order arrives with no address, city or phone (Bin Ali BRF-2262) — 2026-12-23
+- **Symptom:** one order showed blank address, city and phone while every other order of the store was fine.
+- **Cause:** the product had "Physical product" switched off in Shopify (`requiresShipping: false`), so checkout collected only a billing address (`shippingAddress: null`). CodesApp read only the shipping address.
+- **Fix:** `common/utils/order-address.ts` `deliveryAddress()` falls back to the billing address in the webhook, import, booking, templates and item editor. The tenant should still switch "Physical product" on.

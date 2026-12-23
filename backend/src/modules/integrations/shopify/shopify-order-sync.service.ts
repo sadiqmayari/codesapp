@@ -6,6 +6,7 @@ import { ShopifyTokenService } from './shopify-token.service';
 import { JobQueueService } from '../../../common/services/job-queue.service';
 import { formatLineItemsSummary } from '../../../common/utils/line-items-summary';
 import { currentOrOriginal, mirrorLines } from '../../../common/utils/order-lines';
+import { deliveryAddress } from '../../../common/utils/order-address';
 import { CustomerRegistryService } from '../../../common/services/customer-registry.service';
 import { classify } from '../../growth/attribution/attribution';
 import { canMoveStatus } from '../../couriers/status-rank';
@@ -386,7 +387,11 @@ export class ShopifyOrderSyncService implements OnModuleInit {
       (payload.id != null ? `gid://shopify/Order/${payload.id}` : '');
     if (!gid) return;
     const customer = (payload.customer ?? {}) as Record<string, unknown>;
-    const ship = (payload.shipping_address ?? {}) as Record<string, unknown>;
+    // Billing address when Shopify collected no shipping address (non-physical product).
+    const ship = (deliveryAddress(
+      payload.shipping_address as Record<string, unknown> | null,
+      payload.billing_address as Record<string, unknown> | null,
+    ) ?? {}) as Record<string, unknown>;
     // Consignee = the SHIPPING name (what an agent corrects), not the customer
     // profile — otherwise a corrected recipient name reverts on every webhook.
     const name =
@@ -1167,6 +1172,7 @@ export class ShopifyOrderSyncService implements OnModuleInit {
           phone
           customer { firstName lastName phone email }
           shippingAddress { name phone city address1 address2 countryCodeV2 }
+          billingAddress { name phone city address1 address2 countryCodeV2 }
           fulfillmentOrders(first: 5) { edges { node { id status } } }
           fulfillments(first: 5) { displayStatus updatedAt trackingInfo { company } }
           lineItems(first: 50) { edges { node { title quantity currentQuantity variantTitle sku
@@ -1177,6 +1183,14 @@ export class ShopifyOrderSyncService implements OnModuleInit {
         pageInfo { hasNextPage }
       }
     }`;
+    type NodeAddress = {
+      name?: string | null;
+      phone?: string | null;
+      city?: string | null;
+      address1?: string | null;
+      address2?: string | null;
+      countryCodeV2?: string | null;
+    };
     type Node = {
       id: string;
       name?: string;
@@ -1207,14 +1221,8 @@ export class ShopifyOrderSyncService implements OnModuleInit {
         phone?: string | null;
         email?: string | null;
       } | null;
-      shippingAddress?: {
-        name?: string | null;
-        phone?: string | null;
-        city?: string | null;
-        address1?: string | null;
-        address2?: string | null;
-        countryCodeV2?: string | null;
-      } | null;
+      shippingAddress?: NodeAddress | null;
+      billingAddress?: NodeAddress | null;
       fulfillmentOrders?: { edges: Array<{ node: { id: string; status: string } }> };
       lineItems?: {
         edges: Array<{
@@ -1262,6 +1270,7 @@ export class ShopifyOrderSyncService implements OnModuleInit {
       for (const edge of edges) {
         const n = edge.node;
         if (!n?.id) continue;
+        const addr = deliveryAddress(n.shippingAddress, n.billingAddress);
         // Current lines only (an edited order keeps removed lines at currentQuantity 0).
         // (A cancelled / fully-refunded order keeps its ordered lines — see mirrorLines.)
         const li = mirrorLines((n.lineItems?.edges ?? []).map((e) => e.node)).map((x) => ({
@@ -1296,17 +1305,17 @@ export class ShopifyOrderSyncService implements OnModuleInit {
               )?.node.id ?? null,
             // Consignee = the SHIPPING name (agent corrections live there).
             customerName:
-              n.shippingAddress?.name ||
+              addr?.name ||
               [n.customer?.firstName, n.customer?.lastName]
                 .filter(Boolean)
                 .join(' ') ||
               null,
-            phone: n.shippingAddress?.phone || n.phone || n.customer?.phone || null,
+            phone: addr?.phone || n.phone || n.customer?.phone || null,
             email: n.customer?.email ?? null,
-            city: n.shippingAddress?.city ?? null,
-            address1: n.shippingAddress?.address1 ?? null,
-            address2: n.shippingAddress?.address2 ?? null,
-            countryCode: n.shippingAddress?.countryCodeV2 ?? null,
+            city: addr?.city ?? null,
+            address1: addr?.address1 ?? null,
+            address2: addr?.address2 ?? null,
+            countryCode: addr?.countryCodeV2 ?? null,
             // A cancelled (VOIDED) order's CURRENT total is 0 — keep the ORIGINAL
             // amount so returns / cancellations still show their real value.
             totalPrice: this.num(

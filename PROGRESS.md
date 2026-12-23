@@ -4,6 +4,9 @@
 
 ---
 
+## 2026-12-23 — Billing address fallback on orders
+- Orders with no shipping address (product not marked physical in Shopify) now use the billing address and phone. Found on Bin Ali BRF-2262.
+
 ## 2026-12-23 — New design, third pass + fixes
 - New-design views for Team (contests, person profile, attendance settings, person form) and Stock / Tickets / Contacts (analytics, new product, new PO, ticket report, groups card, dialogs).
 - Fixes: orders table hover gap, order page address on phones, settings menu shown twice, stretched loading spinner on Webhooks, stretched switches.
