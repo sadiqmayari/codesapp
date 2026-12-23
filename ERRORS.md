@@ -19,6 +19,11 @@
 
 ## Entries
 
+### [New design] Re-attempt / Return to shipper looked dead on the order page — FIXED 2026-12-23
+- **Cause:** the next step is pinned at the bottom in the new design, but the remarks form it opens still rendered at the top of the page, off screen.
+- **Fix:** the form (`data-nko="advice"`) takes the place of the pinned next step while open (`design-new-orders.css`).
+- **Lesson:** when a block is moved by CSS (`order`, sticky), check where the panels its buttons open appear.
+
 ### [New design] Huge rotating bar while Webhooks loads — FIXED 2026-12-23
 - **Cause:** `[data-nks-tool-list] > div > div:first-child { flex: 1 1 200px }` also matched the loading spinner, so it stretched to the row width and span.
 - **Fix:** the rule skips `.animate-spin`, and `design-new.css` gives every spinner `flex: none` in the new design.

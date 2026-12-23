@@ -241,7 +241,7 @@ export function ShipperAdviceForm({
       : 'Please return the parcel to the shipper.',
   );
   return (
-    <div className="space-y-2.5 rounded-2xl border border-line bg-surface p-3.5">
+    <div data-nko="advice" className="space-y-2.5 rounded-2xl border border-line bg-surface p-3.5">
       <p className="text-[13px] font-bold text-ink">
         {action === 'reattempt' ? `Ask ${courier} to re-attempt delivery` : `Ask ${courier} to return the parcel`}
       </p>
