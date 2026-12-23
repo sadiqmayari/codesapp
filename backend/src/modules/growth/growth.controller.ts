@@ -132,6 +132,11 @@ export class GrowthController {
     return this.growth.query.attribution(u.companyId, q);
   }
 
+  @Get('reconciliation')
+  reconciliation(@CurrentUser() u: U, @Query() q: GrowthRangeDto) {
+    return this.growth.query.reconciliation(u.companyId, q);
+  }
+
   @Get('customers')
   customers(@CurrentUser() u: U, @Query() q: GrowthRangeDto) {
     return this.growth.query.customers(u.companyId, q);

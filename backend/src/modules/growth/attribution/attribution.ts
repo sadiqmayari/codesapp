@@ -54,6 +54,8 @@ export interface RawTouch {
   landingPage?: string | null;
   referrer?: string | null;
   adRef?: string | null; // CTWA ad id
+  /** Campaign id carried by the ad link (gad_campaignid / tt_campaignid / utm_id). */
+  campaignRef?: string | null;
 }
 
 /**
@@ -87,6 +89,71 @@ function clickId(url: string | null | undefined): string | null {
   return m ? m[1].toLowerCase() : null;
 }
 
+function hostOf(url: string | null | undefined): string | null {
+  const m = /^https?:\/\/([^/?#:]+)/i.exec((url ?? '').trim());
+  return m ? m[1].toLowerCase().replace(/^www\./, '') : null;
+}
+
+/**
+ * A referrer that says something about where the visit came from. Shopify sends
+ * the literal texts "direct" / "an unknown source", and a visit that starts from
+ * the store's own pages (e.g. back from checkout) names the store itself.
+ */
+function externalReferrer(t: RawTouch): string {
+  const ref = (t.referrer ?? '').trim();
+  if (/^(direct|an unknown source)$/i.test(ref)) return '';
+  const h = hostOf(ref);
+  return h && h === hostOf(t.landingPage) ? '' : ref;
+}
+
+const pathOf = (u: string) => u.trim().replace(/^https?:\/\/[^/?#]+/i, '').split(/[?#]/)[0].replace(/\/+$/, '');
+
+/**
+ * Shopify's visit history drops the query string of each landing page, so click
+ * ids (gclid, ttclid…) and campaign ids are lost there. The order's own
+ * `landing_site` still has them: put them back on the latest visit to that page.
+ * With no such visit, a paid click id is added as its own touch at order time.
+ */
+export function mergeLandingSite(visits: RawTouch[], landingSite: string | null | undefined, orderAt: Date): RawTouch[] {
+  const q = landingSite?.indexOf('?') ?? -1;
+  if (!landingSite || q < 0) return visits;
+  const sp = new URLSearchParams(landingSite.slice(q + 1).split('#')[0]);
+  const g = (k: string) => sp.get(k)?.trim() || null;
+  const found = {
+    utmSource: g('utm_source'),
+    utmMedium: g('utm_medium'),
+    utmCampaign: g('utm_campaign'),
+    utmContent: g('utm_content'),
+    campaignRef: g('gad_campaignid') ?? g('tt_campaignid') ?? g('utm_id'),
+  };
+  const path = pathOf(landingSite);
+  let at = -1;
+  visits.forEach((v, i) => {
+    if (v.landingPage && pathOf(v.landingPage) === path && (at < 0 || v.occurredAt >= visits[at].occurredAt)) at = i;
+  });
+  if (at < 0) {
+    const cid = clickId(landingSite);
+    if (!cid || cid === 'fbclid') return visits;
+    return [...visits, { occurredAt: orderAt, source: 'landing_site', landingPage: landingSite, ...found }];
+  }
+  return visits.map((v, i) => {
+    if (i !== at) return v;
+    const tagged = !!(v.utmSource || v.utmCampaign);
+    // Different tags = a different click on the same page: leave the visit alone.
+    if (tagged && found.utmCampaign && v.utmCampaign && found.utmCampaign !== v.utmCampaign.trim()) return v;
+    return {
+      ...v,
+      ...(tagged ? { campaignRef: found.campaignRef } : found),
+      landingPage: `${v.landingPage!.split(/[?#]/)[0]}?${sp.toString()}`,
+    };
+  });
+}
+
+/** One row per order: a join that returns an order twice must never credit it twice. */
+export function onePerOrder<T extends { gid: string }>(rows: T[]): T[] {
+  return [...new Map(rows.map((r) => [r.gid, r])).values()];
+}
+
 export function classify(t: RawTouch): Classified {
   if (t.source === 'ctwa') return { channel: 'whatsapp_ctwa', platform: 'meta', clickIdType: 'ctwa' };
   const src = (t.utmSource ?? '').trim();
@@ -113,7 +180,8 @@ export function classify(t: RawTouch): Classified {
   if (/email|newsletter|klaviyo|sms|whatsapp|broadcast/i.test(`${src} ${med}`)) {
     return { channel: 'email_sms', platform: null, clickIdType: cid };
   }
-  const ref = `${t.referrer ?? ''} ${src}`.toLowerCase();
+  const referrer = externalReferrer(t);
+  const ref = `${referrer} ${src}`.toLowerCase();
   if (cid === 'fbclid' || /facebook|instagram|fb\.|t\.co|twitter|tiktok|snapchat|pinterest|linkedin|youtube/.test(ref)) {
     // fbclid is appended to organic Facebook/Instagram link clicks too.
     return { channel: 'organic_social', platform: null, clickIdType: cid };
@@ -121,7 +189,7 @@ export function classify(t: RawTouch): Classified {
   if (/google|bing|yahoo|duckduckgo|yandex|baidu/.test(ref)) {
     return { channel: 'organic_search', platform: null, clickIdType: cid };
   }
-  if (t.referrer && !/^\s*$/.test(t.referrer)) return { channel: 'referral', platform: null, clickIdType: cid };
+  if (referrer) return { channel: 'referral', platform: null, clickIdType: cid };
   if (src) return { channel: 'referral', platform: null, clickIdType: cid };
   return { channel: 'direct', platform: null, clickIdType: cid };
 }

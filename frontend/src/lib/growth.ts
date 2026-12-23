@@ -181,6 +181,31 @@ export interface Attribution {
   labels: Record<string, string>;
 }
 
+export interface ReconcileLine {
+  spend: number;
+  claimedOrders: number;
+  claimedValue: number;
+  orders: number;
+  chatOrders: number;
+  net: number;
+  keptOrders: number;
+  keptNet: number;
+  gapOrders: number;
+  claimedRoas: number | null;
+  roas: number | null;
+}
+
+export interface Reconciliation {
+  model: Model;
+  win: number;
+  currency: string | null;
+  platforms: Array<ReconcileLine & {
+    platform: string;
+    campaigns: Array<ReconcileLine & { id: string | null; name: string; matched: boolean }>;
+  }>;
+  health: { orders: number; creditedOrders: number; balanced: boolean; noVisitPct: number | null; unmatchedPct: number | null };
+}
+
 export interface Customers {
   cohorts: Array<{ cohort: string; size: number; values: number[] }>;
   series: Array<{ date: string; newNet: number; returningNet: number; newOrders: number; returningOrders: number }>;
@@ -434,6 +459,7 @@ export const growthApi = {
   creatives: (q: GrowthQuery, o: Opt = {}) =>
     apiFetch<{ model: Model; currency: string | null; rows: Creative[] }>('/growth/creatives', { params: qs(q), ...o }),
   attribution: (q: GrowthQuery, o: Opt = {}) => apiFetch<Attribution>('/growth/attribution', { params: qs(q), ...o }),
+  reconciliation: (q: GrowthQuery, o: Opt = {}) => apiFetch<Reconciliation>('/growth/reconciliation', { params: qs(q), ...o }),
   customers: (q: GrowthQuery, o: Opt = {}) => apiFetch<Customers>('/growth/customers', { params: qs(q), ...o }),
   forecast: (storeId?: number) => apiFetch<Forecast>('/growth/forecast', { params: storeId ? { storeId: String(storeId) } : {} }),
   opportunities: (q: GrowthQuery, o: Opt = {}) => apiFetch<Opportunity[]>('/growth/opportunities', { params: qs(q), ...o }),

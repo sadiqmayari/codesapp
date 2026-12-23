@@ -1327,3 +1327,11 @@ The old `/ad-report` had these defects; each is fixed by the Growth module (see 
 - **Symptom:** one order showed blank address, city and phone while every other order of the store was fine.
 - **Cause:** the product had "Physical product" switched off in Shopify (`requiresShipping: false`), so checkout collected only a billing address (`shippingAddress: null`). CodesApp read only the shipping address.
 - **Fix:** `common/utils/order-address.ts` `deliveryAddress()` falls back to the billing address in the webhook, import, booking, templates and item editor. The tenant should still switch "Physical product" on.
+
+## [Growth] Attributed sales higher than real sales, Google Ads credited with nothing (2026-12-23)
+- **Symptom:** workspace 9 had 313 credited orders for 248 real ones; workspace 3's Google Ads showed 0 orders against 61 claimed.
+- **Cause 1:** the facts build joined `shopify_order_messages`, one row per confirmation message, so an order with 3 messages was credited 3 times.
+- **Cause 2:** Shopify's visit history returns landing pages without their query string. The gclid / ttclid was only in the order's `landing_site`, which was ignored whenever visit history existed. Google Ads orders were filed under Organic search.
+- **Cause 3:** visits coming back from the store's own checkout, and Shopify's literal referrer text "direct", were counted as Referral.
+- **Fix:** one message row per order, `mergeLandingSite()`, own-host and placeholder referrers = Direct. The nightly full rebuild (or Connections → Rebuild) repairs history.
+- **Check:** `SELECT order_gid, SUM(credit) FROM growth_attribution WHERE model='last' AND win=28 GROUP BY 1 HAVING SUM(credit) > 1.01` must return nothing.

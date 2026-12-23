@@ -570,6 +570,27 @@ function competitors() {
 
 
 /* ------------------------------------- second pass: more read pages + lab */
+function reconciliation(u) {
+  const line = (spend, claimedOrders, claimedValue, orders, chatOrders, net, keptOrders, keptNet) => ({
+    spend, claimedOrders, claimedValue, orders, chatOrders, net, keptOrders, keptNet,
+    gapOrders: claimedOrders - (orders - chatOrders), claimedRoas: spend ? claimedValue / spend : null, roas: spend ? keptNet / spend : null,
+  });
+  return {
+    model: 'last', win: Number(u.searchParams.get('win')) || 28, currency: 'PKR',
+    platforms: [
+      { platform: 'meta', ...line(812_000, 640, 2_410_000, 586, 96, 1_974_000, 498, 1_690_000), campaigns: [
+        { id: '120211400001', name: 'Lawn 3-piece | Sales | Punjab', matched: true, ...line(420_000, 390, 1_460_000, 302, 0, 1_040_000, 258, 890_000) },
+        { id: '120211400003', name: 'Click to WhatsApp | Karachi', matched: true, ...line(140_000, 0, 0, 96, 96, 372_000, 84, 326_000) },
+        { id: 'name:old_sale', name: 'old_sale', matched: false, ...line(0, 0, 0, 14, 0, 48_000, 12, 41_000) },
+      ] },
+      { platform: 'tiktok', ...line(96_000, 118, 402_000, 21, 0, 70_000, 17, 57_000), campaigns: [
+        { id: '7412400006', name: 'TikTok | Spark ads | unboxing', matched: true, ...line(96_000, 118, 402_000, 21, 0, 70_000, 17, 57_000) },
+      ] },
+    ],
+    health: { orders: 905, creditedOrders: 905, balanced: true, noVisitPct: 9.4, unmatchedPct: 3.1 },
+  };
+}
+
 function attribution(u) {
   const bm = (base, first, last) => ({ first: Math.round(base * first), last: Math.round(base * last), lnd: Math.round(base * (last + 0.03)), linear: base, position: Math.round(base * ((first + last) / 2)), decay: Math.round(base * (last * 0.6 + 0.4)) });
   const L = CATALOG.channels;
@@ -732,6 +753,7 @@ export default function ads(u, ctx = {}) {
     case '/growth/manage/log': return [];
     case '/growth/rules/events': return { open: 0, rows: [] };
     case '/growth/attribution': return attribution(u);
+    case '/growth/reconciliation': return reconciliation(u);
     case '/growth/customers': return customers(u);
     case '/growth/forecast': return forecast();
     case '/growth-lab/assets': return labAssets();

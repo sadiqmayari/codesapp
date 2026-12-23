@@ -8,7 +8,7 @@ import { GrowthVersionService } from './growth-version.service';
 import { CapiService } from './capi.service';
 import { ShopifyOrderSyncService } from '../../integrations/shopify/shopify-order-sync.service';
 import { GrowthMirrorService } from '../store/growth-mirror.service';
-import { classify, credit, promoteKnownCampaign, DEFAULT_WINDOW, MODELS, RawTouch, Touch, WINDOWS } from '../attribution/attribution';
+import { classify, credit, mergeLandingSite, onePerOrder, promoteKnownCampaign, DEFAULT_WINDOW, MODELS, RawTouch, Touch, WINDOWS } from '../attribution/attribution';
 import { chunk, customerKey, localYmd, n, offsetMinutes, zoneOffset } from '../growth.util';
 import { runsBackground } from '../../../common/utils/process-role';
 import { FeatureService } from '../../../common/services/feature.service';
@@ -430,7 +430,9 @@ export class GrowthFactsService implements OnModuleInit, OnModuleDestroy {
   async build(companyId: number, gids: string[], ctx: Ctx): Promise<void> {
     if (!gids.length) return;
     const ph = gids.map(() => '?').join(',');
-    const base = await this.prisma.$queryRawUnsafe<BaseRow[]>(
+    // One confirmation message per order (an order can have several): the newest
+    // decided one, else the newest. A plain join credited the order once per message.
+    const base = onePerOrder(await this.prisma.$queryRawUnsafe<BaseRow[]>(
       `SELECT o.shopify_order_gid gid, o.shopify_store_id store_id, o.shopify_created_at created, o.created_at created_row,
               o.cancelled_at, o.subtotal_price, o.total_discounts, o.total_price, o.total_shipping, o.total_tax,
               o.financial_status, o.payment_gateway, o.fulfillment_status, o.delivered_at, o.city, o.phone, o.email,
@@ -441,12 +443,15 @@ export class GrowthFactsService implements OnModuleInit, OnModuleDestroy {
               ps.fees ps_fees, ps.gross ps_gross
          FROM shopify_orders o
          LEFT JOIN shipments s ON s.company_id = o.company_id AND s.shopify_order_gid = o.shopify_order_gid
-         LEFT JOIN shopify_order_messages som ON som.company_id = o.company_id AND som.shopify_order_gid = o.shopify_order_gid
+         LEFT JOIN shopify_order_messages som ON som.id = (
+              SELECT m.id FROM shopify_order_messages m
+               WHERE m.company_id = o.company_id AND m.shopify_order_gid = o.shopify_order_gid
+               ORDER BY (m.status IN ('confirmed','cancelled')) DESC, m.id DESC LIMIT 1)
          LEFT JOIN payment_settlements ps ON ps.id = o.payment_settlement_id
         WHERE o.company_id = ? AND o.shopify_order_gid IN (${ph})`,
       companyId,
       ...gids,
-    );
+    ));
     if (!base.length) return;
     const present = base.map((b) => b.gid);
     const ph2 = present.map(() => '?').join(',');
@@ -725,7 +730,7 @@ export class GrowthFactsService implements OnModuleInit, OnModuleDestroy {
     phoneRef: Map<string, { ad: string; at: Date }[]>,
     ctx: Ctx,
   ): Touch[] {
-    const raw: RawTouch[] = rows.map((t) => ({
+    let raw: RawTouch[] = rows.map((t) => ({
       occurredAt: t.occurred_at,
       source: t.source === 'landing_site' ? 'landing_site' : 'shopify_journey',
       utmSource: t.utm_source,
@@ -746,6 +751,7 @@ export class GrowthFactsService implements OnModuleInit, OnModuleDestroy {
         landingPage: r.landing_site,
       });
     }
+    raw = mergeLandingSite(raw, r.landing_site, created);
     const refs: { ad: string; at: Date }[] = [];
     const cr = r.conversation_id ? convRef.get(r.conversation_id) : undefined;
     if (cr) refs.push(cr);
@@ -771,8 +777,9 @@ export class GrowthFactsService implements OnModuleInit, OnModuleDestroy {
         const content = (t.utmContent ?? '').trim();
         const contentKey = content.toLowerCase();
         const camp = (t.utmCampaign ?? '').trim();
-        // 1) campaign by id or exact name
-        if (camp) {
+        // 1) campaign by the id in the ad link, else by id or exact name in the UTM
+        if (t.campaignRef && ctx.campaignIds.has(t.campaignRef)) campaignId = t.campaignRef;
+        else if (camp) {
           campaignId = ctx.campaignIds.has(camp)
             ? camp
             : this.pickLive(ctx.campaignByName.get(`${c.platform}|${camp.toLowerCase()}`), t.occurredAt, ctx) ?? `name:${camp.slice(0, 59)}`;

@@ -1,4 +1,4 @@
-import { classify, credit, MODELS, Touch } from './attribution';
+import { classify, credit, mergeLandingSite, MODELS, onePerOrder, RawTouch, Touch } from './attribution';
 import { fitResponse, forecastSeries } from './forecast-math';
 
 const t = (iso: string, channel: Touch['channel'], campaignId: string | null = null): Touch => ({
@@ -27,6 +27,56 @@ describe('classify', () => {
   it('falls back to direct', () => {
     expect(classify({ occurredAt: new Date(), source: 'shopify_journey' }).channel).toBe('direct');
   });
+});
+
+describe('referrers that are not referrals', () => {
+  const visit = (referrer: string, extra: Partial<RawTouch> = {}) =>
+    classify({ occurredAt: new Date(), source: 'shopify_journey', landingPage: 'https://www.shop.com/', referrer, ...extra }).channel;
+  it('treats the store itself and Shopify placeholder texts as direct', () => {
+    expect(visit('https://www.shop.com/checkouts/cn/abc')).toBe('direct');
+    expect(visit('https://shop.com/')).toBe('direct');
+    expect(visit('direct')).toBe('direct');
+    expect(visit('an unknown source')).toBe('direct');
+  });
+  it('keeps real referrals and tagged visits', () => {
+    expect(visit('https://blog.example.com/post')).toBe('referral');
+    expect(visit('an unknown source', { utmSource: 'Others' })).toBe('referral');
+    expect(visit('https://www.google.com/')).toBe('organic_search');
+  });
+});
+
+describe('mergeLandingSite', () => {
+  const at = new Date('2026-12-10T12:00:00Z');
+  const v = (iso: string, page: string, extra: Partial<RawTouch> = {}): RawTouch => ({
+    occurredAt: new Date(iso), source: 'shopify_journey', landingPage: `https://www.shop.com${page}`, ...extra,
+  });
+  it('puts a lost gclid back on the latest visit to that page', () => {
+    const out = mergeLandingSite(
+      [v('2026-12-01T00:00:00Z', '/a'), v('2026-12-09T00:00:00Z', '/a', { referrer: 'https://www.google.com/' }), v('2026-12-10T00:00:00Z', '/b')],
+      '/a?gad_source=1&gad_campaignid=777&gclid=x', at);
+    expect(out).toHaveLength(3);
+    expect(classify(out[0]).channel).toBe('direct');
+    expect(classify(out[1])).toMatchObject({ channel: 'google_ads', platform: 'google' });
+    expect(out[1].campaignRef).toBe('777');
+  });
+  it('adds a paid click with no matching visit, but never a bare fbclid', () => {
+    const visits = [v('2026-12-01T00:00:00Z', '/a')];
+    expect(classify(mergeLandingSite(visits, '/z?ttclid=x', at)[1]).channel).toBe('tiktok_ads');
+    expect(mergeLandingSite(visits, '/z?fbclid=x', at)).toEqual(visits);
+  });
+  it('leaves a visit tagged with another campaign alone', () => {
+    const visits = [v('2026-12-01T00:00:00Z', '/a', { utmSource: 'ig', utmCampaign: 'One' })];
+    expect(mergeLandingSite(visits, '/a?utm_source=tiktok&utm_campaign=Two&ttclid=x', at)).toEqual(visits);
+  });
+  it('changes nothing without a query string', () => {
+    const visits = [v('2026-12-01T00:00:00Z', '/a')];
+    expect(mergeLandingSite(visits, '/a', at)).toBe(visits);
+    expect(mergeLandingSite(visits, null, at)).toBe(visits);
+  });
+});
+
+it('an order joined to several confirmation messages counts once', () => {
+  expect(onePerOrder([{ gid: 'a', m: 1 }, { gid: 'b', m: 1 }, { gid: 'a', m: 2 }]).map((r) => r.gid)).toEqual(['a', 'b']);
 });
 
 describe('credit', () => {

@@ -6,6 +6,7 @@ import { Params, Row, ymdCell } from '../store/growth-store';
 import { GrowthVersionService } from './growth-version.service';
 import { AdAccountsService } from './ad-accounts.service';
 import { CHANNEL_LABEL, Channel, MODELS, Model, PAID_CHANNELS, WINDOWS } from '../attribution/attribution';
+import { reconcile } from '../attribution/reconcile';
 import { addDays, dayList, div, isoWeek, n } from '../growth.util';
 
 interface Node {
@@ -716,6 +717,69 @@ export class GrowthQueryService {
           deliveredValue: n(ctwaDelivered[0]?.d),
         },
         labels: CHANNEL_LABEL,
+      };
+    });
+  }
+
+  // ── Reconciliation: platform claims vs our orders ──────────────────────────
+  async reconciliation(companyId: number, q: RangeQuery) {
+    this.validate(q);
+    return this.cached(companyId, 'reconciliation', q, async () => {
+      const model = q.model ?? 'last';
+      const win = q.win ?? 28;
+      const storeSql = q.storeId ? ' AND f.store_id = ?' : '';
+      const store = q.storeId ? [q.storeId] : [];
+      // MariaDB directly: the ClickHouse mirror does not render joins (same as Explore).
+      const [claims, credits, totals, entities, currency] = await Promise.all([
+        this.prisma.$queryRawUnsafe<Row[]>(
+          `SELECT platform, campaign_id, SUM(spend_base) s, SUM(purchases) pu, SUM(purchase_value_base) v
+             FROM ad_insights_daily
+            WHERE company_id = ? AND date >= ? AND date <= ?${await this.accountScope(companyId, q.storeId)}
+            GROUP BY platform, campaign_id`, companyId, q.from, q.to),
+        this.prisma.$queryRawUnsafe<Row[]>(
+          `SELECT a.platform, a.campaign_id, a.channel = 'whatsapp_ctwa' chat, SUM(a.credit) o, SUM(a.net) net,
+                  SUM(IF(f.${KEPT}, a.credit, 0)) ko, SUM(IF(f.${KEPT}, a.net, 0)) kn
+             FROM growth_attribution a
+             JOIN growth_order_facts f ON f.company_id = a.company_id AND f.order_gid = a.order_gid
+            WHERE a.company_id = ? AND a.model = ? AND a.win = ? AND a.order_date >= ? AND a.order_date <= ?${storeSql}
+            GROUP BY a.platform, a.campaign_id, chat`, companyId, model, win, q.from, q.to, ...store),
+        this.prisma.$queryRawUnsafe<Row[]>(
+          `SELECT COUNT(*) c, SUM(f.touches = 0) nv FROM growth_order_facts f
+            WHERE f.company_id = ? AND f.order_date >= ? AND f.order_date <= ?${storeSql}`, companyId, q.from, q.to, ...store),
+        this.prisma.adEntity.findMany({
+          where: { company_id: companyId, level: 'campaign' },
+          select: { external_id: true, name: true },
+        }),
+        this.accounts.baseCurrency(companyId),
+      ]);
+      const platforms = reconcile(
+        claims.map((r) => ({
+          platform: String(r.platform), campaignId: r.campaign_id ? String(r.campaign_id) : null,
+          spend: n(r.s), orders: n(r.pu), value: n(r.v),
+        })),
+        credits.map((r) => ({
+          platform: r.platform ? String(r.platform) : null, campaignId: r.campaign_id ? String(r.campaign_id) : null,
+          chat: n(r.chat) === 1, orders: n(r.o), net: n(r.net), keptOrders: n(r.ko), keptNet: n(r.kn),
+        })),
+        new Map(entities.map((e) => [e.external_id, e.name ?? e.external_id])),
+      );
+      const orders = n(totals[0]?.c);
+      const credited = credits.reduce((a, r) => a + n(r.o), 0);
+      const paid = platforms.reduce((a, p) => a + p.orders, 0);
+      const unmatched = platforms.reduce((a, p) => a + p.campaigns.reduce((x, c) => x + (c.matched ? 0 : c.orders), 0), 0);
+      return {
+        model,
+        win,
+        currency,
+        platforms,
+        health: {
+          orders,
+          creditedOrders: credited,
+          // Every order is worth exactly one credit, split however the model likes.
+          balanced: Math.abs(credited - orders) < 0.5,
+          noVisitPct: orders ? (n(totals[0]?.nv) / orders) * 100 : null,
+          unmatchedPct: paid ? (unmatched / paid) * 100 : null,
+        },
       };
     });
   }

@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { GitBranch, Users } from 'lucide-react';
 import { ApiError } from '@/lib/api';
 import { count, fullMoney, money, pct, ratio } from '@/lib/format-number';
-import { growthApi, MODEL_LABEL, type Accounts, type Attribution, type Customers, type Forecast, type Model, type Overview } from '@/lib/growth';
+import { growthApi, MODEL_LABEL, type Accounts, type Attribution, type Customers, type Forecast, type Model, type Overview, type ReconcileLine, type Reconciliation } from '@/lib/growth';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/ui/empty-state';
 import { useGrowth } from '@/components/growth/growth-filters';
@@ -157,6 +157,90 @@ function ModelRows({ rows, model, cur }: { rows: Array<{ key: string; name: stri
   );
 }
 
+const PLATFORM_NAME: Record<string, string> = { meta: 'Meta', google: 'Google', tiktok: 'TikTok', snap: 'Snapchat' };
+
+function ClaimFigs({ r, cur }: { r: ReconcileLine; cur: string | null }) {
+  const { mode } = useGrowth();
+  const whole = (v: number) => Math.round(v).toLocaleString();
+  return (
+    <div className="nka-figs">
+      <Fig k="Orders it claims" v={whole(r.claimedOrders)} />
+      <Fig k="Orders we can trace" v={whole(r.orders)} hint={r.chatOrders >= 1 ? `${whole(r.chatOrders)} from WhatsApp ad chats` : undefined} />
+      <Fig k="Kept orders" v={whole(r.keptOrders)} hint="Not cancelled or returned" />
+      <Fig k="Sales it claims" v={money(r.claimedValue, cur, mode)} title={fullMoney(r.claimedValue, cur)} />
+      <Fig k="Net sales, kept orders" v={money(r.keptNet, cur, mode)} title={fullMoney(r.keptNet, cur)} />
+      <Fig k="Spent" v={money(r.spend, cur, mode)} title={fullMoney(r.spend, cur)} />
+    </div>
+  );
+}
+
+/** What each ad platform claims next to what our own orders show. */
+function ClaimedVsReal() {
+  const { data, error } = useGrowthData<Reconciliation>((q, signal) => growthApi.reconciliation(q, { signal }));
+  if (error) return <ErrorNote message={error} />;
+  if (!data) return <Skeleton className="h-44 w-full" />;
+  if (!Array.isArray(data.platforms) || !data.platforms.length) return null;
+  const { health: h, currency: cur } = data;
+  return (
+    <section className="nk-card">
+      <div className="nk-card-h"><h2>Claimed vs real</h2></div>
+      <p className="nka-sm nka-muted">
+        What each ad platform says it sold, next to the orders we can trace to it. Some gap is normal: platforms also count people who only saw an ad, and they date a sale by the day of the click.
+      </p>
+      <div className="nka-list">
+        {data.platforms.map((p) => {
+          const gap = Math.round(p.gapOrders);
+          return (
+            <details key={p.platform} className="nka-item nka-sub">
+              <summary>
+                <span className="nka-row">
+                  <span className="nka-grow">
+                    <span className="name">{PLATFORM_NAME[p.platform] ?? p.platform}</span>
+                    <span className="nka-sm nka-muted" style={{ display: 'block' }}>
+                      {gap > 0 ? `Claims ${gap.toLocaleString()} more website orders than we can trace` : gap < 0 ? `We trace ${Math.abs(gap).toLocaleString()} more website orders than it claims` : 'Claims match our orders'}
+                    </span>
+                  </span>
+                  <span style={{ textAlign: 'right', flex: 'none' }}>
+                    <span className="roas" style={{ display: 'block' }}>{ratio(p.roas)}</span>
+                    <span className="nka-sm nka-muted">ROAS · it claims {ratio(p.claimedRoas)}</span>
+                  </span>
+                </span>
+              </summary>
+              <ClaimFigs r={p} cur={cur} />
+              <div className="nka-list" style={{ marginTop: 8 }}>
+                {p.campaigns.slice(0, 15).map((c) => (
+                  <details key={c.id ?? 'none'} className="nka-item nka-sub">
+                    <summary>
+                      <span className="nka-row">
+                        <span className="nka-grow" title={c.name}>
+                          {c.name}{' '}
+                          {!c.matched && <span className="nka-tag wait">{c.id ? 'Not in a connected account' : 'Untagged'}</span>}
+                        </span>
+                        <span className="nk-code" style={{ flex: 'none', fontSize: 18 }}>
+                          {Math.round(c.claimedOrders).toLocaleString()} claimed · {Math.round(c.orders).toLocaleString()} traced
+                        </span>
+                      </span>
+                    </summary>
+                    <ClaimFigs r={c} cur={cur} />
+                  </details>
+                ))}
+                {p.campaigns.length > 15 && <p className="nka-sm nka-muted" style={{ padding: '8px 4px' }}>Showing the 15 with the most spend, of {p.campaigns.length}.</p>}
+              </div>
+            </details>
+          );
+        })}
+      </div>
+      <p className="nka-sm nka-muted" style={{ marginTop: 10 }}>
+        {h.noVisitPct != null && <>{pct(h.noVisitPct)} of {h.orders.toLocaleString()} orders have no tracked visit. </>}
+        {h.unmatchedPct != null && <>{pct(h.unmatchedPct)} of ad orders have no matching campaign. </>}
+        {!h.balanced && (
+          <b className="nka-stop">Credits add up to {Math.round(h.creditedOrders).toLocaleString()} orders, not {h.orders.toLocaleString()}. Rebuild Growth data in Connections.</b>
+        )}
+      </p>
+    </section>
+  );
+}
+
 export function AttributionNew() {
   const { filters } = useGrowth();
   const theme = useChartTheme();
@@ -212,6 +296,8 @@ export function AttributionNew() {
         <p className="nka-sm nka-muted">The same orders can be credited six ways. Open a row to see all six. Ads that find new people look best on first click; retargeting and WhatsApp on last click.</p>
         <ModelRows model={model} cur={cur} rows={data.channels.map((c) => ({ key: c.channel, name: c.label, byModel: c.byModel }))} />
       </section>
+
+      <ClaimedVsReal />
 
       <section className="nk-card">
         <div className="nk-card-h"><h2>Top campaigns</h2></div>

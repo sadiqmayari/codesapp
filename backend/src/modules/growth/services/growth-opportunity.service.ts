@@ -3,6 +3,7 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { GrowthQueryService, RangeQuery } from './growth-query.service';
 import { GrowthMirrorService } from '../store/growth-mirror.service';
 import { AdAccountsService } from './ad-accounts.service';
+import { claimLooksWrong } from '../attribution/reconcile';
 import { n } from '../growth.util';
 import { ReorderPlannerService } from '../../inventory/reorder-planner.service';
 import { resolveInventorySettings } from '../../inventory/core/settings';
@@ -23,6 +24,8 @@ export interface Opportunity {
     | { kind: 'scale'; campaignId: string; pct: number; label: string }
     | { kind: 'patch'; level: 'campaign' | 'adset' | 'ad'; entityId: string; patch: { status: 'PAUSED' }; label: string };
 }
+
+const PLATFORM_NAME: Record<string, string> = { meta: 'Meta', google: 'Google', tiktok: 'TikTok', snap: 'Snapchat' };
 
 type CampaignRow = {
   id: string;
@@ -139,6 +142,16 @@ export class GrowthOpportunityService {
         title: `${Number(dup.names)} ad names are shared by ${Number(dup.ads)} ads`,
         detail: 'Orders tagged with an ad NAME go to the copy that was spending when the customer clicked, which is usually right but not always. In Meta Ads Manager set the URL parameters to utm_campaign={{campaign.id}}&utm_content={{ad.id}} so every order lands on the exact ad.',
         impact: null, impactLabel: 'Fix tracking' });
+    }
+
+    const rec = await this.query.reconciliation(companyId, q).catch(() => null);
+    for (const p of rec?.platforms ?? []) {
+      if (!claimLooksWrong(p)) continue;
+      const name = PLATFORM_NAME[p.platform] ?? p.platform;
+      out.push({ id: `data:claims:${p.platform}`, kind: 'data', severity: 'warn',
+        title: `${name} claims ${Math.round(p.claimedOrders)} orders, we can see ${Math.round(p.orders - p.chatOrders)}`,
+        detail: `${name} also counts people who only saw an ad, so some gap is normal. One this large can mean the ad links are missing their tracking tags. Compare campaigns in Growth → Attribution before raising budgets on ${name}'s own numbers.`,
+        impact: null, impactLabel: 'Check tracking' });
     }
 
     const cov = overview.coverage;
