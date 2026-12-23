@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { CheckCircle2, ImagePlus, Loader2, Plus, Sparkles, Trash2, X, XCircle } from 'lucide-react';
+import { useDesign } from '@/lib/design';
 import { useToast } from '@/components/toast';
 import { ApiError, apiFetch } from '@/lib/api';
 import { cn } from '@/lib/utils';
@@ -41,6 +42,9 @@ const slug = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]+/g, '').slice(0, 
 
 /** Create a product once, publish it to every chosen store, sharing one stock pool. */
 export default function NewProductPage() {
+  const isNew = useDesign() === 'new';
+  // new design: one step on screen at a time (What it is, Sizes and prices, Shops)
+  const [step, setStep] = useState(1);
   const toast = useToast();
   const [title, setTitle] = useState('');
   const [desc, setDesc] = useState('');
@@ -212,25 +216,34 @@ export default function NewProductPage() {
   }
 
   return (
-    <div className="mx-auto flex max-w-[1280px] flex-col gap-4 px-4 pb-44 pt-5 sm:px-6 md:pb-28">
+    <div className="mx-auto flex max-w-[1280px] flex-col gap-4 px-4 pb-44 pt-5 sm:px-6 md:pb-28" data-nkx={isNew ? 'product-new' : undefined} data-step={isNew ? step : undefined}>
       <header>
         <Link href="/inventory" className="text-sm font-bold text-brand-700">← Catalogue</Link>
         <h1 className="mt-1 text-2xl font-extrabold text-ink">New product</h1>
         <p className="text-sm text-muted">Created once in CodesApp, published to the stores you pick. Every store shares the same stock.</p>
       </header>
+      {isNew && (
+        <div className="nk-seg nkx-seg2" role="group" aria-label="Step">
+          {(['What it is', 'Sizes and prices', 'Shops'] as const).map((label, i) => (
+            <button key={label} type="button" aria-pressed={step === i + 1} onClick={() => setStep(i + 1)}>
+              {i + 1}. {label}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="flex flex-wrap items-start gap-4">
-        <div className="flex min-w-0 flex-[999_1_640px] flex-col gap-4">
-          <section className="flex flex-col gap-3 rounded-2xl border border-line bg-surface p-4">
+        <div className="flex min-w-0 flex-[999_1_640px] flex-col gap-4" data-nkx-steps={isNew ? '' : undefined}>
+          <section className="flex flex-col gap-3 rounded-2xl border border-line bg-surface p-4" data-nkx-step={isNew ? 1 : undefined}>
             <div className="flex flex-col gap-1">
               <label htmlFor="p-title" className="text-xs font-bold text-ink">Title</label>
               <input id="p-title" className={cn(inputCls, 'text-base font-semibold')} value={title} maxLength={255} onChange={(e) => setTitle(e.target.value)} />
             </div>
             <div className="flex flex-col gap-1">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <label htmlFor="p-desc" className="text-xs font-bold text-ink">Description</label>
-                <span className="flex items-center gap-2">
+                <span className="flex min-w-0 flex-wrap items-center gap-2">
                   <label htmlFor="p-ai" className="sr-only">Notes for the AI</label>
-                  <input id="p-ai" className={cn(inputCls, 'h-8 w-56 text-xs')} placeholder="Notes for AI: fabric, fit, use…" value={aiNotes} onChange={(e) => setAiNotes(e.target.value)} />
+                  <input id="p-ai" className={cn(inputCls, 'h-8 w-56 max-w-full text-xs')} placeholder="Notes for AI: fabric, fit, use…" value={aiNotes} onChange={(e) => setAiNotes(e.target.value)} />
                   <Button
                     size="sm"
                     variant="secondary"
@@ -280,7 +293,7 @@ export default function NewProductPage() {
             </div>
           </section>
 
-          <section className="flex flex-col gap-3 rounded-2xl border border-line bg-surface p-4">
+          <section className="flex flex-col gap-3 rounded-2xl border border-line bg-surface p-4" data-nkx-step={isNew ? 2 : undefined}>
             <h2 className="text-sm font-extrabold text-ink">Options &amp; variants</h2>
             {opts.map((o, i) => (
               <div key={i} className="flex flex-wrap items-center gap-2 rounded-xl border border-line p-2">
@@ -386,7 +399,7 @@ export default function NewProductPage() {
           </section>
         </div>
 
-        <aside className="flex min-w-0 flex-[1_1_340px] flex-col gap-4">
+        <aside className="flex min-w-0 flex-[1_1_340px] flex-col gap-4" data-nkx-step={isNew ? 3 : undefined}>
           <section className="flex flex-col gap-2 rounded-2xl border border-line bg-surface p-4">
             <h2 className="text-sm font-extrabold text-ink">Publish to stores</h2>
             {stores.map((s) => {
@@ -443,7 +456,29 @@ export default function NewProductPage() {
           </section>
         </aside>
       </div>
-      <div className="animate-rise fixed inset-x-0 bottom-14 z-30 border-t border-line bg-surface/95 px-4 py-3 backdrop-blur md:left-auto md:right-6 md:bottom-5 md:rounded-2xl md:border">
+      {isNew && (
+        <div className="nkx-foot nkx-foot-row">
+          {step > 1 && (
+            <button type="button" className="nkx-btn" onClick={() => setStep(step - 1)}>
+              Back
+            </button>
+          )}
+          {step < 3 ? (
+            <button type="button" className="nk-btn" disabled={step === 1 && !title.trim()} onClick={() => setStep(step + 1)}>
+              {step === 1 ? 'Next: sizes and prices' : 'Next: shops'}
+            </button>
+          ) : (
+            <button type="button" className="nk-btn" onClick={submit} disabled={busy || !title.trim() || !chosen.length}>
+              {busy
+                ? 'Creating'
+                : !chosen.length
+                  ? 'Pick a shop first'
+                  : `Create in ${chosen.length} ${chosen.length === 1 ? 'shop' : 'shops'}, ${rows.length} ${rows.length === 1 ? 'size' : 'sizes'}`}
+            </button>
+          )}
+        </div>
+      )}
+      {!isNew && <div className="animate-rise fixed inset-x-0 bottom-14 z-30 border-t border-line bg-surface/95 px-4 py-3 backdrop-blur md:left-auto md:right-6 md:bottom-5 md:rounded-2xl md:border">
         <div className="mx-auto flex max-w-[1280px] flex-wrap items-center justify-between gap-3 text-sm">
           <span className="text-muted">
             {rows.length} variant{rows.length === 1 ? '' : 's'} · {chosen.length} store{chosen.length === 1 ? '' : 's'} · {totalStock} units opening stock
@@ -453,7 +488,7 @@ export default function NewProductPage() {
             Create in {chosen.length || ''} store{chosen.length === 1 ? '' : 's'}
           </Button>
         </div>
-      </div>
+      </div>}
     </div>
   );
 }

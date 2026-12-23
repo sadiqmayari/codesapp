@@ -351,6 +351,68 @@ export default function stock(u, ctx) {
       daysCover: r.daysCover, suggested: r.suggested, unitCost: r.unitCost,
     }));
   }
+  if (path === '/inventory/stock-search') {
+    const s = (q.get('q') || '').toLowerCase();
+    return ITEMS.filter((r) => !s || `${r.title} ${r.sku}`.toLowerCase().includes(s))
+      .slice(0, 8)
+      .map((r) => ({ id: r.id, title: r.title, variantTitle: r.variantTitle, sku: r.sku, image: null, shelfLocation: r.shelfLocation, isBundle: false, available: r.available }));
+  }
+  if (path === '/analytics/inventory-product') {
+    const kpi = (value, prev) => ({ value, prev, deltaPct: prev ? Math.round(((value - prev) / prev) * 1000) / 10 : null });
+    const row = (it, o) => {
+      const revenueNet = o.units * it.priceMin * 0.94;
+      const cogs = o.units * it.avgCost;
+      const gp = revenueNet - cogs;
+      return {
+        key: `i${it.id}`, productId: 500 + it.id, itemId: it.id, counted: it.counted, title: `${it.title} · ${it.variantTitle}`,
+        image: null, category: it.category, vendor: 'Meher Lane', sku: it.sku, price: it.priceMin, cost: it.avgCost,
+        onHand: it.available, reorderLevel: 10, isBundle: false, unitsSold: o.units, revenueGross: o.units * it.priceMin,
+        discount: o.units * it.priceMin * 0.06, revenueNet, cogs, grossProfit: gp, margin: revenueNet ? Math.round((gp / revenueNet) * 1000) / 10 : 0,
+        stockValue: it.available * it.avgCost, sellThrough: o.units + it.available ? Math.round((o.units / (o.units + it.available)) * 1000) / 10 : 0,
+        returnedUnits: o.ret ?? 0, returnRate: o.units ? Math.round(((o.ret ?? 0) / (o.units + (o.ret ?? 0))) * 1000) / 10 : 0,
+        velocityPerDay: Math.round((o.units / 30) * 100) / 100, daysOfCover: it.daysCover, reorderFlag: !!o.reorder,
+        suggestedReorderQty: o.reorder ?? 0, revPrev: revenueNet * (o.prev ?? 0.9), revDeltaPct: o.units ? Math.round((1 / (o.prev ?? 0.9) - 1) * 1000) / 10 : null,
+        adSales: revenueNet * 0.4, adShare: 40, daysOut: it.available ? 0 : 4, lostSales: it.available ? 0 : 4 * (o.units / 30) * it.priceMin,
+        forecast30: o.units, abcClass: o.abc, quadrant: o.quad,
+      };
+    };
+    const rows = [
+      row(ITEMS[5], { units: 52, ret: 4, abc: 'A', quad: 'workhorse', prev: 0.8 }),
+      row(ITEMS[4], { units: 44, ret: 3, abc: 'A', quad: 'star', prev: 0.85 }),
+      row(ITEMS[0], { units: 41, ret: 6, abc: 'A', quad: 'star', reorder: 12, prev: 1.1 }),
+      row(ITEMS[2], { units: 36, ret: 2, abc: 'A', quad: 'star', reorder: 60, prev: 0.7 }),
+      row(ITEMS[9], { units: 33, ret: 3, abc: 'B', quad: 'workhorse', prev: 0.95 }),
+      row(ITEMS[3], { units: 30, ret: 1, abc: 'B', quad: 'star', reorder: 30, prev: 0.9 }),
+      row(ITEMS[1], { units: 28, ret: 5, abc: 'B', quad: 'niche', reorder: 48, prev: 1.2 }),
+      row(ITEMS[7], { units: 12, ret: 0, abc: 'C', quad: 'niche', prev: 1.0 }),
+      row(ITEMS[6], { units: 9, ret: 1, abc: 'C', quad: 'dog', prev: 1.3 }),
+      row(ITEMS[8], { units: 0, abc: 'C', quad: 'dead' }),
+    ];
+    const sum = (k) => rows.reduce((a, r) => a + r[k], 0);
+    const net = sum('revenueNet');
+    const gp = sum('grossProfit');
+    const cats = {};
+    for (const r of rows) {
+      const c = (cats[r.category] ??= { key: r.category, revenue: 0, units: 0, grossProfit: 0 });
+      c.revenue += r.revenueNet; c.units += r.unitsSold; c.grossProfit += r.grossProfit;
+    }
+    return {
+      range: { from: ago(24 * 30), to: ago(0), periodDays: 30 }, currency: 'PKR', generatedAt: ago(0),
+      summary: {
+        revenueNet: kpi(net, net * 0.88), unitsSold: kpi(sum('unitsSold'), 251), grossProfit: kpi(gp, gp * 0.9),
+        grossMargin: kpi(Math.round((gp / net) * 1000) / 10, 54.2), cogs: kpi(sum('cogs'), sum('cogs') * 0.9),
+        returnRate: kpi(8.1, 9.4), sellThrough: kpi(42.6, 38.0), turnover: kpi(3.8, 3.4), daysOnHand: kpi(96, 107),
+        gmroi: kpi(1.9, 1.7), stockValue: kpi(3642500, null), onHandUnits: kpi(3184, null), skus: kpi(142, null),
+        outOfStock: kpi(4, 2), lowStock: kpi(9, 7), deadStockCount: kpi(11, 12), deadStockValue: kpi(412000, 430000),
+        notCounted: kpi(12, null), lostSales: kpi(86400, 41000), adSales: kpi(net * 0.4, net * 0.33),
+      },
+      aging: { d0_30: 1820000, d31_90: 1240500, d90p: 582000, expiring60: 9900 },
+      abc: { aCount: 4, bCount: 3, cCount: 3, aRevShare: 71.5 },
+      rows,
+      categoryBreakdown: Object.values(cats).sort((a, b) => b.revenue - a.revenue),
+      trend: Array.from({ length: 30 }, (_, i) => ({ d: day(i - 29).slice(5), revenue: Math.round(net / 30 * (0.6 + ((i * 7) % 10) / 12)), units: 6 + ((i * 5) % 9) })),
+    };
+  }
   if (path === '/inventory/counts') return COUNTS;
   if ((m = path.match(/^\/inventory\/counts\/(\d+)$/))) return { ...countDetail(role), id: Number(m[1]) };
   if (path === '/inventory/transfers') {
@@ -399,6 +461,25 @@ export default function stock(u, ctx) {
       replacementText: 'Your replacement for order {{order}} is on its way. Tracking: {{tracking}}',
       resendText: 'The missing item from order {{order}} is on its way. Tracking: {{tracking}}',
       slaHours: { normal: 48, high: 24 }, autoCloseDays: 0,
+    };
+  }
+  if (path === '/tickets/report') {
+    return {
+      from: ago(24 * 30), to: ago(0), total: 41, open: 5, byAi: 9, breached: 3, medianCloseMin: 1560, medianFirstResponseMin: 42,
+      byType: { wrong_item: 11, damaged: 9, missing: 7, refund: 6, exchange: 5, complaint: 3 },
+      byReason: { wrong_item: 10, damaged_in_packing: 7, courier_mishandling: 6, size_fit: 5, defective: 3 },
+      byOutcome: { replacement_shipped: 13, reshipped_missing: 7, refunded: 6, resolved_info: 7, rejected: 3 },
+      reasonOutcome: [
+        { reason: 'wrong_item', outcome: 'replacement_shipped', count: 9 },
+        { reason: 'damaged_in_packing', outcome: 'replacement_shipped', count: 4 },
+        { reason: 'damaged_in_packing', outcome: 'refunded', count: 3 },
+        { reason: 'size_fit', outcome: 'replacement_shipped', count: 5 },
+      ],
+      agents: [
+        { name: 'Areeba Khan', opened: 22, closed: 19, medianCloseMin: 1320 },
+        { name: 'Meher Aslam', opened: 10, closed: 9, medianCloseMin: 1980 },
+        { name: 'Unassigned', opened: 9, closed: 8, medianCloseMin: 2400 },
+      ],
     };
   }
   if ((m = path.match(/^\/tickets\/(\d+)$/))) return { ...TICKET_DETAIL, id: Number(m[1]) };

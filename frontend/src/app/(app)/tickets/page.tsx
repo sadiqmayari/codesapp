@@ -93,6 +93,11 @@ export default function TicketsPage() {
     priority: '',
     by: '',
   });
+  // deep link: /tickets?ticket=<id> opens that ticket
+  useEffect(() => {
+    const id = Number(new URLSearchParams(window.location.search).get('ticket'));
+    if (Number.isInteger(id) && id > 0) setOpenId(id);
+  }, []);
   const [qInput, setQInput] = useSearchBox(f.q, ready, (q) => set({ q }));
   const run = useLatestRequest();
   const page = Math.max(1, Number(f.page) || 1);

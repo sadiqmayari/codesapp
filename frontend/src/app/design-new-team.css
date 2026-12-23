@@ -194,3 +194,94 @@ html[data-design='new'] [data-nkp='jump'] > button { border: 0; background: var(
   html[data-design='new'] [data-nkp='icon'] { width: 44px; height: 44px; }
   html[data-design='new'] [data-nkp='jump'] > button { min-height: 44px; }
 }
+
+/* ── third pass: contests, profile, rules, person form ── */
+/* contest card */
+html[data-design='new'] .nkp-contest { display: flex; flex-direction: column; gap: 12px; }
+html[data-design='new'] .nkp-contest > header { display: flex; align-items: flex-start; gap: 10px; }
+html[data-design='new'] .nkp-contest > header .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+html[data-design='new'] .nkp-contest h3 { font-size: 21px; line-height: 1.2; font-weight: 800; color: var(--nf-ink); overflow-wrap: anywhere; }
+html[data-design='new'] .nkp-contest .desc { font-size: 15px; color: var(--nf-ink); overflow-wrap: anywhere; }
+html[data-design='new'] .nkp-contest .tools { flex: none; display: flex; gap: 6px; }
+html[data-design='new'] .nkp-contest .tools .nkp-ghost { width: 44px; padding: 0; }
+html[data-design='new'] .nkp-contest .prize { font-size: 15px; font-weight: 700; padding: 10px 12px; border-radius: 8px; background: var(--nk-wait-tint); color: var(--nk-wait-text); overflow-wrap: anywhere; }
+html[data-design='new'] .nkp-contest > .nk-meter { margin-top: 0; }
+html[data-design='new'] .nkp-board { display: flex; flex-direction: column; }
+html[data-design='new'] .nkp-board > li { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 6px 8px; border-radius: 8px; box-shadow: inset 0 1px 0 var(--nf-line); }
+html[data-design='new'] .nkp-board > li:first-child { box-shadow: none; }
+html[data-design='new'] .nkp-board > li.me { background: var(--nk-go-tint); box-shadow: none; }
+html[data-design='new'] .nkp-board .rank { flex: none; width: 24px; text-align: center; font-size: 22px; font-weight: 800; color: var(--nf-muted); }
+html[data-design='new'] .nkp-board > li:first-child .rank, html[data-design='new'] .nkp-board > li.me .rank { color: var(--nf-ink); }
+html[data-design='new'] .nkp-board .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+html[data-design='new'] .nkp-board b { font-size: 15px; font-weight: 700; color: var(--nf-ink); overflow-wrap: anywhere; }
+html[data-design='new'] .nkp-board small { font-size: 13px; color: var(--nf-muted); overflow-wrap: anywhere; }
+html[data-design='new'] .nkp-board .nk-meter { height: 5px; margin-top: 3px; }
+html[data-design='new'] .nkp-board .pts { flex: none; font-size: 20px; font-weight: 800; }
+html[data-design='new'] .nkp-more > summary { display: inline-flex; align-items: center; min-height: 44px; font-size: 15px; font-weight: 700; color: var(--nk-move-text); cursor: pointer; list-style: none; }
+html[data-design='new'] .nkp-more > summary::-webkit-details-marker { display: none; }
+html[data-design='new'] .nkp-more[open] > summary { display: none; }
+
+/* target row */
+html[data-design='new'] .nkp-target.boxed { padding: 12px; border-radius: 10px; background: var(--nf-inset); }
+html[data-design='new'] .nkp-target.boxed .nk-meter { background: var(--nf-paper); }
+html[data-design='new'] .nkp-target .end { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+html[data-design='new'] .nkp-target p > b { min-width: 0; overflow-wrap: anywhere; }
+html[data-design='new'] .nkp-ghost.small { width: 44px; padding: 0; background: transparent; }
+html[data-design='new'] .nkp-target .dots { display: flex; align-items: center; gap: 5px; font-size: 13px; }
+html[data-design='new'] .nkp-target .dots > i { width: 10px; height: 10px; border-radius: 50%; background: var(--nk-faint); }
+html[data-design='new'] .nkp-target .dots > i.hit { background: var(--nf-go); }
+html[data-design='new'] .nkp-target .dots > i.miss { background: var(--nk-stop-text); }
+
+/* step forms: contest builder, target sheet */
+html[data-design='new'] .nkp-step { display: flex; align-items: center; gap: 10px; margin-top: 6px; font-size: 17px; font-weight: 800; color: var(--nf-ink); }
+html[data-design='new'] .nkp-step > i { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--nf-ink); color: var(--nf-paper); font: 800 16px/1 var(--nf-code); font-style: normal; }
+@media (min-width: 640px) {
+  html[data-design='new'] .grid > .nkp-step { grid-column: 1 / -1; }
+}
+html[data-design='new'] [data-nkp='builder'] label > span:first-child, html[data-design='new'] [data-nkp='builder'] .text-xs.font-bold { font-size: 14px; }
+html[data-design='new'] [data-nkp='builder'] input, html[data-design='new'] [data-nkp='builder'] select { min-height: 44px; font-size: 16px; }
+html[data-design='new'] [data-nkp='builder'] textarea { font-size: 16px; }
+html[data-design='new'] [data-nkp='builder'] button { min-height: 44px; font-size: 15px; }
+html[data-design='new'] [data-nkp='builder'] [role='group'] { display: flex; flex-wrap: wrap; align-self: stretch; }
+html[data-design='new'] [data-nkp='builder'] [role='group'] > button { flex: 1 1 auto; }
+html[data-design='new'] [data-nkp='builder'] [data-nkp='preview'] { border: 0; border-radius: 10px; background: var(--nf-inset); }
+html[data-design='new'] [data-nkp='sheet-foot'] button { min-height: 44px; }
+@media (max-width: 639px) {
+  html[data-design='new'] [data-nkp='sheet-foot'] { flex-direction: column; align-items: stretch; }
+  html[data-design='new'] [data-nkp='sheet-foot'] > div { display: grid; grid-template-columns: 1fr 2fr; gap: 8px; }
+  html[data-design='new'] [data-nkp='sheet-foot'] > button { width: 100%; }
+}
+
+/* person profile */
+html[data-design='new'] .nkp-person { display: flex; flex-direction: column; gap: 12px; }
+html[data-design='new'] .nkp-person .who { display: flex; align-items: center; gap: 14px; min-width: 0; }
+html[data-design='new'] .nkp-person .who .grow { flex: 1; min-width: 0; }
+html[data-design='new'] .nkp-person h1 { font-size: 26px; line-height: 1.15; font-weight: 800; color: var(--nf-ink); overflow-wrap: anywhere; }
+html[data-design='new'] .nkp-kv.big dd.nk-code { font-size: 26px; font-weight: 800; }
+html[data-design='new'] .nkp-kv dd.sub.good { color: var(--nk-go-text); }
+html[data-design='new'] .nkp-kv dd.sub.bad { color: var(--nk-stop-text); }
+html[data-design='new'] [data-nkp='profile'] td, html[data-design='new'] [data-nkp='profile'] th { font-size: 14px; }
+html[data-design='new'] [data-nkp='profile'] [data-nkp='note-go'] { min-height: 44px; padding: 0 16px; font-size: 15px; }
+html[data-design='new'] [data-nkp='profile'] textarea { font-size: 16px; }
+html[data-design='new'] [data-nkp='profile'] .whitespace-pre-wrap { overflow-wrap: anywhere; }
+@media (pointer: coarse) {
+  html[data-design='new'] [data-nkp='profile'] [data-nkp='icon'] { width: 44px; height: 44px; display: grid; place-items: center; }
+}
+
+/* attendance rules: plain rows, one column */
+html[data-design='new'] [data-nkp='rules'] { grid-template-columns: minmax(0, 1fr); max-width: 880px; }
+html[data-design='new'] [data-nkp='rules'] > * { grid-column: auto; min-width: 0; }
+html[data-design='new'] [data-nkp='rule'] input, html[data-design='new'] [data-nkp='rule'] select { min-height: 44px; font-size: 16px; }
+html[data-design='new'] [data-nkp='rule'] > div { min-width: 0; }
+@media (max-width: 639px) {
+  html[data-design='new'] [data-nkp='rule'] > div:last-child { width: 100%; }
+  html[data-design='new'] [data-nkp='rule'] > div:last-child select, html[data-design='new'] [data-nkp='rule'] > div:last-child input:not([type='time']):not([type='checkbox']) { width: 100%; max-width: 100%; }
+  html[data-design='new'] [data-nkp='rule'] > div:last-child > .flex { flex-wrap: wrap; }
+}
+
+/* person form */
+html[data-design='new'] [data-nkp='person-sec'] input:not([type='checkbox']):not([type='radio']), html[data-design='new'] [data-nkp='person-sec'] select { min-height: 44px; font-size: 16px; }
+html[data-design='new'] [data-nkp='person-sec'] label { font-size: 14px; }
+html[data-design='new'] [data-nkp='person-sec'] button:not([role='switch']) { min-height: 44px; }
+html[data-design='new'] [data-nkp='person-sec'] p, html[data-design='new'] [data-nkp='person-sec'] span { overflow-wrap: anywhere; }
+html[data-design='new'] [data-nkp='jump'] > button { min-height: 40px; }

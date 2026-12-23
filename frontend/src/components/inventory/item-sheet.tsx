@@ -138,6 +138,11 @@ export function ItemSheet({
               ]}
             />
           )}
+          {isNew && !item.isBundle && item.incoming > 0 && (
+            <p className="nkx-incoming">
+              <b className="nk-code">{item.incoming}</b> more on the way on open purchase orders.
+            </p>
+          )}
           <div className="flex flex-wrap gap-2">
             {item.counted === false && !item.isBundle ? (
               <Badge tone="warn">Not counted yet</Badge>
@@ -235,7 +240,7 @@ function StockTab({ item, onChanged }: { item: ItemDetail; onChanged: (d?: ItemD
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" data-nkx-tiles="">
         <Tile label="On hand" value={item.onHand} />
         <Tile label="Committed" value={item.committed} sub="ordered, not shipped" />
         <Tile
@@ -270,7 +275,7 @@ function StockTab({ item, onChanged }: { item: ItemDetail; onChanged: (d?: ItemD
         <section className="flex flex-col gap-2">
           <h3 className="text-sm font-extrabold text-ink">By location</h3>
           <div className="overflow-x-auto rounded-xl border border-line">
-            <table className="w-full text-sm">
+            <table className="w-full text-sm" data-nkx-cards="">
               <thead className="bg-sunken text-left text-xs text-muted">
                 <tr>
                   <th className="px-3 py-2 font-semibold">Location</th>
@@ -287,10 +292,10 @@ function StockTab({ item, onChanged }: { item: ItemDetail; onChanged: (d?: ItemD
                       {l.name}
                       {!l.isActive && ' (inactive)'}
                     </td>
-                    <td className="px-3 py-2 text-right tabular-nums">{l.onHand}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">{l.committed}</td>
-                    <td className="px-3 py-2 text-right font-bold tabular-nums">{l.available}</td>
-                    <td className="px-3 py-2 text-right tabular-nums text-sky-700">{l.incoming || ''}</td>
+                    <td className="px-3 py-2 text-right tabular-nums" data-label="On hand">{l.onHand}</td>
+                    <td className="px-3 py-2 text-right tabular-nums" data-label="Held">{l.committed}</td>
+                    <td className="px-3 py-2 text-right font-bold tabular-nums" data-label="Available">{l.available}</td>
+                    <td className="px-3 py-2 text-right tabular-nums text-sky-700" data-label="On the way">{l.incoming || ''}</td>
                   </tr>
                 ))}
               </tbody>
@@ -774,7 +779,7 @@ function BatchesTab({ item, version }: { item: ItemDetail; version: number }) {
           <p className="text-sm text-muted">No batches yet. They are made by the opening count, purchase orders, CSV imports and found stock.</p>
         ) : (
           <div className="overflow-x-auto rounded-xl border border-line">
-            <table className="w-full min-w-[520px] text-sm">
+            <table className="w-full min-w-[520px] text-sm" data-nkx-cards="">
               <thead className="bg-sunken text-left text-xs text-muted">
                 <tr>
                   <th className="px-3 py-2">Received</th>
@@ -794,11 +799,11 @@ function BatchesTab({ item, version }: { item: ItemDetail; version: number }) {
                         {fmtDate(b.receivedAt)}
                         {b.id === oldestOpen && <Badge tone="brand" className="ml-1.5">used next</Badge>}
                       </td>
-                      <td className="px-3 py-2">{BATCH_SOURCE_LABEL[b.source] ?? b.source}{b.lotCode ? ` · lot ${b.lotCode}` : ''}</td>
-                      <td className="px-3 py-2 text-right tabular-nums">{money(b.unitCost)}</td>
-                      <td className="px-3 py-2 text-right tabular-nums">{b.qtyIn}</td>
-                      <td className="px-3 py-2 text-right font-bold tabular-nums">{b.qtyLeft}</td>
-                      <td className={cn('px-3 py-2', soon && b.qtyLeft > 0 && 'font-semibold text-red-700')}>{b.expiryOn ? fmtDate(`${b.expiryOn}T12:00:00Z`) : '—'}</td>
+                      <td className="px-3 py-2" data-label="From">{BATCH_SOURCE_LABEL[b.source] ?? b.source}{b.lotCode ? ` · lot ${b.lotCode}` : ''}</td>
+                      <td className="px-3 py-2 text-right tabular-nums" data-label="Cost of one">{money(b.unitCost)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums" data-label="Came in">{b.qtyIn}</td>
+                      <td className="px-3 py-2 text-right font-bold tabular-nums" data-label="Left">{b.qtyLeft}</td>
+                      <td className={cn('px-3 py-2', soon && b.qtyLeft > 0 && 'font-semibold text-red-700')} data-label="Use by">{b.expiryOn ? fmtDate(`${b.expiryOn}T12:00:00Z`) : '—'}</td>
                     </tr>
                   );
                 })}

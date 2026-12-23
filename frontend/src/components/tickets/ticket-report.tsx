@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/ui/empty-state';
 import { BarChart3 } from 'lucide-react';
+import { useDesign } from '@/lib/design';
+import { ReportTop } from '@/components/new/help/report-new';
 import { zonedDayRange, zonedYMDString } from "@/lib/utils";
 import {
   codeLabel,
@@ -32,7 +34,7 @@ function Bars({ data, label }: { data: Record<string, number>; label: (k: string
   const max = Math.max(1, ...rows.map((r) => r[1]));
   if (!rows.length) return <p className="text-sm text-muted">Nothing recorded yet.</p>;
   return (
-    <div className="space-y-2">
+    <div className="space-y-2" data-nkx-bars="">
       {rows.map(([k, v]) => (
         <div key={k} className="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)_2.5rem] items-center gap-2 text-sm">
           <span className="truncate text-ink">{label(k) || k}</span>
@@ -48,6 +50,7 @@ function Bars({ data, label }: { data: Record<string, number>; label: (k: string
 
 /** Owner/admin ticket analytics (Tickets → Report). */
 export function TicketReportView({ sla }: { sla: { normal: number; high: number } }) {
+  const isNew = useDesign() === 'new';
   const [range, setRange] = useState('30');
   const [data, setData] = useState<TicketReport | null>(null);
   const [err, setErr] = useState(false);
@@ -73,7 +76,7 @@ export function TicketReportView({ sla }: { sla: { normal: number; high: number 
   }, [span]);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4" data-nkx={isNew ? 'report' : undefined}>
       <div className="flex flex-wrap gap-1.5">
         {RANGES.map((r) => (
           <button
@@ -98,7 +101,18 @@ export function TicketReportView({ sla }: { sla: { normal: number; high: number 
         <EmptyState icon={BarChart3} title="No tickets in this period" />
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+          {isNew && (
+            <ReportTop
+              total={data.total}
+              open={data.open}
+              byAi={data.byAi}
+              breached={data.breached}
+              firstReply={mins(data.medianFirstResponseMin)}
+              close={mins(data.medianCloseMin)}
+              slaLine={`Time allowed: ${sla.normal} hours, ${sla.high} hours when marked high.`}
+            />
+          )}
+          {!isNew && <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
             {[
               ['Tickets', String(data.total)],
               ['Still open', String(data.open)],
@@ -112,10 +126,10 @@ export function TicketReportView({ sla }: { sla: { normal: number; high: number 
                 <div className="mt-1 text-xl font-bold tabular-nums text-ink">{v}</div>
               </div>
             ))}
-          </div>
-          <p className="text-xs text-muted">
+          </div>}
+          {!isNew && <p className="text-xs text-muted">
             SLA: {sla.normal}h normal · {sla.high}h high priority (Settings → Tickets).
-          </p>
+          </p>}
           <div className="grid gap-3 md:grid-cols-3">
             <div className="rounded-xl border border-line bg-surface p-4">
               <h3 className="mb-3 text-sm font-semibold text-ink">By type</h3>
@@ -136,7 +150,7 @@ export function TicketReportView({ sla }: { sla: { normal: number; high: number 
               {data.reasonOutcome.length === 0 ? (
                 <p className="text-sm text-muted">Set reason + outcome on tickets to see this.</p>
               ) : (
-                <table className="w-full text-sm">
+                <table className="w-full text-sm" data-keep-table="">
                   <tbody>
                     {data.reasonOutcome.map((r) => (
                       <tr key={r.reason + r.outcome} className="border-t border-line first:border-0">
@@ -151,7 +165,7 @@ export function TicketReportView({ sla }: { sla: { normal: number; high: number 
             </div>
             <div className="overflow-x-auto rounded-xl border border-line bg-surface p-4">
               <h3 className="mb-3 text-sm font-semibold text-ink">By assignee</h3>
-              <table className="w-full text-sm">
+              <table className="w-full text-sm" data-keep-table="">
                 <thead>
                   <tr className="text-left text-xs text-muted">
                     <th className="pb-1 font-semibold">Agent</th>

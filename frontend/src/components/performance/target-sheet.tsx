@@ -87,7 +87,7 @@ export function TargetSheet({
       title="Set a target"
       subtitle="Tracked live on the same numbers as the Performance page"
       footer={
-        <div className="flex w-full justify-end gap-2">
+        <div className="flex w-full justify-end gap-2" data-nkp="sheet-foot">
           <button type="button" onClick={onClose} className="h-10 rounded-xl border border-line px-4 text-sm font-semibold text-ink hover:bg-sunken">
             Cancel
           </button>
@@ -97,7 +97,7 @@ export function TargetSheet({
         </div>
       }
     >
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-4" data-nkp="builder">
         <div className="inline-flex self-start rounded-xl bg-sunken p-1" role="group" aria-label="Who">
           {(
             [

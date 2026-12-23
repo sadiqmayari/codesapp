@@ -128,3 +128,58 @@ export function PoReceiveLines({
     </ul>
   );
 }
+
+export interface PoDraftLine {
+  itemId: number;
+  title: string;
+  sku: string | null;
+  qty: string;
+  cost: string;
+  note?: string;
+}
+
+/** New purchase order, new design: one card per product with a stepper and the cost of one. */
+export function PoDraftLines({
+  lines,
+  onQty,
+  onCost,
+  onRemove,
+}: {
+  lines: PoDraftLine[];
+  onQty: (index: number, n: number) => void;
+  onCost: (index: number, v: string) => void;
+  onRemove: (index: number) => void;
+}) {
+  return (
+    <ul className="nkx-lines">
+      {lines.map((l, i) => {
+        const qty = Number(l.qty) || 0;
+        const cost = Number(l.cost.replace(/,/g, '')) || 0;
+        return (
+          <li key={l.itemId} className="nk-card">
+            <div className="nkx-line-h">
+              <span>
+                <b>{l.title}</b>
+                <small>{[l.sku, l.note].filter(Boolean).join(' · ')}</small>
+              </span>
+              <Stepper value={qty} onChange={(n) => onQty(i, n)} label={`Quantity of ${l.title}`} />
+            </div>
+            <div className="nkx-line-f nkx-line-end">
+              <label>
+                Cost of one
+                <input inputMode="decimal" value={l.cost} placeholder="0" onChange={(e) => onCost(i, e.target.value)} />
+              </label>
+              <span className="nkx-line-total">
+                <small>Line</small>
+                <b className="nk-code">{money(qty * cost)}</b>
+              </span>
+              <button type="button" className="nkx-btn" aria-label={`Remove ${l.title}`} onClick={() => onRemove(i)}>
+                Remove
+              </button>
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

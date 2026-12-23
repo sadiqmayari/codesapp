@@ -248,7 +248,7 @@ export function SegmentsDrawer({
         }
       >
         {!editing && showSettings && settings && (
-          <div className="space-y-4">
+          <div className="space-y-4" data-nkx-segform="">
             <div className="flex items-center justify-between gap-3 rounded-xl border border-line p-3">
               <div>
                 <p className="text-sm font-semibold text-ink">Smart segments</p>
@@ -352,7 +352,7 @@ export function SegmentsDrawer({
                   Building your smart segments from your orders — check back in a few minutes.
                 </p>
               ) : (
-                <ul className="divide-y divide-line rounded-xl border border-violet-200 dark:border-violet-900">
+                <ul className="divide-y divide-line rounded-xl border border-violet-200 dark:border-violet-900" data-nkx-segs="smart">
                   {smart.map((s) => (
                     <li key={s.id} className={cn('flex flex-wrap items-center gap-3 px-4 py-3', s.enabled === false && 'opacity-60')}>
                       <div className="min-w-0 flex-1">
@@ -494,7 +494,7 @@ export function SegmentsDrawer({
         )}
 
         {editing && (
-          <div className="space-y-4">
+          <div className="space-y-4" data-nkx-segform="">
             {formError && (
               <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
                 {formError}

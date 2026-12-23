@@ -267,3 +267,13 @@ export const dayNum = (ymd: string) => Number(ymd.slice(8, 10));
 /** 0 = Sunday. */
 export const weekdayOf = (ymd: string) => new Date(`${ymd}T00:00:00Z`).getUTCDay();
 export const WD2 = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
+
+/** A numbered heading inside a step form (spans the form grid). */
+export function Step({ n, children }: { n: number; children: React.ReactNode }) {
+  return (
+    <h4 className="nkp-step">
+      <i aria-hidden="true">{n}</i>
+      {children}
+    </h4>
+  );
+}

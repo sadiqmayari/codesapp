@@ -827,6 +827,73 @@ function allTargets(role) {
   };
 }
 
+// ── roles & access (person form) ──
+const PERMS = [
+  ['chats.pool', 'Chats', 'Answer chats in the pool', 'Sees unassigned chats and their own'],
+  ['chats.all', 'Chats', 'See every chat', 'Also chats assigned to other people'],
+  ['orders.create', 'Orders', 'Create orders', 'From a chat or the Orders board'],
+  ['orders.confirm', 'Orders', 'Confirm orders', 'Confirm, fix addresses, mark no response'],
+  ['orders.book', 'Orders', 'Book couriers', 'Book, cancel a booking, post shipper advice'],
+  ['orders.dispatch', 'Orders', 'Make loadsheets', 'Hand parcels to the courier'],
+  ['orders.returns', 'Orders', 'Receive returns', 'Scan parcels that came back'],
+  ['orders.pack', 'Orders', 'Pack parcels', 'Use the pack station'],
+  ['orders.mark_paid', 'Orders', 'Mark orders paid', 'Without a courier statement'],
+  ['money.view', 'Money', 'See sales money', 'Order values and totals'],
+  ['finance.statements', 'Money', 'Courier statements', 'Upload and apply statements'],
+  ['pnl.view', 'Money', 'Profit and loss', 'See the P&L and expenses'],
+  ['stock.view', 'Stock', 'See stock', 'Stock board and counts'],
+  ['stock.adjust', 'Stock', 'Change stock', 'Adjust, count, receive'],
+  ['team.manage', 'Team', 'Manage people', 'Add people and set roles'],
+  ['attendance.manage', 'Team', 'Manage attendance', 'Edit days and answer requests'],
+  ['payroll.manage', 'Team', 'Run payroll', 'Approve and pay'],
+  ['performance.view_team', 'Team', 'See team performance', 'Everyone on the board'],
+  ['growth.view', 'Marketing', 'See ads and growth', 'Reports only'],
+  ['growth.manage', 'Marketing', 'Change ads', 'Budgets, pause, create'],
+  ['content.manage', 'Marketing', 'Content and posts', 'Plan, upload, publish'],
+  ['pr.manage', 'Marketing', 'Creators', 'PR campaigns and packages'],
+  ['couriers.routing', 'Settings', 'Courier routing', 'Which courier serves which city'],
+  ['settings.manage', 'Settings', 'Change settings', 'Channels, stores, automation'],
+  ['billing.manage', 'Settings', 'Plan and billing', 'Invoices and plan requests'],
+].map(([key, group, label, hint]) => ({ key, group, label, hint }));
+const ALL_PERMS = PERMS.map((x) => x.key);
+const aset = (o = {}) => ({ board: 'none', ranked: false, viewOnly: false, home: '/dashboard', discountMax: null, require2fa: false, tracked: true, lockAfterShift: true, ...o });
+const TPL = [
+  ['owner', 'Owner', 'Everything, always.', 'owner', ALL_PERMS, aset({ tracked: false, lockAfterShift: false, require2fa: true })],
+  ['admin', 'Admin', 'Runs the shop day to day. Everything except the owner seat.', 'admin', ALL_PERMS, aset({ lockAfterShift: false, require2fa: true })],
+  ['manager', 'Manager', 'Sees everything, changes nothing.', 'admin', ALL_PERMS.filter((k) => k !== 'billing.manage'), aset({ viewOnly: true, lockAfterShift: false })],
+  ['sales_agent', 'Sales agent', 'Answers chats and takes orders.', 'agent', ['chats.pool', 'orders.create', 'orders.confirm', 'money.view'], aset({ board: 'sales', ranked: true, home: '/inbox' })],
+  ['order_desk', 'Order desk', 'Confirms and books orders. Opens a chat only from an order.', 'agent', ['orders.create', 'orders.confirm', 'orders.book', 'money.view'], aset({ board: 'sales', ranked: true, home: '/orders/fulfillment' })],
+  ['dispatch_lead', 'Dispatch lead', 'Books, dispatches and receives returns.', 'fulfillment', ['orders.book', 'orders.dispatch', 'orders.returns', 'orders.pack', 'stock.view', 'couriers.routing'], aset({ board: 'ops', ranked: true, home: '/orders/fulfillment' })],
+  ['packer', 'Packer', 'Packs parcels and counts stock.', 'member', ['orders.pack', 'stock.view'], aset({ board: 'ops', ranked: true, home: '/orders/pack' })],
+  ['finance', 'Finance', 'Courier cash, statements and payouts.', 'finance', ['money.view', 'finance.statements', 'orders.mark_paid'], aset({ home: '/finance' })],
+  ['hr', 'HR', 'People, attendance and payroll.', 'hr_manager', ['team.manage', 'attendance.manage', 'payroll.manage', 'performance.view_team'], aset({ home: '/team-chat', lockAfterShift: false })],
+  ['content_lead', 'Content lead', 'Plans and publishes content.', 'content_manager', ['content.manage', 'pr.manage'], aset({ home: '/content' })],
+];
+const TEMPLATE_OF_ROLE = { owner: 'owner', admin: 'admin', agent: 'sales_agent', fulfillment: 'dispatch_lead', member: 'packer', finance: 'finance', hr_manager: 'hr', content_manager: 'content_lead' };
+const templates = () =>
+  TPL.map(([key, name, description, baseRole, permissions, settings]) => ({
+    key, name, description, baseRole, permissions, settings, custom: false,
+    people: STAFF.filter((s) => TEMPLATE_OF_ROLE[s.role] === key).length,
+  }));
+const CUSTOM_ROLES = [
+  { key: 'custom:1', id: 1, name: 'Senior agent', description: 'Sales agent who may also book couriers.', baseRole: 'agent', baseTemplate: 'sales_agent', permissions: ['chats.pool', 'orders.create', 'orders.confirm', 'orders.book', 'money.view'], settings: aset({ board: 'sales', ranked: true, home: '/inbox', discountMax: 20 }), custom: true, people: 0 },
+];
+function accessMembers() {
+  const tpls = templates();
+  return STAFF.map((s) => {
+    const t = tpls.find((x) => x.key === TEMPLATE_OF_ROLE[s.role]) ?? tpls[3];
+    const add = s.id === 4 ? ['orders.book'] : [];
+    const remove = s.id === 5 ? ['money.view'] : [];
+    return {
+      id: s.id, name: s.name, email: `${s.name.split(' ')[0].toLowerCase()}@meherlane.example`, role: s.role, status: 'active',
+      last_seen_at: ago(12 + s.id * 7), role_template: t.key === 'owner' ? null : t.key, custom_role_id: null,
+      attendance_tracked: s.role === 'owner' ? false : null, twoFactor: s.id < 3, created_at: iso('2025-03-01', '10:00'),
+      access: { templateKey: t.key, templateName: t.name, baseRole: t.baseRole, permissions: [...t.permissions.filter((k) => !remove.includes(k)), ...add], settings: t.settings, added: add, removed: remove },
+      overrides: { ...(add.length ? { add } : {}), ...(remove.length ? { remove } : {}) },
+    };
+  });
+}
+
 // ── team chat ──
 function threads(role) {
   const me = VIEWER[role];
@@ -947,7 +1014,12 @@ export default function teamMock(u, ctx = {}) {
   if ((m = p.match(/^\/performance\/agent\/(\d+)$/))) return agentProfile(Number(m[1]), role);
   if (p === '/gamification/contests') return contests(role);
   if (p === '/gamification/targets') return allTargets(role);
-  if (p === '/team') return STAFF.map((s) => ({ id: s.id, name: s.name, email: `${s.name.split(' ')[0].toLowerCase()}@meherlane.example`, status: 'active', role: s.role }));
+  if (p === '/team/access/catalog') return { permissions: PERMS, templates: templates(), customRoles: CUSTOM_ROLES };
+  if (p === '/team/access/members') return accessMembers();
+  if (p === '/team/access/suggestions') return { days: 60, items: [] };
+  if (/^\/team\/\d+\/access\/history$/.test(p))
+    return [{ id: 1, at: iso(addDays(TODAY, -20), '11:00'), by: 'Meher Qazi', from: 'Sales agent', to: 'Sales agent', added: ['orders.book'], removed: [], roleChanged: false }];
+  if (p === '/team') return STAFF.map((s) => ({ id: s.id, name: s.name, email: `${s.name.split(' ')[0].toLowerCase()}@meherlane.example`, status: 'active', role: s.role, last_seen_at: ago(12 + s.id * 7), created_at: iso('2025-03-01', '10:00') }));
 
   // team chat
   if (p === '/team-chat/roster')

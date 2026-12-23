@@ -364,7 +364,7 @@ export function NewTicketModal({
         </div>
       </div>
 
-      <div className="sticky bottom-0 flex flex-wrap items-center gap-3 border-t border-line bg-surface px-5 py-3">
+      <div className="sticky bottom-0 flex flex-wrap items-center gap-3 border-t border-line bg-surface px-5 py-3" data-nkx-formfoot="">
         <span className="min-w-[180px] flex-1 text-sm">
           {reason ? (
             <span className="font-semibold text-rose-600">{reason}</span>

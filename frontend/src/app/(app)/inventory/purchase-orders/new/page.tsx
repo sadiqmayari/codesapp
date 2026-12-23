@@ -11,6 +11,8 @@ import { getItem, getLocations, type InventoryLocation } from '@/lib/inventory';
 import { createPO, getReorderSuggestions, listSuppliers, type Supplier } from '@/lib/inventory-ops';
 import { ItemPicker } from '@/components/inventory/item-picker';
 import { inputCls, money, parseMoney } from '@/components/inventory/shared';
+import { useDesign } from '@/lib/design';
+import { PoDraftLines } from '@/components/new/stock/po-new';
 
 interface Line {
   itemId: number;
@@ -23,6 +25,7 @@ interface Line {
 
 /** PO builder — from scratch, from selected items (?items=1,2) or from reorder suggestions. */
 export default function NewPurchaseOrderPage() {
+  const isNew = useDesign() === 'new';
   const toast = useToast();
   const router = useRouter();
   const params = useSearchParams();
@@ -106,8 +109,9 @@ export default function NewPurchaseOrderPage() {
     }
   };
 
+  const pieces = lines.reduce((a, l) => a + (Number(l.qty) || 0), 0);
   return (
-    <div className="mx-auto flex max-w-[1100px] flex-col gap-4 px-4 py-5 sm:px-6">
+    <div className="mx-auto flex max-w-[1100px] flex-col gap-4 px-4 py-5 sm:px-6" data-nkx={isNew ? 'po-new' : undefined}>
       <header>
         <Link href="/inventory/purchase-orders" className="text-sm font-bold text-brand-700">← Purchase orders</Link>
         <h1 className="mt-1 text-2xl font-extrabold text-ink">New purchase order</h1>
@@ -142,6 +146,13 @@ export default function NewPurchaseOrderPage() {
         />
         {lines.length === 0 ? (
           <p className="py-6 text-center text-sm text-muted">Add the items you are ordering.</p>
+        ) : isNew ? (
+          <PoDraftLines
+            lines={lines}
+            onQty={(i, n) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, qty: String(n) } : x)))}
+            onCost={(i, v) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, cost: v } : x)))}
+            onRemove={(i) => setLines((ls) => ls.filter((_, j) => j !== i))}
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[560px] text-sm">
@@ -188,12 +199,19 @@ export default function NewPurchaseOrderPage() {
         <label htmlFor="po-notes" className="text-xs font-bold text-ink">Notes for the supplier</label>
         <textarea id="po-notes" className={`${inputCls} h-20 py-2`} value={notes} onChange={(e) => setNotes(e.target.value)} />
       </section>
-      <div className="sticky bottom-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-gray-900 px-4 py-3 text-sm text-white shadow-2xl">
+      {isNew && (
+        <div className="nkx-foot">
+          <button type="button" className="nk-btn" onClick={save} disabled={busy || !lines.length || !locationId}>
+            {busy ? 'Saving' : lines.length ? `Save draft, ${pieces} ${pieces === 1 ? 'piece' : 'pieces'}, ${money(total)}` : 'Add a product first'}
+          </button>
+        </div>
+      )}
+      {!isNew && <div className="sticky bottom-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-gray-900 px-4 py-3 text-sm text-white shadow-2xl">
         <span>
           {lines.length} items · {lines.reduce((a, l) => a + (Number(l.qty) || 0), 0)} units · <b>{money(total)}</b>
         </span>
         <Button onClick={save} loading={busy} disabled={!lines.length || !locationId}>Save draft</Button>
-      </div>
+      </div>}
     </div>
   );
 }

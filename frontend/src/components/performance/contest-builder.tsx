@@ -1,5 +1,7 @@
 'use client';
 
+import { useDesign } from '@/lib/design';
+import { Step } from '@/components/new/team/team-parts';
 import { useEffect, useMemo, useState } from 'react';
 import { Trophy, Users } from 'lucide-react';
 import { SideSheet } from '@/components/ui/side-sheet';
@@ -113,6 +115,7 @@ export function ContestBuilder({
   canSales: boolean;
 }) {
   const toast = useToast();
+  const design = useDesign();
   const [team, setTeam] = useState<{ id: number; name: string; role: string }[]>([]);
   const [d, setD] = useState<Draft>(() => {
     const unit = metricMeta(existing?.metric ?? 'orders').unit;
@@ -223,6 +226,7 @@ export function ContestBuilder({
     </div>
   );
 
+  const isNew = design === 'new';
   return (
     <SideSheet
       open={open}
@@ -232,7 +236,7 @@ export function ContestBuilder({
       title={existing ? 'Edit contest' : 'New contest'}
       subtitle="Same numbers as the Performance page"
       footer={
-        <div className="flex w-full items-center justify-between gap-3">
+        <div className="flex w-full items-center justify-between gap-3" data-nkp="sheet-foot">
           <span className="text-xs text-muted">{problems[0] ?? 'Ready to go'}</span>
           <div className="flex gap-2">
             <button type="button" onClick={onClose} className="h-10 rounded-xl border border-line px-4 text-sm font-semibold text-ink hover:bg-sunken">
@@ -250,7 +254,7 @@ export function ContestBuilder({
         </div>
       }
     >
-      <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-5" data-nkp="builder">
         {!existing && (
           <div>
             <div className="mb-2 text-xs font-bold text-muted">Start from</div>
@@ -270,6 +274,7 @@ export function ContestBuilder({
         )}
 
         <div className="grid gap-4 sm:grid-cols-2">
+          {isNew && <Step n={1}>Name it and pick the kind</Step>}
           <label className="flex flex-col gap-1.5 sm:col-span-2">
             <span className="text-xs font-bold text-muted">Name</span>
             <input value={d.name} onChange={(e) => set({ name: e.target.value })} maxLength={160} className={FIELD} placeholder="e.g. December confirm sprint" />
@@ -311,6 +316,7 @@ export function ContestBuilder({
             </div>
           )}
 
+          {isNew && <Step n={2}>What counts</Step>}
           <label className="flex flex-col gap-1.5 sm:col-span-2">
             <span className="text-xs font-bold text-muted">Measured on</span>
             <select value={d.metric} onChange={(e) => set({ metric: e.target.value as MetricKey })} className={FIELD}>
@@ -332,6 +338,7 @@ export function ContestBuilder({
             <span className="text-xs text-muted">{meta.hint}</span>
           </label>
 
+          {isNew && <Step n={3}>When it runs</Step>}
           <label className="flex flex-col gap-1.5">
             <span className="text-xs font-bold text-muted">Starts</span>
             <input type="datetime-local" value={d.startsAt} onChange={(e) => set({ startsAt: e.target.value })} className={FIELD} />
@@ -341,6 +348,7 @@ export function ContestBuilder({
             <input type="datetime-local" value={d.endsAt} onChange={(e) => set({ endsAt: e.target.value })} className={FIELD} />
           </label>
 
+          {isNew && <Step n={4}>Goal and prizes</Step>}
           <label className="flex flex-col gap-1.5">
             <span className="text-xs font-bold text-muted">
               {d.mode === 'team_goal' ? 'Team goal' : meta.lowerIsBetter ? 'Aim for (optional)' : 'Goal to reach (optional)'}
@@ -384,7 +392,8 @@ export function ContestBuilder({
           </label>
         </div>
 
-        <div className="rounded-2xl border border-line bg-sunken/50 p-4">
+        {isNew && <Step n={5}>Check before you start</Step>}
+        <div className="rounded-2xl border border-line bg-sunken/50 p-4" data-nkp="preview">
           <div className="mb-2 flex items-center justify-between gap-2">
             <span className="text-sm font-bold text-ink">If it ran over the last 7 days</span>
             <Chip tone="flat">

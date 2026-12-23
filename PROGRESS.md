@@ -4,6 +4,10 @@
 
 ---
 
+## 2026-12-23 — New design, third pass + fixes
+- New-design views for Team (contests, person profile, attendance settings, person form) and Stock / Tickets / Contacts (analytics, new product, new PO, ticket report, groups card, dialogs).
+- Fixes: orders table hover gap, order page address on phones, settings menu shown twice, stretched loading spinner on Webhooks, stretched switches.
+
 ## 2026-12-16 — Redesign preview (look only, live app unchanged)
 - Every screen of the app redrawn, mobile first, as a clickable preview with an invented shop: https://claude.ai/artifact/N6QZLACYpwBCuoRCgs2RnT (private to the owner). Look "Parcel slip", menu in 5 places, first screen per role, light + dark.
 - Source in `design/redesign-preview/` (not part of the build or deploy): `KIT.md` guide, `build.mjs`, `check.mjs` (every screen at 4 widths + all app pages covered), `tools/jobs.mjs` (ten everyday jobs).

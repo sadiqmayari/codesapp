@@ -1,5 +1,6 @@
 'use client';
 
+import { useDesign } from '@/lib/design';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Plus, Trash2, Users } from 'lucide-react';
 import { useToast } from '@/components/toast';
@@ -216,6 +217,7 @@ function HolidaysCard() {
 }
 
 export default function SettingsTab() {
+  const design = useDesign();
   const toast = useToast();
   const [saved, setSaved] = useState<AttendanceSettings | null>(null);
   const [draft, setDraft] = useState<AttendanceSettings | null>(null);
@@ -302,10 +304,33 @@ export default function SettingsTab() {
     }
   };
 
+  // New design: each card says its state in one line.
+  const mc = members?.length ?? 0;
+  const st =
+    design === 'new'
+      ? {
+          schedule: `${draft.workStartTime} to ${draft.workEndTime ?? 'no fixed end'} · off ${draft.weeklyOff.map((d) => WEEKDAYS[d]).join(', ') || 'no day'} · ${draft.annualPaidLeave ? `${draft.annualPaidLeave} paid leave days a year` : 'paid leave not counted'}`,
+          checkin: `${draft.graceMinutes ? `${draft.graceMinutes} min grace` : 'No grace'} · check-in closes ${fmtHours(draft.checkinWindowMinutes)} after the shift starts`,
+          sites: (draft.officeSites ?? []).length
+            ? `${(draft.officeSites ?? []).length} ${(draft.officeSites ?? []).length === 1 ? 'place' : 'places'} · ${members?.filter((m) => m.requireLocation).length ?? 0} of ${mc} must be there`
+            : 'Not set. People can check in from anywhere.',
+          wifi: draft.officeNetworks.length
+            ? `${draft.officeNetworks.length} ${draft.officeNetworks.length === 1 ? 'network' : 'networks'} · ${members?.filter((m) => m.requireOfficeIp).length ?? 0} of ${mc} must be on it`
+            : 'Not set. Any network works.',
+          lock: draft.lockAfterShift ? `On. The app locks ${draft.lockBufferMinutes} min after the shift ends.` : 'Off. People can use the app after their shift.',
+          auto:
+            draft.autoCheckout.mode === 'off'
+              ? 'Off. An open day stays open until someone closes it.'
+              : `On. The check-out is recorded at ${draft.autoCheckout.creditAt === 'activity' ? 'the last activity' : 'shift end'}.`,
+          pay: `Late: ${LATE_METHOD_LABELS[draft.payrollPolicy.lateMethod]} · Overtime: ${OVERTIME_METHOD_LABELS[draft.payrollPolicy.overtimeMethod]}`,
+          members: `${mc} ${mc === 1 ? 'person' : 'people'}. Tap one to change their hours, pay and rights.`,
+        }
+      : null;
+
   return (
     <div data-nkp="rules" className="grid gap-4 pb-24 xl:grid-cols-2">
       <Card>
-        <CardHeader title="Schedule & calendar" description={`Company clock: ${draft.timezone ?? 'UTC (set a timezone in Settings → General)'}`} />
+        <CardHeader title="Schedule & calendar" description={st?.schedule ?? `Company clock: ${draft.timezone ?? 'UTC (set a timezone in Settings → General)'}`} />
         <CardBody>
           <Row title="Default shift" hint="Each member can have their own shift.">
             <div className="flex items-center gap-2">
@@ -324,7 +349,7 @@ export default function SettingsTab() {
       </Card>
 
       <Card>
-        <CardHeader title="Check-in rules" description="Applies to fixed-shift staff. Flexible staff check in any time." />
+        <CardHeader title="Check-in rules" description={st?.checkin ?? "Applies to fixed-shift staff. Flexible staff check in any time."} />
         <CardBody>
           <Row title="Grace" hint="Minutes after shift start before it counts as late.">
             <input aria-label="Grace minutes" type="number" min="0" max="240" className={`${inputCls} w-24`} value={draft.graceMinutes} onChange={(e) => setDraft({ ...draft, graceMinutes: num(e.target.value) })} />
@@ -336,7 +361,7 @@ export default function SettingsTab() {
       </Card>
 
       <Card>
-        <CardHeader title="Office location (GPS)" description="Optional: chosen members check in only at the office. Office WiFi also counts." />
+        <CardHeader title="Office location (GPS)" description={st?.sites ?? "Optional: chosen members check in only at the office. Office WiFi also counts."} />
         <CardBody>
           <OfficeSitesEditor
             value={draft.officeSites ?? []}
@@ -361,7 +386,7 @@ export default function SettingsTab() {
       </Card>
 
       <Card>
-        <CardHeader title="Office WiFi" description="Optional: restrict check-in to office networks for chosen members." />
+        <CardHeader title="Office WiFi" description={st?.wifi ?? "Optional: restrict check-in to office networks for chosen members."} />
         <CardBody>
           <OfficeNetworksEditor
             value={draft.officeNetworks}
@@ -386,7 +411,7 @@ export default function SettingsTab() {
       </Card>
 
       <Card>
-        <CardHeader title="App access" description="Stop fixed-shift staff using the app after their shift." />
+        <CardHeader title="App access" description={st?.lock ?? "Stop fixed-shift staff using the app after their shift."} />
         <CardBody>
           <Row title="Lock app after shift end" hint="Signed out after shift end + buffer until their next check-in window. Owner, admins, HR managers and flexible staff are never locked. Days off are never locked.">
             <Switch checked={draft.lockAfterShift} onChange={(v) => setDraft({ ...draft, lockAfterShift: v })} label="Lock app after shift end" />
@@ -401,7 +426,7 @@ export default function SettingsTab() {
       </Card>
 
       <Card>
-        <CardHeader title="Auto-checkout" description="Closes days nobody checked out of. Off by default; each member can be set On or Off in their settings." />
+        <CardHeader title="Auto-checkout" description={st?.auto ?? "Closes days nobody checked out of. Off by default; each member can be set On or Off in their settings."} />
         <CardBody>
           <Row title="Close open days automatically">
             <Switch checked={draft.autoCheckout.mode !== 'off'} onChange={(v) => setA({ mode: v ? 'shift_end' : 'off' })} label="Auto-checkout" />
@@ -441,7 +466,7 @@ export default function SettingsTab() {
       </Card>
 
       <Card>
-        <CardHeader title="Payroll policy" description="One late method and one overtime method for everyone." />
+        <CardHeader title="Payroll policy" description={st?.pay ?? "One late method and one overtime method for everyone."} />
         <CardBody>
           <Row title="Day rate" hint="Used for absences, unpaid leave and half days.">
             <div className="flex items-center gap-2">
@@ -535,7 +560,7 @@ export default function SettingsTab() {
 
       <div className="xl:col-span-2">
         <Card>
-          <CardHeader title="Members" description="Click a member to open their profile: shift, timing, app lock, pay and role in one form." />
+          <CardHeader title="Members" description={st?.members ?? "Click a member to open their profile: shift, timing, app lock, pay and role in one form."} />
           <CardBody>
             {!members ? (
               <SkeletonRows rows={4} />

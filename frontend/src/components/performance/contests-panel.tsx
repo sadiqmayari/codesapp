@@ -26,6 +26,8 @@ import {
 } from '@/lib/contests';
 import { ContestBuilder } from './contest-builder';
 import { TargetSheet } from './target-sheet';
+import { useDesign } from '@/lib/design';
+import { ContestCardNew, TargetRowNew } from '@/components/new/team/contest-new';
 
 function countdown(iso: string): string {
   const ms = new Date(iso).getTime() - Date.now();
@@ -381,6 +383,7 @@ function ContestCard({
   onEdit: () => void;
   onDelete: () => void;
 }) {
+  const design = useDesign();
   const fmt = (v: number | null | undefined) => fmtMetric(c.unit, v);
   const me = c.standings.find((s) => s.userId === myId);
   const ahead = me && me.place && me.place > 1 ? c.standings.find((s) => s.place === me.place! - 1) : null;
@@ -389,6 +392,7 @@ function ContestCard({
   const prizeFor = (place: number | null) => (place ? c.prizes.find((p) => p.place === place)?.text : undefined);
   const goalPct = c.targetValue && c.team?.value != null ? Math.min(100, Math.round((c.lowerIsBetter ? c.targetValue / Math.max(c.team.value, 1e-9) : c.team.value / c.targetValue) * 100)) : 0;
 
+  if (design === 'new') return <ContestCardNew c={c} myId={myId} canManage={canManage} endsIn={countdown(c.endsAt)} onEdit={onEdit} onDelete={onDelete} />;
   return (
     <article data-nkp="contest" className="flex flex-col gap-4 rounded-2xl border border-line bg-surface p-5 shadow-[0_1px_2px_rgba(16,24,40,.04)]">
       <header className="flex items-start justify-between gap-3">
@@ -515,9 +519,11 @@ function ContestCard({
 }
 
 function TargetRow({ t, canDelete, onDelete }: { t: TargetItem; canDelete: boolean; onDelete: () => void }) {
+  const design = useDesign();
   const pace = PACE[t.status];
   const barColor =
     t.status === 'done' ? 'bg-emerald-500' : t.status === 'behind' ? 'bg-red-500' : t.status === 'ahead' ? 'bg-emerald-500' : 'bg-brand-500';
+  if (design === 'new') return <TargetRowNew t={t} canDelete={canDelete} onDelete={onDelete} />;
   return (
     <div data-nkp="target" className="flex flex-col gap-1.5 rounded-xl bg-sunken/50 p-3">
       <div className="flex items-center justify-between gap-2">

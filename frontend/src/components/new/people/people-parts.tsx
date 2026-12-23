@@ -47,3 +47,52 @@ export function PersonSay({ children, sub }: { children: ReactNode; sub?: ReactN
     </section>
   );
 }
+
+export interface GroupRow {
+  id: number;
+  name: string;
+  count: number | null;
+  smart: boolean;
+}
+
+/** Groups (segments) as rows with their size: tap one to see its people. */
+export function GroupRows({
+  groups,
+  activeId,
+  onPick,
+  onAll,
+}: {
+  groups: GroupRow[];
+  activeId?: number;
+  onPick: (id: number | undefined) => void;
+  onAll: () => void;
+}) {
+  if (!groups.length) return null;
+  return (
+    <section className="nk-card nk-flush nkx-groups">
+      <div className="nk-card-h">
+        <h2>Groups</h2>
+        <button type="button" className="nk-a" onClick={onAll}>
+          All groups
+        </button>
+      </div>
+      <div className="nkx-group-list">
+        {groups.map((g) => (
+          <button
+            key={g.id}
+            type="button"
+            className="nkx-group"
+            aria-pressed={activeId === g.id}
+            onClick={() => onPick(activeId === g.id ? undefined : g.id)}
+          >
+            <span>
+              {g.name}
+              {g.smart ? <small>kept up to date for you</small> : null}
+            </span>
+            <b className="nk-code">{g.count == null ? '' : g.count.toLocaleString()}</b>
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}

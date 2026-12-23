@@ -51,6 +51,8 @@ import {
   type Quadrant,
 } from '@/lib/inventory-analytics';
 import { CountUp } from '@/components/motion/count-up';
+import { useDesign } from '@/lib/design';
+import { AnalyticsCards, AnalyticsTop, NEW_CHART } from '@/components/new/stock/analytics-new';
 
 type Preset =
   | 'today' | 'yesterday' | 'month' | 'last_month'
@@ -109,6 +111,7 @@ type SortKey =
   | 'returnRate' | 'daysOfCover' | 'grossProfit' | 'stockValue';
 
 export default function InventoryAnalyticsPage() {
+  const isNew = useDesign() === 'new';
   const toast = useToast();
   const router = useRouter();
 
@@ -303,11 +306,16 @@ export default function InventoryAnalyticsPage() {
 
   setCur(data?.currency);
   const s = data?.summary;
+  // chart colours: the old literals, or the design tokens in the new design
+  const C = isNew
+    ? NEW_CHART
+    : { grid: '#eef1f5', tick: '#94a3b8', bar: '#0d9488', line: '#7c3aed', bar2: '#16a34a', line2: '#d97706', ref: '#e5e7eb', a: '#16a34a', b: '#f59e0b', c: '#cbd5e1', quad: QUAD_COLOR };
+  const fmtSet = { compact, intFmt, pct, mult, days };
 
   return (
-    <div className="max-w-[1400px] mx-auto px-4 sm:px-6 py-5 space-y-5">
+    <div className="max-w-[1400px] mx-auto px-4 sm:px-6 py-5 space-y-5" data-nkx={isNew ? 'analytics' : undefined}>
       {/* Controls */}
-      <div className="flex flex-wrap items-end justify-between gap-3">
+      <div className="flex flex-wrap items-end justify-between gap-3" data-nkx-ctl={isNew ? '' : undefined}>
         <div>
           <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
             <Boxes className="w-6 h-6 text-green-600" />
@@ -369,8 +377,23 @@ export default function InventoryAnalyticsPage() {
         <div className="p-16 text-center text-gray-500">No data for this period.</div>
       ) : (
         <div className={cn('space-y-5', loading && 'opacity-60 pointer-events-none')}>
+          {isNew && (
+            <AnalyticsTop
+              s={s}
+              f={fmtSet}
+              compareLabel={compare ? compareLabel : ''}
+              reorderRows={reorderRows}
+              deadRows={deadRows}
+              onOpen={openProduct}
+              onDead={() => {
+                setSortKey('stockValue');
+                setSortDir('desc');
+                document.getElementById('nkx-products')?.scrollIntoView({ behavior: 'smooth' });
+              }}
+            />
+          )}
           {/* KPI grid */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+          {!isNew && <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
             <KpiCard label="Net sales" kpi={s.revenueNet} fmt={compact} compareLabel={compareLabel} tone="green" />
             <KpiCard label="Units sold" kpi={s.unitsSold} fmt={intFmt} compareLabel={compareLabel} />
             <KpiCard label="Gross profit" kpi={s.grossProfit} fmt={compact} compareLabel={compareLabel} tone="green"
@@ -394,7 +417,7 @@ export default function InventoryAnalyticsPage() {
             {s.notCounted && (s.notCounted.value ?? 0) > 0 && (
               <KpiCard label="Not counted yet" kpi={s.notCounted} fmt={intFmt} compareLabel={compareLabel} tone="amber" sub="stock numbers not trusted" />
             )}
-          </div>
+          </div>}
 
           {data?.aging && data.aging.d0_30 + data.aging.d31_90 + data.aging.d90p > 0 && (
             <Card title="Stock age (FIFO batches)">
@@ -429,14 +452,14 @@ export default function InventoryAnalyticsPage() {
             <Card title="Sales trend" className="lg:col-span-2">
               <ResponsiveContainer width="100%" height={260}>
                 <ComposedChart data={data!.trend} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#eef1f5" />
-                  <XAxis dataKey="d" tick={{ fontSize: 10, fill: '#94a3b8' }} tickLine={false} axisLine={false} />
-                  <YAxis yAxisId="l" tick={{ fontSize: 10, fill: '#94a3b8' }} tickLine={false} axisLine={false} />
-                  <YAxis yAxisId="r" orientation="right" tick={{ fontSize: 10, fill: '#94a3b8' }} tickLine={false} axisLine={false} />
+                  <CartesianGrid strokeDasharray="3 3" stroke={C.grid} />
+                  <XAxis dataKey="d" tick={{ fontSize: 10, fill: C.tick }} tickLine={false} axisLine={false} />
+                  <YAxis yAxisId="l" tick={{ fontSize: 10, fill: C.tick }} tickLine={false} axisLine={false} />
+                  <YAxis yAxisId="r" orientation="right" tick={{ fontSize: 10, fill: C.tick }} tickLine={false} axisLine={false} />
                   <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8, border: '1px solid #e5e7eb' }} />
                   <Legend wrapperStyle={{ fontSize: 11 }} />
-                  <Bar yAxisId="l" dataKey="revenue" name="Net sales" fill="#0d9488" radius={[2, 2, 0, 0]} maxBarSize={18} />
-                  <Line yAxisId="r" type="monotone" dataKey="units" name="Units" stroke="#7c3aed" strokeWidth={2} dot={false} />
+                  <Bar yAxisId="l" dataKey="revenue" name="Net sales" fill={C.bar} radius={[2, 2, 0, 0]} maxBarSize={18} />
+                  <Line yAxisId="r" type="monotone" dataKey="units" name="Units" stroke={C.line} strokeWidth={2} dot={false} />
                 </ComposedChart>
               </ResponsiveContainer>
             </Card>
@@ -444,7 +467,7 @@ export default function InventoryAnalyticsPage() {
               <ResponsiveContainer width="100%" height={210}>
                 <PieChart>
                   <Pie data={abcPie} dataKey="value" nameKey="name" innerRadius={55} outerRadius={85} paddingAngle={2}>
-                    {abcPie.map((e) => <Cell key={e.name} fill={e.fill} />)}
+                    {abcPie.map((e) => <Cell key={e.name} fill={e.name === 'A' ? C.a : e.name === 'B' ? C.b : C.c} />)}
                   </Pie>
                   <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8, border: '1px solid #e5e7eb' }} />
                   <Legend wrapperStyle={{ fontSize: 11 }} />
@@ -461,13 +484,13 @@ export default function InventoryAnalyticsPage() {
             <Card title="Star-product quadrant · revenue × margin">
               <ResponsiveContainer width="100%" height={300}>
                 <ScatterChart margin={{ top: 10, right: 16, left: 0, bottom: 10 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#eef1f5" />
-                  <XAxis type="number" dataKey="x" name="Net sales" tick={{ fontSize: 10, fill: '#94a3b8' }}
+                  <CartesianGrid strokeDasharray="3 3" stroke={C.grid} />
+                  <XAxis type="number" dataKey="x" name="Net sales" tick={{ fontSize: 10, fill: C.tick }}
                     tickLine={false} axisLine={false} tickFormatter={(v) => compact(v).replace(`${CUR} `, '')} />
-                  <YAxis type="number" dataKey="y" name="Margin %" unit="%" tick={{ fontSize: 10, fill: '#94a3b8' }}
+                  <YAxis type="number" dataKey="y" name="Margin %" unit="%" tick={{ fontSize: 10, fill: C.tick }}
                     tickLine={false} axisLine={false} />
-                  <ReferenceLine x={medians.rev} stroke="#e5e7eb" strokeDasharray="4 4" />
-                  <ReferenceLine y={medians.margin} stroke="#e5e7eb" strokeDasharray="4 4" />
+                  <ReferenceLine x={medians.rev} stroke={C.ref} strokeDasharray="4 4" />
+                  <ReferenceLine y={medians.margin} stroke={C.ref} strokeDasharray="4 4" />
                   <Tooltip
                     contentStyle={{ fontSize: 12, borderRadius: 8, border: '1px solid #e5e7eb' }}
                     formatter={(v: number, nm) => (nm === 'Margin %' ? `${v}%` : money(v))}
@@ -484,29 +507,29 @@ export default function InventoryAnalyticsPage() {
                     }}
                   />
                   <Scatter data={quadData}>
-                    {quadData.map((d, i) => <Cell key={i} fill={QUAD_COLOR[d.quadrant]} />)}
+                    {quadData.map((d, i) => <Cell key={i} fill={C.quad[d.quadrant]} />)}
                   </Scatter>
                 </ScatterChart>
               </ResponsiveContainer>
               <div className="flex flex-wrap gap-3 justify-center text-xs text-gray-500 -mt-1">
-                <span><i className="inline-block w-2 h-2 rounded-full align-middle" style={{ background: QUAD_COLOR.star }} /> Stars</span>
-                <span><i className="inline-block w-2 h-2 rounded-full align-middle" style={{ background: QUAD_COLOR.workhorse }} /> Workhorses</span>
-                <span><i className="inline-block w-2 h-2 rounded-full align-middle" style={{ background: QUAD_COLOR.niche }} /> Niche</span>
-                <span><i className="inline-block w-2 h-2 rounded-full align-middle" style={{ background: QUAD_COLOR.dog }} /> Low</span>
+                <span><i className="inline-block w-2 h-2 rounded-full align-middle" style={{ background: C.quad.star }} /> Stars</span>
+                <span><i className="inline-block w-2 h-2 rounded-full align-middle" style={{ background: C.quad.workhorse }} /> Workhorses</span>
+                <span><i className="inline-block w-2 h-2 rounded-full align-middle" style={{ background: C.quad.niche }} /> Niche</span>
+                <span><i className="inline-block w-2 h-2 rounded-full align-middle" style={{ background: C.quad.dog }} /> Low</span>
               </div>
             </Card>
             <Card title="Pareto — revenue concentration">
               <ResponsiveContainer width="100%" height={300}>
                 <ComposedChart data={pareto} margin={{ top: 10, right: 8, left: 0, bottom: 30 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#eef1f5" />
-                  <XAxis dataKey="name" tick={{ fontSize: 9, fill: '#94a3b8' }} tickLine={false} axisLine={false}
+                  <CartesianGrid strokeDasharray="3 3" stroke={C.grid} />
+                  <XAxis dataKey="name" tick={{ fontSize: 9, fill: C.tick }} tickLine={false} axisLine={false}
                     angle={-30} textAnchor="end" interval={0} height={50} />
-                  <YAxis yAxisId="l" tick={{ fontSize: 10, fill: '#94a3b8' }} tickLine={false} axisLine={false} />
-                  <YAxis yAxisId="r" orientation="right" domain={[0, 100]} unit="%" tick={{ fontSize: 10, fill: '#94a3b8' }} tickLine={false} axisLine={false} />
+                  <YAxis yAxisId="l" tick={{ fontSize: 10, fill: C.tick }} tickLine={false} axisLine={false} />
+                  <YAxis yAxisId="r" orientation="right" domain={[0, 100]} unit="%" tick={{ fontSize: 10, fill: C.tick }} tickLine={false} axisLine={false} />
                   <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8, border: '1px solid #e5e7eb' }}
                     formatter={(v: number, nm) => (nm === 'Cumulative %' ? `${v}%` : money(v))} />
-                  <Bar yAxisId="l" dataKey="revenue" name="Net sales" fill="#16a34a" radius={[2, 2, 0, 0]} maxBarSize={22} />
-                  <Line yAxisId="r" type="monotone" dataKey="cumPct" name="Cumulative %" stroke="#d97706" strokeWidth={2} dot={false} />
+                  <Bar yAxisId="l" dataKey="revenue" name="Net sales" fill={C.bar2} radius={[2, 2, 0, 0]} maxBarSize={22} />
+                  <Line yAxisId="r" type="monotone" dataKey="cumPct" name="Cumulative %" stroke={C.line2} strokeWidth={2} dot={false} />
                 </ComposedChart>
               </ResponsiveContainer>
             </Card>
@@ -516,12 +539,12 @@ export default function InventoryAnalyticsPage() {
           <Card title="Revenue by category">
             <ResponsiveContainer width="100%" height={220}>
               <BarChart data={cat} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#eef1f5" />
-                <XAxis dataKey="key" tick={{ fontSize: 10, fill: '#94a3b8' }} tickLine={false} axisLine={false} />
-                <YAxis tick={{ fontSize: 10, fill: '#94a3b8' }} tickLine={false} axisLine={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke={C.grid} />
+                <XAxis dataKey="key" tick={{ fontSize: 10, fill: C.tick }} tickLine={false} axisLine={false} />
+                <YAxis tick={{ fontSize: 10, fill: C.tick }} tickLine={false} axisLine={false} />
                 <Tooltip contentStyle={{ fontSize: 12, borderRadius: 8, border: '1px solid #e5e7eb' }}
                   formatter={(v: number) => money(v)} />
-                <Bar dataKey="revenue" name="Net sales" fill="#0d9488" radius={[3, 3, 0, 0]} maxBarSize={44} />
+                <Bar dataKey="revenue" name="Net sales" fill={C.bar} radius={[3, 3, 0, 0]} maxBarSize={44} />
               </BarChart>
             </ResponsiveContainer>
           </Card>
@@ -556,7 +579,7 @@ export default function InventoryAnalyticsPage() {
           </div>
 
           {/* Product table */}
-          <div className="bg-white border border-gray-200 rounded-xl overflow-hidden">
+          <div className="bg-white border border-gray-200 rounded-xl overflow-hidden" id="nkx-products">
             <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-gray-100">
               <h3 className="text-sm font-semibold text-gray-700">All products ({tableRows.length})</h3>
               <div className="relative">
@@ -565,8 +588,13 @@ export default function InventoryAnalyticsPage() {
                   className="border border-gray-300 rounded-lg pl-8 pr-3 py-1.5 text-sm w-48" />
               </div>
             </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
+            {isNew && (
+              <div className="nkx-narrow">
+                <AnalyticsCards rows={tableRows} f={fmtSet} onOpen={openProduct} />
+              </div>
+            )}
+            <div className={cn('overflow-x-auto', isNew && 'nkx-wide')}>
+              <table className="w-full text-sm" data-keep-table={isNew ? '' : undefined}>
                 <thead>
                   <tr className="bg-gray-50 text-gray-500 text-left text-xs uppercase tracking-wide">
                     <th className="px-3 py-2.5">Product</th>

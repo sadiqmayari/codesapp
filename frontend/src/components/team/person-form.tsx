@@ -458,7 +458,7 @@ export function PersonForm({
           </span>
         }
         footer={
-          <div className="flex w-full flex-wrap items-center justify-between gap-2">
+          <div className="flex w-full flex-wrap items-center justify-between gap-2" data-nkp="sheet-foot">
             <span className="text-xs text-muted">
               {mode === 'add' ? 'Violet = default, change only what’s different' : role && member && role.baseRole !== member.role ? 'This role change signs them out once.' : 'One Save for everything'}
             </span>

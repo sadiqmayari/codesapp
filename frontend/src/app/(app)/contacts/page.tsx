@@ -37,7 +37,7 @@ import { cn, fmtListTime } from '@/lib/utils';
 import type { Contact, ContactStatus, Segment } from '@/lib/crm-types';
 import { apiFetch } from '@/lib/api';
 import { useDesign } from '@/lib/design';
-import { PeopleSay } from '@/components/new/people/people-parts';
+import { GroupRows, PeopleSay } from '@/components/new/people/people-parts';
 import {
   BulkAction,
   ContactListQuery,
@@ -264,6 +264,10 @@ export default function ContactsPage() {
   const selectedIds = useMemo(() => Array.from(selected).map(Number), [selected]);
   const pageAllSelected = rows.length > 0 && rows.every((r) => selected.has(r.id));
   const selectionCount = allMatching ? total : selectedIds.length;
+  // deep link: /contacts?groups=1 opens the groups (segments) dialog
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('groups') === '1') setSegOpen(true);
+  }, []);
   const filtered = q ? hasActiveFilters(q) : false;
 
   const sortState: SortState = q?.sort
@@ -550,8 +554,21 @@ export default function ContactsPage() {
         </div>
       )}
 
+      {isNew && !q?.deleted && (
+        <GroupRows
+          groups={segments
+            .filter((s) => s.enabled !== false && !s.stale)
+            .sort((a, b) => (b.last_count ?? -1) - (a.last_count ?? -1))
+            .slice(0, 6)
+            .map((s) => ({ id: s.id, name: s.name, count: s.last_count ?? null, smart: s.kind === 'system' }))}
+          activeId={q?.segmentId}
+          onPick={(id) => update({ segmentId: id })}
+          onAll={() => setSegOpen(true)}
+        />
+      )}
+
       {/* Filters */}
-      <div className="mb-3 rounded-xl border border-line bg-surface p-3 space-y-3">
+      <div className="mb-3 rounded-xl border border-line bg-surface p-3 space-y-3" data-nkx-filters={isNew ? '' : undefined}>
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative flex-1 min-w-[14rem]">
             <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" aria-hidden />
@@ -907,8 +924,8 @@ export default function ContactsPage() {
       {/* Bulk bar */}
       {canManage && selectionCount > 0 && (
         <div className="animate-rise fixed inset-x-0 bottom-20 md:bottom-5 z-30 flex justify-center px-3 pointer-events-none">
-          <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-xl bg-gray-900 px-3 py-2 text-sm text-white shadow-2xl">
-            <span className="px-1 font-semibold tabular-nums">{selectionCount.toLocaleString()} selected</span>
+          <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-xl bg-gray-900 px-3 py-2 text-sm text-white shadow-2xl" data-nkx-bulk={isNew ? '' : undefined}>
+            <span className="px-1 font-semibold tabular-nums">{selectionCount.toLocaleString()} {isNew ? 'picked' : 'selected'}</span>
             <span className="h-5 w-px bg-white/20" />
             {q?.deleted ? (
               <BulkBtn onClick={() => void runBulk('restore')} disabled={bulkBusy}>

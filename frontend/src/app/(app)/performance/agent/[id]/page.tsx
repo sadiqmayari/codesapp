@@ -1,5 +1,7 @@
 'use client';
 
+import { useDesign } from '@/lib/design';
+import { ProfileTopNew } from '@/components/new/team/profile-new';
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
@@ -46,6 +48,7 @@ export default function AgentProfilePage() {
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
   const [allCities, setAllCities] = useState(false);
+  const design = useDesign();
 
   const load = useCallback(() => {
     setErr(null);
@@ -114,6 +117,10 @@ export default function AgentProfilePage() {
       </div>
 
       {/* Header */}
+      {design === 'new' && data ? (
+        <ProfileTopNew data={data} />
+      ) : (
+      <>
       <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-line bg-surface p-5">
         {!data ? (
           <div className="h-16 w-full animate-pulse rounded-xl bg-sunken" />
@@ -179,6 +186,8 @@ export default function AgentProfilePage() {
             </>
           )}
         </div>
+      )}
+      </>
       )}
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-3 [&>*]:h-full [&>*>section]:h-full">
@@ -366,6 +375,7 @@ export default function AgentProfilePage() {
                     type="button"
                     onClick={save}
                     disabled={saving || !note.trim()}
+                    data-nkp="note-go"
                     className="self-end rounded-lg bg-navy px-3.5 py-2 text-[13px] font-semibold text-white disabled:opacity-50"
                   >
                     Add note
@@ -381,7 +391,7 @@ export default function AgentProfilePage() {
                       <div className="flex items-start justify-between gap-2">
                         <p className="whitespace-pre-wrap">{n.body}</p>
                         {privileged && (
-                          <button type="button" aria-label="Delete note" onClick={() => remove(n.id)} className="shrink-0 text-muted hover:text-red-600">
+                          <button type="button" data-nkp="icon" aria-label="Delete note" onClick={() => remove(n.id)} className="shrink-0 text-muted hover:text-red-600">
                             <Trash2 size={14} />
                           </button>
                         )}
