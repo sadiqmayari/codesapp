@@ -176,7 +176,7 @@ function Cart({ r, vm }: { r: AbandonedCheckout; vm: CartsVm }) {
   return (
     <article className="nko-cart" data-on={vm.selected.has(r.id) || undefined}>
       <div className="flex items-start gap-3">
-        <label className="nko-cpick">
+        <label className="nko-ctick">
           <input type="checkbox" checked={vm.selected.has(r.id)} onChange={() => vm.toggleOne(r.id)} aria-label={`Pick the cart of ${name}`} />
         </label>
         <span className="nko-grow">

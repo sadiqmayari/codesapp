@@ -1352,3 +1352,8 @@ The old `/ad-report` had these defects; each is fixed by the Growth module (see 
 ### [Public pages] Dark boxes behind inputs and courier logos on a light page (2026-12-28)
 - Cause: staff with the dark theme on. After sign-in the app also sets `data-design` on `<html>` on public pages, so the generated dark rules (`html[data-design='new'].dark …`) beat a normally scoped rule.
 - Fix: `.ou.ou.ou` / `.nkr-root.nkr-root.nkr-root` resets in `outside.css` and `design-new-tracking.css`. Test public pages signed in AND dark, not only signed out. Customers always get light.
+
+### [New design] Courier logo covered the Book button on the phone Orders card (2026-12-28)
+- Symptom: on phones the courier picker on an order card shrank to 30px and its logo spilled over Book.
+- Cause: `design-new-orders.css` defined `.nko-cpick` twice: the courier picker, then the Abandoned carts tick box (added in 32336e5a). The later rule won everywhere.
+- Fix: the carts tick box is now `.nko-ctick`. Before adding a class to an area stylesheet, grep that file for the name.
