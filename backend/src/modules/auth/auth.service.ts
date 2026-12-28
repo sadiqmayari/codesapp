@@ -1,3 +1,4 @@
+import { TrackingLinkService } from '../../common/services/tracking-link.service';
 import {
   BadRequestException,
   ConflictException,
@@ -37,6 +38,7 @@ export class AuthService {
     private readonly feature: FeatureService,
     private readonly workLock: WorkHoursLockService,
     private readonly accessSvc: AccessService,
+    private readonly trackingLinks: TrackingLinkService,
   ) {
     const port = Number(this.config.get('SMTP_PORT') ?? 587);
     // Port 465 = implicit TLS (secure:true). 587/25 = STARTTLS (secure:false).
@@ -134,6 +136,8 @@ export class AuthService {
         const company = await tx.company.create({
           data: {
             company_name: dto.companyName.trim(),
+            // Address of its public order-tracking pages (editable in Settings).
+            public_slug: await this.trackingLinks.freeSlug(dto.companyName, tx),
             address: dto.address?.trim() || undefined,
             subscription_id: subscription.id,
             activation_status: 'pending',

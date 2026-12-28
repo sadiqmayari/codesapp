@@ -93,6 +93,7 @@ export function wooMirrorLines(storeId: number, items: any[] | null | undefined)
       variantTitle: variant || null,
       price: qty > 0 ? String(round2(n(li.subtotal) / qty)) : null,
       lineDiscount: round2(Math.max(0, n(li.subtotal) - n(li.total))),
+      ...(li.image?.src ? { image: String(li.image.src) } : {}),
     };
   });
 }

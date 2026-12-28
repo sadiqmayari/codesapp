@@ -39,6 +39,8 @@ import { mirrorLines } from '../../../common/utils/order-lines';
 import { deliveryAddress } from '../../../common/utils/order-address';
 import { runsBackground } from '../../../common/utils/process-role';
 import { classifySearch, likeContains } from '../../../common/utils/search';
+import { TrackingLinkService } from '../../../common/services/tracking-link.service';
+import { trackingRef } from '../../../common/utils/tracking-link';
 import { SharedStateService } from '../../../common/services/shared-state.service';
 import { matchShopifyHmac } from './webhook-hmac';
 import {
@@ -463,6 +465,7 @@ export class ShopifyService implements OnModuleInit {
     private readonly encryption: EncryptionService,
     private readonly cache: CacheService,
     private readonly sharedState: SharedStateService,
+    private readonly trackingLinks: TrackingLinkService,
     private readonly shopifyToken: ShopifyTokenService,
     private readonly jobQueue: JobQueueService,
     private readonly metering: UsageMeteringService,
@@ -1615,7 +1618,7 @@ export class ShopifyService implements OnModuleInit {
     companyId: number,
     orderGid: string,
   ): Promise<string> {
-    const orderId = orderGid.split('/').pop();
+    const orderId = trackingRef(orderGid) ?? orderGid.split('/').pop();
     if (!orderId) return '';
 
     const company = await this.prisma.company.findUnique({
@@ -3908,6 +3911,15 @@ export class ShopifyService implements OnModuleInit {
       variables[slot] = this.cleanTemplateParam(
         this.extractOrderValue(order, fieldKey),
       );
+    }
+
+    // `tracking_page_url` was offered for these messages but always sent empty.
+    const pageSlots = Object.entries(varMap).filter(([, k]) => k === 'tracking_page_url');
+    if (pageSlots.length && label !== 'abandoned_cart' && order.id != null) {
+      const id = String(order.id);
+      const gid = order.admin_graphql_api_id ?? (id.includes('://') ? id : `gid://shopify/Order/${id}`);
+      const page = await this.trackingLinks.build(companyId, gid).catch(() => '');
+      if (page) for (const [slot] of pageSlots) variables[slot] = page;
     }
 
     // Get-or-create contact + conversation (mirrors processOrderSend).
@@ -11891,16 +11903,11 @@ export class ShopifyService implements OnModuleInit {
       }
     }
 
-    // Public tracking link — read-only (never mints a token here).
-    let publicTrackingUrl: string | null = null;
-    if (o.public_token && company?.public_slug && numericId) {
-      const base =
-        this.config.get<string>('PUBLIC_TRACKING_BASE_URL') ||
-        `${(this.config.get<string>('APP_URL') || '').replace(/\/+$/, '')}/track`;
-      if (base && base !== '/track') {
-        publicTrackingUrl = `${base.replace(/\/+$/, '')}/${company.public_slug}/${numericId}?k=${o.public_token}`;
-      }
-    }
+    // Public tracking page: every order has one as soon as the workspace has a
+    // tracking address (it used to appear only after a WhatsApp confirmation).
+    const publicTrackingUrl = company?.public_slug
+      ? (await this.trackingLinks.build(companyId, o.shopify_order_gid).catch(() => '')) || null
+      : null;
 
     const trackingUrl =
       shipment?.courier_tracking_number && shipment.courier_type

@@ -5,6 +5,11 @@
 
 ---
 
+## [Tracking page] WooCommerce orders had no tracking page link (2026-12-29)
+- Symptom: "Open tracking page" missing on every Woo order; `tracking_page_url` was sent as "-" in delivery-update templates.
+- Cause: new workspaces never got a `companies.public_slug`; the public page only understood Shopify order ids; the link's secret was only created when a WhatsApp confirmation went out.
+- Fix: `TrackingLinkService` builds the link for both platforms on first use (Woo path = `<store>-<order>`); signup sets a free slug. A workspace created before this sets its address once in Settings -> Tracking page.
+
 ## [WooCommerce] Booking, address edit, mark paid, archive and manual fulfil failed for Woo orders (2026-12-29)
 - Symptom: "No Shopify store domain set" (found by reading the code before any Woo tenant booked).
 - Cause: `ShopifyFulfillmentClient` and several `ShopifyService` order methods always resolved a Shopify token.

@@ -32,6 +32,7 @@ import {
 } from './commerce-provider.interface';
 
 import { DELIVERY_EVENT_OF, WOO_PAID_META, WooItemChanges, isWooDraft, parseWooGid, planWooItemEdit, priceWooLines, unpricedLines, wooCartToken, wooCheckoutPayload, wooIsPaid, wooMirrorLines, wooOrderMoney } from './woo-order';
+import { TrackingLinkService } from '../../../common/services/tracking-link.service';
 import { InboxGateway } from '../../inbox/inbox.gateway';
 import { FeatureService } from '../../../common/services/feature.service';
 import { SharedStateService } from '../../../common/services/shared-state.service';
@@ -105,6 +106,7 @@ export class WooCommerceService implements CommerceProvider, OnModuleInit {
     private readonly features: FeatureService,
     private readonly sharedState: SharedStateService,
     private readonly gateway: InboxGateway,
+    private readonly trackingLinks: TrackingLinkService,
   ) {}
 
   onModuleInit(): void {
@@ -1184,9 +1186,15 @@ export class WooCommerceService implements CommerceProvider, OnModuleInit {
   ): Promise<string> {
     const { storeId, orderId } = this.orderRef(orderGid);
     const api = await this.requireApi(companyId, storeId);
-    const note = p.tracking
-      ? `Your order has been shipped${p.company ? ` with ${p.company}` : ''}. Tracking number: ${p.tracking}.${p.url ? ` Track it here: ${p.url}` : ''}`
-      : 'Your order has been shipped.';
+    // Our branded page first (items + live courier status), else the courier's.
+    const page = (await this.trackingLinks.build(companyId, orderGid).catch(() => '')) || p.url;
+    const note = [
+      `Your order has been shipped${p.tracking && p.company ? ` with ${p.company}` : ''}.`,
+      p.tracking ? `Tracking number: ${p.tracking}.` : '',
+      page ? `Track it here: ${page}` : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
     const r = await this.request<any>(api, 'POST', `orders/${orderId}/notes`, undefined, {
       note,
       customer_note: p.notifyCustomer,

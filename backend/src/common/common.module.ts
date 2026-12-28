@@ -1,3 +1,4 @@
+import { TrackingLinkService } from './services/tracking-link.service';
 import { OrderAuditService } from './services/order-audit.service';
 import { Module, Global } from '@nestjs/common';
 import { EncryptionService } from './services/encryption.service';
@@ -57,6 +58,7 @@ import { InventoryHoldsService } from '../modules/inventory/core/inventory-holds
     AccessService,
     TicketHooksService,
     AgencyHooksService,
+    TrackingLinkService,
   ],
   exports: [
     EncryptionService,
@@ -86,6 +88,7 @@ import { InventoryHoldsService } from '../modules/inventory/core/inventory-holds
     AccessService,
     TicketHooksService,
     AgencyHooksService,
+    TrackingLinkService,
   ],
 })
 export class CommonModule {}

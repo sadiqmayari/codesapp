@@ -12,6 +12,7 @@ import {
   COURIER_TRACKING_URL,
   courierTrackingUrl,
 } from '../couriers/couriers.constants';
+import { gidOfTrackingRef } from '../../common/utils/tracking-link';
 import { numifyDecimals } from '../../common/utils/decimal';
 
 interface StoredLineItem {
@@ -20,6 +21,8 @@ interface StoredLineItem {
   variantId?: string | null;
   variantTitle?: string | null;
   price?: string | null;
+  /** WooCommerce lines carry their own picture. */
+  image?: string | null;
 }
 
 /**
@@ -69,10 +72,10 @@ export class PublicTrackingService {
     });
     if (!company) throw new NotFoundException('Not found');
 
-    // 2. Resolve order by the stable gid built from the numeric id in the path.
-    const numericId = (orderId || '').replace(/\D/g, '');
-    if (!numericId) throw new NotFoundException('Not found');
-    const orderGid = `gid://shopify/Order/${numericId}`;
+    // 2. Resolve order by the gid behind the path: a Shopify order id, or
+    //    `<store>-<order>` for WooCommerce.
+    const orderGid = gidOfTrackingRef(orderId);
+    if (!orderGid) throw new NotFoundException('Not found');
     const order = await this.prisma.shopifyOrder.findUnique({
       where: {
         company_id_shopify_order_gid: {
@@ -106,7 +109,7 @@ export class PublicTrackingService {
 
     // 5. Sanitized DTO.
     const items = this.mapItems(order.line_items);
-    await this.attachImages(company.id, numericId, items);
+    await this.attachImages(company.id, orderId, items);
     const whatsapp = await this.resolveWhatsApp(company.id);
     const address = [order.address1, order.address2, order.city]
       .filter((x) => x && String(x).trim())
@@ -119,7 +122,7 @@ export class PublicTrackingService {
         whatsapp,
       },
       order: {
-        order_name: order.order_name ?? `#${numericId}`,
+        order_name: order.order_name ?? `#${orderGid.split('/').pop()}`,
         created_at: order.shopify_created_at ?? order.created_at,
         currency: order.currency ?? null,
         items,
@@ -295,7 +298,7 @@ export class PublicTrackingService {
       qty: Number(li?.quantity ?? 1) || 1,
       price: li?.price ?? null,
       variant_id: li?.variantId ?? null,
-      image: null,
+      image: typeof li?.image === 'string' && li.image.startsWith('https://') ? li.image : null,
     }));
   }
 
@@ -313,7 +316,7 @@ export class PublicTrackingService {
     try {
       const gids = items
         .map((i) => i.variant_id)
-        .filter((x): x is string => !!x);
+        .filter((x): x is string => !!x && x.startsWith('gid://'));
       if (gids.length > 0) {
         const cacheKey = `public-track-img:${companyId}:${numericOrderId}`;
         let map = this.cache.get<Record<string, string>>(cacheKey);
