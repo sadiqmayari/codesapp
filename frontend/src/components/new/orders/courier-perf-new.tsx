@@ -16,6 +16,8 @@ import { CityCode } from '@/components/orders/board/slip-parts';
 const n0 = (v: number) => v.toLocaleString('en-US');
 const pc = (v: number | null) => (v == null ? '—' : `${Math.round(v * 100)}%`);
 const PERIODS: Array<[number, string]> = [[7, '7 days'], [30, '30 days'], [90, '90 days']];
+/** Finished parcels a courier needs before it is called best or fastest. */
+const ENOUGH = 15;
 const parcels = (n: number) => `${n0(n)} parcel${n === 1 ? '' : 's'}`;
 
 function CourierLine({ c, best, fastest, onDrill }: {
@@ -67,7 +69,8 @@ function CourierLine({ c, best, fastest, onDrill }: {
 }
 
 function CityLine({ city }: { city: CourierPerfCity }) {
-  const rated = city.couriers.filter((c) => c.deliveryRate != null && c.delivered + c.returned + c.failed >= 3);
+  const list = city.couriers.filter((c) => c.courier.toLowerCase() !== 'manual');
+  const rated = list.filter((c) => c.deliveryRate != null && c.delivered + c.returned + c.failed >= 3);
   const best = [...rated].sort((a, b) => (b.deliveryRate ?? 0) - (a.deliveryRate ?? 0))[0];
   return (
     <li className="nko-perf-city">
@@ -75,7 +78,7 @@ function CityLine({ city }: { city: CourierPerfCity }) {
       <span className="nko-grow">
         <b className="block font-bold leading-tight">{city.city}</b>
         <span className="nko-perf-c">
-          {[...city.couriers].sort((a, b) => b.total - a.total).map((c) => (
+          {[...list].sort((a, b) => b.total - a.total).map((c) => (
             <span key={c.courier} data-best={(rated.length > 1 && c === best) || undefined} title={`${n0(c.delivered)} delivered, ${n0(c.returned)} returned, ${n0(c.failed)} failed of ${n0(c.total)}`}>
               {c.courier} <b>{pc(c.deliveryRate)}</b>
             </span>
@@ -88,7 +91,7 @@ function CityLine({ city }: { city: CourierPerfCity }) {
 }
 
 export function CourierPerfNew({
-  data, ranked, loading, days, setDays, onRefresh, opportunities, cities, cityQuery, setCityQuery, onDrill,
+  data, ranked: every, loading, days, setDays, onRefresh, opportunities, cities, cityQuery, setCityQuery, onDrill,
 }: {
   data: CourierPerformance | null;
   ranked: CourierPerfRow[];
@@ -102,8 +105,11 @@ export function CourierPerfNew({
   setCityQuery: (v: string) => void;
   onDrill: (c: CourierPerfRow, b: CourierPerfBucket) => void;
 }) {
+  // Orders delivered by hand are not a courier; a handful of parcels proves nothing.
+  const ranked = every.filter((c) => c.courierType !== 'manual');
   const rated = ranked.filter((c) => c.deliveryRate != null);
-  const lead = rated.filter((c) => c.avgLeadDays != null).map((c) => c.avgLeadDays as number);
+  const sure = rated.filter((c) => c.delivered + c.failed >= ENOUGH);
+  const lead = sure.filter((c) => c.avgLeadDays != null).map((c) => c.avgLeadDays as number);
   const quickest = lead.length > 1 ? Math.min(...lead) : null;
   const done = rated.reduce((s, c) => s + c.delivered, 0);
   const failed = rated.reduce((s, c) => s + c.failed, 0);
@@ -142,22 +148,22 @@ export function CourierPerfNew({
               <p className="nk-hero nkm-hero">{pc(done / Math.max(1, done + failed))}</p>
               <p className="nkm-say">
                 {n0(done)} of {n0(done + failed)} finished parcels reached the customer.
-                {rated.length > 1 ? ` ${rated[0].courier} does best with ${pc(rated[0].deliveryRate)}, ${rated[rated.length - 1].courier} least with ${pc(rated[rated.length - 1].deliveryRate)}.` : ''}
+                {sure.length > 1 ? ` ${sure[0].courier} does best with ${pc(sure[0].deliveryRate)}, ${sure[sure.length - 1].courier} least with ${pc(sure[sure.length - 1].deliveryRate)}.` : ''}
               </p>
             </Paper>
             <Paper title="Best first">
               <ol>
-                {ranked.map((c, i) => (
+                {ranked.map((c) => (
                   <CourierLine
                     key={c.courierType}
                     c={c}
-                    best={i === 0 && rated.length > 1}
-                    fastest={quickest != null && c.avgLeadDays != null && Math.abs(c.avgLeadDays - quickest) < 0.05}
+                    best={sure.length > 1 && c === sure[0]}
+                    fastest={quickest != null && sure.includes(c) && c.avgLeadDays != null && Math.abs(c.avgLeadDays - quickest) < 0.05}
                     onDrill={onDrill}
                   />
                 ))}
               </ol>
-              <p className="nko-muted mt-2 text-[14px]">Rates leave out parcels still on the way. Tap a number to see its parcels.</p>
+              <p className="nko-muted mt-2 text-[14px]">Rates leave out parcels still on the way and orders you delivered by hand. Tap a number to see its parcels.</p>
             </Paper>
           </div>
 
