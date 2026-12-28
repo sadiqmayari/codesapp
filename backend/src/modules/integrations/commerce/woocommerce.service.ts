@@ -1031,12 +1031,12 @@ export class WooCommerceService implements CommerceProvider, OnModuleInit {
   async addShippedNote(
     companyId: number,
     orderGid: string,
-    p: { company: string; tracking?: string; url?: string; notifyCustomer: boolean },
+    p: { company?: string; tracking?: string; url?: string; notifyCustomer: boolean },
   ): Promise<string> {
     const { storeId, orderId } = this.orderRef(orderGid);
     const api = await this.requireApi(companyId, storeId);
     const note = p.tracking
-      ? `Your order has been shipped with ${p.company}. Tracking number: ${p.tracking}.${p.url ? ` Track it here: ${p.url}` : ''}`
+      ? `Your order has been shipped${p.company ? ` with ${p.company}` : ''}. Tracking number: ${p.tracking}.${p.url ? ` Track it here: ${p.url}` : ''}`
       : 'Your order has been shipped.';
     const r = await this.request<any>(api, 'POST', `orders/${orderId}/notes`, undefined, {
       note,

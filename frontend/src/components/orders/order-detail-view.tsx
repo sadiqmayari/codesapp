@@ -779,7 +779,7 @@ export function OrderDetailContent({
           onChange={(e) => setManualNotify(e.target.checked)}
           className="h-4 w-4 rounded border-line"
         />
-        Email the customer {platform}&apos;s shipment confirmation
+        {isWooGid(o.orderGid) ? 'Email the customer the shipping note' : <>Email the customer Shopify&apos;s shipment confirmation</>}
       </label>
       {hasCOD && mayMarkPaid && (
         <label className="flex items-center gap-2 text-[13px] text-ink">

@@ -7,6 +7,7 @@ import { ShopifyTokenService } from '../integrations/shopify/shopify-token.servi
 import { formatLineItemsSummary } from '../../common/utils/line-items-summary';
 import { effectiveQty } from '../../common/utils/order-lines';
 import { deliveryAddress } from '../../common/utils/order-address';
+import { COURIER_DISPLAY_NAME } from './couriers.constants';
 
 // Same default the Shopify module uses, so a version bump there applies here
 // too rather than silently drifting to an older API.
@@ -460,7 +461,8 @@ export class ShopifyFulfillmentClient {
     if (WooCommerceService.isWooGid(fulfillmentOrderId)) {
       try {
         const ref = await this.woo.addShippedNote(companyId, fulfillmentOrderId, {
-          company: trackingCompany,
+          // 'Manual' is our own word for "no courier": customers never see it.
+          company: trackingCompany === COURIER_DISPLAY_NAME.manual ? undefined : trackingCompany,
           tracking: trackingNumber.trim() || undefined,
           url: trackingUrl,
           notifyCustomer,
