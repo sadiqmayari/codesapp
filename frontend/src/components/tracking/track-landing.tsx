@@ -187,7 +187,6 @@ export function TrackLanding() {
               {found && data.results.map((r, i) => <ResultCard key={i} r={r} tn={data.tracking_number} />)}
               {missing && <NotFound tn={data.tracking_number} links={data.courierLinks} />}
             </div>
-            {ads?.slots.top && <AdSenseUnit client={ads.client} slot={ads.slots.top} />}
             {(state === 'idle' || state === 'loading') && (
               <section className="ou-help">
                 <div><b>Where is my number?</b><p>It’s on the parcel label, and in the WhatsApp or SMS the store sent when your order was shipped.</p></div>
@@ -196,6 +195,7 @@ export function TrackLanding() {
                 <div><b>Need help?</b><p>Contact the store you ordered from. They can see your full order.</p></div>
               </section>
             )}
+            {ads?.slots.top && <AdSenseUnit client={ads.client} slot={ads.slots.top} />}
           </div>
           <section className="ou-means">
             <h2>What your parcel status means</h2>

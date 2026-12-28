@@ -1348,3 +1348,7 @@ The old `/ad-report` had these defects; each is fixed by the Growth module (see 
 ### [Shopify] Abandoned-cart webhook 500 `shopify_abandoned_checkouts_company_id_checkout_token_key` (2026-12-28)
 - Cause: Shopify sends checkouts/create and checkouts/update together; both passed the lookup, the second insert hit the unique key. Nothing was lost (Shopify retries).
 - Fix: catch P2002 and use the row the other delivery made. Prisma `upsert` is NOT atomic on MariaDB, so it would not have fixed this.
+
+### [Public pages] Dark boxes behind inputs and courier logos on a light page (2026-12-28)
+- Cause: staff with the dark theme on. After sign-in the app also sets `data-design` on `<html>` on public pages, so the generated dark rules (`html[data-design='new'].dark …`) beat a normally scoped rule.
+- Fix: `.ou.ou.ou` / `.nkr-root.nkr-root.nkr-root` resets in `outside.css` and `design-new-tracking.css`. Test public pages signed in AND dark, not only signed out. Customers always get light.
