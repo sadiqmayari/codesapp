@@ -903,3 +903,7 @@ html[data-design='new'] .nks-hit-h strong { min-width: 0; font-size: 16px; font-
 html[data-design='new'] .nks-hit-h span { font-size: 13px; font-weight: 700; color: var(--nf-muted); white-space: nowrap; }
 html[data-design='new'] .nks-hits > li > p { margin-top: 4px; font-size: 14px; line-height: 1.4; color: var(--nf-ink); display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 html[data-design='new'] .nks-body :is(.nks-role-item, .nks-pick button, .nks-drop, .nks-fold > summary) { white-space: normal; }
+
+/* page head: the title keeps a readable width; many action buttons drop to their own line instead of squeezing it */
+html[data-design='new'] [data-set='page-head'] > .min-w-0.flex-1 { min-width: min(100%, 320px); }
+html[data-design='new'] [data-set='page-head'] > div:last-child:not(:first-child):not(.min-w-0) { flex-shrink: 1; max-width: 100%; }

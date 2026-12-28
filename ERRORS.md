@@ -5,6 +5,11 @@
 
 ---
 
+## [New design] Settings page title squeezed to one letter per line (2026-12-28)
+- Symptom: Knowledge base on a laptop with five header buttons showed the title as a narrow column ("Kn owl edg e").
+- Cause: settings buttons were made nowrap + no-shrink (to stop mid-word breaks), so the flex-1 title absorbed all the squeeze.
+- Fix (design-new-settings.css): title block min-width min(100%, 320px); the actions block may shrink and wraps to its own line.
+
 ## How to Add an Entry
 ```
 
