@@ -291,7 +291,7 @@ describe('auto-checkout credits last activity (shift_end credit)', () => {
 });
 
 describe('payroll follow-ups', () => {
-  it('relaxed and flexible staff keep full pay for absent days; unpaid leave and half days still cut', () => {
+  it('relaxed and flexible staff keep full pay for absent and half days; unpaid leave still cuts', () => {
     const records = [rec('2026-11-02', 'absent'), rec('2026-11-03', 'leave'), rec('2026-11-04', 'half_day')];
     const unpaidLeaveDays = new Set(['2026-11-03']);
     const pay = (extra: object) =>
@@ -300,9 +300,11 @@ describe('payroll follow-ups', () => {
       expect(p.absent).toBe(1);
       expect(p.absenceDeduction).toBe(0);
       expect(p.unpaidLeaveDeduction).toBe(2080);
-      expect(p.halfDayDeduction).toBe(1040);
+      expect(p.halfDay).toBe(1);
+      expect(p.halfDayDeduction).toBe(0);
     }
     expect(pay({}).absenceDeduction).toBe(2080);
+    expect(pay({}).halfDayDeduction).toBe(1040);
   });
   it('relaxed staff are never late but keep fixed-shift overtime', () => {
     const policy = resolvePolicy({ overtimeMethod: 'per_minute', lateMethod: 'fixed_per_late', lateFixedAmount: 500 });

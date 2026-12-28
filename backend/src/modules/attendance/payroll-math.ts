@@ -233,10 +233,11 @@ export function computePayslip(input: PayslipInput): Payslip | null {
   if (policy.otMonthlyCapMin > 0) otMinutes = Math.min(otMinutes, policy.otMonthlyCapMin);
 
   // ── deductions ──
-  // Relaxed and Flexible members get full pay for absent days (still counted on the payslip).
-  const absenceDeduction = m.flexible || m.neverLate ? 0 : absent * dayRate;
+  // Relaxed and Flexible members get full pay for absent and half days (still counted on the payslip).
+  const fullPay = m.flexible || !!m.neverLate;
+  const absenceDeduction = fullPay ? 0 : absent * dayRate;
   const unpaidLeaveDeduction = unpaidLeave * dayRate;
-  const halfDayDeduction = halfDay * 0.5 * dayRate;
+  const halfDayDeduction = fullPay ? 0 : halfDay * 0.5 * dayRate;
   let lateDeduction = 0;
   if (!m.flexible && !m.neverLate) {
     if (policy.lateMethod === 'n_lates_absent') lateDeduction = Math.floor(lateCount / policy.latesPerAbsent) * dayRate;
