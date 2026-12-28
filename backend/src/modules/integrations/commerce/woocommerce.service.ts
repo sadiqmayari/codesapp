@@ -32,6 +32,7 @@ import {
 } from './commerce-provider.interface';
 
 import { DELIVERY_EVENT_OF, WOO_PAID_META, WooItemChanges, isWooDraft, parseWooGid, planWooItemEdit, priceWooLines, unpricedLines, wooCartToken, wooCheckoutPayload, wooIsPaid, wooMirrorLines, wooOrderMoney } from './woo-order';
+import { InboxGateway } from '../../inbox/inbox.gateway';
 import { FeatureService } from '../../../common/services/feature.service';
 import { SharedStateService } from '../../../common/services/shared-state.service';
 import { COURIER_DISPLAY_NAME, courierTrackingUrl } from '../../couriers/couriers.constants';
@@ -103,6 +104,7 @@ export class WooCommerceService implements CommerceProvider, OnModuleInit {
     private readonly jobQueue: JobQueueService,
     private readonly features: FeatureService,
     private readonly sharedState: SharedStateService,
+    private readonly gateway: InboxGateway,
   ) {}
 
   onModuleInit(): void {
@@ -120,6 +122,7 @@ export class WooCommerceService implements CommerceProvider, OnModuleInit {
   private async processJob(job: WooJob): Promise<void> {
     if (job.kind === 'importOrders') {
       const n = await this.importOrders(job.companyId, job.storeId);
+      this.refreshBoards(job.companyId);
       this.logger.log(`Woo order import (company ${job.companyId}, store ${job.storeId}): ${n} orders`);
       return;
     }
@@ -144,6 +147,15 @@ export class WooCommerceService implements CommerceProvider, OnModuleInit {
       { dedupKey: `kb-sync:${companyId}:${api.storeId}`, delayMs: opts.delayMs },
     );
     return { started: true, storeId: api.storeId };
+  }
+
+  /** Open Orders boards re-read themselves (a socket problem never fails an order). */
+  private refreshBoards(companyId: number): void {
+    try {
+      this.gateway.emitOrdersChanged(companyId);
+    } catch {
+      /* ignore */
+    }
   }
 
   /** Can CodesApp read this store with its saved keys? (never throws) */
@@ -384,6 +396,7 @@ export class WooCommerceService implements CommerceProvider, OnModuleInit {
         select: { cancelled_at: true },
       });
       await this.mirrorOrder(store.company_id, store.id, event);
+      this.refreshBoards(store.company_id);
       await this.closeCart(store.company_id, store.id, event);
       // Tell the customer about a cancellation that just happened (not about an
       // old cancelled order someone touched again).
