@@ -9,12 +9,15 @@ import { SkeletonRows } from '@/components/ui/skeleton';
 import { useToast } from '@/components/toast';
 import { ApiError } from '@/lib/api';
 import { fmtDate } from '@/lib/utils';
+import { useDesign } from '@/lib/design';
+import { MemoryNew } from '@/components/new/ads/lab-more-new';
 import { addLearning, deleteLearning, editLearning, listLearnings, type Learning } from '@/lib/growth-lab';
 
 const SOURCE: Record<string, string> = { owner: 'You', ai: 'Weekly review', lab: 'Creative lab' };
 
 export function MemoryTab() {
   const toast = useToast();
+  const isNew = useDesign() === 'new';
   const [rows, setRows] = useState<Learning[] | null>(null);
   const [text, setText] = useState('');
   const [kind, setKind] = useState<'never_do' | 'lesson'>('never_do');
@@ -45,6 +48,16 @@ export function MemoryTab() {
     { kind: 'recipe', title: 'Winning recipe', hint: 'From the creative lab — rebuilt every day from your ads.' },
     { kind: 'lesson', title: 'Lessons', hint: 'From measured results and your rejections. They expire so old truths don’t stick.' },
   ];
+
+  if (isNew) {
+    return (
+      <MemoryNew
+        rows={rows} kind={kind} setKind={setKind} text={text} setText={setText} add={() => void add()}
+        togglePin={async (r) => { await editLearning(r.id, { pinned: !r.pinned }); void load(); }}
+        remove={async (r) => { await deleteLearning(r.id); void load(); }}
+      />
+    );
+  }
 
   return (
     <div className="space-y-4">

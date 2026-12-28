@@ -16,11 +16,13 @@ import {
   MOMENTUM_META,
   createCompetitor,
   explainAd,
+  productHistory,
   saveAd,
   updateCompetitor,
   type AdLabel,
   type CiAd,
   type CiEvent,
+  type CiProduct,
   type CompetitorInput,
   type Momentum,
 } from '@/lib/competitors';
@@ -222,8 +224,8 @@ export function AdCard({ ad, onChange, showCompetitor }: { ad: CiAd; onChange?: 
     }
   };
   return (
-    <article className="enter flex flex-col overflow-hidden rounded-2xl border border-line bg-surface">
-      <div className="relative aspect-square bg-sunken">
+    <article data-nkq="ad" className="enter flex flex-col overflow-hidden rounded-2xl border border-line bg-surface">
+      <div data-nkq="ad-pic" className="relative aspect-square bg-sunken">
         {img ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={img} alt="" className="h-full w-full object-cover" loading="lazy" referrerPolicy="no-referrer" />
@@ -237,6 +239,7 @@ export function AdCard({ ad, onChange, showCompetitor }: { ad: CiAd; onChange?: 
         )}
         {ad.strength != null && (
           <span
+            data-nkq="ad-score"
             className="absolute right-2 top-2 rounded-full bg-navy px-2 py-0.5 text-xs font-bold text-white"
             title="Strength score 0–100: days running, copies and versions"
           >
@@ -254,7 +257,7 @@ export function AdCard({ ad, onChange, showCompetitor }: { ad: CiAd; onChange?: 
           </span>
         </div>
         {showCompetitor && ad.competitor && <p className="text-xs font-semibold text-muted">{ad.competitor.name}</p>}
-        <p className="line-clamp-4 whitespace-pre-line text-sm text-ink">{ad.body || ad.title || '—'}</p>
+        <p data-nkq="ad-copy" className="line-clamp-4 whitespace-pre-line text-sm text-ink">{ad.body || ad.title || '—'}</p>
         {ad.tags?.angles?.length ? (
           <div className="flex flex-wrap gap-1">
             {ad.tags.angles.map((a) => (
@@ -264,7 +267,7 @@ export function AdCard({ ad, onChange, showCompetitor }: { ad: CiAd; onChange?: 
             ))}
           </div>
         ) : null}
-        <div className="mt-auto flex items-center gap-1.5 pt-1">
+        <div data-nkq="ad-acts" className="mt-auto flex items-center gap-1.5 pt-1">
           <Button size="sm" variant="secondary" onClick={() => (ad.tags ? setOpen(true) : void explain())} disabled={busy === 'explain'}>
             {busy === 'explain' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5 text-violet-600" />}
             Why it works
@@ -308,7 +311,7 @@ export function AdCard({ ad, onChange, showCompetitor }: { ad: CiAd; onChange?: 
             <Row k="Offer" v={ad.tags.offer ?? '—'} />
             <Row k="Language" v={ad.tags.language ?? '—'} />
             <Row k="Why it likely works" v={ad.tags.why} />
-            <div className="rounded-xl border border-violet-200 bg-violet-50 p-3">
+            <div data-nkq="ad-idea" className="rounded-xl border border-violet-200 bg-violet-50 p-3">
               <p className="text-xs font-bold uppercase tracking-wide text-violet-700">Idea for you</p>
               <p className="mt-1 text-ink">{ad.tags.idea}</p>
             </div>
@@ -330,4 +333,16 @@ function Row({ k, v }: { k: string; v: string }) {
       <p className="mt-0.5 text-ink">{v || '—'}</p>
     </div>
   );
+}
+
+export type ProductHistory = Awaited<ReturnType<typeof productHistory>>;
+
+/** Readings of one competitor product (price, stock) — loaded when a product is opened. Shared by both designs. */
+export function useProductHistory(product: CiProduct | null): ProductHistory | null {
+  const [h, setH] = useState<ProductHistory | null>(null);
+  useEffect(() => {
+    setH(null);
+    if (product) productHistory(product.id).then(setH).catch(() => setH(null));
+  }, [product]);
+  return h;
 }

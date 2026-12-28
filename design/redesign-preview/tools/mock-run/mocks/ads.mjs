@@ -734,10 +734,200 @@ function labRanking() {
   };
 }
 
+/* ------------------------------------------- rules, playbooks, activity */
+const xCols = (dim, metrics) => [{ id: dim[0], label: dim[1], kind: 'dim' }, ...metrics.map(([id, label, format, lowerBetter]) => ({ id, label, kind: 'metric', format, ...(lowerBetter ? { lowerBetter } : {}) }))];
+function explore(dim, metrics, rows, days = 7) {
+  const columns = xCols(dim, metrics);
+  const total = {};
+  for (const [id, , format] of metrics) {
+    const vals = rows.map((r) => r[1][id]).filter((v) => v != null);
+    total[id] = format === 'ratio' || format === 'pct' ? (vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null) : vals.reduce((a, b) => a + b, 0);
+  }
+  return {
+    currency: CUR, range: { from: ymd(Date.now() - (days - 1) * DAY), to: ymd(Date.now()) }, compareRange: null, model: 'lnd', win: 7,
+    columns, rows: rows.map(([label, values], i) => ({ labels: [label], keys: [String(i + 1)], values })), total: { values: total },
+    matched: rows.length, truncated: false, notes: [],
+  };
+}
+const AD_METRICS = [['roas', 'Back per rupee', 'ratio'], ['spend', 'Spent', 'money'], ['orders', 'Orders', 'count']];
+const LOW_ADS = explore(['ad', 'Ad'], AD_METRICS, [
+  ['Winter khaddar | studio shot', { roas: 0.92, spend: 18_400, orders: 6 }],
+  ['Still thinking? | weekend sale', { roas: 1.08, spend: 9_750, orders: 4 }],
+]);
+const CITY_RETURNS = explore(['city', 'City'], [['returnRate', 'Sent back', 'pct', true], ['orders', 'Orders', 'count'], ['net', 'Net sales', 'money']], [
+  ['Quetta', { returnRate: 31.2, orders: 48, net: 96_000 }],
+  ['Sukkur', { returnRate: 27.5, orders: 40, net: 81_500 }],
+  ['Peshawar', { returnRate: 25.9, orders: 112, net: 248_000 }],
+], 14);
+const TOP_CAMPS = explore(['campaign', 'Campaign'], [['net', 'Net sales', 'money'], ['roas', 'Back per rupee', 'ratio'], ['spend', 'Spent', 'money']], [
+  ['Lawn 3-piece | Sales | Punjab', { net: 318_000, roas: 3.42, spend: 93_000 }],
+  ['Eid edit | Sales | All Pakistan', { net: 204_000, roas: 2.61, spend: 78_200 }],
+  ['Retargeting | cart and viewers', { net: 118_000, roas: 4.74, spend: 24_900 }],
+  ['Click to WhatsApp | Karachi', { net: 97_000, roas: 2.9, spend: 33_400 }],
+]);
+const PAUSE_PROPOSAL = {
+  reason: 'Two ads spent more than Rs 5,000 this week and earned less than they cost.',
+  startsSpend: false,
+  changes: [
+    { kind: 'patch', level: 'ad', entityId: '120211400511', patch: { status: 'PAUSED' } },
+    { kind: 'patch', level: 'ad', entityId: '120211400411', patch: { status: 'PAUSED' } },
+  ],
+  preview: [
+    { level: 'ad', entityId: '120211400511', entityName: 'Winter khaddar | studio shot', before: { status: 'ACTIVE' }, after: { status: 'PAUSED' }, error: null, spendDeltaMonthly: -78_800, expectedNetDeltaMonthly: -72_500, roasAfter: null, warnings: [], stats: { platformCpa: 3_060, platformRoas: 1.3 } },
+    { level: 'ad', entityId: '120211400411', entityName: 'Still thinking? | weekend sale', before: { status: 'ACTIVE' }, after: { status: 'PAUSED' }, error: null, spendDeltaMonthly: -41_800, expectedNetDeltaMonthly: -45_100, roasAfter: null, warnings: ['This is the only ad in its ad set. Pausing it stops the ad set.'], stats: { platformCpa: 2_430, platformRoas: 1.6 } },
+  ],
+  refused: [],
+};
+const SPEC = (action, having = [{ metric: 'roas', op: '<', value: 1.2 }]) => ({ periodDays: 7, metrics: ['roas', 'spend', 'orders'], by: ['ad'], filters: [], having, model: 'lnd', win: 7, action });
+const RULES = [
+  { id: 1, name: 'Pause weak ads', text: 'Pause any ad with ROAS below 1.2 once it has spent Rs 5,000 in the last 7 days', summary: 'Suggests pausing ads that earn less than 1.2 per rupee after spending Rs 5,000 in a week.', described: 'Last 7 days, by ad: back per rupee below 1.2 and spent at least Rs 5,000. Suggest a pause.', spec: SPEC({ type: 'pause' }), storeId: null, checkEveryMin: 240, cooldownHours: 24, notifyEmail: true, enabled: true, lastCheckedAt: iso(0, -1), lastFiredAt: iso(0, -3), lastMatched: 2, lastError: null, createdAt: iso(31) },
+  { id: 2, name: 'Cities that send parcels back', text: "Tell me when a city's return rate goes above 25% in the last 14 days with at least 20 orders", summary: 'Tells you when a city sends back more than a quarter of its parcels.', described: 'Last 14 days, by city: sent back above 25% with at least 20 orders. Tell me.', spec: SPEC({ type: 'alert' }, [{ metric: 'returnRate', op: '>', value: 25 }]), storeId: null, checkEveryMin: 1440, cooldownHours: 72, notifyEmail: false, enabled: true, lastCheckedAt: iso(0, -5), lastFiredAt: iso(1), lastMatched: 3, lastError: null, createdAt: iso(20) },
+  { id: 3, name: 'Grow what works', text: 'Raise the budget 20% on campaigns with ROAS above 3 and more than 30 orders in the last 7 days', summary: 'Suggests 20% more budget for campaigns that earn more than 3 per rupee.', described: 'Last 7 days, by campaign: back per rupee above 3 and more than 30 orders. Suggest 20% more budget.', spec: SPEC({ type: 'scale', pct: 20 }, [{ metric: 'roas', op: '>', value: 3 }]), storeId: null, checkEveryMin: 720, cooldownHours: 168, notifyEmail: false, enabled: false, lastCheckedAt: iso(3), lastFiredAt: null, lastMatched: 0, lastError: null, createdAt: iso(12) },
+];
+const RULE_EVENTS = [
+  { id: 11, ruleId: 1, ruleName: 'Pause weak ads', firedAt: iso(0, -3), matched: 2, result: LOW_ADS, proposal: PAUSE_PROPOSAL, status: 'open', handledAt: null },
+  { id: 12, ruleId: 2, ruleName: 'Cities that send parcels back', firedAt: iso(1), matched: 3, result: CITY_RETURNS, proposal: null, status: 'open', handledAt: null },
+  { id: 9, ruleId: 1, ruleName: 'Pause weak ads', firedAt: iso(6), matched: 1, result: explore(['ad', 'Ad'], AD_METRICS, [['Dupatta | flat lay', { roas: 0.71, spend: 6_300, orders: 2 }]]), proposal: null, status: 'published', handledAt: iso(6, 12) },
+];
+function ruleEvents(u) {
+  const open = RULE_EVENTS.filter((e) => e.status === 'open');
+  return { open: open.length, rows: u.searchParams.get('status') === 'open' ? open : RULE_EVENTS };
+}
+const PB_STEPS = [
+  { title: 'Ads that lose money', spec: SPEC({ type: 'pause' }, [{ metric: 'roas', op: '<', value: 1 }]), described: 'Last 7 days, by ad: back per rupee below 1 and spent at least Rs 3,000. Suggest a pause.' },
+  { title: 'Top campaigns by net sales', spec: { ...SPEC({ type: 'alert' }, []), by: ['campaign'] }, described: 'Last 7 days, by campaign: top 10 by net sales.' },
+  { title: 'Cities that send parcels back', spec: SPEC({ type: 'alert' }, [{ metric: 'returnRate', op: '>', value: 25 }]), described: 'Last 14 days, by city: sent back above 25% with at least 20 orders.' },
+];
+const PB_TEMPLATES = [
+  { key: 'monday_review', name: 'Monday ad review', schedule: { every: 'weekly', dow: 1, hour: 9 }, scheduleText: 'Every Monday at 09:00', text: '1. Ads with ROAS below 1 that spent at least 3,000 in the last 7 days. Suggest pausing them.\n2. Top 10 campaigns by net sales this week.\n3. Cities with a return rate above 25% in the last 14 days.' },
+  { key: 'daily_spend', name: 'Daily spend check', schedule: { every: 'daily', hour: 20 }, scheduleText: 'Every day at 20:00', text: '1. Spend by campaign today.\n2. Campaigns that spent more than 10,000 today with ROAS below 1.5.' },
+  { key: 'returns_watch', name: 'Weekly returns watch', schedule: { every: 'weekly', dow: 5, hour: 10 }, scheduleText: 'Every Friday at 10:00', text: '1. Cities with a return rate above 25% in the last 14 days with at least 20 orders.\n2. Couriers by return rate in the last 14 days.' },
+  { key: 'fatigue', name: 'Tired ads check', schedule: { every: 'weekly', dow: 3, hour: 9 }, scheduleText: 'Every Wednesday at 09:00', text: '1. Ads whose link CTR fell more than 25% against last week.\n2. Ads seen more than 3 times per person.' },
+];
+const PLAYBOOKS = [
+  { id: 1, name: 'Monday ad review', text: PB_TEMPLATES[0].text, steps: PB_STEPS, schedule: { every: 'weekly', dow: 1, hour: 9 }, scheduleText: 'Every Monday at 09:00', storeId: null, notifyEmail: true, enabled: true, templateKey: 'monday_review', lastRunAt: iso(2), lastError: null, createdAt: iso(40) },
+  { id: 2, name: 'Daily spend check', text: PB_TEMPLATES[1].text, steps: PB_STEPS.slice(1, 2), schedule: { every: 'daily', hour: 20 }, scheduleText: 'Every day at 20:00', storeId: null, notifyEmail: false, enabled: true, templateKey: 'daily_spend', lastRunAt: iso(0, -12), lastError: null, createdAt: iso(18) },
+];
+const PB_RUNS = [
+  {
+    id: 31, playbookId: 1, playbookName: 'Monday ad review', startedAt: iso(2), finishedAt: iso(2), trigger: 'schedule',
+    summary: 'Lawn 3-piece carried the week with Rs 318,000 net at 3.42 per rupee. Two ads lost money and are worth pausing. Quetta and Sukkur send back more than a quarter of their parcels.',
+    steps: [
+      { title: 'Ads that lose money', described: PB_STEPS[0].described, isRule: true, action: 'pause', matched: 2, result: LOW_ADS },
+      { title: 'Top campaigns by net sales', described: PB_STEPS[1].described, isRule: false, action: 'alert', matched: 4, result: TOP_CAMPS },
+      { title: 'Cities that send parcels back', described: PB_STEPS[2].described, isRule: true, action: 'alert', matched: 3, result: CITY_RETURNS },
+    ],
+    proposal: PAUSE_PROPOSAL, status: 'open', handledAt: null,
+  },
+  {
+    id: 30, playbookId: 2, playbookName: 'Daily spend check', startedAt: iso(0, -12), finishedAt: iso(0, -12), trigger: 'schedule',
+    summary: 'Spend was Rs 31,400 across four campaigns. Nothing spent heavily while earning little.',
+    steps: [{ title: 'Top campaigns by net sales', described: 'Today, by campaign: spend.', isRule: false, action: 'alert', matched: 4, result: TOP_CAMPS }],
+    proposal: null, status: 'open', handledAt: null,
+  },
+];
+const CHANGE_LOG = [
+  { id: 205, batchId: 'b-205', action: 'update', level: 'campaign', entityId: '120211400004', entityName: 'Retargeting | cart and viewers', userName: 'Meher Aziz', before: { dailyBudget: 3_000 }, after: { dailyBudget: 3_600 }, result: 'ok', error: null, undoOfId: null, undoneAt: null, createdAt: iso(0, -4), canUndo: true },
+  { id: 204, batchId: 'b-205', action: 'update', level: 'ad', entityId: '120211400511', entityName: 'Winter khaddar | studio shot', userName: 'Meher Aziz', before: { status: 'ACTIVE' }, after: { status: 'PAUSED' }, result: 'ok', error: null, undoOfId: null, undoneAt: null, createdAt: iso(0, -4), canUndo: true },
+  { id: 198, batchId: null, action: 'duplicate', level: 'adset', entityId: '120211400120', entityName: 'Punjab | women 25 to 44', userName: 'Bilal Rafiq', before: null, after: { newIds: '120211400131' }, result: 'ok', error: null, undoOfId: null, undoneAt: null, createdAt: iso(2), canUndo: true },
+  { id: 191, batchId: null, action: 'update', level: 'campaign', entityId: '120211400002', entityName: 'Eid edit | Sales | All Pakistan', userName: 'Meher Aziz', before: { dailyBudget: 9_000 }, after: { dailyBudget: 12_000 }, result: 'failed', error: 'Meta said no: the budget is above the account spending limit.', undoOfId: null, undoneAt: null, createdAt: iso(4), canUndo: false },
+  { id: 180, batchId: null, action: 'update', level: 'campaign', entityId: '120211400005', entityName: 'Winter khaddar | test', userName: 'Meher Aziz', before: { status: 'ACTIVE' }, after: { status: 'PAUSED' }, result: 'ok', error: null, undoOfId: null, undoneAt: iso(6), createdAt: iso(7), canUndo: false },
+];
+function changeLog(u) {
+  const id = u.searchParams.get('entityId');
+  return id ? CHANGE_LOG.filter((r) => r.entityId === id) : CHANGE_LOG;
+}
+const YT = {
+  available: true,
+  channels: [{ id: 1, channelId: 'UCmeherlane0001', title: 'Meher Lane', handle: '@meherlane', thumb: null, status: 'active', subscribers: 18_400, views: 2_140_000, videos: 96, lastSuccessAt: iso(0, -3), lastError: null, connectedAt: iso(60), videosInAds: 0, adAccounts: [] }],
+  unconnectedAdVideos: 0,
+};
+function entitySettings(u) {
+  const level = u.searchParams.get('level') || 'campaign';
+  const entityId = u.searchParams.get('entityId') || '120211400001';
+  return {
+    level, entityId, name: level === 'campaign' ? 'Lawn 3-piece | Sales | Punjab' : level === 'adset' ? 'Punjab | women 25 to 44' : 'Try-on | lawn 3-piece', platform: 'meta', accountId: 1,
+    snapshot: level === 'ad'
+      ? { status: 'ACTIVE', name: 'Try-on | lawn 3-piece' }
+      : { status: 'ACTIVE', name: level === 'campaign' ? 'Lawn 3-piece | Sales | Punjab' : 'Punjab | women 25 to 44', dailyBudget: level === 'campaign' ? 14_000 : undefined, bidStrategy: 'LOWEST_COST_WITHOUT_CAP', bidAmount: null, roasFloor: null, optimizationGoal: 'OFFSITE_CONVERSIONS', conversionEvent: 'PURCHASE', attributionWindow: '7d_click_1d_view', endTime: null },
+    status: 'ACTIVE', objective: 'OUTCOME_SALES', budgetOwner: 'campaign', budgetType: 'daily', destinationType: 'WEBSITE', campaignId: '120211400001',
+    childGoals: [{ id: '120211400110', name: 'Punjab | women 25 to 44', optimizationGoal: 'OFFSITE_CONVERSIONS' }],
+    stats: { platformCpa: 1_390, platformRoas: 3.76, dailySpend: 13_300 },
+  };
+}
+function createAssets(u) {
+  const id = Number(u.searchParams.get('accountId')) || 1;
+  const tiktok = id === 2;
+  return {
+    account: { id, name: tiktok ? 'Meher Lane TikTok' : 'Meher Lane Ads', currency: CUR, platform: tiktok ? 'tiktok' : 'meta' },
+    pages: tiktok ? [] : [{ id: '104400220011', name: 'Meher Lane', instagramId: '17841400011' }],
+    instagram: tiktok ? [] : [{ id: '17841400011', username: 'meherlane', pageId: '104400220011' }],
+    pixels: [{ id: '90210044771', name: 'Meher Lane pixel' }],
+    whatsappNumbers: [{ id: 1, number: '+92 300 5550142', label: 'Main line', primary: true }],
+    benchmarks: { days: 30, dailySpend: 31_400, platformCpa: 1_420, costPerConversation: 96, costPerLinkClick: 14, purchasesPerDay: 22, platformRoas: 3.4, expRoas: 2.7, breakEvenRoas: 2.03, placedFactor: 1.26, breakEvenMetaRoas: 2.56, rtoRate: 0.17 },
+    riskyCities: [{ key: '2211096', name: 'Quetta', rate: 0.31, lostMonthly: 38_000 }, { key: '2211177', name: 'Sukkur', rate: 0.28, lostMonthly: 21_000 }],
+    ...(tiktok ? { identities: [{ id: 'id-1', type: 'BC_AUTH_TT', name: 'meherlane', avatar: null }], videos: [{ id: 'v-1', name: 'Try-on lawn 3-piece', cover: T.lawn, durationS: 18 }, { id: 'v-2', name: 'Eid edit unboxing', cover: T.eid, durationS: 24 }] } : {}),
+  };
+}
+
+/* --------------------------------------------- growth lab: more tabs */
+const LAB_RIVALS = {
+  adLibrary: true,
+  rows: [
+    { id: 1, name: 'Zarqa Studio', fb_page: 'zarqastudio', ig_handle: 'zarqa.studio', tiktok_handle: null, website: 'https://zarqastudio.example', shopify_domain: 'zarqastudio.example', notes: null, active: true, last_checked_at: iso(0, -6), last_error: null, activeAds: 14 },
+    { id: 2, name: 'Sahar Prints', fb_page: 'saharprints', ig_handle: 'saharprints', tiktok_handle: 'saharprints', website: 'https://saharprints.example', shopify_domain: 'saharprints.example', notes: null, active: true, last_checked_at: iso(0, -6), last_error: null, activeAds: 9 },
+    { id: 3, name: 'Noor Loom', fb_page: 'noorloom', ig_handle: null, tiktok_handle: null, website: 'https://noorloom.example', shopify_domain: null, notes: null, active: true, last_checked_at: iso(1), last_error: 'Their store did not answer. It will be tried again.', activeAds: 3 },
+  ],
+};
+const LAB_BRIEF = {
+  at: iso(1, 8),
+  summary: 'Zarqa Studio has run the same stitched-and-ready try-on video for 64 days, so it is working for them. Sahar Prints cut lawn volume 2 by about 15% this week.',
+  moves: [
+    { role: 'producer', title: 'Film a try-on clip for the lawn 3-piece', why: 'Their longest running ad is a try-on. Yours are mostly flat lays.' },
+    { role: 'strategist', title: 'Hold your lawn price', why: 'Sahar Prints is discounting. Your returns are lower, so sell on that.' },
+    { role: 'crm', title: 'Message past lawn buyers before the weekend', why: 'A competitor sale is running. Reach your own buyers first.' },
+  ],
+};
+function rivalDetail(id) {
+  const competitor = LAB_RIVALS.rows.find((r) => r.id === id) ?? LAB_RIVALS.rows[0];
+  return {
+    competitor,
+    ads: [
+      { id: 1, title: 'Stitched, pressed, ready', body: 'Open the parcel and wear it. Stitched lawn in 3 sizes.', active: true, started_at: iso(64), media: { images: [T.kurta], thumbs: [] } },
+      { id: 2, title: 'Mother and daughter set', body: 'Matching sets for Eid morning.', active: true, started_at: iso(37), media: { images: [T.eid], thumbs: [] } },
+      { id: 3, title: 'Lawn volume 2', body: 'New prints are in. Limited pieces.', active: false, started_at: iso(20), media: { images: [T.lawn], thumbs: [] } },
+    ],
+    latest: { day: ymd(Date.now() - DAY), products: [{ title: 'Stitched lawn kurta', price: 3_450, compareAt: 3_950 }, { title: 'Mother and daughter set', price: 7_900, compareAt: null }, { title: 'Printed dupatta', price: 1_250, compareAt: null }] },
+  };
+}
+const LAB_LEARNINGS = [
+  { id: 1, kind: 'never_do', text: 'Never offer more than 15% off on new arrivals.', confidence: 100, pinned: true, source: 'owner', expires_at: null },
+  { id: 2, kind: 'never_do', text: 'Never promise delivery in under 3 days outside Lahore and Karachi.', confidence: 100, pinned: false, source: 'owner', expires_at: null },
+  { id: 3, kind: 'recipe', text: 'Show the dress worn in the first 2 seconds. Try-on clips beat studio shots by about 2 to 1.', confidence: 80, pinned: false, source: 'lab', expires_at: null },
+  { id: 4, kind: 'recipe', text: 'Keep videos under 20 seconds and end on "open the parcel before you pay".', confidence: 78, pinned: false, source: 'lab', expires_at: null },
+  { id: 5, kind: 'lesson', text: 'Broadcasts sent after 8 pm get about twice the replies of morning ones.', confidence: 72, pinned: false, source: 'ai', expires_at: iso(-60) },
+  { id: 6, kind: 'lesson', text: 'Roman Urdu hooks get more link clicks than English ones.', confidence: 66, pinned: true, source: 'ai', expires_at: iso(-45) },
+  { id: 7, kind: 'lesson', text: 'You said no to a post about "cheap" lawn. Do not call the product cheap.', confidence: 90, pinned: false, source: 'owner', expires_at: iso(-90) },
+];
+const LAB_LIBRARY = {
+  avatars: [{ id: 'av-1', name: 'Presenter one', preview: null, gender: 'female' }, { id: 'av-2', name: 'Presenter two', preview: null, gender: 'male' }],
+  voices: [{ id: 'vo-1', name: 'Warm voice', labels: { accent: 'Urdu' }, previewUrl: null }, { id: 'vo-2', name: 'Bright voice', labels: { accent: 'English' }, previewUrl: null }],
+};
+const LAB_WALLET_CAMPS = {
+  currency: CUR,
+  campaigns: [
+    { id: '120211400004', name: 'Retargeting | cart and viewers', status: 'ACTIVE', spend30: 96_000, platform: 'meta', dailyBudget: 3_600 },
+    { id: '120211400001', name: 'Lawn 3-piece | Sales | Punjab', status: 'ACTIVE', spend30: 420_000, platform: 'meta', dailyBudget: 14_000 },
+  ],
+};
+const MCP_TOKENS = [{ id: 1, name: 'Claude on my laptop', hint: 'k3f9', scope: 'read', kind: 'personal', createdBy: 'Meher Aziz', lastUsedAt: iso(1), expiresAt: null, createdAt: iso(22) }];
+
 /* --------------------------------------------------------------- router */
 export default function ads(u, ctx = {}) {
   if ((ctx.method ?? 'GET').toUpperCase() !== 'GET') return undefined;
   const p = u.pathname.replace(/^\/api/, '').replace(/\/+$/, '');
+  const rival = p.match(/^\/growth-lab\/competitors\/(\d+)$/);
+  if (rival) return rivalDetail(Number(rival[1]));
   switch (p) {
     case '/growth/catalog': return CATALOG;
     case '/growth/status': return { store: 'mariadb', clickhouse: { enabled: false, healthy: false, mirroredCompanies: 0 }, dataVersion: 412, facts: { orders: 18_420, lastBuiltAt: iso(0, -1) }, touchpoints: 51_880 };
@@ -750,8 +940,24 @@ export default function ads(u, ctx = {}) {
     case '/growth/targets/coach': return target(u, true);
     case '/growth/accounts': return ACCOUNTS;
     case '/growth/manage/access': return ACCESS;
-    case '/growth/manage/log': return [];
-    case '/growth/rules/events': return { open: 0, rows: [] };
+    case '/growth/manage/log': return changeLog(u);
+    case '/growth/manage/settings': return entitySettings(u);
+    case '/growth/rules': return RULES;
+    case '/growth/rules/events': return ruleEvents(u);
+    case '/growth/playbooks': return PLAYBOOKS;
+    case '/growth/playbooks/templates': return PB_TEMPLATES;
+    case '/growth/playbooks/runs': return PB_RUNS;
+    case '/growth/youtube/channels': return YT;
+    case '/growth/meta/oauth/config': return { available: false, appId: null, configId: null, sdkVersion: 'v24.0' };
+    case '/growth/create/assets': return createAssets(u);
+    case '/growth/create/cities': return [];
+    case '/growth/create/draft': return null;
+    case '/mcp/tokens': return MCP_TOKENS;
+    case '/growth-lab/competitors': return LAB_RIVALS;
+    case '/growth-lab/competitors/brief': return LAB_BRIEF;
+    case '/growth-lab/learnings': return LAB_LEARNINGS;
+    case '/growth-lab/library': return LAB_LIBRARY;
+    case '/growth-lab/wallet/campaigns': return LAB_WALLET_CAMPS;
     case '/growth/attribution': return attribution(u);
     case '/growth/reconciliation': return reconciliation(u);
     case '/growth/customers': return customers(u);

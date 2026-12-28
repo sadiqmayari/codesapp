@@ -14,6 +14,8 @@ import { Panel } from '@/components/growth/ui';
 import { useGrowth } from '@/components/growth/growth-filters';
 import { useBaseCurrency } from '@/components/growth/insights';
 import { ExploreTable, ProposalCard } from '@/components/growth/ask-results';
+import { useDesign } from '@/lib/design';
+import { PlaybooksNew } from '@/components/new/ads/rules-new';
 import { growthPlaybooksApi, type Playbook, type PlaybookRun, type PlaybookSchedule, type PlaybookStep, type PlaybookTemplate } from '@/lib/growth';
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -96,9 +98,11 @@ function RunCard({ run, onStatus }: { run: PlaybookRun; onStatus: (s: PlaybookRu
 
 /** Growth → Playbooks: saved routines (reports + rules) run on a schedule, one report + one change card per run. */
 export default function GrowthPlaybooksPage() {
-  const { filters } = useGrowth();
+  const { filters, mode } = useGrowth();
+  const cur = useBaseCurrency();
   const toast = useToast();
   const { on } = useSocket();
+  const isNew = useDesign() === 'new';
 
   const [templates, setTemplates] = useState<PlaybookTemplate[]>([]);
   const [text, setText] = useState('');
@@ -214,6 +218,38 @@ export default function GrowthPlaybooksPage() {
     }
   };
 
+  const confirmEl = (
+    <ConfirmDialog
+      open={!!del}
+      title="Delete this playbook?"
+      message={`"${del?.name ?? ''}" and its reports will be removed.`}
+      confirmLabel="Delete"
+      danger
+      onConfirm={remove}
+      onCancel={() => setDel(null)}
+    />
+  );
+
+  if (isNew) {
+    return (
+      <>
+        <PlaybooksNew
+          vm={{
+            mode, cur, storeScoped: !!filters.storeId, templates, templateKey, pickTemplate,
+            text, setText: (v) => { setText(v); setDraft(null); }, schedule, setSchedule, email, setEmail,
+            compiling, compile: () => void compile(), draft, cancelDraft: () => setDraft(null), name, setName, saving, save: () => void save(),
+            list, runs, running,
+            setEnabled: (p, v) => void patch(p, { enabled: v }),
+            setScheduleOf: (p, sc) => void patch(p, { schedule: sc }),
+            run: (p) => void run(p), askDelete: setDel,
+            setRunStatus: (r, st) => void setRunStatus(r, st),
+          }}
+        />
+        {confirmEl}
+      </>
+    );
+  }
+
   return (
     <div data-nka="tap" className="space-y-4">
       <Panel
@@ -311,15 +347,7 @@ export default function GrowthPlaybooksPage() {
         )}
       </Panel>
 
-      <ConfirmDialog
-        open={!!del}
-        title="Delete this playbook?"
-        message={`"${del?.name ?? ''}" and its reports will be removed.`}
-        confirmLabel="Delete"
-        danger
-        onConfirm={remove}
-        onCancel={() => setDel(null)}
-      />
+      {confirmEl}
     </div>
   );
 }

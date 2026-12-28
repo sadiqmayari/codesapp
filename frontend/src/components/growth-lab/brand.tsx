@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { useToast } from '@/components/toast';
 import { ApiError } from '@/lib/api';
+import { useDesign } from '@/lib/design';
 import { getLibrary, patchProfile, type GlBrand, type GlOverview } from '@/lib/growth-lab';
 
 const field = 'w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm';
@@ -26,6 +27,7 @@ const INTAKE = [
 
 export function BrandTab({ data, onSaved }: { data: GlOverview; onSaved: (d: GlOverview) => void }) {
   const toast = useToast();
+  const isNew = useDesign() === 'new';
   const [b, setB] = useState<GlBrand>(data.profile.brand);
   const [intake, setIntake] = useState<Record<string, string>>(data.profile.launch.intake);
   const [launchOn, setLaunchOn] = useState(data.profile.launch.enabled);
@@ -68,8 +70,15 @@ export function BrandTab({ data, onSaved }: { data: GlOverview; onSaved: (d: GlO
     </label>
   );
 
+  const filled = [b.name, b.category, b.oneLiner, b.pricePoint, b.audience, b.voice, b.visualStyle].filter((v) => String(v ?? '').trim()).length + [b.usps, b.languages, b.cities].filter((v) => v.length).length;
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-4" data-nka="labform">
+      {isNew && (
+        <p className="nka-say">
+          {b.name ? `${b.name}: ` : ''}{filled} of 10 main answers filled in. Every role reads this before it writes, so the more it knows, the more it sounds like you.
+        </p>
+      )}
       <Card>
         <CardHeader title={<span className="inline-flex items-center gap-1.5"><Sparkles className="h-4 w-4 text-violet-600" /> Brand profile</span>} description="Who you are and how you sound. Every role reads this before it writes." />
         <CardBody className="grid gap-3 md:grid-cols-2">
@@ -124,7 +133,7 @@ export function BrandTab({ data, onSaved }: { data: GlOverview; onSaved: (d: GlO
         )}
       </Card>
 
-      <div className="flex justify-end">
+      <div className={isNew ? 'nka-savebar' : 'flex justify-end'}>
         <Button onClick={save} loading={saving}>Save brand</Button>
       </div>
     </div>

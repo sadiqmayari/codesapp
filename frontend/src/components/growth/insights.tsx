@@ -233,7 +233,7 @@ export function AskPanel() {
             </div>
           )}
           {turns.map((t, i) => (
-            <div key={i} className={cn('max-w-[92%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed', t.role === 'user' ? 'ml-auto bg-ink text-surface' : 'bg-sunken text-ink')}>
+            <div key={i} data-role={t.role} className={cn('max-w-[92%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed', t.role === 'user' ? 'ml-auto bg-ink text-surface' : 'bg-sunken text-ink')}>
               <div className="whitespace-pre-wrap">{t.text}</div>
               {t.chart && theme && (
                 <div className="mt-2 rounded-lg bg-surface p-2">

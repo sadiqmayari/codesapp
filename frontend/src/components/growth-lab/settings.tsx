@@ -7,6 +7,7 @@ import { Switch } from '@/components/ui/switch';
 import { useToast } from '@/components/toast';
 import { ApiError } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { useDesign } from '@/lib/design';
 import { patchProfile, ROLE_HINT, ROLE_LABEL, walletCampaigns, type Autonomy, type GlOverview, type GlRole, type GlSettings, type GlWallet } from '@/lib/growth-lab';
 
 const field = 'w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm';
@@ -19,6 +20,7 @@ const LEVELS: Array<{ key: Autonomy; label: string; hint: string }> = [
 
 export function SettingsTab({ data, onSaved }: { data: GlOverview; onSaved: (d: GlOverview) => void }) {
   const toast = useToast();
+  const isNew = useDesign() === 'new';
   const [s, setS] = useState<GlSettings>(data.profile.settings);
   const [sprint, setSprint] = useState(data.profile.sprint);
   const [w, setW] = useState<GlWallet>(data.profile.wallet);
@@ -53,8 +55,17 @@ export function SettingsTab({ data, onSaved }: { data: GlOverview; onSaved: (d: 
     </label>
   );
 
+  const levels = Object.values(s.autonomy) as Autonomy[];
+  const cnt = (k: Autonomy) => levels.filter((x) => x === k).length;
+  const NEW_LABEL: Record<Autonomy, string> = { suggest: 'Only suggests', approve: 'Asks first', auto: 'Acts alone' };
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-4" data-nka="labform">
+      {isNew && (
+        <p className="nka-say">
+          {s.enabled ? 'The team is on.' : 'The team is off. Nothing is planned or drafted.'} {cnt('auto')} role{cnt('auto') === 1 ? ' acts' : 's act'} alone, {cnt('approve')} ask{cnt('approve') === 1 ? 's' : ''} first, {cnt('suggest')} only suggest{cnt('suggest') === 1 ? 's' : ''}. Turning ads on and anything that fails a check always asks you.
+        </p>
+      )}
       <Card>
         <CardHeader
           title="Growth Lab"
@@ -71,16 +82,19 @@ export function SettingsTab({ data, onSaved }: { data: GlOverview; onSaved: (d: 
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-semibold text-ink">{ROLE_LABEL[r]}</p>
                 <p className="text-xs text-muted">{ROLE_HINT[r]}</p>
+                {isNew && <p className="text-xs font-semibold text-ink">{LEVELS.find((l) => l.key === s.autonomy[r])?.hint}</p>}
               </div>
-              <div className="inline-flex rounded-lg border border-line p-0.5">
+              <div className="inline-flex rounded-lg border border-line p-0.5" data-nka="levels" role="group" aria-label={`How much ${ROLE_LABEL[r]} may do alone`}>
                 {LEVELS.map((l) => (
                   <button
                     key={l.key}
                     title={l.hint}
+                    type="button"
+                    aria-pressed={s.autonomy[r] === l.key}
                     onClick={() => setS({ ...s, autonomy: { ...s.autonomy, [r]: l.key } })}
                     className={cn('rounded-md px-3 py-1 text-xs font-semibold', s.autonomy[r] === l.key ? 'bg-violet-600 text-white' : 'text-muted hover:text-ink')}
                   >
-                    {l.label}
+                    {isNew ? NEW_LABEL[l.key] : l.label}
                   </button>
                 ))}
               </div>
@@ -165,7 +179,7 @@ export function SettingsTab({ data, onSaved }: { data: GlOverview; onSaved: (d: 
         )}
       </Card>
 
-      <div className="flex justify-end">
+      <div className={isNew ? 'nka-savebar' : 'flex justify-end'}>
         <Button onClick={save} loading={saving}>Save settings</Button>
       </div>
     </div>

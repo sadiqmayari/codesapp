@@ -9,6 +9,8 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { SkeletonCards } from '@/components/ui/skeleton';
 import { ANGLE_LABEL, getMarket, type Market, type MarketMetric } from '@/lib/competitors';
 import { money } from '@/components/competitors/shared';
+import { useDesign } from '@/lib/design';
+import { MarketNew } from '@/components/new/competitors/market-new';
 
 const POSITION: Record<string, { label: string; tone: 'success' | 'info' | 'warn' | 'danger' }> = {
   top: { label: 'Top quarter', tone: 'success' },
@@ -18,6 +20,7 @@ const POSITION: Record<string, { label: string; tone: 'success' | 'info' | 'warn
 };
 
 export default function MarketPage() {
+  const design = useDesign();
   const [m, setM] = useState<Market | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -39,6 +42,7 @@ export default function MarketPage() {
         }
       />
     );
+  if (design === 'new') return <MarketNew m={m} />;
   const fmt = (x: MarketMetric, v: number | null | undefined) => (v == null ? '—' : x.unit === 'pct' ? `${Math.round(v * 1000) / 10}%` : money(v, m.currency ?? null));
 
   return (

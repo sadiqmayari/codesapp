@@ -22,14 +22,15 @@ import {
   deleteCompetitor,
   getProfile,
   num,
-  productHistory,
   SPEND_BAND,
   type CiAd,
   type CiProduct,
   type CiProfile,
   type Momentum,
 } from '@/lib/competitors';
-import { AdCard, CompetitorAvatar, CompetitorSheet, EventLine, MomentumBadge, ago, money } from '@/components/competitors/shared';
+import { AdCard, CompetitorAvatar, CompetitorSheet, EventLine, MomentumBadge, ago, money, useProductHistory } from '@/components/competitors/shared';
+import { useDesign } from '@/lib/design';
+import { ProfileNew } from '@/components/new/competitors/profile-new';
 
 type Tab = 'products' | 'ads' | 'social' | 'offers' | 'changes';
 
@@ -38,6 +39,7 @@ export default function CompetitorProfilePage() {
   const id = Number(params.id);
   const router = useRouter();
   const toast = useToast();
+  const design = useDesign();
   const [data, setData] = useState<CiProfile | null>(null);
   const [failed, setFailed] = useState(false);
   const [tab, setTab] = useState<Tab>('products');
@@ -83,6 +85,38 @@ export default function CompetitorProfilePage() {
   const ad = data.latest.ads;
   const so = data.latest.social;
   const hot = data.products.filter((p) => !p.removedAt && (p.momentum === 'hot' || p.momentum === 'rising')).length;
+  const dialogs = (
+    <>
+      <CompetitorSheet
+        open={editing}
+        id={c.id}
+        initial={{ name: c.name, website: c.website ?? '', fbPage: c.fb_page ?? '', igHandle: c.ig_handle ?? '', tiktokHandle: c.tiktok_handle ?? '', notes: c.notes ?? '' }}
+        onClose={() => setEditing(false)}
+        onSaved={() => {
+          setEditing(false);
+          void load();
+        }}
+      />
+      <ConfirmDialog
+        open={deleting}
+        title={`Stop tracking ${c.name}?`}
+        message="Their products, ads, history and changes are deleted. You can add them again later (history starts over)."
+        confirmLabel="Delete"
+        danger
+        busy={busy}
+        onConfirm={() => void remove()}
+        onCancel={() => setDeleting(false)}
+      />
+    </>
+  );
+
+  if (design === 'new')
+    return (
+      <>
+        <ProfileNew data={data} hot={hot} tab={tab} onTab={setTab} onCheck={() => void check()} onEdit={() => setEditing(true)} onDelete={() => setDeleting(true)} />
+        {dialogs}
+      </>
+    );
 
   return (
     <div className="space-y-4">
@@ -180,26 +214,7 @@ export default function CompetitorProfilePage() {
         </Card>
       )}
 
-      <CompetitorSheet
-        open={editing}
-        id={c.id}
-        initial={{ name: c.name, website: c.website ?? '', fbPage: c.fb_page ?? '', igHandle: c.ig_handle ?? '', tiktokHandle: c.tiktok_handle ?? '', notes: c.notes ?? '' }}
-        onClose={() => setEditing(false)}
-        onSaved={() => {
-          setEditing(false);
-          void load();
-        }}
-      />
-      <ConfirmDialog
-        open={deleting}
-        title={`Stop tracking ${c.name}?`}
-        message="Their products, ads, history and changes are deleted. You can add them again later (history starts over)."
-        confirmLabel="Delete"
-        danger
-        busy={busy}
-        onConfirm={() => void remove()}
-        onCancel={() => setDeleting(false)}
-      />
+      {dialogs}
     </div>
   );
 }
@@ -313,11 +328,7 @@ function ProductsTab({ products, currency }: { products: CiProduct[]; currency: 
 }
 
 function ProductSheet({ product, currency, onClose }: { product: CiProduct | null; currency: string | null; onClose: () => void }) {
-  const [h, setH] = useState<Awaited<ReturnType<typeof productHistory>> | null>(null);
-  useEffect(() => {
-    setH(null);
-    if (product) productHistory(product.id).then(setH).catch(() => setH(null));
-  }, [product]);
+  const h = useProductHistory(product);
   const chart = (h?.points ?? []).filter((p) => p.price != null).map((p) => ({ at: p.at.slice(5, 10), price: p.price, compareAt: p.compareAt }));
   return (
     <SideSheet open={!!product} onClose={onClose} title={product?.title ?? ''} subtitle={product ? MOMENTUM_META[product.momentum]?.hint : undefined} width="lg">

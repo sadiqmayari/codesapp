@@ -8,6 +8,7 @@ import { ApiError } from '@/lib/api';
 import { money, type NumberMode } from '@/lib/format-number';
 import type { AskProposal, ExploreColumn, ExploreResult } from '@/lib/growth';
 import { describePatch, growthManageApi, type PublishResult } from '@/lib/growth-manage';
+import { useDesign } from '@/lib/design';
 
 /** Format one explore value by its column format. */
 export function fmtValue(v: number | null | undefined, col: ExploreColumn, cur: string | null, mode: NumberMode): string {
@@ -40,6 +41,7 @@ const csvCell = (v: string) => {
 /** The table behind an Ask Growth answer (explore result). */
 export function ExploreTable({ data, mode, maxRows = 12 }: { data: ExploreResult; mode: NumberMode; maxRows?: number }) {
   const [all, setAll] = useState(false);
+  const isNew = useDesign() === 'new';
   const dims = data.columns.filter((c) => c.kind === 'dim');
   const metrics = data.columns.filter((c) => c.kind === 'metric');
   const rows = all ? data.rows : data.rows.slice(0, maxRows);
@@ -53,6 +55,59 @@ export function ExploreTable({ data, mode, maxRows = 12 }: { data: ExploreResult
     a.click();
     URL.revokeObjectURL(a.href);
   };
+  if (isNew) {
+    const lead = metrics[0];
+    const rest = metrics.slice(1);
+    return (
+      <div className="nka-x" data-nka="explore">
+        <ul className="nka-list">
+          {rows.map((r, i) => (
+            <li key={i} className="nka-item">
+              <div className="nka-row nka-between nka-base">
+                <b className="nka-grow nka-xname" title={r.labels.join(' · ')}>{r.labels.join(' · ') || 'All'}</b>
+                {lead && (
+                  <span className="nka-xlead">
+                    <small>{lead.label}</small>
+                    <i>{fmtValue(r.values[lead.id], lead, data.currency, mode)}</i>
+                    {r.prev && <Delta cur={r.values[lead.id]} prev={r.prev[lead.id]} lowerBetter={lead.lowerBetter} />}
+                  </span>
+                )}
+              </div>
+              {rest.length > 0 && (
+                <div className="facts">
+                  {rest.map((m) => (
+                    <span key={m.id}>
+                      {m.label} <b>{fmtValue(r.values[m.id], m, data.currency, mode)}</b>
+                      {r.prev && <Delta cur={r.values[m.id]} prev={r.prev[m.id]} lowerBetter={m.lowerBetter} />}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </li>
+          ))}
+          {dims.length > 0 && (
+            <li className="nka-item nka-xtotal">
+              <div className="nka-row nka-between nka-base">
+                <b className="nka-grow">Total</b>
+                {lead && <span className="nka-xlead"><i>{fmtValue(data.total.values[lead.id], lead, data.currency, mode)}</i></span>}
+              </div>
+              {rest.length > 0 && (
+                <div className="facts">
+                  {rest.map((m) => <span key={m.id}>{m.label} <b>{fmtValue(data.total.values[m.id], m, data.currency, mode)}</b></span>)}
+                </div>
+              )}
+            </li>
+          )}
+        </ul>
+        <div className="nka-row nka-wrap nka-xfoot">
+          <span className="nka-grow nka-muted">{data.matched} row{data.matched === 1 ? '' : 's'}{data.compareRange ? ` · against ${data.compareRange.from} to ${data.compareRange.to}` : ''}</span>
+          {data.rows.length > maxRows && <button type="button" className="nka-btn quiet" onClick={() => setAll((v) => !v)}>{all ? 'Show fewer' : `Show all ${data.rows.length}`}</button>}
+          <button type="button" className="nka-btn quiet" onClick={exportCsv}><Download size={16} /> Save as a file</button>
+        </div>
+        {data.notes.length > 0 && <p className="nka-sm nka-muted">{data.notes.join(' ')}</p>}
+      </div>
+    );
+  }
   return (
     <div className="mt-2 rounded-lg border border-line bg-surface">
       <div className="max-h-72 overflow-auto">
@@ -115,6 +170,7 @@ export function ProposalCard({ proposal, currency, mode, onPublished }: { propos
   const [error, setError] = useState<string | null>(null);
   const [undone, setUndone] = useState(false);
   const fmt = (v: number) => money(v, currency, mode);
+  const isNew = useDesign() === 'new';
 
   const publish = async () => {
     setBusy(true);
@@ -145,6 +201,65 @@ export function ProposalCard({ proposal, currency, mode, onPublished }: { propos
   const spendDelta = proposal.preview.reduce((a, i) => a + (i.spendDeltaMonthly ?? 0), 0);
   const netDelta = proposal.preview.reduce((a, i) => a + (i.expectedNetDeltaMonthly ?? 0), 0);
 
+  if (isNew) {
+    const n = proposal.changes.length;
+    return (
+      <div className="nka-ai nka-prop" data-nka="proposal">
+        <div className="nka-lbl">Suggested change. Not live yet.</div>
+        {proposal.reason && <p className="nka-say" style={{ marginTop: 4 }}>{proposal.reason}</p>}
+        <ul className="nka-list" style={{ marginTop: 6 }}>
+          {proposal.preview.map((i, k) => (
+            <li key={k} className="nka-item">
+              <b className="nka-xname">{i.entityName ?? i.entityId}</b>
+              <div className="nka-sm nka-muted">{i.level === 'adset' ? 'Ad set' : i.level === 'ad' ? 'Ad' : 'Campaign'}</div>
+              <div className="nka-change">
+                <s>{describePatch(i.before, fmt).join(', ') || 'Nothing set'}</s>
+                <span aria-hidden> → </span>
+                <b>{describePatch(i.after, fmt).join(', ')}</b>
+              </div>
+              {i.warnings.map((w, j) => <div key={j} className="nka-note wait" style={{ marginTop: 6 }}>{w}</div>)}
+            </li>
+          ))}
+        </ul>
+        {(spendDelta !== 0 || netDelta !== 0) && (
+          <p className="nka-sm" style={{ marginTop: 8 }}>
+            In a month: you spend <b className="nk-code">{spendDelta >= 0 ? '+' : ''}{fmt(spendDelta)}</b> and should get <b className="nk-code">{netDelta >= 0 ? '+' : ''}{fmt(netDelta)}</b> in net sales.
+          </p>
+        )}
+        {proposal.refused.length > 0 && <div className="nka-note" style={{ marginTop: 8 }}>Left out, the ad platform would say no: {proposal.refused.map((r) => r.error).join(' · ')}</div>}
+        {error && <div className="nka-note nka-stop" style={{ marginTop: 8 }}>{error}</div>}
+        {result ? (
+          <div className="nka-row nka-wrap" style={{ marginTop: 10 }}>
+            {undone ? (
+              <span className="nka-tag">Undone</span>
+            ) : (
+              <>
+                <span className={cn('nka-tag', result.ok ? 'go' : 'wait')}>{result.ok ? 'Live now' : `${result.results.filter((r) => r.ok).length} of ${result.results.length} went live`}</span>
+                {result.results.filter((r) => !r.ok).map((r) => <span key={r.logId} className="nka-sm nka-stop">{r.entityName}: {r.error}</span>)}
+                <button type="button" disabled={busy} onClick={undo} className="nka-btn"><Undo2 size={16} /> Undo</button>
+              </>
+            )}
+            <Link href="/growth/activity" className="nka-btn quiet">See all changes</Link>
+          </div>
+        ) : (
+          <div style={{ marginTop: 10 }}>
+            {proposal.startsSpend && (
+              <label className="nka-check">
+                <input type="checkbox" checked={confirmSpend} onChange={(e) => setConfirmSpend(e.target.checked)} />
+                <span>I understand this turns ads on and starts spending.</span>
+              </label>
+            )}
+            <div className="nka-row nka-wrap nka-acts">
+              <button type="button" disabled={busy || (proposal.startsSpend && !confirmSpend)} onClick={publish} className="nka-btn go">
+                {busy ? 'Publishing…' : `Publish ${n} change${n === 1 ? '' : 's'}`}
+              </button>
+              <Link href="/growth/campaigns" className="nka-btn quiet">Look in Campaigns first</Link>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
   return (
     <div className="mt-2 rounded-lg border border-violet-300 bg-violet-50/60 p-2.5 dark:border-violet-800 dark:bg-violet-950/30">
       <div className="mb-1 flex items-center gap-1.5 text-xs font-bold text-violet-700 dark:text-violet-300"><Rocket size={13} /> Proposed change · not published yet</div>

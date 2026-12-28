@@ -56,7 +56,7 @@ export default function NewCampaignPage() {
   return (
     <div>
       {available.length > 1 && (
-        <div role="group" aria-label="Ad platform" className="mb-4 inline-flex rounded-xl border border-line bg-sunken/60 p-1">
+        <div role="group" aria-label="Ad platform" data-nka="segm" className="mb-4 inline-flex rounded-xl border border-line bg-sunken/60 p-1">
           {available.map((p) => (
             <button key={p} type="button" onClick={() => setPlatform(p)} aria-pressed={platform === p}
               className={cn('min-h-[40px] rounded-lg px-5 text-sm font-bold transition', platform === p ? 'bg-surface text-ink shadow-sm' : 'text-muted hover:text-ink')}>

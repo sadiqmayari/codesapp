@@ -14,6 +14,8 @@ import { ConfirmDialog } from '@/components/ui/modal';
 import { useToast } from '@/components/toast';
 import { ApiError } from '@/lib/api';
 import { fmtDateTime } from '@/lib/utils';
+import { useDesign } from '@/lib/design';
+import { RivalsNew } from '@/components/new/ads/lab-more-new';
 import {
   briefNow,
   checkCompetitor,
@@ -32,6 +34,7 @@ const EMPTY = { name: '', fb_page: '', ig_handle: '', tiktok_handle: '', website
 export function CompetitorsTab({ adLibrary }: { adLibrary: boolean }) {
   const toast = useToast();
   const { user } = useAuth();
+  const isNew = useDesign() === 'new';
   const intelOn = !!user?.company?.modules?.competitor_intel;
   const [rows, setRows] = useState<Competitor[] | null>(null);
   const [brief, setBrief] = useState<Awaited<ReturnType<typeof getBrief>>>(null);
@@ -82,9 +85,22 @@ export function CompetitorsTab({ adLibrary }: { adLibrary: boolean }) {
     }
   };
 
+  const toEdit = (c: Competitor) => ({ id: c.id, name: c.name, fb_page: c.fb_page ?? '', ig_handle: c.ig_handle ?? '', tiktok_handle: c.tiktok_handle ?? '', website: c.website ?? '', shopify_domain: c.shopify_domain ?? '', notes: c.notes ?? '' });
+
   return (
     <div className="space-y-4">
-      {intelOn && (
+      {isNew && (
+        <RivalsNew
+          rows={rows} brief={brief} adLibrary={adLibrary} intelOn={intelOn} busy={busy}
+          onBrief={async () => { setBusy('brief'); await briefNow().catch(() => null); setBusy(null); toast.success('Writing it now. It lands in Approvals.'); }}
+          onAdd={() => setEdit({ ...EMPTY })}
+          onOpen={async (c) => setView(await competitorDetail(c.id))}
+          onCheck={(c) => void check(c)}
+          onEdit={(c) => setEdit(toEdit(c))}
+          onRemove={setDel}
+        />
+      )}
+      {!isNew && intelOn && (
         <Link href="/competitors" className="flex items-center justify-between gap-3 rounded-xl border border-violet-200 bg-violet-50 px-4 py-3 text-sm text-violet-900 hover:bg-violet-100">
           <span>
             <strong>Competitor intel</strong> tracks these competitors in depth: products selling fast, price history, ad strength, head-to-head and market view.
@@ -92,6 +108,7 @@ export function CompetitorsTab({ adLibrary }: { adLibrary: boolean }) {
           <span className="shrink-0 font-semibold">Open →</span>
         </Link>
       )}
+      {!isNew && (<>
       <Card>
         <CardHeader
           title={<span className="inline-flex items-center gap-1.5"><Radar className="h-4 w-4 text-violet-600" /> This week’s competitor brief</span>}
@@ -152,6 +169,7 @@ export function CompetitorsTab({ adLibrary }: { adLibrary: boolean }) {
           )}
         </CardBody>
       </Card>
+      </>)}
 
       <SideSheet
         open={!!edit}
@@ -160,7 +178,7 @@ export function CompetitorsTab({ adLibrary }: { adLibrary: boolean }) {
         footer={<Button onClick={save} loading={busy === 'save'} disabled={!edit?.name.trim()}>Save</Button>}
       >
         {edit && (
-          <div className="space-y-3">
+          <div className="space-y-3" data-nka="sheetform">
             {([
               ['name', 'Brand name'],
               ['fb_page', 'Facebook page (link, name or id)'],

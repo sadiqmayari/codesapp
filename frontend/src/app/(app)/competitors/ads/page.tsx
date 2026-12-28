@@ -10,6 +10,8 @@ import { useDebouncedValue, useLatestRequest } from '@/lib/use-list-query';
 import { cn } from '@/lib/utils';
 import { ANGLE_LABEL, getOverview, listAds, type CiAd, type SwipeQuery } from '@/lib/competitors';
 import { AdCard } from '@/components/competitors/shared';
+import { useDesign } from '@/lib/design';
+import { SwipeNew } from '@/components/new/competitors/swipe-new';
 
 const LABELS: Array<[string, string]> = [
   ['', 'All live'],
@@ -19,6 +21,7 @@ const LABELS: Array<[string, string]> = [
 ];
 
 export default function CompetitorAdsPage() {
+  const design = useDesign();
   const [q, setQ] = useState<SwipeQuery>({ sort: 'strength', active: true });
   const [text, setText] = useState('');
   const dq = useDebouncedValue(text, 300);
@@ -47,6 +50,22 @@ export default function CompetitorAdsPage() {
 
   const set = (patch: Partial<SwipeQuery>) => setQ((p) => ({ ...p, ...patch, page: 1 }));
   const chip = (active: boolean) => cn('rounded-full border px-2.5 py-1 text-xs font-semibold', active ? 'border-brand-500 bg-brand-50 text-brand-700' : 'border-line text-muted hover:text-ink');
+
+  if (design === 'new')
+    return (
+      <SwipeNew
+        q={q}
+        text={text}
+        onText={setText}
+        onSet={set}
+        rows={rows}
+        total={total}
+        angles={angles}
+        comps={comps}
+        onMore={() => setQ((p) => ({ ...p, page: (p.page ?? 1) + 1 }))}
+        onAdChange={(n) => setRows((p) => (p ?? []).map((x) => (x.id === n.id ? n : x)))}
+      />
+    );
 
   return (
     <div className="space-y-4">

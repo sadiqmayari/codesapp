@@ -13,6 +13,8 @@ import type {
   Template,
   TeamMember,
 } from '@/lib/crm-types';
+import { useDesign } from '@/lib/design';
+import { BotFormBodyNew } from '@/components/new/settings/bots-new';
 
 const ACTION_TYPES: Array<{ key: BotActionType; label: string }> = [
   { key: 'reply_template', label: 'Reply with template' },
@@ -47,6 +49,7 @@ export function BotFormModal({
   bot?: Bot | null;
 }) {
   const toast = useToast();
+  const isNew = useDesign() === 'new';
   const editing = !!bot;
   const [name, setName] = useState('');
   const [triggerType, setTriggerType] = useState<BotTriggerType>('contains');
@@ -184,6 +187,33 @@ export function BotFormModal({
         </>
       }
     >
+      {isNew ? (
+        <BotFormBodyNew
+          ctl={{
+            name,
+            setName,
+            triggerType,
+            setTriggerType,
+            keyword,
+            setKeyword,
+            actions,
+            setType: (i, t) =>
+              setActions((c) => c.map((x, j) => (j === i ? { type: t } : x))),
+            patchAction,
+            addAction: () => setActions((c) => [...c, emptyAction()]),
+            removeAction: (i) =>
+              setActions((c) =>
+                c.length === 1 ? [emptyAction()] : c.filter((_, j) => j !== i),
+              ),
+            templates,
+            members,
+            uploadingIdx,
+            uploadMedia,
+            mediaAccept: MEDIA_ACCEPT,
+            captionable: CAPTIONABLE,
+          }}
+        />
+      ) : (
       <div className="space-y-4">
         <div>
           <label className="block text-sm font-medium text-gray-700 mb-1">
@@ -452,6 +482,7 @@ export function BotFormModal({
           </div>
         </div>
       </div>
+      )}
     </Modal>
   );
 }

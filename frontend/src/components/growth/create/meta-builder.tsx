@@ -61,7 +61,7 @@ export const inputCls = 'w-full rounded-lg border border-line bg-surface px-3 py
 
 export function Field({ label, hint, children, className }: { label: string; hint?: React.ReactNode; children: React.ReactNode; className?: string }) {
   return (
-    <label className={cn('block', className)}>
+    <label data-nka="field" className={cn('block', className)}>
       <span className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-muted">{label}</span>
       {children}
       {hint && <span className="mt-1.5 block text-xs leading-relaxed text-muted">{hint}</span>}
@@ -71,7 +71,7 @@ export function Field({ label, hint, children, className }: { label: string; hin
 
 export function Segmented<T extends string | boolean>({ value, options, onChange }: { value: T; options: Array<[T, React.ReactNode]>; onChange: (v: T) => void }) {
   return (
-    <div className="inline-flex rounded-lg border border-line bg-sunken/60 p-0.5">
+    <div data-nka="segm" className="inline-flex rounded-lg border border-line bg-sunken/60 p-0.5">
       {options.map(([v, l]) => (
         <button key={String(v)} type="button" onClick={() => onChange(v)} aria-pressed={value === v}
           className={cn('inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold transition', value === v ? 'bg-surface text-ink shadow-sm' : 'text-muted hover:text-ink')}>
@@ -84,7 +84,7 @@ export function Segmented<T extends string | boolean>({ value, options, onChange
 
 export function Card({ title, sub, children }: { title: string; sub?: string; children: React.ReactNode }) {
   return (
-    <section className="rounded-2xl border border-line bg-surface p-5 shadow-sm">
+    <section data-nka="bcard" className="rounded-2xl border border-line bg-surface p-5 shadow-sm">
       <h3 className="text-sm font-extrabold text-ink">{title}</h3>
       {sub && <p className="mt-0.5 text-xs text-muted">{sub}</p>}
       <div className="mt-4 space-y-4">{children}</div>
@@ -323,7 +323,7 @@ export function MetaBuilder({ accounts: list, store }: BuilderProps) {
   );
 
   return (
-    <div>
+    <div data-nka="builder">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <Link href="/growth/campaigns" aria-label="Back to campaigns" className="rounded-lg border border-line p-2 text-muted hover:bg-sunken hover:text-ink"><ArrowLeft size={16} /></Link>
@@ -342,7 +342,7 @@ export function MetaBuilder({ accounts: list, store }: BuilderProps) {
 
       <div className="grid gap-5 xl:grid-cols-[220px_minmax(0,1fr)_360px]">
         {/* Tree + readiness */}
-        <nav aria-label="Builder sections" className="space-y-4 xl:sticky xl:top-4 xl:self-start">
+        <nav aria-label="Builder sections" data-nka="steps" className="space-y-4 xl:sticky xl:top-4 xl:self-start">
           <ol className="space-y-1">
             {([['campaign', 'Campaign', d.name || 'New campaign'], ['adset', 'Ad set', wa ? 'WhatsApp · ' + (d.countries.join(', ') || '—') : 'Website · ' + (d.countries.join(', ') || '—')], ['ad', 'Ad', d.headline || 'New ad']] as Array<[Section, string, string]>).map(([id, l, sub], i) => {
               const done = checks.filter((c) => c.section === id).every((c) => c.ok);
@@ -684,7 +684,7 @@ export function MetaBuilder({ accounts: list, store }: BuilderProps) {
       </div>
 
       {/* Bottom bar */}
-      <div className="sticky bottom-0 z-30 -mx-4 mt-6 border-t border-line bg-surface/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6">
+      <div data-nka="buildbar" className="sticky bottom-0 z-30 -mx-4 mt-6 border-t border-line bg-surface/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-3">
           <span className="text-xs text-muted">{saved === 'saving' ? 'Saving draft…' : saved === 'saved' ? 'Draft saved' : ''}</span>
           <div className="flex items-center gap-2">
@@ -699,7 +699,7 @@ export function MetaBuilder({ accounts: list, store }: BuilderProps) {
         footer={
           <div className="flex w-full items-center justify-end gap-2">
             <button type="button" onClick={() => setReview(false)} className="rounded-lg px-3 py-2 text-sm font-semibold text-muted hover:text-ink">Keep editing</button>
-            <button type="button" onClick={create} disabled={creating} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-50">
+            <button type="button" data-nka="create" onClick={create} disabled={creating} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-50">
               {creating && <Loader2 size={15} className="animate-spin" />} Create paused
             </button>
           </div>

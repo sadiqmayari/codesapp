@@ -14,6 +14,8 @@ import { Panel } from '@/components/growth/ui';
 import { useGrowth } from '@/components/growth/growth-filters';
 import { useBaseCurrency } from '@/components/growth/insights';
 import { ExploreTable, ProposalCard } from '@/components/growth/ask-results';
+import { useDesign } from '@/lib/design';
+import { RulesNew } from '@/components/new/ads/rules-new';
 import { growthRulesApi, type CompiledRule, type GrowthRule, type RuleEvent } from '@/lib/growth';
 
 const EXAMPLES = [
@@ -34,6 +36,7 @@ export default function GrowthRulesPage() {
   const cur = useBaseCurrency();
   const toast = useToast();
   const { on } = useSocket();
+  const isNew = useDesign() === 'new';
 
   const [text, setText] = useState('');
   const [compiling, setCompiling] = useState(false);
@@ -139,6 +142,38 @@ export default function GrowthRulesPage() {
       toast.error(errMsg(e, 'Could not update the alert.'));
     }
   };
+
+  const confirmEl = (
+    <ConfirmDialog
+      open={!!del}
+      title="Delete this rule?"
+      message={`"${del?.name ?? ''}" and its alerts will be removed.`}
+      confirmLabel="Delete"
+      danger
+      onConfirm={remove}
+      onCancel={() => setDel(null)}
+    />
+  );
+
+  if (isNew) {
+    return (
+      <>
+        <RulesNew
+          vm={{
+            mode, cur, storeScoped: !!filters.storeId, examples: EXAMPLES, everyOptions: EVERY, repeatOptions: REPEAT,
+            text, setText, compiling, compile: () => void compile(), draft, cancelDraft: () => setDraft(null),
+            name, setName, every, setEvery, repeat, setRepeat, email, setEmail, saving, save: () => void save(),
+            rules, events, evTab, setEvTab,
+            setEnabled: (r, v) => void patch(r, { enabled: v }),
+            setEvery2: (r, min) => void patch(r, { checkEveryMin: min }),
+            run: (r) => void run(r), running, askDelete: setDel,
+            setEventStatus: (ev, st) => void setEventStatus(ev, st),
+          }}
+        />
+        {confirmEl}
+      </>
+    );
+  }
 
   return (
     <div data-nka="tap" className="space-y-4">
@@ -276,15 +311,7 @@ export default function GrowthRulesPage() {
         )}
       </Panel>
 
-      <ConfirmDialog
-        open={!!del}
-        title="Delete this rule?"
-        message={`"${del?.name ?? ''}" and its alerts will be removed.`}
-        confirmLabel="Delete"
-        danger
-        onConfirm={remove}
-        onCancel={() => setDel(null)}
-      />
+      {confirmEl}
     </div>
   );
 }

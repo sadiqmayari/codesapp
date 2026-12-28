@@ -10,9 +10,12 @@ import { useToast } from '@/components/toast';
 import { ApiError } from '@/lib/api';
 import { ALERT_KINDS, ALERT_LABEL, getSettings, saveSettings, type CiSettings } from '@/lib/competitors';
 import { fieldCls } from '@/components/competitors/shared';
+import { useDesign } from '@/lib/design';
+import { SettingsNew } from '@/components/new/competitors/settings-new';
 
 export default function CompetitorSettingsPage() {
   const toast = useToast();
+  const design = useDesign();
   const [saved, setSaved] = useState<CiSettings | null>(null);
   const [s, setS] = useState<CiSettings | null>(null);
   const [kw, setKw] = useState('');
@@ -49,6 +52,14 @@ export default function CompetitorSettingsPage() {
       setBusy(false);
     }
   };
+
+  if (design === 'new')
+    return (
+      <>
+        <SettingsNew s={s} kw={kw} onKw={setKw} onAddKw={addKw} onPatch={patch} />
+        <SaveBar dirty={dirty} saving={busy} onSave={() => void save()} onDiscard={() => setS(saved)} />
+      </>
+    );
 
   const row = (title: string, desc: string, control: React.ReactNode) => (
     <div className="flex items-start justify-between gap-4 py-3">

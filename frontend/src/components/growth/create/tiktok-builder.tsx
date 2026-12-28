@@ -177,7 +177,7 @@ export function TikTokBuilder({ accounts, store }: BuilderProps) {
   const identity = assets?.identities?.find((i) => i.id === d.identityId);
 
   return (
-    <div>
+    <div data-nka="builder">
       <input ref={fileRef} type="file" accept="video/mp4,video/quicktime" className="hidden" onChange={(e) => { void onFile(e.target.files?.[0]); e.target.value = ''; }} />
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
@@ -396,7 +396,7 @@ export function TikTokBuilder({ accounts, store }: BuilderProps) {
                 At ~{fmt(b.platformCpa)} per purchase, {fmt(d.budget)} a day is about <b className="text-ink">{Math.max(0, Math.round((d.budget * 7) / b.platformCpa))}</b> purchases a week. TikTok exits learning after ~50 conversions.
               </p>
             )}
-            <button type="button" disabled={!ready || creating || !accountId} onClick={() => void create()}
+            <button type="button" data-nka="create" disabled={!ready || creating || !accountId} onClick={() => void create()}
               className="mt-3 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-emerald-700 px-4 text-sm font-bold text-white disabled:opacity-50">
               {creating && <Loader2 size={15} className="animate-spin" />} Create disabled campaign
             </button>

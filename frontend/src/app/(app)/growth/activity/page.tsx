@@ -12,6 +12,8 @@ import { SkeletonRows } from '@/components/ui/skeleton';
 import { Panel } from '@/components/growth/ui';
 import { useGrowth } from '@/components/growth/growth-filters';
 import { useBaseCurrency } from '@/components/growth/insights';
+import { useDesign } from '@/lib/design';
+import { ActivityNew } from '@/components/new/ads/rules-new';
 import { ACTION_LABEL, describePatch, growthManageApi, type ChangeLogRow, type EntityPatch } from '@/lib/growth-manage';
 
 /** Every change made to ads from CodesApp, grouped by publish batch, with Undo. */
@@ -23,6 +25,7 @@ export default function GrowthActivityPage() {
   const [err, setErr] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<{ batchId?: string; logId?: number; label: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const isNew = useDesign() === 'new';
 
   const load = useCallback(() => {
     growthManageApi
@@ -61,6 +64,20 @@ export default function GrowthActivityPage() {
       setBusy(false);
     }
   };
+
+  const confirmEl = (
+    <ConfirmDialog open={!!confirm} onCancel={() => setConfirm(null)} onConfirm={undo} busy={busy} title="Undo on Meta?" confirmLabel="Undo"
+      message={`This restores the previous settings for ${confirm?.label ?? ''} in Meta. It is logged too.`} />
+  );
+
+  if (isNew) {
+    return (
+      <>
+        <ActivityNew vm={{ rows, err, batches, fmt, askUndo: setConfirm }} />
+        {confirmEl}
+      </>
+    );
+  }
 
   return (
     <Panel title="Activity" hint="Every change made to your ads from CodesApp. Undo restores the previous values. Created or duplicated objects are paused, never deleted.">
@@ -121,8 +138,7 @@ export default function GrowthActivityPage() {
           })}
         </ol>
       )}
-      <ConfirmDialog open={!!confirm} onCancel={() => setConfirm(null)} onConfirm={undo} busy={busy} title="Undo on Meta?" confirmLabel="Undo"
-        message={`This restores the previous settings for ${confirm?.label ?? ''} in Meta. It is logged too.`} />
+      {confirmEl}
     </Panel>
   );
 }

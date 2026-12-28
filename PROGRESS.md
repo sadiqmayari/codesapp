@@ -4,6 +4,10 @@
 
 ---
 
+## 2026-12-28 — New design, fourth pass
+- New-design views for the last skinned screens: Competitors (7 pages), Growth rules / playbooks / activity / connections, Ask Growth answers, Growth Lab memory / competitors / brand / settings tabs, bots + webhooks forms and delivery log, content dialogs + post composer. Inspector and ad builders restyled by hooks.
+- Checked: tsc, lint, build, 83 mock photos (phone, laptop, dark, legacy unchanged). Legacy design untouched.
+
 ## 2026-12-23 — Billing address fallback on orders
 - Orders with no shipping address (product not marked physical in Shopify) now use the billing address and phone. Found on Bin Ali BRF-2262.
 

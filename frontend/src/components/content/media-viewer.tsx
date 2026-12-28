@@ -3,6 +3,7 @@
 import { useEffect } from 'react';
 import { X } from 'lucide-react';
 import { driveThumbUrl, drivePreviewUrl } from '@/lib/content';
+import { useDesign } from '@/lib/design';
 
 /**
  * Full-screen viewer for a Drive-backed content/reference file. Images show a
@@ -30,6 +31,40 @@ export function ContentMediaViewer({
       document.body.style.overflow = prev;
     };
   }, [onClose]);
+
+  const isNew = useDesign() === 'new';
+  if (isNew) {
+    // New design: a named bar with a full-size Close, the file below it.
+    return (
+      <div className="nkg-view animate-fade-in" onClick={onClose} role="dialog" aria-modal="true" aria-label="Full size">
+        <div className="nkg-view-bar" onClick={(e) => e.stopPropagation()}>
+          <b>{mediaType === 'video' ? 'Video' : 'Photo'}</b>
+          <button type="button" onClick={onClose}>
+            <X size={20} aria-hidden /> Close
+          </button>
+        </div>
+        <div className="nkg-view-stage">
+          {mediaType === 'video' ? (
+            <iframe
+              src={drivePreviewUrl(fileId)}
+              onClick={(e) => e.stopPropagation()}
+              allow="autoplay"
+              allowFullScreen
+              title="Video"
+            />
+          ) : (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={driveThumbUrl(fileId, 1600)}
+              alt="Full size"
+              decoding="async"
+              onClick={(e) => e.stopPropagation()}
+            />
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div

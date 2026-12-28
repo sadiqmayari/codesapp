@@ -13,9 +13,12 @@ import { useSocket } from '@/context/socket-context';
 import { ApiError } from '@/lib/api';
 import { getOverview, makeSummary, num, SPEND_BAND, type CiCompetitor, type CiOverview } from '@/lib/competitors';
 import { CompetitorAvatar, CompetitorSheet, EventLine, ago, money } from '@/components/competitors/shared';
+import { useDesign } from '@/lib/design';
+import { OverviewNew } from '@/components/new/competitors/overview-new';
 
 export default function CompetitorsOverviewPage() {
   const toast = useToast();
+  const design = useDesign();
   const { on } = useSocket();
   const [data, setData] = useState<CiOverview | null>(null);
   const [failed, setFailed] = useState(false);
@@ -53,6 +56,24 @@ export default function CompetitorsOverviewPage() {
 
   const feed = data.feed.filter((e) => feedFilter === 'all' || e.alert);
   const comps = data.competitors;
+  const sheet = (
+    <CompetitorSheet
+      open={adding}
+      onClose={() => setAdding(false)}
+      onSaved={() => {
+        setAdding(false);
+        void load();
+      }}
+    />
+  );
+
+  if (design === 'new')
+    return (
+      <>
+        <OverviewNew data={data} feedFilter={feedFilter} onFeedFilter={setFeedFilter} summing={summing} onSummary={() => void summary()} onAdd={() => setAdding(true)} />
+        {sheet}
+      </>
+    );
 
   return (
     <div className="space-y-5">
@@ -153,14 +174,7 @@ export default function CompetitorsOverviewPage() {
         </div>
       )}
 
-      <CompetitorSheet
-        open={adding}
-        onClose={() => setAdding(false)}
-        onSaved={() => {
-          setAdding(false);
-          void load();
-        }}
-      />
+      {sheet}
     </div>
   );
 }

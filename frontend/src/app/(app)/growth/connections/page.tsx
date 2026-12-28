@@ -14,6 +14,8 @@ import { Panel } from '@/components/growth/ui';
 import { WriteAccessPanel } from '@/components/growth/manage/write-access';
 import { MetaAdsConnect } from '@/components/growth/meta-ads-connect';
 import { ClaudeConnector } from '@/components/growth/claude-connector';
+import { useDesign } from '@/lib/design';
+import { AccountsNew, DataToolsNew, YoutubeNew } from '@/components/new/ads/connections-new';
 
 const LOGO: Record<string, [string, string]> = { meta: ['M', '#1877f2'], google: ['G', '#ea4335'], tiktok: ['T', '#111827'], snap: ['S', '#eab308'] };
 const ID_HELP: Record<string, string> = {
@@ -106,6 +108,7 @@ function Health({ a }: { a: AdAccount }) {
 
 export default function GrowthConnectionsPage() {
   const toast = useToast();
+  const isNew = useDesign() === 'new';
   const [acc, setAcc] = useState<Accounts | null>(null);
   const [status, setStatus] = useState<GrowthStatus | null>(null);
   const [stores, setStores] = useState<Array<{ id: number; label: string }>>([]);
@@ -155,8 +158,28 @@ export default function GrowthConnectionsPage() {
       .catch((e) => { toast.error(err(e, 'Could not start Google sign-in')); setBusy(null); });
   };
 
+  const tools: Array<[string, string, string, () => Promise<unknown>, string]> = [
+    ['attr', 'Backfill attribution', 'Fetch Shopify customer journeys (every visit) for the last 90 days of orders without one.', () => growthApi.backfillAttribution(), 'Journey backfill started'],
+    ['fin', 'Backfill order financials', 'Re-import the last 90 days so discounts and the subtotal breakdown are captured.', () => growthApi.backfillFinancials(), 'Financial backfill started'],
+    ['cogs', 'Sync cost prices', 'Pull Shopify cost per item for COGS and profit.', () => growthApi.syncCogs(), 'Cost sync started'],
+    ['rebuild', 'Rebuild Growth data', 'Recompute every order’s lifecycle, profit and attribution now (normally automatic).', () => growthApi.rebuild(), 'Rebuild started'],
+  ];
+
   return (
-    <div data-nka="tap" className="space-y-4">
+    <div data-nka="tap" className={isNew ? 'nka-stack' : 'space-y-4'}>
+      {isNew ? (
+        <AccountsNew
+          vm={{
+            acc, stores, busy, datasets,
+            setDataset: (id, v) => setDatasets((d) => ({ ...d, [id]: v })),
+            sync: (a) => void run(`sync${a.id}`, () => growthApi.syncAccount(a.id), 'Sync started'),
+            disconnect: setConfirm,
+            setInterval: (a, min) => void run(`int${a.id}`, () => growthApi.updateAccount(a.id, { syncIntervalMin: min }), 'Sync schedule saved'),
+            setStore: (a, storeId) => void run(`st${a.id}`, () => growthApi.updateAccount(a.id, { storeId }), 'Store saved'),
+            toggleCapi: (a) => void run(`capi${a.id}`, () => growthApi.updateAccount(a.id, { capiDatasetId: datasets[a.id] || null, capiEnabled: !a.capiEnabled }), a.capiEnabled ? 'Delivered events turned off' : 'Delivered events turned on'),
+          }}
+        />
+      ) : (
       <Panel title="Ad accounts" hint={acc?.baseCurrency ? `Spend is converted to ${acc.baseCurrency} (your store currency) at the daily exchange rate.` : undefined}>
         {!acc ? <Skeleton className="h-24 w-full" /> : acc.accounts.length === 0 ? (
           <p className="py-3 text-sm text-muted">No ad account connected yet. Connect one below to bring spend in next to your orders.</p>
@@ -226,14 +249,20 @@ export default function GrowthConnectionsPage() {
           </ul>
         )}
       </Panel>
+      )}
 
-      <YoutubePanel yt={yt} busy={busy} onConnect={() => startGoogle('youtube')} onDisconnect={setYtConfirm}
-        onSync={() => run('ytsync', () => growthApi.youtubeSync(), 'YouTube sync started')} />
+      {isNew ? (
+        <YoutubeNew yt={yt} busy={busy} onConnect={() => startGoogle('youtube')} onDisconnect={setYtConfirm}
+          onSync={() => void run('ytsync', () => growthApi.youtubeSync(), 'YouTube sync started')} />
+      ) : (
+        <YoutubePanel yt={yt} busy={busy} onConnect={() => startGoogle('youtube')} onDisconnect={setYtConfirm}
+          onSync={() => run('ytsync', () => growthApi.youtubeSync(), 'YouTube sync started')} />
+      )}
 
       <WriteAccessPanel />
 
       <Panel title="Connect an ad account">
-        <form className="grid gap-3 sm:grid-cols-[180px_1fr]" onSubmit={(e) => {
+        <form data-nka="connect" className="grid gap-3 sm:grid-cols-[180px_1fr]" onSubmit={(e) => {
           e.preventDefault();
           void run('connect', () => growthApi.connect({ platform: form.platform, externalId: form.externalId.trim(), ...(form.token.trim() ? { token: form.token.trim() } : {}) }), 'Connected — pulling the last 90 days')
             .then(() => setForm((f) => ({ ...f, externalId: '', token: '' })));
@@ -292,14 +321,12 @@ export default function GrowthConnectionsPage() {
       </Panel>
 
       <div id="data">
+        {isNew ? (
+          <DataToolsNew busy={busy} status={status} tools={tools.map(([key, title, desc, fn, ok]) => ({ key, title, desc, run: () => void run(key, fn, ok) }))} />
+        ) : (
         <Panel title="Data quality" hint="Growth reads one fact row per order. These tools fill gaps in older data.">
           <div className="grid gap-3 md:grid-cols-2">
-            {([
-              ['attr', 'Backfill attribution', 'Fetch Shopify customer journeys (every visit) for the last 90 days of orders without one.', () => growthApi.backfillAttribution(), 'Journey backfill started'],
-              ['fin', 'Backfill order financials', 'Re-import the last 90 days so discounts and the subtotal breakdown are captured.', () => growthApi.backfillFinancials(), 'Financial backfill started'],
-              ['cogs', 'Sync cost prices', 'Pull Shopify cost per item for COGS and profit.', () => growthApi.syncCogs(), 'Cost sync started'],
-              ['rebuild', 'Rebuild Growth data', 'Recompute every order’s lifecycle, profit and attribution now (normally automatic).', () => growthApi.rebuild(), 'Rebuild started'],
-            ] as Array<[string, string, string, () => Promise<unknown>, string]>).map(([k, title, desc, fn, ok]) => (
+            {(tools).map(([k, title, desc, fn, ok]) => (
               <div key={k} className="flex items-start justify-between gap-3 rounded-lg border border-line p-3">
                 <div className="min-w-0">
                   <div className="text-sm font-semibold text-ink">{title}</div>
@@ -319,6 +346,7 @@ export default function GrowthConnectionsPage() {
             </p>
           )}
         </Panel>
+        )}
       </div>
 
       <ConfirmDialog

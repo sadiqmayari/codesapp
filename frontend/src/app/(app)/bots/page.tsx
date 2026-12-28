@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Plus, Pencil, Trash2, Bot as BotIcon } from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
 import { useToast } from '@/components/toast';
@@ -8,6 +8,8 @@ import { cn } from '@/lib/utils';
 import { ConfirmDialog } from '@/components/ui/modal';
 import { BotFormModal } from '@/components/bots/bot-form-modal';
 import type { Bot } from '@/lib/crm-types';
+import { useDesign } from '@/lib/design';
+import { BotsListNew } from '@/components/new/settings/bots-new';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,6 +23,7 @@ const ACTION_LABEL: Record<string, string> = {
 
 export default function BotsPage() {
   const toast = useToast();
+  const isNew = useDesign() === 'new';
   const [bots, setBots] = useState<Bot[]>([]);
   const [loading, setLoading] = useState(true);
   const [formOpen, setFormOpen] = useState(false);
@@ -44,6 +47,23 @@ export default function BotsPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  // /bots?new=1 opens the form; /bots?edit=<id> opens that bot (both designs).
+  const linked = useRef(false);
+  useEffect(() => {
+    if (linked.current || loading) return;
+    linked.current = true;
+    const q = new URLSearchParams(window.location.search);
+    const id = Number(q.get('edit'));
+    const hit = id ? bots.find((b) => b.id === id) : undefined;
+    if (hit) {
+      setEditTarget(hit);
+      setFormOpen(true);
+    } else if (q.get('new') === '1') {
+      setEditTarget(null);
+      setFormOpen(true);
+    }
+  }, [loading, bots]);
 
   const toggle = async (b: Bot) => {
     const prev = bots;
@@ -79,6 +99,23 @@ export default function BotsPage() {
 
   return (
     <div data-nks-tool="bots" className="p-4 sm:p-6 max-w-5xl mx-auto">
+      {isNew ? (
+        <BotsListNew
+          bots={bots}
+          loading={loading}
+          onNew={() => {
+            setEditTarget(null);
+            setFormOpen(true);
+          }}
+          onEdit={(b) => {
+            setEditTarget(b);
+            setFormOpen(true);
+          }}
+          onDelete={setDelTarget}
+          onToggle={toggle}
+        />
+      ) : (
+        <>
       <div className="flex items-center gap-3 mb-5">
         <h1 className="text-2xl font-bold text-gray-900 mr-auto">Bots</h1>
         <button
@@ -163,6 +200,8 @@ export default function BotsPage() {
             </div>
           ))}
         </div>
+      )}
+        </>
       )}
 
       <BotFormModal

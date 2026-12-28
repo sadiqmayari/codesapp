@@ -59,7 +59,7 @@ const WINDOWS: AttributionWindow[] = ['7d_click_1d_view', '7d_click', '1d_click'
 
 function Field({ label, hint, children }: { label: string; hint?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <div>
+    <div data-nka="field">
       <div className="mb-1.5 text-xs font-bold uppercase tracking-wide text-muted">{label}</div>
       {children}
       {hint && <div className="mt-1.5 text-xs leading-relaxed text-muted">{hint}</div>}
@@ -189,7 +189,7 @@ export function Inspector({ node, breakEven, canEdit, onClose }: { node: Campaig
   return createPortal(
     <div className="fixed inset-0 z-50 flex justify-end whitespace-normal text-left normal-case" aria-modal="true" role="dialog" aria-label={`${node.name} settings`}>
       <button type="button" aria-label="Close" onClick={onClose} className="absolute inset-0 bg-black/30 backdrop-blur-[1px] animate-fade-in" />
-      <aside className="relative flex h-full w-full max-w-[520px] flex-col border-l border-line bg-surface shadow-2xl animate-slide-in-right">
+      <aside data-nka="inspector area" className="relative flex h-full w-full max-w-[520px] flex-col border-l border-line bg-surface shadow-2xl animate-slide-in-right">
         <header className="border-b border-line px-5 pb-3 pt-4">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
@@ -198,7 +198,7 @@ export function Inspector({ node, breakEven, canEdit, onClose }: { node: Campaig
             </div>
             <button type="button" onClick={onClose} aria-label="Close" className="rounded-lg p-1.5 text-muted hover:bg-sunken hover:text-ink"><X size={18} /></button>
           </div>
-          <div className="mt-3 grid grid-cols-4 gap-2 text-center">
+          <div data-nka="insp-stats" className="mt-3 grid grid-cols-4 gap-2 text-center">
             {[
               ['Spend', fmt(node.spend)],
               [`${isMeta ? 'Meta' : platform === 'google' ? 'Google' : 'TikTok'} ROAS`, ratio(node.platformRoas)],

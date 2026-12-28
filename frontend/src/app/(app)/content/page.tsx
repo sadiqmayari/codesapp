@@ -22,6 +22,13 @@ import {
   Paperclip,
 } from 'lucide-react';
 import { ContentMediaViewer } from '@/components/content/media-viewer';
+import {
+  CollectionBodyNew,
+  DestinationNew,
+  DialogFootNew,
+  PlanBodyNew,
+  UploadBodyNew,
+} from '@/components/new/marketing/content-dialogs-new';
 import { useAuth } from '@/context/auth-context';
 import { useToast } from '@/components/toast';
 import { SearchInput } from '@/components/ui/search-input';
@@ -47,6 +54,7 @@ import {
   listAssignees,
   listCollections,
   createCollection,
+  updateCollection,
   attachReference,
   PlanInput,
   Assignee,
@@ -109,6 +117,8 @@ export default function ContentPage() {
   const [planOpen, setPlanOpen] = useState(false);
   const [planPreset, setPlanPreset] = useState<number | null>(null);
   const [campaignModal, setCampaignModal] = useState<CollectionKind | null>(null);
+  // New design only: change a campaign from its header on the board.
+  const [editCollection, setEditCollection] = useState<ContentCollection | null>(null);
   const [view, setView] = useState<'grid' | 'list'>('grid');
 
   // Remember the preferred view per browser.
@@ -213,6 +223,7 @@ export default function ContentPage() {
           onPlan={openPlan}
           onUpload={() => setUploadOpen(true)}
           onNewCampaign={() => setCampaignModal('campaign')}
+          onEditCampaign={setEditCollection}
           onConnectDrive={connectDrive}
         />
       ) : (
@@ -390,6 +401,17 @@ export default function ContentPage() {
           onClose={() => setCampaignModal(null)}
           onDone={() => {
             setCampaignModal(null);
+            load();
+          }}
+        />
+      )}
+      {editCollection && (
+        <CollectionModal
+          kind={editCollection.kind}
+          edit={editCollection}
+          onClose={() => setEditCollection(null)}
+          onDone={() => {
+            setEditCollection(null);
             load();
           }}
         />
@@ -867,6 +889,7 @@ function DestinationPicker({
   onCollectionCreated: (c: ContentCollection) => void;
 }) {
   const toast = useToast();
+  const isNew = useDesign() === 'new';
   const campaigns = collections.filter((c) => c.kind === 'campaign' && c.status === 'active');
   const folders = collections.filter((c) => c.kind === 'folder');
   const current = collections.find((c) => c.id === value) ?? null;
@@ -917,6 +940,29 @@ function DestinationPicker({
     mode === 'none' || !destName
       ? `${DRIVE_ROOT} /`
       : `${DRIVE_ROOT} / ${destName} /`;
+
+  if (isNew) {
+    return (
+      <DestinationNew
+        mode={mode}
+        onMode={pickMode}
+        list={list}
+        value={value}
+        onChange={onChange}
+        creating={creating}
+        onStartCreate={() => {
+          setCreating(true);
+          setNewName('');
+        }}
+        onCancelCreate={() => setCreating(false)}
+        newName={newName}
+        onNewName={setNewName}
+        busy={busy}
+        onCreate={create}
+        drivePath={drivePath}
+      />
+    );
+  }
 
   const seg = (m: 'none' | 'campaign' | 'folder', icon: React.ReactNode, title: string, sub: string) => (
     <button
@@ -1031,6 +1077,7 @@ function UploadModal({
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const isNew = useDesign() === 'new';
 
   const submit = async () => {
     if (!file) return toast.error('Choose an image or video');
@@ -1059,8 +1106,17 @@ function UploadModal({
     <Modal
       open
       onClose={onClose}
-      title="Upload content"
+      title={isNew ? 'Upload a piece' : 'Upload content'}
       footer={
+        isNew ? (
+          <DialogFootNew
+            label="Upload to Google Drive"
+            missing={!file ? 'Choose a file first' : !title.trim() ? 'Give it a title first' : null}
+            busy={busy}
+            onGo={submit}
+            onClose={onClose}
+          />
+        ) : (
         <>
           <button
             onClick={onClose}
@@ -1078,8 +1134,32 @@ function UploadModal({
             Upload
           </button>
         </>
+        )
       }
     >
+      {isNew ? (
+        <UploadBodyNew
+          file={file}
+          onFile={setFile}
+          title={title}
+          onTitle={setTitle}
+          caption={caption}
+          onCaption={setCaption}
+          scheduledAt={scheduledAt}
+          onScheduledAt={setScheduledAt}
+          assigneeId={assigneeId}
+          onAssignee={setAssigneeId}
+          assignees={assignees}
+          destination={
+            <DestinationPicker
+              collections={collections}
+              value={collectionId}
+              onChange={setCollectionId}
+              onCollectionCreated={onCollectionCreated}
+            />
+          }
+        />
+      ) : (
       <div className="space-y-3 p-4">
         <div>
           <input
@@ -1135,6 +1215,7 @@ function UploadModal({
           />
         </Field>
       </div>
+      )}
     </Modal>
   );
 }
@@ -1205,6 +1286,8 @@ function PlanModal({
   const [rows, setRows] = useState<PlanRow[]>([emptyRow()]);
   const [collectionId, setCollectionId] = useState<number | null>(presetCollectionId);
   const [busy, setBusy] = useState(false);
+  const isNew = useDesign() === 'new';
+  const titled = rows.filter((r) => r.title.trim()).length;
 
   const update = (i: number, patch: Partial<PlanRow>) =>
     setRows((prev) => prev.map((r, idx) => (idx === i ? { ...r, ...patch } : r)));
@@ -1254,9 +1337,18 @@ function PlanModal({
     <Modal
       open
       onClose={onClose}
-      title="Plan content"
+      title={isNew ? 'Plan pieces' : 'Plan content'}
       size="xl"
       footer={
+        isNew ? (
+          <DialogFootNew
+            label={`Add ${titled} ${titled === 1 ? 'piece' : 'pieces'} to the plan`}
+            missing={titled === 0 ? 'Say what the piece is first' : null}
+            busy={busy}
+            onGo={submit}
+            onClose={onClose}
+          />
+        ) : (
         <>
           <button
             onClick={onClose}
@@ -1274,8 +1366,26 @@ function PlanModal({
             Add to plan
           </button>
         </>
+        )
       }
     >
+      {isNew ? (
+        <PlanBodyNew
+          rows={rows}
+          onUpdate={update}
+          onAdd={addRow}
+          onRemove={removeRow}
+          assignees={assignees}
+          destination={
+            <DestinationPicker
+              collections={collections}
+              value={collectionId}
+              onChange={setCollectionId}
+              onCollectionCreated={onCollectionCreated}
+            />
+          }
+        />
+      ) : (
       <div className="p-4 space-y-3">
         <p className="text-xs text-gray-500">
           Plan one or several posts now and attach the video/image later — no
@@ -1411,6 +1521,7 @@ function PlanModal({
           <option value="WhatsApp" />
         </datalist>
       </div>
+      )}
     </Modal>
   );
 }
@@ -1418,24 +1529,48 @@ function PlanModal({
 // ─── Create a campaign / folder on its own ────────────────────────────────────
 function CollectionModal({
   kind,
+  edit,
   onClose,
   onDone,
 }: {
   kind: CollectionKind;
+  /** New design only: change this campaign or folder instead of making one. */
+  edit?: ContentCollection;
   onClose: () => void;
   onDone: () => void;
 }) {
   const toast = useToast();
-  const [name, setName] = useState('');
-  const [color, setColor] = useState(CAMPAIGN_COLORS[0]);
-  const [launchDate, setLaunchDate] = useState('');
-  const [description, setDescription] = useState('');
+  const isNew = useDesign() === 'new';
+  const [name, setName] = useState(edit?.name ?? '');
+  const [color, setColor] = useState(edit?.color ?? CAMPAIGN_COLORS[0]);
+  const [launchDate, setLaunchDate] = useState(() => {
+    if (!edit?.launch_date) return '';
+    const d = new Date(edit.launch_date);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  });
+  const [description, setDescription] = useState(edit?.description ?? '');
   const [busy, setBusy] = useState(false);
+  const what = kind === 'folder' ? 'folder' : 'campaign';
 
   const submit = async () => {
     if (!name.trim()) return toast.error('A name is required');
     setBusy(true);
     try {
+      if (edit) {
+        await updateCollection(edit.id, {
+          name: name.trim(),
+          ...(kind === 'campaign' ? { color } : {}),
+          description: description.trim(),
+          // null clears the date on the server; the shared type only lists string.
+          ...(kind === 'campaign'
+            ? { launchDate: launchDate ? new Date(launchDate).toISOString() : (null as unknown as string) }
+            : {}),
+        });
+        toast.success('Saved');
+        onDone();
+        return;
+      }
       await createCollection({
         kind,
         name: name.trim(),
@@ -1459,8 +1594,17 @@ function CollectionModal({
     <Modal
       open
       onClose={onClose}
-      title={kind === 'folder' ? 'New folder' : 'New campaign'}
+      title={edit ? `Change the ${what}` : kind === 'folder' ? 'New folder' : 'New campaign'}
       footer={
+        isNew ? (
+          <DialogFootNew
+            label={edit ? 'Save changes' : `Make the ${what}`}
+            missing={name.trim() ? null : 'Give it a name first'}
+            busy={busy}
+            onGo={submit}
+            onClose={onClose}
+          />
+        ) : (
         <>
           <button
             onClick={onClose}
@@ -1478,8 +1622,25 @@ function CollectionModal({
             Create
           </button>
         </>
+        )
       }
     >
+      {isNew ? (
+        <CollectionBodyNew
+          kind={kind}
+          editing={!!edit}
+          name={name}
+          onName={setName}
+          color={color}
+          onColor={setColor}
+          colors={CAMPAIGN_COLORS}
+          launchDate={launchDate}
+          onLaunchDate={setLaunchDate}
+          description={description}
+          onDescription={setDescription}
+          drivePath={`${DRIVE_ROOT} / ${name.trim() || '…'}`}
+        />
+      ) : (
       <div className="p-4 space-y-3">
         <p className="text-xs text-gray-500">
           A matching folder is created in your Google Drive
@@ -1532,6 +1693,7 @@ function CollectionModal({
           />
         </Field>
       </div>
+      )}
     </Modal>
   );
 }

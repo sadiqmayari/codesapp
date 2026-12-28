@@ -239,7 +239,7 @@ export function GoogleBuilder({ accounts, store }: BuilderProps) {
   const firstVideo = d.youtubeVideoIds?.[0];
 
   return (
-    <div>
+    <div data-nka="builder">
       <input ref={fileRef} type="file" className="hidden" onChange={(e) => { void onFile(e.target.files?.[0]); e.target.value = ''; }} />
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
@@ -484,7 +484,7 @@ export function GoogleBuilder({ accounts, store }: BuilderProps) {
                 Google needs ~2 weeks of steady budget to learn.
               </p>
             )}
-            <button type="button" disabled={!ready || creating || !accountId} onClick={() => void create()}
+            <button type="button" data-nka="create" disabled={!ready || creating || !accountId} onClick={() => void create()}
               className="mt-3 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-emerald-700 px-4 text-sm font-bold text-white disabled:opacity-50">
               {creating && <Loader2 size={15} className="animate-spin" />} Create paused campaign
             </button>

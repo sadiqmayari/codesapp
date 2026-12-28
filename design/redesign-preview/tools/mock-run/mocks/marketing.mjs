@@ -487,6 +487,36 @@ export default function marketingMock(u, ctx) {
       ],
     };
   }
+  // Content board dialogs and the post dialog: the writes they make. The
+  // runner does not pass the request body, so each answers with a plain
+  // made-up result of the right shape; nothing is kept between requests.
+  if (method === 'POST' && path === '/content/collections') {
+    return { id: 9, company_id: CO, kind: 'campaign', name: 'Summer lawn', color: '#7c3aed', description: null, gdrive_folder_id: 'mockfolder-new', launch_date: null, status: 'active', created_by_user_id: 24, created_at: ago(0), updated_at: ago(0) };
+  }
+  if (method === 'PATCH' && (m = /^\/content\/collections\/(\d+)$/.exec(path))) {
+    const c = COLLECTIONS.find((x) => x.id === Number(m[1]));
+    return c ? { ...c, updated_at: ago(0) } : undefined;
+  }
+  if (method === 'POST' && path === '/content/plan/bulk') {
+    const made = item(190, 'Planned piece', 'planned', { planned: 'video', collection: 1 });
+    return { ok: true, count: 1, items: [made] };
+  }
+  if (method === 'POST' && path === '/content/plan') return item(191, 'Planned piece', 'planned', { planned: 'image' });
+  if (method === 'POST' && path === '/content/upload') {
+    return item(192, 'Uploaded piece', 'uploaded', { media: 'image' });
+  }
+  if (method === 'POST' && (m = /^\/content\/(\d+)\/reference$/.exec(path))) {
+    return CONTENT.find((x) => x.id === Number(m[1])) ?? item(Number(m[1]), 'Planned piece', 'planned');
+  }
+  if (method === 'POST' && path === '/social-posts/media') {
+    return { webPath: '/storage/media/7/2026/12/mock-upload.jpg', type: 'image', mime: 'image/jpeg', url: '/storage/media/7/2026/12/mock-upload.jpg' };
+  }
+  if (
+    (method === 'POST' && (path === '/social-posts' || /^\/social-posts\/from-content\/\d+$/.test(path))) ||
+    (method === 'PATCH' && /^\/social-posts\/\d+$/.test(path))
+  ) {
+    return { id: 70, contentItemId: null, caption: 'New arrivals at Meher Lane.', media: [], targets: [FB, IG], status: 'scheduled', scheduledAt: ahead(1 * D), publishedAt: null, results: [], lastError: null, createdAt: ago(0) };
+  }
   if (method !== 'GET') return undefined;
 
   // broadcasts

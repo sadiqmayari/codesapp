@@ -8,6 +8,8 @@ import { useToast } from '@/components/toast';
 import { Modal } from '@/components/ui/modal';
 import { Button } from '@/components/ui/button';
 import { BrandMark } from '@/components/icons/brand-logo';
+import { useDesign } from '@/lib/design';
+import { ComposerBodyNew, ComposerFootNew } from '@/components/new/marketing/post-composer-new';
 import {
   IG_CAPTION_MAX,
   IG_HASHTAG_MAX,
@@ -50,6 +52,7 @@ export function PostComposer({
   onDone: (post: SocialPost) => void;
 }) {
   const toast = useToast();
+  const isNew = useDesign() === 'new';
   const [accounts, setAccounts] = useState<PostAccount[] | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [caption, setCaption] = useState('');
@@ -167,8 +170,34 @@ export function PostComposer({
       open={open}
       onClose={onClose}
       size="xl"
-      title={mode.kind === 'edit' ? 'Edit post' : mode.kind === 'content' ? 'Publish to Facebook & Instagram' : 'New post'}
+      title={
+        isNew
+          ? mode.kind === 'edit'
+            ? 'Change the post'
+            : mode.kind === 'content'
+              ? 'Post to Facebook and Instagram'
+              : 'New post'
+          : mode.kind === 'edit'
+            ? 'Edit post'
+            : mode.kind === 'content'
+              ? 'Publish to Facebook & Instagram'
+              : 'New post'
+      }
       footer={
+        isNew ? (
+          <ComposerFootNew
+            when={when}
+            onWhen={setWhen}
+            at={at}
+            onAt={setAt}
+            problems={problems}
+            showProblems={selected.size > 0 || !!caption || media.length > 0}
+            count={targets.length}
+            busy={busy}
+            uploading={uploading}
+            onGo={submit}
+          />
+        ) : (
         <div className="flex w-full flex-wrap items-center gap-2">
           <div className="flex rounded-lg bg-sunken p-0.5" role="group" aria-label="When">
             {(['now', 'schedule'] as const).map((w) => (
@@ -196,8 +225,31 @@ export function PostComposer({
             {when === 'schedule' ? 'Schedule post' : `Publish to ${targets.length || ''} account${targets.length === 1 ? '' : 's'}`}
           </Button>
         </div>
+        )
       }
     >
+      {isNew ? (
+        <ComposerBodyNew
+          fromContent={mode.kind === 'content'}
+          contentMediaType={mode.kind === 'content' ? mode.mediaType : null}
+          accounts={accounts}
+          isOn={(a) => selected.has(keyOf(a))}
+          onToggle={toggle}
+          caption={caption}
+          onCaption={setCaption}
+          tags={tags}
+          anyIg={anyIg}
+          media={media}
+          onRemoveMedia={(i) => setMedia(media.filter((_, j) => j !== i))}
+          onAddFiles={(files) => void addFiles(files)}
+          uploading={uploading}
+          preview={preview}
+          onPreview={setPreview}
+          previewAccount={previewAccount}
+          firstUrl={firstUrl}
+          firstType={firstType}
+        />
+      ) : (
       <div data-nkg="composer" className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="flex min-w-0 flex-col gap-4">
           <div>
@@ -359,6 +411,7 @@ export function PostComposer({
           </p>
         </div>
       </div>
+      )}
     </Modal>
   );
 }

@@ -14,9 +14,12 @@ import { cn } from '@/lib/utils';
 import { draftNow } from '@/lib/growth-lab';
 import { getHeadToHead, getOverview, num, pct, SPEND_BAND, type HeadToHead } from '@/lib/competitors';
 import { CompetitorAvatar, MomentumBadge, money } from '@/components/competitors/shared';
+import { useDesign } from '@/lib/design';
+import { CompareNew } from '@/components/new/competitors/compare-new';
 
 export default function HeadToHeadPage() {
   const toast = useToast();
+  const design = useDesign();
   const { user } = useAuth();
   const labOn = !!user?.company?.modules?.growth_lab;
   const [all, setAll] = useState<Array<{ id: number; name: string; logo: string | null }> | null>(null);
@@ -69,6 +72,8 @@ export default function HeadToHeadPage() {
 
   if (all == null) return <SkeletonCards count={3} />;
   if (!all.length) return <EmptyState icon={Swords} title="Add competitors first" description="Head-to-head compares your products, prices and ads with up to 3 competitors." />;
+
+  if (design === 'new') return <CompareNew all={all} picked={picked} onToggle={toggle} data={data} loading={loading} labOn={labOn} drafting={drafting} onDraft={(key, body) => void draft(key, body)} />;
 
   const cur = data?.currency ?? null;
   return (

@@ -13,6 +13,12 @@ import type {
   WebhookStatus,
 } from '@/lib/crm-types';
 import { ActiveMarker } from '@/components/motion/active-marker';
+import { useDesign } from '@/lib/design';
+import {
+  EndpointFormBodyNew,
+  EndpointsListNew,
+  LogsNew,
+} from '@/components/new/settings/webhooks-new';
 
 // Events the dispatcher fires (ARCHITECTURE.md — Webhook delivery contract).
 const EVENTS = [
@@ -55,6 +61,12 @@ export default function WebhooksPage() {
   // page from a tenant who actually has the feature).
   const [enabled, setEnabled] = useState<boolean | null>(null);
 
+  // /webhooks?tab=logs opens the delivery log (both designs).
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('tab') === 'logs')
+      setTab('logs');
+  }, []);
+
   useEffect(() => {
     apiFetch<{ features?: { webhookEnabled?: boolean } }>(
       '/billing/subscription',
@@ -82,7 +94,7 @@ export default function WebhooksPage() {
   return (
     <div data-nks-tool="webhooks" className="p-4 sm:p-6 max-w-6xl mx-auto">
       <h1 className="text-2xl font-bold text-gray-900 mb-4">Webhooks</h1>
-      <div className="flex gap-2 mb-5 border-b border-gray-200">
+      <div data-nks-tabs="" className="flex gap-2 mb-5 border-b border-gray-200">
         {(['endpoints', 'logs'] as Tab[]).map((t) => (
           <button
             key={t}
@@ -121,6 +133,27 @@ function Endpoints({
   const [saving, setSaving] = useState(false);
   const [delTarget, setDelTarget] = useState<WebhookEndpoint | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
+  const isNew = useDesign() === 'new';
+
+  // /webhooks?new=1 opens the form; /webhooks?edit=<id> opens that endpoint.
+  const linked = useRef(false);
+  useEffect(() => {
+    if (linked.current || loading) return;
+    linked.current = true;
+    const q = new URLSearchParams(window.location.search);
+    const id = Number(q.get('edit'));
+    const hit = id ? rows.find((r) => r.id === id) : undefined;
+    if (hit)
+      setForm({
+        id: hit.id,
+        endpointUrl: hit.endpoint_url,
+        secret: '',
+        events: hit.events || [],
+        status: hit.status,
+      });
+    else if (q.get('new') === '1')
+      setForm({ endpointUrl: '', secret: '', events: [], status: 'active' });
+  }, [loading, rows]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -229,6 +262,29 @@ function Endpoints({
 
   return (
     <div>
+      {isNew ? (
+        <EndpointsListNew
+          rows={rows}
+          loading={loading}
+          busyId={busyId}
+          onNew={() =>
+            setForm({ endpointUrl: '', secret: '', events: [], status: 'active' })
+          }
+          onEdit={(ep) =>
+            setForm({
+              id: ep.id,
+              endpointUrl: ep.endpoint_url,
+              secret: '',
+              events: ep.events || [],
+              status: ep.status,
+            })
+          }
+          onDelete={setDelTarget}
+          onToggle={toggle}
+          onTest={test}
+        />
+      ) : (
+        <>
       <div className="flex justify-end mb-3">
         <button
           onClick={() =>
@@ -330,6 +386,8 @@ function Endpoints({
           ))
         )}
       </div>
+        </>
+      )}
 
       <Modal
         open={!!form}
@@ -348,12 +406,15 @@ function Endpoints({
               disabled={saving}
               className="px-4 py-2 text-sm rounded-lg bg-green-600 hover:bg-green-700 text-white disabled:opacity-50"
             >
-              {saving ? 'Saving…' : 'Save'}
+              {saving ? 'Saving…' : isNew && !form?.id ? 'Add endpoint' : 'Save'}
             </button>
           </>
         }
       >
-        {form && (
+        {form && isNew && (
+          <EndpointFormBodyNew form={form} setForm={setForm} allEvents={EVENTS} />
+        )}
+        {form && !isNew && (
           <div className="space-y-4">
             <div>
               <label className="block text-sm text-gray-600 mb-1">
@@ -473,6 +534,7 @@ function Logs({ toast }: { toast: ReturnType<typeof useToast> }) {
   const [fromDay, setFromDay] = useState('');
   const [toDay, setToDay] = useState('');
   const loadSeq = useRef(0);
+  const isNew = useDesign() === 'new';
 
   const load = useCallback(async () => {
     const my = ++loadSeq.current;
@@ -519,6 +581,47 @@ function Logs({ toast }: { toast: ReturnType<typeof useToast> }) {
   };
 
   const pages = Math.max(1, Math.ceil(total / LIMIT));
+
+  if (isNew)
+    return (
+      <LogsNew
+        rows={rows}
+        loading={loading}
+        status={status}
+        setStatus={(s) => {
+          setStatus(s);
+          setPage(1);
+        }}
+        event={event}
+        setEvent={(v) => {
+          setEvent(v);
+          setPage(1);
+        }}
+        fromDay={fromDay}
+        setFromDay={(v) => {
+          setFromDay(v);
+          setPage(1);
+        }}
+        toDay={toDay}
+        setToDay={(v) => {
+          setToDay(v);
+          setPage(1);
+        }}
+        onClear={() => {
+          setEvent('');
+          setFromDay('');
+          setToDay('');
+          setPage(1);
+        }}
+        page={page}
+        pages={pages}
+        total={total}
+        setPage={setPage}
+        busyId={busyId}
+        onRetry={retry}
+        allEvents={EVENTS}
+      />
+    );
 
   return (
     <div>

@@ -150,6 +150,7 @@ export function ContentBoardNew({
   onPlan,
   onUpload,
   onNewCampaign,
+  onEditCampaign,
   onConnectDrive,
 }: {
   items: ContentItem[];
@@ -168,6 +169,7 @@ export function ContentBoardNew({
   onPlan: (collectionId?: number) => void;
   onUpload: () => void;
   onNewCampaign: () => void;
+  onEditCampaign?: (c: ContentCollection) => void;
   onConnectDrive: () => void;
 }) {
   // '' = everything, 'none' = pieces in no campaign, else a campaign id.
@@ -385,9 +387,16 @@ export function ContentBoardNew({
                     </span>
                   </span>
                   {canManage && (
-                    <button type="button" className="nkg-btn" onClick={() => onPlan(c.id)}>
-                      Plan here
-                    </button>
+                    <span className="nkg-row nkg-camp-acts">
+                      {onEditCampaign && (
+                        <button type="button" className="nkg-btn quiet" onClick={() => onEditCampaign(c)}>
+                          Change
+                        </button>
+                      )}
+                      <button type="button" className="nkg-btn" onClick={() => onPlan(c.id)}>
+                        Plan here
+                      </button>
+                    </span>
                   )}
                 </div>
                 {its.length === 0 ? (

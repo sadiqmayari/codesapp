@@ -198,12 +198,7 @@ html[data-design='new'] .nkg-post.bad { background: color-mix(in srgb, var(--nk-
 html[data-design='new'] .nkg-post p { font-size: 15px; line-height: 1.38; margin-top: 4px; overflow-wrap: anywhere; }
 html[data-design='new'] .nkg-post .err { color: var(--nk-stop-text); font-weight: 600; }
 html[data-design='new'] .nkg-where { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; font-weight: 700; color: var(--nf-muted); }
-/* the composer dialog (components/social/post-composer.tsx) */
-@media (max-width: 1023px) {
-  html[data-design='new'] [data-nkg='composer'] > [data-nkg='composer-preview'] { order: -1; }
-  html[data-design='new'] [data-nkg='composer'] :is(button, input) { min-height: 44px; }
-}
-html[data-design='new'] [data-nkg='composer'] textarea { font-size: 16px; }
+/* the composer dialog has its own view now: see "post dialog" at the end */
 
 /* ---------------------------------------------------------------- creators */
 html[data-design='new'] .nkg-ask { padding: 0 14px 14px; display: flex; flex-direction: column; gap: 12px; }
@@ -330,3 +325,102 @@ html[data-design='new'] [data-nkg='form'] button { min-height: 44px; }
 html[data-design='new'] [data-nkg='form'] :is(.text-xs, .text-\[12px\], .text-\[13px\]) { font-size: 13px; }
 html[data-design='new'] [data-nkg='go'] { min-height: 44px; border-radius: 10px; background: var(--nf-go); color: #0e1a2b; font-weight: 700; font-size: 15.5px; }
 html[data-design='new'] [data-nkg='go']:hover { background: var(--nf-go); filter: brightness(0.96); }
+
+/* ------------------------------------------------ content board dialogs
+   (plan pieces, upload a piece, campaign or folder). The shell is the shared
+   dialog; these are the bodies in components/new/marketing/content-dialogs-new.tsx. */
+html[data-design='new'] .nkg-dlg { display: grid; gap: 16px; min-width: 0; }
+html[data-design='new'] .nkg-dlg > * { min-width: 0; }
+html[data-design='new'] .nkg-dsay { font-size: 15.5px; line-height: 1.4; color: var(--nf-ink); }
+html[data-design='new'] .nkg-dcard { display: grid; gap: 14px; padding: 14px; border-radius: 12px; background: var(--nf-inset); }
+html[data-design='new'] .nkg-dcard > * { min-width: 0; }
+html[data-design='new'] .nkg-dlabel { display: block; font-size: 14px; font-weight: 700; color: var(--nf-muted); }
+html[data-design='new'] .nkg-dest { display: grid; gap: 10px; min-width: 0; }
+html[data-design='new'] .nkg-dest-opts { display: grid; gap: 8px; }
+@media (min-width: 720px) { html[data-design='new'] .nkg-dest-opts { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+html[data-design='new'] .nkg-dest-new { display: grid; gap: 8px; }
+html[data-design='new'] .nkg-dest-pick { display: grid; gap: 8px; }
+@media (min-width: 480px) { html[data-design='new'] .nkg-dest-pick { grid-template-columns: minmax(0, 1fr) auto; } }
+html[data-design='new'] .nkg-dpath { font-size: 14px; line-height: 1.4; color: var(--nf-muted); }
+html[data-design='new'] .nkg-dpath b { color: var(--nf-ink); font-weight: 700; overflow-wrap: anywhere; }
+html[data-design='new'] .nkg-ck.sq { border-radius: 7px; }
+html[data-design='new'] .nkg-file { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 2px 2px 2px 12px; border-radius: 10px; background: var(--nf-paper); box-shadow: inset 0 0 0 1.5px var(--nf-line); font-size: 15px; min-width: 0; }
+html[data-design='new'] .nkg-file > svg { flex: none; }
+html[data-design='new'] .nkg-file.big { min-height: 68px; padding: 10px 12px; }
+html[data-design='new'] .nkg-file small { display: block; font-size: 13.5px; color: var(--nf-muted); }
+html[data-design='new'] .nkg-btn.nkg-dash { box-shadow: none; border: 1.5px dashed var(--nk-perf); color: var(--nf-muted); }
+html[data-design='new'] .nkg-drop { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; width: 100%; min-height: 132px; padding: 18px; border-radius: 12px; border: 2px dashed var(--nk-perf); text-align: center; color: var(--nf-ink); }
+html[data-design='new'] .nkg-drop:hover { background: var(--nf-inset); }
+html[data-design='new'] .nkg-drop b { font-size: 16px; font-weight: 800; }
+html[data-design='new'] .nkg-drop small { font-size: 14px; color: var(--nf-muted); }
+/* a switch of two or three words */
+html[data-design='new'] .nkg-seg3 { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3px; padding: 3px; border-radius: 12px; background: var(--nf-line); }
+html[data-design='new'] .nkg-seg3 > button { min-height: 44px; padding: 0 12px; border-radius: 9px; font-size: 15px; font-weight: 700; color: var(--nf-muted); white-space: nowrap; }
+html[data-design='new'] .nkg-seg3 > button[aria-checked='true'] { background: var(--nf-paper); color: var(--nf-ink); box-shadow: 0 1px 2px rgb(var(--nf-shade) / 0.18); }
+html[data-design='new'] .nkg-seg3.small { flex: none; }
+html[data-design='new'] .nkg-seg3.small > button { font-size: 14px; padding: 0 10px; }
+html[data-design='new'] .nkg-swatches { display: flex; flex-wrap: wrap; gap: 4px; }
+html[data-design='new'] .nkg-swatches > button { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; }
+html[data-design='new'] .nkg-swatches > button > i { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; color: #fff; }
+html[data-design='new'] .nkg-swatches > button[aria-checked='true'] { box-shadow: inset 0 0 0 2.5px var(--nf-ink); }
+/* the two buttons at the foot of these dialogs */
+html[data-design='new'] .nkg-btn.miss:disabled { opacity: 1; background: var(--nf-inset); color: var(--nf-muted); box-shadow: none; }
+html[data-design='new'] .nkg-btn.nkg-dgo { white-space: normal; text-align: center; line-height: 1.2; padding-top: 8px; padding-bottom: 8px; min-width: 0; }
+html[data-design='new'] .nkg-btn.nkg-dgo > svg { flex: none; }
+html[data-design='new'] [data-ui='modal-foot'] > .nkg-btn.nkg-dfit { flex: 0 0 auto; }
+html[data-design='new'] [data-ui='modal-foot'] > .nkg-btn.nkg-dgo { flex: 1 1 0; }
+@media (min-width: 640px) { html[data-design='new'] [data-ui='modal-foot'] > .nkg-btn.nkg-dgo { flex: 0 1 auto; min-width: 240px; } }
+/* campaign header on the board: its buttons drop under the name when narrow */
+html[data-design='new'] .nkg-camp { flex-wrap: wrap; }
+html[data-design='new'] .nkg-camp > .nkg-grow { flex: 1 1 150px; }
+html[data-design='new'] .nkg-camp-acts { flex: none; margin-left: auto; gap: 6px; }
+
+/* -------------------------------------------------------------- post dialog
+   (components/social/post-composer.tsx, body in post-composer-new.tsx) */
+html[data-design='new'] .nkg-comp { display: grid; gap: 20px; min-width: 0; }
+html[data-design='new'] .nkg-comp > * { min-width: 0; }
+@media (min-width: 1024px) { html[data-design='new'] .nkg-comp { grid-template-columns: minmax(0, 1fr) 340px; align-items: start; } }
+html[data-design='new'] .nkg-accts { display: grid; gap: 8px; }
+@media (min-width: 600px) { html[data-design='new'] .nkg-accts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+html[data-design='new'] .nkg-accts .nkg-opt b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html[data-design='new'] .nkg-field > span.nkg-counts { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; margin: 6px 0 0; font-size: 13px; font-weight: 400; color: var(--nf-muted); }
+html[data-design='new'] .nkg-counts em { font-style: normal; }
+html[data-design='new'] .nkg-counts em.over { color: var(--nk-stop-text); font-weight: 700; }
+html[data-design='new'] .nkg-media { display: flex; flex-wrap: wrap; gap: 8px; }
+html[data-design='new'] .nkg-media-t { position: relative; width: 96px; height: 96px; border-radius: 10px; overflow: hidden; background: var(--nf-inset); }
+html[data-design='new'] .nkg-media-t > :is(img, video) { width: 100%; height: 100%; object-fit: cover; display: block; }
+html[data-design='new'] .nkg-media-t > button { position: absolute; top: 0; right: 0; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 0 0 0 10px; background: rgb(14 26 43 / 0.72); color: #fff; }
+html[data-design='new'] .nkg-media-add { width: 96px; height: 96px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; border-radius: 10px; border: 1.5px dashed var(--nk-perf); font-size: 14px; font-weight: 700; color: var(--nf-muted); }
+html[data-design='new'] .nkg-media-add:hover { color: var(--nf-ink); }
+html[data-design='new'] .nkg-comp-prev { display: grid; gap: 10px; padding: 12px; border-radius: 12px; background: var(--nf-inset); }
+html[data-design='new'] .nkg-fbpost { border-radius: 12px; overflow: hidden; background: var(--nf-paper); box-shadow: inset 0 0 0 1px var(--nf-line); }
+html[data-design='new'] .nkg-fbpost > p { padding: 0 12px 10px; font-size: 15px; line-height: 1.38; white-space: pre-wrap; overflow-wrap: anywhere; }
+html[data-design='new'] .nkg-fbpost-pic + p { padding-top: 10px; }
+html[data-design='new'] .nkg-fbpost-av { flex: none; width: 36px; height: 36px; border-radius: 50%; object-fit: cover; background: var(--nf-line); }
+html[data-design='new'] .nkg-fbpost-pic { aspect-ratio: 1 / 1; max-height: 340px; width: 100%; display: grid; place-items: center; background: var(--nf-line); }
+html[data-design='new'] .nkg-fbpost-pic > :is(img, video) { width: 100%; height: 100%; object-fit: cover; display: block; }
+html[data-design='new'] .nkg-fbpost-pic > span { font-size: 14px; color: var(--nf-muted); padding: 12px; text-align: center; }
+/* its foot: what is missing, when, and the one main button */
+html[data-design='new'] .nkg-cfoot { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+html[data-design='new'] .nkg-cfoot-miss { display: grid; gap: 4px; max-height: 26dvh; overflow-y: auto; font-size: 14px; }
+html[data-design='new'] .nkg-cfoot-when { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+html[data-design='new'] .nkg-cfoot-when > .nkg-seg3 { flex: none; }
+html[data-design='new'] .nkg-cfoot-when > .nkg-inp { flex: 1 1 180px; width: auto; min-width: 0; }
+html[data-design='new'] .nkg-cfoot > .nkg-btn { white-space: normal; text-align: center; line-height: 1.2; }
+@media (min-width: 640px) {
+  html[data-design='new'] .nkg-cfoot { flex-direction: row; flex-wrap: wrap; align-items: center; }
+  html[data-design='new'] .nkg-cfoot-miss { flex: 1 1 100%; }
+  html[data-design='new'] .nkg-cfoot-when { flex: 1 1 0; }
+  html[data-design='new'] .nkg-cfoot-when > .nkg-inp { flex: 0 1 230px; }
+  html[data-design='new'] .nkg-cfoot > .nkg-btn { flex: none; min-width: 260px; }
+}
+
+/* -------------------------------------------------- a photo or video, full size
+   (components/content/media-viewer.tsx) */
+html[data-design='new'] .nkg-view { position: fixed; inset: 0; z-index: 92; display: flex; flex-direction: column; background: rgb(8 14 24 / 0.95); cursor: default; }
+html[data-design='new'] .nkg-view-bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: calc(8px + env(safe-area-inset-top, 0px)) 8px 8px 16px; color: #fff; }
+html[data-design='new'] .nkg-view-bar b { font-size: 16px; font-weight: 800; }
+html[data-design='new'] .nkg-view-bar button { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border-radius: 10px; background: rgb(255 255 255 / 0.16); color: #fff; font-size: 15.5px; font-weight: 700; }
+html[data-design='new'] .nkg-view-stage { flex: 1; min-height: 0; display: grid; place-items: center; padding: 0 8px calc(8px + env(safe-area-inset-bottom, 0px)); }
+html[data-design='new'] .nkg-view-stage > img { max-width: 100%; max-height: calc(100dvh - 84px); object-fit: contain; border-radius: 8px; display: block; }
+html[data-design='new'] .nkg-view-stage > iframe { width: 100%; max-width: 1100px; height: calc(100dvh - 84px); border: 0; border-radius: 8px; background: #000; }

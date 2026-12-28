@@ -11,9 +11,12 @@ import { useToast } from '@/components/toast';
 import { ApiError } from '@/lib/api';
 import { addSuggestion, getSettings, getSuggestions, ignoreSuggestion, runDiscovery, type Suggestion } from '@/lib/competitors';
 import { CompetitorAvatar, ago } from '@/components/competitors/shared';
+import { useDesign } from '@/lib/design';
+import { DiscoverNew } from '@/components/new/competitors/discover-new';
 
 export default function DiscoverPage() {
   const toast = useToast();
+  const design = useDesign();
   const [rows, setRows] = useState<Suggestion[] | null>(null);
   const [keywords, setKeywords] = useState<string[]>([]);
   const [running, setRunning] = useState(false);
@@ -59,6 +62,8 @@ export default function DiscoverPage() {
       setBusy(null);
     }
   };
+
+  if (design === 'new') return <DiscoverNew rows={rows} keywords={keywords} running={running} busy={busy} onRun={() => void run()} onAct={(s, kind) => void act(s, kind)} />;
 
   return (
     <div className="space-y-4">

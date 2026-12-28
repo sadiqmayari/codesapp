@@ -118,18 +118,27 @@ const agentProfile = () => ({
 
 const bots = () => [
   { id: 1, company_id: 1, name: 'Price list', trigger_type: 'contains', keyword: 'price', actions: [{ type: 'send_text', message: 'Here is our price list: meherlane.example/prices' }, { type: 'apply_tag', tag: 'asked price' }], status: 'active', created_at: iso(60 * 24 * 30) },
-  { id: 2, company_id: 1, name: 'Wholesale', trigger_type: 'exact', keyword: 'wholesale', actions: [{ type: 'assign_agent', userId: 2 }], status: 'active', created_at: iso(60 * 24 * 20) },
-  { id: 3, company_id: 1, name: 'Eid offer', trigger_type: 'contains', keyword: 'eid', actions: [{ type: 'reply_template', templateId: 14 }], status: 'inactive', created_at: iso(60 * 24 * 200) },
+  { id: 2, company_id: 1, name: 'Wholesale', trigger_type: 'exact', keyword: 'wholesale', actions: [{ type: 'assign_agent', userId: 2 }, { type: 'fire_webhook', webhookEndpointId: 1 }], status: 'active', created_at: iso(60 * 24 * 20) },
+  { id: 3, company_id: 1, name: 'Eid offer', trigger_type: 'contains', keyword: 'eid', actions: [{ type: 'reply_template', templateId: 12 }], status: 'inactive', created_at: iso(60 * 24 * 200) },
+  { id: 4, company_id: 1, name: 'Size chart', trigger_type: 'contains', keyword: 'size', actions: [{ type: 'send_media', mediaPath: '/storage/media/1/2026/12/size-chart.png', mediaMime: 'image/png', mediaFilename: 'size-chart.png', caption: 'Our size chart' }, { type: 'ai_reply' }], status: 'active', created_at: iso(60 * 24 * 9) },
 ];
 const endpoints = () => [
-  { id: 1, company_id: 1, endpoint_url: 'https://hooks.meherlane.example/codesapp/orders', events: ['order.created', 'conversation.handoff'], status: 'active', secret: '(set)', created_at: iso(60 * 24 * 60) },
-  { id: 2, company_id: 1, endpoint_url: 'https://hooks.meherlane.example/codesapp/messages', events: ['message.received'], status: 'inactive', secret: '(set)', created_at: iso(60 * 24 * 12) },
+  { id: 1, company_id: 1, endpoint_url: 'https://hooks.meherlane.example/codesapp/messages', events: ['message.received', 'message.failed', 'contact.created', 'keyword.triggered'], status: 'active', secret: '(set)', created_at: iso(60 * 24 * 60) },
+  { id: 2, company_id: 1, endpoint_url: 'https://hooks.meherlane.example/codesapp/stock', events: ['inventory.low', 'inventory.out'], status: 'inactive', secret: '(set)', created_at: iso(60 * 24 * 12) },
 ];
-const logs = () => [
-  { id: 31, webhook_id: 1, company_id: 1, event_name: 'order.created', payload: { orderName: '#4182' }, delivery_status: 'success', http_status: 200, attempts: 1, next_retry_at: null, created_at: iso(18) },
-  { id: 30, webhook_id: 1, company_id: 1, event_name: 'conversation.handoff', payload: { conversationId: 771 }, delivery_status: 'failed', http_status: 502, attempts: 3, next_retry_at: null, created_at: iso(95) },
-  { id: 29, webhook_id: 1, company_id: 1, event_name: 'order.created', payload: { orderName: '#4181' }, delivery_status: 'success', http_status: 200, attempts: 1, next_retry_at: null, created_at: iso(140) },
+const LOGS = [
+  { id: 36, webhook_id: 1, company_id: 1, event_name: 'message.received', payload: { event: 'message.received', conversationId: 771, contact: { name: 'Hira Baig', phone: '923005550161' }, message: { type: 'text', text: 'Is the lawn suit in medium?' } }, delivery_status: 'success', http_status: 200, attempts: 1, next_retry_at: null, created_at: iso(6) },
+  { id: 35, webhook_id: 1, company_id: 1, event_name: 'keyword.triggered', payload: { event: 'keyword.triggered', bot: 'Price list', keyword: 'price', conversationId: 768 }, delivery_status: 'success', http_status: 200, attempts: 1, next_retry_at: null, created_at: iso(18) },
+  { id: 34, webhook_id: 1, company_id: 1, event_name: 'message.failed', payload: { event: 'message.failed', conversationId: 760, reason: 'The 24-hour window is closed' }, delivery_status: 'failed', http_status: 502, attempts: 3, next_retry_at: null, created_at: iso(95) },
+  { id: 33, webhook_id: 1, company_id: 1, event_name: 'contact.created', payload: { event: 'contact.created', contact: { name: 'Bilal Sheikh', phone: '923005550118' } }, delivery_status: 'pending', http_status: null, attempts: 1, next_retry_at: iso(-4), created_at: iso(120) },
+  { id: 32, webhook_id: 2, company_id: 1, event_name: 'inventory.low', payload: { event: 'inventory.low', item: 'Lawn suit, sage, M', available: 3 }, delivery_status: 'success', http_status: 204, attempts: 1, next_retry_at: null, created_at: iso(60 * 26) },
+  { id: 31, webhook_id: 1, company_id: 1, event_name: 'message.received', payload: { event: 'message.received', conversationId: 742, message: { type: 'image' } }, delivery_status: 'failed', http_status: 500, attempts: 4, next_retry_at: null, created_at: iso(60 * 30) },
 ];
+const logs = (u) => {
+  const st = u.searchParams.get('status');
+  const ev = u.searchParams.get('event');
+  return LOGS.filter((l) => (!st || l.delivery_status === st) && (!ev || l.event_name === ev));
+};
 
 export default function settingsMock(u, ctx) {
   if (ctx && ctx.method && ctx.method !== 'GET') return undefined;
@@ -212,7 +221,7 @@ export default function settingsMock(u, ctx) {
     // Bots and webhooks
     case '/bots': return bots();
     case '/webhooks/endpoints': return endpoints();
-    case '/webhooks/logs': return logs();
+    case '/webhooks/logs': return logs(u);
     default: return undefined;
   }
 }
