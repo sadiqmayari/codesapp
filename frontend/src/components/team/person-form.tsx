@@ -647,8 +647,8 @@ export function PersonForm({
                     {timing === 'fixed'
                       ? 'Fixed shift with a grace period. Late arrivals are marked.'
                       : timing === 'relaxed'
-                        ? 'Fixed shift and overtime, but never marked late.'
-                        : 'No fixed shift and never late. Works to a daily hours target.'}
+                        ? 'Fixed shift and overtime, but never marked late. Absent days are paid in full.'
+                        : 'No fixed shift and never late. Works to a daily hours target. Absent days are paid in full.'}
                   </p>
                 </div>
                 {hours.exemptLate ? (

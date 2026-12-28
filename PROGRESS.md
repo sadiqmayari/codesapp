@@ -4,6 +4,9 @@
 
 ---
 
+## 2026-12-28 — Payroll: absent days paid for Relaxed and Flexible
+- Members on Relaxed or Flexible timing get full pay for absent days (still counted). Half days and unpaid leave still deduct. Hint added in the person form.
+
 ## 2026-12-28 — Attendance: grace minute fix
 - A check-in in the second half of the last grace minute (e.g. 09:15:45 with 15 min grace) was marked late. Minutes are now rounded down (`schedule.ts`), with a unit test.
 
