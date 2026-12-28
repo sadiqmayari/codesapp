@@ -183,7 +183,8 @@ import {
   type PrepaidPaymentsSummary,
   type PrepaidPaymentRow,
 } from '@/lib/couriers';
-import { celebrate } from '@/components/motion/celebrate';
+import { useDesign } from '@/lib/design';
+import { CourierPerfNew } from '@/components/new/orders/courier-perf-new';
 
 // Courier performance panel + drill-down, moved out of orders/fulfillment/page.tsx
 // (move only, no behaviour change).
@@ -234,7 +235,7 @@ function perfTone(kind: 'delivery' | 'return' | 'fail' | 'speed', v: number | nu
  * returns — the whole point of measuring couriers is to route better, so this
  * turns the numbers into the specific swap to make.
  */
-interface RoutingOpportunity {
+export interface RoutingOpportunity {
   city: string;
   fromCourier: string;
   fromRate: number;
@@ -280,6 +281,7 @@ function findRoutingOpportunities(
 }
 
 export function CourierPerformancePanel({ toast }: { toast: ReturnType<typeof useToast> }) {
+  const design = useDesign();
   const [data, setData] = useState<CourierPerformance | null>(null);
   const [loading, setLoading] = useState(true);
   const [days, setDays] = useState(30);
@@ -346,18 +348,41 @@ export function CourierPerformancePanel({ toast }: { toast: ReturnType<typeof us
 
   const failRate = (c: CourierPerfRow) => c.failRate;
 
+  const drillModal = drill ? (
+    <CourierParcelsModal
+      courierType={drill.courierType}
+      courierName={drill.courierName}
+      bucket={drill.bucket}
+      from={fromIso}
+      onClose={() => setDrill(null)}
+      toast={toast}
+    />
+  ) : null;
+
+  if (design === 'new') {
+    return (
+      <>
+        {drillModal}
+        <CourierPerfNew
+          data={data}
+          ranked={ranked}
+          loading={loading}
+          days={days}
+          setDays={setDays}
+          onRefresh={() => setReloadKey((k) => k + 1)}
+          opportunities={opportunities}
+          cities={visibleCities}
+          cityQuery={cityQuery}
+          setCityQuery={setCityQuery}
+          onDrill={(c, bucket) => setDrill({ courierType: c.courierType, courierName: c.courier, bucket })}
+        />
+      </>
+    );
+  }
+
   return (
     <div className="space-y-5">
-      {drill && (
-        <CourierParcelsModal
-          courierType={drill.courierType}
-          courierName={drill.courierName}
-          bucket={drill.bucket}
-          from={fromIso}
-          onClose={() => setDrill(null)}
-          toast={toast}
-        />
-      )}
+      {drillModal}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-gray-600">
           Delivery performance by courier — orders placed in the window, from

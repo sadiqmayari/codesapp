@@ -1,43 +1,39 @@
-import Link from 'next/link';
-import { CodesAppLogo } from '@/components/brand/codesapp-logo';
+import { Children, isValidElement, type ReactNode } from 'react';
 import { PublicAnalytics } from '@/components/analytics/public-analytics';
+import { OuFoot, OuLogo } from '@/components/outside/frame';
+import '@/components/outside/pages.css';
 
-/** Shared shell for the public legal pages (/privacy, /terms, /data-deletion). */
-export function LegalPage({
-  title,
-  updated,
-  children,
-}: {
-  title: string;
-  updated: string;
-  children: React.ReactNode;
-}) {
+/** Shared page of the public legal texts (/privacy, /terms, /data-deletion).
+ *  Server component: the whole text is in the HTML. */
+const idOf = (title: string) => title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+export function LegalPage({ title, updated, here, children }: { title: string; updated: string; here: string; children: ReactNode }) {
+  const parts = Children.toArray(children)
+    .filter((c) => isValidElement(c) && c.type === LegalSection)
+    .map((c) => (c as React.ReactElement<{ title: string }>).props.title);
   return (
-    <main className="min-h-screen bg-sunken px-4 py-10 sm:py-16">
+    <div className="ou ou-legal">
       <PublicAnalytics />
-      <article className="mx-auto max-w-3xl rounded-2xl border border-line bg-surface p-6 shadow-sm sm:p-10">
-        <Link href="/" aria-label="CodesApp home" className="inline-flex">
-          <CodesAppLogo size={30} />
-        </Link>
-        <h1 className="mt-6 text-2xl font-bold text-ink sm:text-3xl">{title}</h1>
-        <p className="mt-2 text-sm text-muted">Last updated: {updated}</p>
-        <div className="mt-6 text-[15px] leading-relaxed text-muted">{children}</div>
-        <nav aria-label="Legal" className="mt-10 flex flex-wrap gap-x-5 gap-y-2 border-t border-line pt-5 text-sm">
-          <Link href="/privacy" className="text-brand-600 hover:underline">Privacy policy</Link>
-          <Link href="/terms" className="text-brand-600 hover:underline">Terms of service</Link>
-          <Link href="/data-deletion" className="text-brand-600 hover:underline">Data deletion</Link>
-          <Link href="/" className="text-brand-600 hover:underline">CodesApp home</Link>
+      <header className="ou-top"><OuLogo /></header>
+      <main className="ou-w">
+        <h1>{title}</h1>
+        <p className="ou-mut">Last updated: {updated}</p>
+        <nav aria-label="On this page" className="ou-toc">
+          <b>On this page</b>
+          <ol>{parts.map((t) => <li key={t}><a href={`#${idOf(t)}`}>{t}</a></li>)}</ol>
         </nav>
-      </article>
-    </main>
+        <article className="ou-doc">{children}</article>
+      </main>
+      <OuFoot here={here} />
+    </div>
   );
 }
 
-export function LegalSection({ title, children }: { title: string; children: React.ReactNode }) {
+export function LegalSection({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="mt-8">
-      <h2 className="text-lg font-semibold text-ink">{title}</h2>
-      <div className="mt-2 space-y-3">{children}</div>
+    <section id={idOf(title)}>
+      <h2>{title}</h2>
+      {children}
     </section>
   );
 }

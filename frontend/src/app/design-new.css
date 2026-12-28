@@ -93,7 +93,8 @@ html[data-design='new'].dark {
 
 /* Legacy grey / green utilities are mapped by the GENERATED design-new-legacy.css
    (scripts/gen-new-css.mjs). Below: shape, the main button and touch sizes. */
-html[data-design='new'] body { background: var(--nf-table); color: var(--nf-ink); }
+/* min-height: <html> has its own colour (lib/browser-bars.ts), so a short page must still fill the screen. */
+html[data-design='new'] body { background: var(--nf-table); color: var(--nf-ink); min-height: 100vh; min-height: 100dvh; }
 html[data-design='new'] .nf-shell { background-color: var(--nf-table); }
 html[data-design='new'] :focus-visible { outline: 3px solid var(--nf-move); outline-offset: 2px; }
 

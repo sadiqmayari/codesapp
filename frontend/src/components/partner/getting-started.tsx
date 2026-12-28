@@ -2,8 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { CheckCircle2, Circle, X } from 'lucide-react';
-import { Card } from '@/components/ui/card';
+import { Check, X } from 'lucide-react';
 import { partnerTeam } from '@/lib/agency';
 
 const copiedKey = (agencyId: number) => `ca_partner_link_copied:${agencyId}`;
@@ -75,33 +74,24 @@ export function GettingStarted({
     setHidden(true);
   };
 
+  const now = steps.findIndex((s) => !s.done);
   return (
-    <Card className="p-5">
-      <div className="flex items-start gap-3">
-        <div className="min-w-0 flex-1">
-          <div className="text-sm font-bold text-ink">Getting started</div>
-          <div className="text-xs text-muted">{doneCount} of {steps.length} done</div>
-        </div>
-        <button onClick={dismiss} className="rounded-lg p-1.5 text-muted hover:bg-sunken hover:text-ink" aria-label="Hide getting started">
-          <X className="h-4 w-4" />
-        </button>
+    <section className="ou-card ou-start">
+      <div className="ou-row">
+        <span className="ou-grow"><h2>Getting started</h2><span className="ou-mut">{doneCount} of {steps.length} done</span></span>
+        <button type="button" onClick={dismiss} className="ou-ib" aria-label="Hide getting started"><X size={20} /></button>
       </div>
-      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-sunken">
-        <div className="h-full bg-brand-500 transition-all" style={{ width: `${(doneCount / steps.length) * 100}%` }} />
-      </div>
-      <ol className="mt-4 grid gap-3 sm:grid-cols-2">
-        {steps.map((s) => (
-          <li key={s.title} className="flex gap-2.5">
-            {s.done ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-brand-600" /> : <Circle className="mt-0.5 h-4 w-4 shrink-0 text-muted" />}
-            <span className="min-w-0">
-              <span className={s.done ? 'block text-sm font-semibold text-muted line-through' : 'block text-sm font-semibold text-ink'}>
-                {s.href && !s.done ? <Link href={s.href} className="hover:text-brand-700">{s.title}</Link> : s.title}
-              </span>
-              <span className="text-xs text-muted">{s.text}</span>
+      <ol>
+        {steps.map((s, i) => (
+          <li key={s.title} data-done={s.done || undefined} data-now={i === now || undefined}>
+            <i aria-hidden="true">{s.done ? <Check size={13} strokeWidth={3.5} /> : null}</i>
+            <span>
+              <b>{s.href && !s.done ? <Link href={s.href}>{s.title}</Link> : s.title}{s.done ? <span className="ou-hide"> (done)</span> : null}</b>
+              <span>{s.text}</span>
             </span>
           </li>
         ))}
       </ol>
-    </Card>
+    </section>
   );
 }

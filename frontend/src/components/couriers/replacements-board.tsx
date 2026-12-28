@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { RefreshCw, Printer, FileText, Package, Loader2 } from 'lucide-react';
 import { useToast } from '@/components/toast';
 import { ApiError } from '@/lib/api';
+import { useDesign } from '@/lib/design';
+import { ReplacementsNew } from '@/components/new/orders/replacements-new';
 import {
   listReplacements,
   generateLabels,
@@ -22,6 +24,7 @@ import type { CourierType, ShipmentStatus } from '@/lib/couriers';
  */
 export function ReplacementsBoard() {
   const toast = useToast();
+  const design = useDesign();
   const [rows, setRows] = useState<ReplacementBoardRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [sel, setSel] = useState<Set<number>>(new Set());
@@ -112,6 +115,22 @@ export function ReplacementsBoard() {
       setBusy(null);
     }
   };
+
+  if (design === 'new') {
+    return (
+      <ReplacementsNew
+        groups={groups}
+        loading={loading}
+        sel={sel}
+        busy={busy}
+        onToggle={toggle}
+        onToggleGroup={toggleGroup}
+        onLabels={printLabels}
+        onSheet={genLoadsheet}
+        onRefresh={load}
+      />
+    );
+  }
 
   return (
     <div className="space-y-3">

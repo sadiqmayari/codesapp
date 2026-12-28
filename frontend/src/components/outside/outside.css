@@ -16,7 +16,7 @@
 /* Light also on a device set to dark: undo the generated dark overrides
    (a signed-in person also has data-design on <html>, so these must be strong). */
 .ou.ou.ou .bg-white { background-color: #fff; } .ou.ou.ou .border-line { border-color: var(--line); }
-.ou.ou.ou input:not([type='checkbox']) { background-color: transparent; color: var(--ink); }
+.ou.ou.ou :is(input:not([type='checkbox']), select, textarea) { background-color: transparent; color: var(--ink); }
 .ou h1, .ou h2 { letter-spacing: -.015em; text-wrap: balance; }
 .ou a { color: inherit; }
 .ou :focus-visible { outline: 3px solid var(--move); outline-offset: 2px; }

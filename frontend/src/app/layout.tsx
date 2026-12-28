@@ -1,4 +1,4 @@
-import type { Metadata, Viewport } from 'next';
+import type { Metadata } from 'next';
 import { Manrope, Sofia_Sans, Sofia_Sans_Extra_Condensed } from 'next/font/google';
 import './globals.css';
 import './dark-overrides.css';
@@ -21,6 +21,8 @@ import { ToastProvider } from '@/components/toast';
 import { THEME_BOOT_SCRIPT } from '@/lib/theme';
 import { MOTION_BOOT_SCRIPT } from '@/lib/motion-boot';
 import { DESIGN_BOOT_SCRIPT } from '@/lib/design-boot';
+import { BROWSER_BARS_SCRIPT } from '@/lib/browser-bars';
+import { BrowserBars } from '@/components/browser-bars';
 import { MotionProvider } from '@/components/motion/motion-provider';
 
 const fontSans = Manrope({
@@ -58,9 +60,7 @@ export const metadata: Metadata = {
   },
 };
 
-export const viewport: Viewport = {
-  themeColor: '#16a34a',
-};
+// No `viewport.themeColor` here: lib/browser-bars.ts owns that tag.
 
 export default function RootLayout({
   children,
@@ -76,8 +76,11 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: MOTION_BOOT_SCRIPT }} />
         {/* Applies the workspace's assigned design before paint. */}
         <script dangerouslySetInnerHTML={{ __html: DESIGN_BOOT_SCRIPT }} />
+        {/* Colours the phone's status bar and bottom strip. After the two above: it reads what they set. */}
+        <script dangerouslySetInnerHTML={{ __html: BROWSER_BARS_SCRIPT }} />
       </head>
       <body className="font-sans antialiased">
+        <BrowserBars />
         <MotionProvider>
           <ToastProvider>
             <AuthProvider>{children}</AuthProvider>

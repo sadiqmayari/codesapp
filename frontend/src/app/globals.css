@@ -158,3 +158,6 @@ html[data-motion='off'] button:active, html[data-motion='off'] [role='button']:a
 .chat-wallpaper {
   background-color: rgb(var(--chat-bg));
 }
+
+/* Courier wordmarks are dark ink: their plate stays white on the dark theme. */
+.dark [data-logo='light'] { background-color: #fff !important; }

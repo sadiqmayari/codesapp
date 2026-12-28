@@ -18,7 +18,7 @@ const json = (res, data) => { res.writeHead(200, { 'content-type': 'application/
 const srv = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x');
   if (u.pathname === '/__set') { role = u.searchParams.get('role') || role; design = u.searchParams.get('design') || design; out = u.searchParams.get('out') === '1'; return res.end('ok'); }
-  if (out && u.pathname.startsWith('/api/auth/')) { res.writeHead(401, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ success: false, message: 'Invalid credentials' })); }
+  if (out && /^\/api\/(partner\/)?auth\//.test(u.pathname)) { res.writeHead(401, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ success: false, message: 'Invalid credentials' })); }
   if (u.pathname === '/api/auth/refresh') return json(res, { accessToken: 'x', user: me() });
   if (u.pathname === '/api/auth/me') return json(res, me());
   if (u.pathname === '/api/billing/account-status') return json(res, { suspendedForBilling: false });
@@ -54,7 +54,7 @@ const srv = http.createServer((req, res) => {
 
   if (u.pathname === '/api/shopify/orders/detail') { const t = (h) => new Date(Date.now() - h * 3600e3).toISOString(); return json(res, { order: { orderGid: 'gid://shopify/Order/61680', orderName: '#61680', orderNumber: '61680', numericId: '61680', adminUrl: null, storeId: null, storeLabel: null, storeIsPrimary: true, customerName: 'Fatima Noor', phone: '03001234567', email: null, city: 'Multan', address1: 'House 12, Street 4, Gulgasht', address2: null, countryCode: 'PK', totalPrice: 5600, totalOutstanding: 5600, subtotalPrice: 5400, totalDiscounts: 0, totalShipping: 200, totalTax: 0, currency: 'PKR', financialStatus: 'pending', paymentGateway: 'cod', gatewayReconciledAt: null, fulfillmentStatus: 'fulfilled', deliveryStatus: null, trackingCompany: 'Trax', trackingNumber: '202612345678', deliveredAt: null, cancelledAt: null, archivedAt: null, manualConfirmedAt: t(40), internalNote: null, courierInvoiceNumber: null, source: null, createdAt: t(50), publicTrackingUrl: null }, lineItems: [{ title: 'Pashmina shawl', quantity: 2, price: '2700' }], lineItemsSummary: '2 × Pashmina shawl', callLogs: [], teamActions: [], createdByAgent: { id: 2, name: 'Sana' }, assignedAgent: null, shipment: { id: 6, courierType: 'trax', status: 'in_transit', trackingNumber: '202612345678', trackingUrl: null, city: 'Multan', bookedAt: t(30), deliveredAt: null, cancelledAt: null, settledAt: null, invoiceId: null, loadsheetBatchId: 3, lastStatusRaw: 'In transit', shipperAdvice: null }, confirmation: { status: 'confirmed', sentAt: t(49), respondedAt: t(40) }, conversationId: null, sameNumberInOtherStores: 0 }); }
   if (u.pathname.startsWith('/api/') || u.pathname.startsWith('/socket.io')) return json(res, []);
-  const p = http.request({ host: '127.0.0.1', port: 3457, path: req.url, method: req.method, headers: { ...req.headers, cookie: 'refresh_token=x' } }, (r) => { res.writeHead(r.statusCode, r.headers); r.pipe(res); });
+  const p = http.request({ host: '127.0.0.1', port: 3457, path: req.url, method: req.method, headers: { ...req.headers, cookie: 'refresh_token=x; ag_refresh_token=x' } }, (r) => { res.writeHead(r.statusCode, r.headers); r.pipe(res); });
   p.on('error', () => { res.writeHead(502); res.end(); });
   req.pipe(p);
 }).listen(3456);
@@ -72,7 +72,8 @@ try {
     await p.wait(2500);
     if (s.js) { await p.eval(s.js); await p.wait(700); }
     writeFileSync(`${OUT}/${s.name}.png`, await p.shot());
-    console.log(s.name, p.errors.slice(-3).join(' | ').slice(0, 300));
+    const bars = await p.eval(`(document.querySelectorAll('meta[name="theme-color"]').length)+' '+(document.querySelector('meta[name="theme-color"]')||{}).content+' '+document.documentElement.style.backgroundColor+' w'+document.documentElement.scrollWidth`);
+    console.log(s.name, '['+(bars?.value ?? bars)+']', p.errors.slice(-3).join(' | ').slice(0, 300));
   }
 } finally { p.close(); await b.close(); srv.close(); next.kill(); }
 process.exit(0);

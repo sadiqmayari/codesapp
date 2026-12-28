@@ -118,6 +118,7 @@ export function CourierLogo({
   const c = COURIERS[courier];
   return (
     <span
+      data-logo={c.dark ? 'dark' : 'light'}
       className={cn(
         'inline-grid shrink-0 place-items-center',
         c.dark ? 'bg-[#121417]' : 'border border-line bg-white',

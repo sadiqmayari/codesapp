@@ -15,6 +15,8 @@ import { ApiError } from '@/lib/api';
 import { getNeedsReview, type NeedsReviewRow } from '@/lib/couriers';
 import { updateContact } from '@/lib/contacts';
 import { fmtDate } from '@/lib/utils';
+import { useDesign } from '@/lib/design';
+import { ReviewNew } from '@/components/new/orders/review-new';
 
 /**
  * Needs review (owner/admin): parcels whose records disagree in a way that
@@ -58,6 +60,7 @@ function rs(n: number | null) {
 
 export default function NeedsReviewPage() {
   const toast = useToast();
+  const design = useDesign();
   const [rows, setRows] = useState<NeedsReviewRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -99,6 +102,34 @@ export default function NeedsReviewPage() {
       setBusy(false);
     }
   };
+
+  const unblockDialog = (
+    <ConfirmDialog
+      open={!!unblock}
+      title="Unblock this customer?"
+      message={`They can message you again and new orders won't be flagged. The Shopify "black list" tag on order ${unblock?.orderName ?? ''} is not removed — remove it in the order drawer if needed.`}
+      confirmLabel="Unblock"
+      busy={busy}
+      onConfirm={() => void doUnblock()}
+      onCancel={() => setUnblock(null)}
+    />
+  );
+
+  if (design === 'new') {
+    return (
+      <>
+        <ReviewNew
+          groups={ORDER.map((kind) => ({ kind, ...KINDS[kind] }))}
+          rows={rows}
+          loading={loading}
+          error={error}
+          onRefresh={() => void load()}
+          onUnblock={setUnblock}
+        />
+        {unblockDialog}
+      </>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-6xl space-y-4 p-4 md:p-6">
@@ -227,15 +258,7 @@ export default function NeedsReviewPage() {
         })
       )}
 
-      <ConfirmDialog
-        open={!!unblock}
-        title="Unblock this customer?"
-        message={`They can message you again and new orders won't be flagged. The Shopify "black list" tag on order ${unblock?.orderName ?? ''} is not removed — remove it in the order drawer if needed.`}
-        confirmLabel="Unblock"
-        busy={busy}
-        onConfirm={() => void doUnblock()}
-        onCancel={() => setUnblock(null)}
-      />
+      {unblockDialog}
     </div>
   );
 }

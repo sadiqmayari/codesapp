@@ -1,14 +1,12 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { KeyRound, Trash2, UserPlus } from 'lucide-react';
+import { Trash2, UserPlus } from 'lucide-react';
 import { usePartner } from '@/components/partner/partner-context';
+import { Waiting } from '@/components/partner/parts';
+import { TextField } from '@/components/outside/auth';
 import { useToast } from '@/components/toast';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { ConfirmDialog, Modal } from '@/components/ui/modal';
-import { SkeletonRows } from '@/components/ui/skeleton';
 import { ApiError } from '@/lib/api';
 import { fmtDateTime } from '@/lib/utils';
 import {
@@ -18,8 +16,6 @@ import {
   partnerTeam,
   type AgencyLogin,
 } from '@/lib/agency';
-
-const field = 'w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink focus:border-brand-500 focus:outline-none';
 
 export default function PartnerTeamPage() {
   const me = usePartner();
@@ -82,72 +78,43 @@ export default function PartnerTeamPage() {
   };
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-end gap-3">
-        <div className="mr-auto">
-          <h1 className="text-xl font-bold text-ink">Team</h1>
-          <p className="text-sm text-muted">People at your agency who can sign in to this portal.</p>
-        </div>
-        {isOwner && (
-          <Button size="sm" onClick={() => setAdding(true)}><UserPlus className="h-4 w-4" /> Add person</Button>
-        )}
+    <>
+      <div className="ou-ph ou-client">
+        <div><h1>Team</h1><p>People at your agency who can sign in here.</p></div>
+        {isOwner && <button type="button" className="ou-btn go" onClick={() => setAdding(true)}><UserPlus size={19} /> Add person</button>}
       </div>
 
-      <Card className="overflow-hidden">
-        {!rows ? (
-          <div className="p-4"><SkeletonRows rows={3} /></div>
-        ) : (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-line bg-sunken text-left text-xs font-semibold uppercase tracking-wide text-muted">
-                <th className="px-4 py-2.5">Name</th>
-                <th className="px-4 py-2.5">Role</th>
-                <th className="hidden px-4 py-2.5 sm:table-cell">Last sign-in</th>
-                <th className="px-4 py-2.5" />
-              </tr>
-            </thead>
-            <tbody>
+      <div className="ou-twos">
+        <section className="ou-card">
+          {!rows ? <Waiting /> : (
+            <ul className="ou-rows">
               {rows.map((u) => (
-                <tr key={u.id} className="border-b border-line last:border-0">
-                  <td className="px-4 py-3">
-                    <div className="font-medium text-ink">{u.name}{u.id === me?.user.id && <span className="text-xs text-muted"> (you)</span>}</div>
-                    <div className="text-xs text-muted">{u.email}</div>
-                  </td>
-                  <td className="px-4 py-3">
-                    <Badge tone={u.role === 'agency_owner' ? 'violet' : 'neutral'}>{u.role === 'agency_owner' ? 'Owner' : 'Member'}</Badge>
-                    {u.status !== 'active' && <Badge tone="danger" className="ml-1">Suspended</Badge>}
-                  </td>
-                  <td className="hidden px-4 py-3 text-muted sm:table-cell">{u.last_login_at ? fmtDateTime(u.last_login_at) : 'Never'}</td>
-                  <td className="px-4 py-3 text-right">
-                    {isOwner && u.role !== 'agency_owner' && (
-                      <button onClick={() => setRemoving(u)} className="rounded-lg p-2 text-muted hover:bg-red-50 hover:text-red-700" aria-label={`Remove ${u.name}`}>
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    )}
-                  </td>
-                </tr>
+                <li key={u.id}>
+                  <span className="ou-av" aria-hidden="true">{u.name.trim().charAt(0).toUpperCase()}</span>
+                  <span className="ou-grow">
+                    <b>{u.name}{u.id === me?.user.id ? ' (you)' : ''}</b>
+                    <span className="ou-mut ou-any">{u.email}</span>
+                    <span className="ou-mut">{u.role === 'agency_owner' ? 'Owner' : 'Member'}{u.status !== 'active' ? ', suspended' : ''}. {u.last_login_at ? `Last here ${fmtDateTime(u.last_login_at)}` : 'Has not signed in yet'}</span>
+                  </span>
+                  {isOwner && u.role !== 'agency_owner' && (
+                    <button type="button" onClick={() => setRemoving(u)} className="ou-ib stop" aria-label={`Remove ${u.name}`}><Trash2 size={20} /></button>
+                  )}
+                </li>
               ))}
-            </tbody>
-          </table>
-        )}
-      </Card>
+            </ul>
+          )}
+        </section>
 
-      <Card>
-        <CardHeader title="Your password" description="Changing it signs you out everywhere else." />
-        <CardBody>
-          <form onSubmit={changePw} className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-            <label className="text-sm">
-              <span className="mb-1 block font-medium text-ink">Current password</span>
-              <input type="password" autoComplete="current-password" value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} className={field} />
-            </label>
-            <label className="text-sm">
-              <span className="mb-1 block font-medium text-ink">New password</span>
-              <input type="password" autoComplete="new-password" minLength={8} value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} className={field} />
-            </label>
-            <Button type="submit" loading={busy} disabled={!pw.current || pw.next.length < 8}><KeyRound className="h-4 w-4" /> Change</Button>
+        <section className="ou-card">
+          <h2>Your password</h2>
+          <p className="ou-mut">Changing it signs you out everywhere else.</p>
+          <form onSubmit={changePw} className="ou-fields">
+            <TextField id="pw-now" label="Current password" type="password" autoComplete="current-password" value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} />
+            <TextField id="pw-new" label="New password" type="password" autoComplete="new-password" minLength={8} hint="At least 8 characters." value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} />
+            <button type="submit" className="ou-btn ink" disabled={busy || !pw.current || pw.next.length < 8}>Change password</button>
           </form>
-        </CardBody>
-      </Card>
+        </section>
+      </div>
 
       <Modal
         open={adding}
@@ -155,21 +122,15 @@ export default function PartnerTeamPage() {
         title="Add a person"
         footer={
           <>
-            <Button variant="secondary" onClick={() => setAdding(false)}>Cancel</Button>
-            <Button onClick={add} loading={busy} disabled={!form.name.trim() || !form.email.trim()}>Add</Button>
+            <button type="button" className="ou-btn sm" onClick={() => setAdding(false)}>Cancel</button>
+            <button type="button" className="ou-btn go sm" onClick={add} disabled={busy || !form.name.trim() || !form.email.trim()}>{busy ? 'Adding…' : 'Add person'}</button>
           </>
         }
       >
-        <div className="space-y-3">
-          <label className="block text-sm">
-            <span className="mb-1 block font-medium text-ink">Name</span>
-            <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={field} />
-          </label>
-          <label className="block text-sm">
-            <span className="mb-1 block font-medium text-ink">Email</span>
-            <input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className={field} />
-          </label>
-          <p className="text-xs text-muted">They can see your clients and commissions, and open client workspaces. Only you can add or remove people.</p>
+        <div className="ou-fields">
+          <TextField id="add-name" label="Name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+          <TextField id="add-email" label="Email" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+          <p className="ou-mut">They can see your clients and commission, and open client workspaces. Only you can add or remove people.</p>
         </div>
       </Modal>
 
@@ -177,16 +138,16 @@ export default function PartnerTeamPage() {
         open={!!created}
         onClose={() => setCreated(null)}
         title="Person added"
-        footer={<Button onClick={() => setCreated(null)}>Done</Button>}
+        footer={<button type="button" className="ou-btn go sm" onClick={() => setCreated(null)}>Done</button>}
       >
         {created && (
-          <div className="space-y-2 text-sm">
-            <p className="text-ink">Send these sign-in details to them. The password is shown only once.</p>
-            <div className="rounded-lg bg-sunken p-3 font-mono text-xs text-ink">
-              <div>Sign-in: {typeof window !== 'undefined' ? `${window.location.origin}/partner/login` : '/partner/login'}</div>
-              <div>Email: {created.email}</div>
-              <div>Password: {created.password}</div>
-            </div>
+          <div className="ou-fields">
+            <p>Send these sign-in details to them. The password is shown only once.</p>
+            <dl className="ou-creds">
+              <div><dt>Sign in at</dt><dd>{typeof window !== 'undefined' ? `${window.location.origin}/partner/login` : '/partner/login'}</dd></div>
+              <div><dt>Email</dt><dd>{created.email}</dd></div>
+              <div><dt>Password</dt><dd>{created.password}</dd></div>
+            </dl>
           </div>
         )}
       </Modal>
@@ -201,6 +162,6 @@ export default function PartnerTeamPage() {
         onConfirm={remove}
         onCancel={() => setRemoving(null)}
       />
-    </div>
+    </>
   );
 }

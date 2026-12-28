@@ -4,6 +4,13 @@
 
 ---
 
+## 2026-12-28 — New design, twelfth pass (rest of the public pages, phone bars, missed Orders views)
+- Rebuilt for everybody: privacy, terms, data deletion, partner sign-in / apply / portal, creator (PR) form, app-connection page (`components/outside/pages.css`). Words of the legal texts and all form logic unchanged.
+- Rebuilt for the new design: Orders → Courier performance, Replacements, Needs review. They had been missed because the Orders page branches per view and these three had no branch.
+- Phone status bar and bottom strip follow the page, theme and design (`lib/browser-bars.ts`); they were a fixed old green. The old design keeps its green.
+- Courier logos keep a white plate on the dark theme.
+- Still colours and shared parts only: create-order dialog, onboarding, Growth YouTube, invoice print.
+
 ## 2026-12-28 — Payroll: absent and half days paid for Relaxed and Flexible
 - Members on Relaxed or Flexible timing get full pay for absent and half days (still counted). Unpaid leave still deducts. Hint added in the person form.
 

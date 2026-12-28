@@ -1,0 +1,85 @@
+/* More pages outside the app: legal texts, the partner pages, the creator
+   application, the app-connection page. Same look and scope as outside.css
+   (`.ou` + `ou-`): light only, the same for everybody. */
+
+/* ---------------------------------------------------------- legal texts */
+.ou-legal h1 { font: 800 52px/.94 var(--fc); margin-top: 22px; } .ou-legal h1 + p { margin-top: 10px; }
+.ou-toc { margin-top: 22px; padding: 16px 18px 10px; background: var(--paper); border-radius: 10px; box-shadow: var(--sh); }
+.ou-toc ol { margin-top: 4px; } .ou-toc a { display: flex; align-items: center; min-height: 44px; font-weight: 600; border-top: 1px solid var(--line); } .ou-toc li:first-child a { border-top: 0; } .ou-toc a:hover { text-decoration: underline; text-underline-offset: 4px; }
+.ou-doc { margin: 28px 0 20px; font-size: 17px; line-height: 1.58; max-width: 42em; }
+.ou-doc p + p, .ou-doc p + ul, .ou-doc ul + p { margin-top: 12px; }
+.ou-doc section { padding-top: 34px; scroll-margin-top: 0; } .ou-doc h2 { font-size: 24px; font-weight: 800; line-height: 1.15; margin-bottom: 10px; }
+.ou-doc ul { display: grid; gap: 9px; } .ou-doc li { position: relative; padding-left: 20px; } .ou-doc li::before { content: ''; position: absolute; left: 1px; top: .62em; width: 7px; height: 7px; border-radius: 50%; background: var(--perf); }
+.ou-doc a { font-weight: 700; color: var(--move-text); text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
+@media (min-width: 900px) {
+  .ou-legal main { display: grid; grid-template-columns: 280px minmax(0, 1fr); column-gap: 72px; padding-top: 20px; } .ou-legal h1, .ou-legal h1 + p { grid-column: 1 / 3; } .ou-legal h1 { font-size: 84px; }
+  .ou-toc { position: sticky; top: 24px; align-self: start; margin-top: 40px; } .ou-toc a { min-height: 38px; font-size: 15.5px; } .ou-doc { margin-top: 40px; font-size: 18px; }
+}
+
+/* --------------------------------------------------- partner: the frame */
+.ou-desk .ou-ib { flex: none; width: 46px; height: 46px; display: grid; place-items: center; border-radius: 9px; color: var(--muted); } .ou-desk .ou-ib:hover { background: var(--inset); color: var(--ink); }
+.ou-desk .ou-ib.stop:hover { background: var(--stop-tint); color: var(--stop-text); }
+.ou-desk .ou-top { position: sticky; top: 0; z-index: 15; } .ou-top.night .ou-ib { color: var(--on-night-2); } .ou-top.night .ou-ib:hover { background: var(--night-2); color: var(--on-night); }
+.ou-me { min-width: 0; text-align: right; line-height: 1.2; } .ou-me b { display: block; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ou-me span { font-size: 13.5px; color: var(--on-night-2); }
+.ou-page { display: flex; flex-direction: column; gap: 16px; padding-top: 20px; padding-bottom: 96px; }
+.ou-tabs { position: fixed; z-index: 15; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(3, 1fr); background: var(--paper); box-shadow: 0 -1px 0 var(--line); padding-bottom: env(safe-area-inset-bottom, 0px); }
+.ou-tabs a { min-height: 62px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 13px; font-weight: 600; color: var(--muted); } .ou-tabs a[aria-current] { color: var(--ink); font-weight: 800; box-shadow: inset 0 3px 0 var(--ink); }
+.ou-wait { display: grid; place-items: center; } .ou-wait i { width: 34px; height: 34px; border-radius: 50%; border: 3.5px solid var(--perf); border-top-color: var(--ink); animation: ou-turn .8s linear infinite; } @keyframes ou-turn { to { transform: rotate(360deg); } }
+.ou-ph h1 { font-size: 33px; font-weight: 800; line-height: 1.06; overflow-wrap: anywhere; } .ou-ph p { margin-top: 6px; color: var(--muted); line-height: 1.45; } .ou-ph .ou-tag { margin-right: 4px; }
+.ou-client { display: grid; gap: 14px; } .ou-client .ou-btn { justify-self: start; }
+.ou-back { align-self: flex-start; min-height: 44px; margin: -8px 0 -10px; display: inline-flex; align-items: center; gap: 7px; font-weight: 700; color: var(--muted); } .ou-back:hover { color: var(--ink); }
+.ou-page .ou-card h2 { font-size: 19px; font-weight: 800; }
+.ou-tag.go { background: var(--go-tint); color: var(--go-text); } .ou-tag.wait { background: var(--wait-tint); color: var(--wait-text); } .ou-tag.stop { background: var(--stop-tint); color: var(--stop-text); }
+
+/* ------------------------------------------------------ partner: parts */
+.ou-segs { max-width: 100%; overflow-x: auto; scrollbar-width: none; } .ou-segs::-webkit-scrollbar { display: none; }
+.ou-seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 11px; background: #dbe3e7; } .ou-seg button { min-height: 44px; padding: 0 13px; border-radius: 9px; font-size: 15px; font-weight: 700; color: var(--muted); white-space: nowrap; } .ou-seg button b { margin-left: 6px; font: 800 17px/1 var(--fc); } .ou-seg button[aria-pressed='true'] { background: var(--ink); color: #fff; }
+.ou-tools { display: flex; flex-direction: column; gap: 10px; }
+.ou-find-in { display: flex; align-items: center; gap: 9px; min-height: 50px; padding: 0 4px 0 14px; border-radius: 10px; background: var(--paper); box-shadow: inset 0 0 0 1.5px var(--line); color: var(--muted); } .ou-find-in:focus-within { box-shadow: inset 0 0 0 2.5px var(--ink); } .ou-find-in svg { flex: none; }
+.ou-find-in input { flex: 1; min-width: 0; height: 48px; border: 0; outline: none; background: none; font-size: 16.5px; } .ou-find-in input::placeholder { color: #67778b; } .ou-find-in button { width: 44px; height: 44px; display: grid; place-items: center; }
+.ou-link h2 { font-size: 19px; font-weight: 800; } .ou-link p { margin-top: 4px; line-height: 1.4; } .ou-link code { font-family: inherit; font-size: 15.5px; font-weight: 700; }
+.ou-start ol { margin-top: 14px; display: grid; gap: 14px; } .ou-start li { display: grid; grid-template-columns: 24px 1fr; gap: 12px; } .ou-start li > i { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; box-shadow: inset 0 0 0 2.5px var(--perf); color: #fff; }
+.ou-start li[data-done] > i { background: var(--ink); box-shadow: none; } .ou-start li[data-now] > i { background: var(--move); box-shadow: none; outline: 4px solid color-mix(in srgb, var(--move) 26%, transparent); } .ou-start li b { display: block; line-height: 1.3; } .ou-start li[data-done] b { color: var(--muted); font-weight: 600; } .ou-start li b a { text-decoration: underline; text-underline-offset: 4px; } .ou-start li b + span { font-size: 15px; color: var(--muted); } .ou-start li[data-done] b + span { display: none; }
+.ou-clients { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); } .ou-clients > li { display: flex; flex-direction: column; gap: 10px; } .ou-clients .ou-row { align-items: flex-start; } .ou-clients .ou-cut { display: block; font-size: 15px; }
+.ou-name { font-size: 19px; font-weight: 800; line-height: 1.2; overflow-wrap: anywhere; } .ou-name:hover { text-decoration: underline; text-underline-offset: 4px; }
+.ou-page dl > div { display: flex; justify-content: space-between; gap: 14px; padding: 8px 0; border-top: 1px solid var(--line); } .ou-page dl > div:first-child { border-top: 0; } .ou-page dt { color: var(--muted); } .ou-page dd { font-weight: 700; text-align: right; } .ou-page dl > div.wait :is(dt, dd) { color: var(--wait-text); font-weight: 700; }
+.ou-clients .ou-end { margin-top: auto; align-items: center; min-height: 44px; border-top: 1px solid var(--line); padding-top: 10px; }
+.ou-twos, .ou-owed { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); align-items: start; } .ou-facts2 dl { margin-top: 6px; }
+.ou-owed .ou-card > .ou-code { display: block; margin: 10px 0 8px; font-size: 52px; white-space: normal; overflow-wrap: anywhere; }
+.ou-used { margin-top: 14px; } .ou-used > span { display: flex; justify-content: space-between; gap: 12px; } .ou-used > span > span { color: var(--muted); } .ou-used > i { display: block; height: 9px; margin-top: 7px; border-radius: 5px; background: #dbe3e7; overflow: hidden; } .ou-used em { display: block; height: 100%; min-width: 3px; background: var(--ink); } .ou-used .wait em { background: var(--wait); } .ou-used .stop em { background: var(--stop); }
+.ou-rows > li { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); } .ou-rows > li:first-child { border-top: 0; } .ou-card > .ou-rows:first-child > li:first-child { padding-top: 2px; } .ou-rows b { line-height: 1.3; overflow-wrap: anywhere; } .ou-rows b a:hover { text-decoration: underline; } .ou-rows .ou-mut { display: block; font-size: 15px; line-height: 1.4; } .ou-any { overflow-wrap: anywhere; }
+.ou-amt { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; max-width: 46%; } .ou-amt .ou-code { font-size: 23px; } .ou-amt .ou-tag { white-space: normal; text-align: right; }
+.ou-pager { display: flex; align-items: center; justify-content: center; gap: 14px; color: var(--muted); }
+.ou-skel { display: grid; gap: 12px; } .ou-skel i { height: 92px; border-radius: 10px; background: #dbe3e7; animation: ou-pulse 1.5s ease-in-out infinite; } @keyframes ou-pulse { 50% { opacity: .5; } }
+.ou-none { padding: 34px 18px; text-align: center; color: var(--muted); } .ou-none > b { display: block; font-size: 19px; color: var(--ink); } .ou-none p { margin-top: 4px; }
+.ou-fields { display: flex; flex-direction: column; gap: 14px; margin-top: 12px; } .ou-fields > .ou-btn { align-self: flex-start; }
+.ou-creds { background: var(--inset); border-radius: 8px; padding: 6px 14px; } .ou-creds dd { overflow-wrap: anywhere; user-select: all; }
+/* The shared dialog, opened from a partner page: its greys and corners. */
+.ou.ou.ou [data-ui='modal'] { background: var(--paper); color: var(--ink); } .ou.ou.ou [data-ui='modal'] h2 { font-size: 21px; font-weight: 800; color: var(--ink); } .ou.ou.ou [data-ui='modal'] > div { border-color: var(--line); } .ou.ou.ou [data-ui='modal'] p { color: var(--muted); font-size: 16px; } .ou.ou.ou [data-ui='modal-foot'] > button { min-height: 44px; font-size: 15.5px; font-weight: 700; border-radius: 10px; } .ou.ou.ou [data-ui='modal-foot'] > button.border { background: var(--paper); border-color: var(--perf); color: var(--ink); }
+
+@media (min-width: 900px) {
+  .ou-tabs { display: none; } .ou-page { gap: 20px; padding-top: 34px; padding-bottom: 60px; } .ou-ph h1 { font-size: 44px; }
+  .ou-top nav a svg { margin-right: 8px; } .ou-top.night nav a[aria-current] { color: var(--on-night); background: var(--night-2); }
+  .ou-client { grid-template-columns: 1fr auto; align-items: end; } .ou-client > p.ou-note { max-width: 280px; }
+  .ou-tools { flex-direction: row; align-items: center; } .ou-tools .ou-find-in { flex: 0 1 380px; } .ou-clients { grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 16px; } .ou-start ol { grid-template-columns: 1fr 1fr; gap: 16px 40px; }
+  .ou-twos { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; } .ou-owed { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); } .ou-page .ou-card { padding: 22px; } .ou-phone { display: none; }
+}
+.ou-phone { margin-top: 8px; padding-top: 22px; border-top: 1px solid var(--line); } .ou-phone h2 { font-size: 22px; font-weight: 800; margin-bottom: 16px; }
+
+/* -------------------------------------------- forms: more kinds of field */
+.ou-inp :is(textarea, select) { flex: 1; min-width: 0; width: 100%; border: 0; outline: none; background-color: transparent; border-radius: 10px; font-size: 17px; color: var(--ink); } .ou-inp select { height: 52px; padding: 0 12px; } .ou-inp textarea { padding: 13px 15px; line-height: 1.45; resize: vertical; min-height: 96px; } .ou-inp textarea::placeholder { color: #67778b; }
+.ou-inl a { font-weight: 700; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.ou-opts { display: grid; gap: 10px; } .ou-opts button { text-align: left; padding: 14px 16px; border-radius: 10px; box-shadow: inset 0 0 0 1.5px var(--line); } .ou-opts button[aria-checked='true'] { box-shadow: inset 0 0 0 2.5px var(--ink); background: var(--inset); } .ou-opts button:disabled { opacity: .55; } .ou-opts b { display: block; font-size: 17.5px; } .ou-opts span { color: var(--muted); font-size: 15.5px; line-height: 1.42; }
+
+/* ----------------------------------------------- the creator application */
+.ou-pr .ou-top { justify-content: center; gap: 12px; background: var(--paper); box-shadow: 0 1px 0 var(--line); font-size: 18px; } .ou-pr .ou-top img { width: 38px; height: 38px; border-radius: 8px; object-fit: contain; }
+.ou-pr .ou-form { max-width: 620px; gap: 14px; padding: 26px 16px 40px; } .ou-pr h1 { font: 800 46px/.95 var(--fc); letter-spacing: -.005em; overflow-wrap: anywhere; } .ou-pr .ou-sub { margin-top: 0; } .ou-pr .ou-sub b { color: var(--ink); }
+.ou-pr .ou-note { background: var(--move-tint); } .ou-pr .ou-note.stop { background: var(--stop-tint); } .ou-lines { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ou-part2 { background: var(--paper); border-radius: 10px; box-shadow: var(--sh); padding: 18px 16px 20px; display: flex; flex-direction: column; gap: 17px; } .ou-part2 h2 { font-size: 21px; font-weight: 800; }
+.ou-dial { position: relative; flex: none; display: flex; align-items: center; min-height: 52px; padding-left: 15px; font-size: 17px; font-weight: 700; color: var(--muted); white-space: nowrap; } .ou-inp .ou-dial select { width: auto; padding: 0 22px 0 0; appearance: none; background-image: none; font-weight: 700; } .ou-dial svg { position: absolute; right: 2px; pointer-events: none; }
+.ou-pickset legend { font-weight: 700; font-size: 15.5px; margin-bottom: 8px; line-height: 1.35; } .ou-pickset > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.ou-pickset label { position: relative; cursor: pointer; } .ou-pickset input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.ou-pickset label > span { display: flex; align-items: center; min-height: 46px; padding: 0 15px; border-radius: 10px; font-weight: 600; box-shadow: inset 0 0 0 1.5px var(--perf); } .ou-pickset input:checked + span { background: var(--ink); color: #fff; box-shadow: none; } .ou-pickset input:focus-visible + span { outline: 3px solid var(--move); outline-offset: 2px; }
+.ou-smallprint { max-height: 200px; overflow-y: auto; padding: 13px 15px; border-radius: 10px; background: var(--inset); font-size: 15px; line-height: 1.5; color: var(--muted); }
+.ou-codeslip { margin: 8px 0; } .ou-codeslip .ou-slip-b { text-align: center; padding: 22px 16px 24px; } .ou-codeslip .ou-code { display: block; margin-top: 8px; font-size: 62px; letter-spacing: .04em; user-select: all; } .ou-codeslip .ou-btn { width: 100%; }
+@media (min-width: 900px) { .ou-pr .ou-form { padding: 40px 20px 60px; } .ou-pr h1 { font-size: 64px; } .ou-part2 { padding: 24px 26px 28px; } }

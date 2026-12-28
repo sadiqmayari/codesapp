@@ -1,6 +1,10 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { ChevronDown } from 'lucide-react';
+import { TextField } from '@/components/outside/auth';
+import { OuSlip } from '@/components/outside/frame';
+import '@/components/outside/pages.css';
 
 interface FormInfo {
   campaignName: string;
@@ -188,238 +192,132 @@ export function PrApplyForm({ apiPath }: { apiPath: string }) {
   };
 
   if (state === 'loading') {
-    return <Shell><p className="text-gray-400 text-center py-10">Loading…</p></Shell>;
+    return <div className="ou ou-desk ou-wait" role="status" aria-label="Loading"><i /></div>;
   }
   if (state === 'notfound') {
-    return (
-      <Shell>
-        <div className="text-center py-10">
-          <h1 className="text-lg font-semibold">Link not available</h1>
-          <p className="text-gray-500 mt-1 text-sm">
-            This application link is invalid or has been closed.
-          </p>
-        </div>
-      </Shell>
-    );
+    return <Shell><h1>This link is not open</h1><p className="ou-sub">The application link is wrong or has been closed. Ask the brand for a new one.</p></Shell>;
   }
+  const brand = info?.companyName || 'the brand';
   if (state === 'done') {
     return (
       <Shell logo={info?.logoUrl} company={info?.companyName}>
         {verify ? (
-          <div className="text-center py-6">
-            <p className="text-xs font-semibold uppercase tracking-wide text-pink-600">Last step</p>
-            <h1 className="text-lg font-semibold mt-1">Confirm on WhatsApp</h1>
-            <p className="text-gray-600 mt-2 text-sm">
-              Send this code from <b>your own WhatsApp number</b> to {info?.companyName || 'the brand'}.
-              Your application only reaches the team after we get it.
+          <>
+            <h1>One last step</h1>
+            <p className="ou-sub">
+              Send this code from <b>your own WhatsApp number</b> to {brand}. Your application only reaches the team after we get it.
             </p>
-            <div className="my-5 inline-block rounded-xl border-2 border-dashed border-pink-300 bg-pink-50 px-6 py-3 font-mono text-2xl font-bold tracking-widest text-pink-700 select-all">
-              {verify.code}
-            </div>
-            {verify.waLink ? (
-              <a
-                href={verify.waLink}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="block w-full py-2.5 rounded-lg bg-[#25D366] text-white font-medium hover:opacity-90"
+            <div className="ou-codeslip">
+              <OuSlip
+                stub={
+                  verify.waLink ? (
+                    <a href={verify.waLink} target="_blank" rel="noopener noreferrer" className="ou-btn go full">Send the code on WhatsApp</a>
+                  ) : (
+                    <span className="ou-mut">Send it to +{verify.waNumber}</span>
+                  )
+                }
               >
-                Send code on WhatsApp
-              </a>
-            ) : null}
-            {verify.waNumber && (
-              <p className="text-xs text-gray-500 mt-3">
-                Or send it yourself to +{verify.waNumber}
-              </p>
-            )}
-            <p className="text-xs text-gray-400 mt-3">
-              The code works for {verify.expiresInHours} hours. We will reply on WhatsApp to confirm.
-            </p>
-          </div>
-        ) : (
-          <div className="text-center py-10">
-            <div className="mx-auto mb-4 w-12 h-12 rounded-full bg-green-100 flex items-center justify-center text-green-600 text-2xl">
-              ✓
+                <span className="ou-mut">Your code</span>
+                <b className="ou-code">{verify.code}</b>
+              </OuSlip>
             </div>
-            <h1 className="text-lg font-semibold">Thank you!</h1>
-            <p className="text-gray-500 mt-1 text-sm">
-              Your application has been submitted. The team will reach out if you&apos;re selected.
+            <p className="ou-mut">
+              {verify.waNumber && verify.waLink ? `Or send it yourself to +${verify.waNumber}. ` : ''}
+              It works for {verify.expiresInHours} hours. We reply on WhatsApp to confirm.
             </p>
-          </div>
+          </>
+        ) : (
+          <><h1>Thank you</h1><p className="ou-sub">Your application is in. {brand === 'the brand' ? 'The brand' : brand} will contact you if you are selected.</p></>
         )}
       </Shell>
     );
   }
 
   if (info?.closed) {
-    return (
-      <Shell logo={info.logoUrl} company={info.companyName}>
-        <div className="text-center py-10">
-          <h1 className="text-lg font-semibold">{info.campaignName}</h1>
-          <p className="text-gray-500 mt-2 text-sm">{info.closed}</p>
-        </div>
-      </Shell>
-    );
+    return <Shell logo={info.logoUrl} company={info.companyName}><h1>{info.campaignName}</h1><p className="ou-sub">{info.closed}</p></Shell>;
   }
 
   const countries = info?.allowedCountries ?? [];
   const dial = countries.find((c) => c.iso === form.phoneCountry)?.dial;
+  const text = (key: Text, label: string, more: Partial<React.ComponentProps<typeof TextField>> = {}) => (
+    <TextField id={`pr-${key}`} label={label} value={form[key]} onChange={(e) => set({ [key]: e.target.value })} {...more} />
+  );
+  const long = (key: Text, label: string, hint?: string) => (
+    <div className="ou-fld">
+      <label htmlFor={`pr-${key}`}>{label}</label>
+      <div className="ou-inp"><textarea id={`pr-${key}`} rows={3} value={form[key]} onChange={(e) => set({ [key]: e.target.value })} /></div>
+      {hint ? <p className="ou-hint">{hint}</p> : null}
+    </div>
+  );
 
   return (
-    <Shell logo={info?.logoUrl} company={info?.companyName} wide>
-      <h1 className="text-xl font-semibold">{info?.campaignName}</h1>
-      {info?.intro && (
-        <p className="text-sm text-gray-600 mt-1 whitespace-pre-wrap">{info.intro}</p>
-      )}
+    <Shell logo={info?.logoUrl} company={info?.companyName}>
+      <h1>{info?.campaignName}</h1>
+      {info?.intro && <p className="ou-sub ou-lines">{info.intro}</p>}
       {countries.length > 0 && (
-        <p className="text-xs text-gray-500 mt-2">
-          Open to creators in {countries.map((c) => c.name).join(', ')}. You will confirm with a
-          code on WhatsApp.
-        </p>
+        <p className="ou-note">Open to creators in {countries.map((c) => c.name).join(', ')}. At the end you confirm with a code on WhatsApp.</p>
       )}
 
-      <form onSubmit={submit} className="mt-5 space-y-5">
-        {/* About you */}
+      <form onSubmit={submit}>
         <Section title="About you">
-          <F label="Full name *">
-            <In value={form.influencerName} onChange={(v) => set({ influencerName: v })} />
-          </F>
-          <div className="grid grid-cols-2 gap-3">
-            <F label="Email *">
-              <In type="email" value={form.email} onChange={(v) => set({ email: v })} />
-            </F>
-            <F label="WhatsApp number *">
-              <div className="flex gap-1.5">
-                {countries.length > 1 ? (
-                  <select
-                    value={form.phoneCountry}
-                    onChange={(e) => set({ phoneCountry: e.target.value })}
-                    className="border border-gray-300 rounded-lg px-1.5 py-2 text-sm bg-white"
-                    aria-label="Country"
-                  >
-                    {countries.map((c) => (
-                      <option key={c.iso} value={c.iso}>
-                        {c.iso} {c.dial ? `+${c.dial}` : ''}
-                      </option>
-                    ))}
+          {text('influencerName', 'Full name', { autoComplete: 'name' })}
+          {text('email', 'Email', { type: 'email', autoComplete: 'email' })}
+          <div className="ou-fld">
+            <label htmlFor="pr-phone">WhatsApp number</label>
+            <div className="ou-inp">
+              {countries.length > 1 ? (
+                <span className="ou-dial">
+                  <select value={form.phoneCountry} onChange={(e) => set({ phoneCountry: e.target.value })} aria-label="Country">
+                    {countries.map((c) => <option key={c.iso} value={c.iso}>{c.iso} {c.dial ? `+${c.dial}` : ''}</option>)}
                   </select>
-                ) : dial ? (
-                  <span className="flex items-center rounded-lg border border-gray-200 bg-gray-50 px-2 text-sm text-gray-600">
-                    +{dial}
-                  </span>
-                ) : null}
-                <In type="tel" value={form.phone} onChange={(v) => set({ phone: v })} />
-              </div>
-            </F>
+                  <ChevronDown size={16} aria-hidden="true" />
+                </span>
+              ) : dial ? <span className="ou-dial">+{dial}</span> : null}
+              <input id="pr-phone" type="tel" autoComplete="tel" value={form.phone} onChange={(e) => set({ phone: e.target.value })} />
+            </div>
           </div>
-          <F label="Instagram profile link * (paste the link, not just the handle)">
-            <In value={form.instagram} onChange={(v) => set({ instagram: v })} placeholder="https://instagram.com/…" />
-          </F>
-          <div className="grid grid-cols-2 gap-3">
-            <F label="TikTok / YouTube link (optional)">
-              <In value={form.tiktok} onChange={(v) => set({ tiktok: v })} />
-            </F>
-            <F label="Number of followers * (e.g. 25K)">
-              <In value={form.followersText} onChange={(v) => set({ followersText: v })} />
-            </F>
-          </div>
-          <F label="Category *">
-            <Radios
-              name="category"
-              options={['Male', 'Female', 'Kids']}
-              value={form.category}
-              onChange={(v) => set({ category: v })}
-            />
-          </F>
-          <F label="Who are you and what kind of content do you create? *">
-            <Area value={form.about} onChange={(v) => set({ about: v })} />
-          </F>
-          <F label="What kind of videos do you create? * (select all that apply)">
-            <div className="grid grid-cols-2 gap-1.5">
+          <Pick label="Category" name="category" options={[['Male', 'Male'], ['Female', 'Female'], ['Kids', 'Kids']]} value={form.category} onChange={(v) => set({ category: v })} />
+        </Section>
+
+        <Section title="Your content">
+          {text('instagram', 'Instagram profile link', { placeholder: 'https://instagram.com/…', inputMode: 'url', hint: 'Paste the link, not just the handle.' })}
+          {text('tiktok', 'TikTok or YouTube link (optional)', { inputMode: 'url' })}
+          {text('followersText', 'Followers', { placeholder: '25K' })}
+          {long('about', 'Who are you and what kind of content do you create?')}
+          <fieldset className="ou-pickset">
+            <legend>What kind of videos do you make? Pick all that fit.</legend>
+            <div>
               {VIDEO_TYPES.map((t) => (
-                <label key={t} className="flex items-center gap-2 text-sm text-gray-700">
-                  <input
-                    type="checkbox"
-                    checked={form.videoTypes.includes(t)}
-                    onChange={() => toggleVideoType(t)}
-                    className="h-4 w-4 rounded border-gray-300 text-pink-600 focus:ring-pink-500"
-                  />
-                  {t}
-                </label>
+                <label key={t}><input type="checkbox" checked={form.videoTypes.includes(t)} onChange={() => toggleVideoType(t)} /><span>{t}</span></label>
               ))}
             </div>
-          </F>
-          <F label="Why do you want to collaborate with us? *">
-            <Area value={form.whyCollaborate} onChange={(v) => set({ whyCollaborate: v })} />
-          </F>
-          <F label="How will you create videos to promote us? * (idea or sample video link)">
-            <Area value={form.contentPlan} onChange={(v) => set({ contentPlan: v })} />
-          </F>
-          <F label="How many videos can you create comfortably? *">
-            <Radios
-              name="videosCount"
-              options={['2', '3']}
-              labels={{ '2': '2 videos', '3': '3 videos' }}
-              value={form.videosCount}
-              onChange={(v) => set({ videosCount: v })}
-            />
-          </F>
-          <F label="Product you prefer (optional)">
-            <In value={form.productPreference} onChange={(v) => set({ productPreference: v })} />
-          </F>
+          </fieldset>
         </Section>
 
-        {/* Delivery address */}
-        <Section title="Delivery address" note="Used only if your application is approved.">
-          <F label="Recipient name *">
-            <In value={form.addrName} onChange={(v) => set({ addrName: v })} />
-          </F>
-          <div className="grid grid-cols-2 gap-3">
-            <F label="Phone number *">
-              <In value={form.addrNumber} onChange={(v) => set({ addrNumber: v })} />
-            </F>
-            <F label="House / flat / plot no. *">
-              <In value={form.addrHouse} onChange={(v) => set({ addrHouse: v })} />
-            </F>
-          </div>
-          <F label="Apartment / street / neighbourhood *">
-            <In value={form.addrStreet} onChange={(v) => set({ addrStreet: v })} />
-          </F>
-          <div className="grid grid-cols-2 gap-3">
-            <F label="Nearby famous place">
-              <In value={form.addrLandmark} onChange={(v) => set({ addrLandmark: v })} />
-            </F>
-            <F label="City *">
-              <In value={form.addrCity} onChange={(v) => set({ addrCity: v })} />
-            </F>
-          </div>
+        <Section title="Working together">
+          {long('whyCollaborate', 'Why do you want to work with us?')}
+          {long('contentPlan', 'How will you make the videos?', 'An idea, or a link to a sample video.')}
+          <Pick label="How many videos can you make comfortably?" name="videosCount" options={[['2', '2 videos'], ['3', '3 videos']]} value={form.videosCount} onChange={(v) => set({ videosCount: v })} />
+          {text('productPreference', 'Product you prefer (optional)')}
         </Section>
 
-        {/* Consents */}
+        <Section title="Where to send the parcel" note="Used only if your application is approved.">
+          {text('addrName', 'Recipient name')}
+          {text('addrNumber', 'Phone number', { type: 'tel' })}
+          {text('addrHouse', 'House, flat or plot number')}
+          {text('addrStreet', 'Street and area')}
+          {text('addrLandmark', 'Famous place nearby (optional)')}
+          {text('addrCity', 'City')}
+        </Section>
+
         <Section title="Agreement">
-          <label className="flex items-start gap-2.5 text-sm text-gray-700">
-            <input
-              type="checkbox"
-              checked={form.adsConsent}
-              onChange={(e) => set({ adsConsent: e.target.checked })}
-              className="mt-0.5 h-4 w-4 rounded border-gray-300 text-pink-600 focus:ring-pink-500"
-            />
-            <span>
-              I give {info?.companyName || 'the brand'} <b>lifetime access</b> to run
-              ads on the content I create for this collaboration.
-            </span>
+          <label className="ou-terms">
+            <input type="checkbox" checked={form.adsConsent} onChange={(e) => set({ adsConsent: e.target.checked })} />
+            <span>I give {brand} <b>lifetime access</b> to run ads on the content I create for this collaboration.</span>
           </label>
-          {info?.terms && (
-            <div className="rounded-lg bg-gray-50 border border-gray-200 p-3 max-h-40 overflow-y-auto text-xs text-gray-600 whitespace-pre-wrap">
-              {info.terms}
-            </div>
-          )}
-          <label className="flex items-start gap-2.5 text-sm text-gray-700">
-            <input
-              type="checkbox"
-              checked={form.termsConsent}
-              onChange={(e) => set({ termsConsent: e.target.checked })}
-              className="mt-0.5 h-4 w-4 rounded border-gray-300 text-pink-600 focus:ring-pink-500"
-            />
+          {info?.terms && <div className="ou-smallprint ou-lines" tabIndex={0} role="region" aria-label="Terms and conditions">{info.terms}</div>}
+          <label className="ou-terms">
+            <input type="checkbox" checked={form.termsConsent} onChange={(e) => set({ termsConsent: e.target.checked })} />
             <span>I have carefully reviewed and accept all the terms and conditions.</span>
           </label>
         </Section>
@@ -428,144 +326,53 @@ export function PrApplyForm({ apiPath }: { apiPath: string }) {
         <div aria-hidden="true" style={{ position: 'absolute', left: '-9999px', width: 1, height: 1, overflow: 'hidden' }}>
           <label>
             Website
-            <input
-              tabIndex={-1}
-              autoComplete="off"
-              value={form.website}
-              onChange={(e) => set({ website: e.target.value })}
-            />
+            <input tabIndex={-1} autoComplete="off" value={form.website} onChange={(e) => set({ website: e.target.value })} />
           </label>
         </div>
 
-        {error && <p className="text-sm text-red-600">{error}</p>}
-        <button
-          type="submit"
-          disabled={submitting}
-          className="w-full py-2.5 rounded-lg bg-pink-600 text-white font-medium hover:bg-pink-700 disabled:opacity-50"
-        >
-          {submitting ? 'Submitting…' : 'Continue'}
-        </button>
+        {error && <p role="alert" className="ou-note stop">{error}</p>}
+        <button type="submit" disabled={submitting} className="ou-btn go full">{submitting ? 'Sending…' : 'Continue'}</button>
       </form>
     </Shell>
   );
 }
 
-function Shell({
-  children,
-  logo,
-  company,
-  wide,
-}: {
-  children: React.ReactNode;
-  logo?: string | null;
-  company?: string;
-  wide?: boolean;
-}) {
+type Text = { [K in keyof typeof emptyForm]: (typeof emptyForm)[K] extends string ? K : never }[keyof typeof emptyForm];
+
+/** The brand's own page: its logo and name on top, nothing of CodesApp. */
+function Shell({ children, logo, company }: { children: React.ReactNode; logo?: string | null; company?: string }) {
   return (
-    <div className="min-h-[100dvh] bg-gray-50 flex items-start sm:items-center justify-center p-4">
-      <div
-        className={`w-full ${wide ? 'max-w-xl' : 'max-w-md'} bg-white rounded-2xl shadow-sm border border-gray-100 p-6`}
-      >
-        <div className="flex items-center gap-2 mb-4">
+    <div className="ou ou-pr">
+      {company || logo ? (
+        <header className="ou-top">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          {logo && <img src={logo} alt="" className="h-8 w-8 rounded object-contain" />}
-          {company && <span className="text-sm font-medium text-gray-700">{company}</span>}
-        </div>
-        {children}
-      </div>
+          {logo ? <img src={logo} alt="" /> : null}
+          {company ? <b>{company}</b> : null}
+        </header>
+      ) : null}
+      <main className="ou-form">{children}</main>
     </div>
   );
 }
 
-function Section({
-  title,
-  note,
-  children,
-}: {
-  title: string;
-  note?: string;
-  children: React.ReactNode;
-}) {
+function Section({ title, note, children }: { title: string; note?: string; children: React.ReactNode }) {
   return (
-    <div className="space-y-3">
-      <div className="border-b border-gray-100 pb-1">
-        <h2 className="text-sm font-semibold text-gray-800">{title}</h2>
-        {note && <p className="text-xs text-gray-400">{note}</p>}
-      </div>
+    <section className="ou-part2">
+      <div><h2>{title}</h2>{note ? <p className="ou-mut">{note}</p> : null}</div>
       {children}
-    </div>
+    </section>
   );
 }
 
-function F({ label, children }: { label: string; children: React.ReactNode }) {
+function Pick({ label, name, options, value, onChange }: { label: string; name: string; options: Array<[string, string]>; value: string; onChange: (v: string) => void }) {
   return (
-    <label className="block">
-      <span className="text-xs font-medium text-gray-600">{label}</span>
-      <div className="mt-1">{children}</div>
-    </label>
-  );
-}
-
-function In({
-  value,
-  onChange,
-  type = 'text',
-  placeholder,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  type?: string;
-  placeholder?: string;
-}) {
-  return (
-    <input
-      type={type}
-      value={value}
-      placeholder={placeholder}
-      onChange={(e) => onChange(e.target.value)}
-      className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
-    />
-  );
-}
-
-function Area({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  return (
-    <textarea
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      rows={3}
-      className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
-    />
-  );
-}
-
-function Radios({
-  name,
-  options,
-  labels,
-  value,
-  onChange,
-}: {
-  name: string;
-  options: string[];
-  labels?: Record<string, string>;
-  value: string;
-  onChange: (v: string) => void;
-}) {
-  return (
-    <div className="flex flex-wrap gap-3">
-      {options.map((o) => (
-        <label key={o} className="flex items-center gap-1.5 text-sm text-gray-700">
-          <input
-            type="radio"
-            name={name}
-            checked={value === o}
-            onChange={() => onChange(o)}
-            className="h-4 w-4 border-gray-300 text-pink-600 focus:ring-pink-500"
-          />
-          {labels?.[o] ?? o}
-        </label>
-      ))}
-    </div>
+    <fieldset className="ou-pickset">
+      <legend>{label}</legend>
+      <div>
+        {options.map(([k, t]) => (
+          <label key={k}><input type="radio" name={name} checked={value === k} onChange={() => onChange(k)} /><span>{t}</span></label>
+        ))}
+      </div>
+    </fieldset>
   );
 }

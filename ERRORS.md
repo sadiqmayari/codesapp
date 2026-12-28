@@ -10,6 +10,11 @@
 - Cause: settings buttons were made nowrap + no-shrink (to stop mid-word breaks), so the flex-1 title absorbed all the squeeze.
 - Fix (design-new-settings.css): title block min-width min(100%, 320px); the actions block may shrink and wraps to its own line.
 
+## [New design] Green bar above and below the app on phones (2026-12-28)
+- Symptom: with the new design the phone's status bar stayed the old green and the strip under the app did not match.
+- Cause: one fixed `viewport.themeColor` (#16a34a) for every page and design, and no background on `<html>`.
+- Fix: `lib/browser-bars.ts` sets both per page, theme and design. `<html>` having a background means the body's no longer fills the screen by itself, so the new design's body has `min-height: 100dvh`.
+
 ## How to Add an Entry
 ```
 

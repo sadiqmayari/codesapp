@@ -2,30 +2,16 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Building2, Copy, ExternalLink, Link2 } from 'lucide-react';
+import { Copy, ExternalLink, Search, X } from 'lucide-react';
 import { usePartner } from '@/components/partner/partner-context';
 import { GettingStarted, markLinkCopied } from '@/components/partner/getting-started';
+import { Nothing, Pager, Seg, StateTag, Waiting } from '@/components/partner/parts';
 import { useToast } from '@/components/toast';
-import { Badge, type BadgeTone } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
-import { EmptyState, NoResults } from '@/components/ui/empty-state';
-import { SearchInput } from '@/components/ui/search-input';
-import { SkeletonRows } from '@/components/ui/skeleton';
-import { CountUp } from '@/components/motion/count-up';
 import { ApiError } from '@/lib/api';
 import { formatMoney } from '@/lib/money';
 import { useDebouncedValue } from '@/lib/use-list-query';
-import { cn, fmtDate } from '@/lib/utils';
+import { fmtDate } from '@/lib/utils';
 import { openClientWorkspace, partnerClients, referralLink, type PartnerClients } from '@/lib/agency';
-
-const STATUS_TONE: Record<string, BadgeTone> = { active: 'success', pending: 'warn', suspended: 'danger' };
-const FILTERS = [
-  { key: '', label: 'All' },
-  { key: 'active', label: 'Active' },
-  { key: 'pending', label: 'Waiting for approval' },
-  { key: 'suspended', label: 'Suspended' },
-];
 
 export default function PartnerClientsPage() {
   const me = usePartner();
@@ -88,163 +74,84 @@ export default function PartnerClientsPage() {
   const pages = data ? Math.max(1, Math.ceil(data.total / data.limit)) : 1;
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-end gap-3">
-        <div className="mr-auto">
-          <h1 className="text-xl font-bold text-ink">Your clients</h1>
-          <p className="text-sm text-muted">Workspaces your agency brought to CodesApp. Only your clients are shown here.</p>
-        </div>
-      </div>
+    <>
+      <div className="ou-ph"><h1>Your clients</h1><p>Workspaces your agency brought to CodesApp.</p></div>
 
       {me && data && (
-        <GettingStarted
-          agencyId={me.agency.id}
-          commissionPct={me.agency.commissionPct}
-          clients={totalAll}
-          activeClients={counts.active ?? 0}
+        <GettingStarted agencyId={me.agency.id} commissionPct={me.agency.commissionPct} clients={totalAll} activeClients={counts.active ?? 0} />
+      )}
+
+      <section className="ou-slip ou-link">
+        <div className="ou-slip-b">
+          <h2>Your signup link</h2>
+          <p className="ou-mut">Clients who sign up with it join your list. CodesApp approves each new workspace.</p>
+        </div>
+        <div className="ou-slip-s">
+          <code className="ou-grow ou-cut" title={link}>{link}</code>
+          <button type="button" className="ou-btn go sm" onClick={copy}><Copy size={18} /> Copy</button>
+        </div>
+      </section>
+
+      <div className="ou-tools">
+        <label className="ou-find-in">
+          <Search size={19} aria-hidden="true" />
+          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Find by name or owner email" aria-label="Find a client" />
+          {search ? <button type="button" onClick={() => setSearch('')} aria-label="Clear"><X size={19} /></button> : null}
+        </label>
+        <Seg
+          label="Show"
+          value={status}
+          onChange={setStatus}
+          items={[['', 'All', totalAll], ['active', 'Live', counts.active ?? 0], ['pending', 'Waiting', counts.pending ?? 0], ['suspended', 'Suspended', counts.suspended ?? 0]]}
         />
-      )}
-
-      <div className="grid gap-3 sm:grid-cols-3">
-        {[
-          { label: 'All clients', value: totalAll },
-          { label: 'Active', value: counts.active ?? 0 },
-          { label: 'Waiting for approval', value: counts.pending ?? 0 },
-        ].map((t) => (
-          <Card key={t.label} className="p-4">
-            <div className="text-xs font-medium text-muted">{t.label}</div>
-            <div className="mt-1 text-2xl font-bold text-ink">
-              <CountUp value={String(t.value)} />
-            </div>
-          </Card>
-        ))}
       </div>
 
-      <Card className="p-4">
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-violet-50 text-violet-700">
-            <Link2 className="h-4 w-4" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <div className="text-sm font-semibold text-ink">Your signup link</div>
-            <div className="truncate text-xs text-muted" title={link}>
-              Clients who sign up with this link are added to your list. CodesApp approves each new workspace.
-            </div>
-            <code className="mt-1 block truncate rounded bg-sunken px-2 py-1 text-xs text-ink">{link}</code>
-          </div>
-          <Button variant="secondary" size="sm" onClick={copy}>
-            <Copy className="h-4 w-4" /> Copy link
-          </Button>
-        </div>
-      </Card>
+      {error && <p role="alert" className="ou-note stop">{error}</p>}
 
-      <div className="flex flex-wrap items-center gap-2">
-        <SearchInput value={search} onChange={setSearch} placeholder="Search by name or owner email" className="w-full sm:w-72" loading={loading && !!data} />
-        <div className="flex flex-wrap gap-1.5">
-          {FILTERS.map((f) => (
-            <button
-              key={f.key || 'all'}
-              onClick={() => setStatus(f.key)}
-              className={cn(
-                'rounded-full px-3 py-1.5 text-xs font-semibold',
-                status === f.key ? 'bg-brand-600 text-white' : 'bg-surface text-muted ring-1 ring-line hover:text-ink',
-              )}
-            >
-              {f.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {error && <div className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>}
-
-      <Card className="overflow-hidden">
-        {loading && !data ? (
-          <div className="p-4">
-            <SkeletonRows rows={5} />
-          </div>
-        ) : !data || data.rows.length === 0 ? (
-          filtered ? (
-            <NoResults query={q} noun="clients" onClear={() => { setSearch(''); setStatus(''); }} />
-          ) : (
-            <EmptyState icon={Building2} title="No clients yet" description="Share your signup link. New clients appear here as soon as they sign up." />
-          )
+      {!data ? (
+        loading ? <Waiting /> : null
+      ) : data.rows.length === 0 ? (
+        filtered ? (
+          <Nothing title="No client matches">
+            <button type="button" className="ou-lk" onClick={() => { setSearch(''); setStatus(''); }}>Show all clients</button>
+          </Nothing>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px] text-sm">
-              <thead>
-                <tr className="border-b border-line bg-sunken text-left text-xs font-semibold uppercase tracking-wide text-muted">
-                  <th className="px-4 py-2.5">Client</th>
-                  <th className="px-4 py-2.5">Status</th>
-                  <th className="px-4 py-2.5">Plan</th>
-                  <th className="px-4 py-2.5">Contacts</th>
-                  <th className="px-4 py-2.5">Messages this month</th>
-                  <th className="px-4 py-2.5">Unpaid</th>
-                  <th className="px-4 py-2.5 text-right">Workspace</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.rows.map((r) => (
-                  <tr key={r.id} className="border-b border-line last:border-0 hover:bg-sunken/60">
-                    <td className="px-4 py-3">
-                      <Link href={`/partner/clients/${r.id}`} className="font-semibold text-ink hover:text-brand-700">
-                        {r.name}
-                      </Link>
-                      <div className="text-xs text-muted">
-                        {r.owner?.email ?? '—'} · joined {fmtDate(r.createdAt)}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3">
-                      <Badge tone={STATUS_TONE[r.status] ?? 'neutral'}>{r.status === 'pending' ? 'Waiting for approval' : r.status}</Badge>
-                    </td>
-                    <td className="px-4 py-3 text-ink">
-                      {r.plan ? (
-                        <>
-                          <div className="capitalize">{r.plan.name}</div>
-                          <div className="text-xs text-muted">{formatMoney(r.plan.price, r.plan.currency)}/mo</div>
-                        </>
-                      ) : '—'}
-                    </td>
-                    <td className="px-4 py-3 text-ink">
-                      {r.contacts.toLocaleString()}
-                      {r.contactLimit > 0 && <span className="text-xs text-muted"> / {r.contactLimit.toLocaleString()}</span>}
-                    </td>
-                    <td className="px-4 py-3 text-ink">{r.messagesThisMonth.toLocaleString()}</td>
-                    <td className="px-4 py-3">
-                      {r.unpaid.count > 0 ? (
-                        <Badge tone="warn">
-                          {r.unpaid.count} · {formatMoney(r.unpaid.amount, r.plan?.currency)}
-                        </Badge>
-                      ) : (
-                        <span className="text-xs text-muted">None</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      {r.canOpen ? (
-                        <Button size="sm" variant="secondary" loading={opening === r.id} onClick={() => open(r.id)}>
-                          <ExternalLink className="h-4 w-4" /> Open
-                        </Button>
-                      ) : (
-                        <span className="text-xs text-muted" title={!r.accessEnabled ? 'The client turned off agency access' : 'Opens once CodesApp approves it'}>
-                          {!r.accessEnabled ? 'Access off' : 'Not active yet'}
-                        </span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Card>
-
-      {data && pages > 1 && (
-        <div className="flex items-center justify-end gap-2 text-sm">
-          <Button size="sm" variant="secondary" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Previous</Button>
-          <span className="text-muted">Page {page} of {pages}</span>
-          <Button size="sm" variant="secondary" disabled={page >= pages} onClick={() => setPage((p) => p + 1)}>Next</Button>
-        </div>
+          <Nothing title="No clients yet">Share your signup link. New clients appear here as soon as they sign up.</Nothing>
+        )
+      ) : (
+        <ul className="ou-clients" aria-busy={loading}>
+          {data.rows.map((r) => (
+            <li key={r.id} className="ou-card">
+              <div className="ou-row">
+                <span className="ou-grow">
+                  <Link href={`/partner/clients/${r.id}`} className="ou-name">{r.name}</Link>
+                  <span className="ou-mut ou-cut">{r.owner?.email ?? 'No owner'}</span>
+                </span>
+                <StateTag s={r.status} />
+              </div>
+              <dl>
+                <div><dt>Plan</dt><dd>{r.plan ? <><span className="capitalize">{r.plan.name}</span>, {formatMoney(r.plan.price, r.plan.currency)} a month</> : 'None'}</dd></div>
+                <div><dt>Contacts</dt><dd>{r.contacts.toLocaleString()}{r.contactLimit > 0 ? ` of ${r.contactLimit.toLocaleString()}` : ''}</dd></div>
+                <div><dt>Messages this month</dt><dd>{r.messagesThisMonth.toLocaleString()}</dd></div>
+                {r.unpaid.count > 0 ? (
+                  <div className="wait"><dt>{r.unpaid.count} unpaid invoice{r.unpaid.count === 1 ? '' : 's'}</dt><dd>{formatMoney(r.unpaid.amount, r.plan?.currency)}</dd></div>
+                ) : null}
+              </dl>
+              <div className="ou-row ou-end">
+                <span className="ou-grow ou-mut ou-sm">Joined {fmtDate(r.createdAt)}</span>
+                {r.canOpen ? (
+                  <button type="button" className="ou-btn sm" disabled={opening === r.id} onClick={() => open(r.id)}>
+                    <ExternalLink size={18} /> {opening === r.id ? 'Opening…' : 'Open workspace'}
+                  </button>
+                ) : (
+                  <span className="ou-mut ou-sm">{!r.accessEnabled ? 'The client turned access off' : r.status === 'suspended' ? 'Suspended' : 'Opens once approved'}</span>
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
       )}
-    </div>
+      <Pager page={page} pages={pages} onPage={setPage} />
+    </>
   );
 }
