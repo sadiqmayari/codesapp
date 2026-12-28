@@ -183,3 +183,7 @@
 
 /* the ad label inside the old ad unit keeps its own classes; just give the unit room */
 .nkr-root .adsbygoogle { border-radius: 8px; }
+
+/* Light also on a device set to dark: undo the generated dark overrides. */
+.nkr-root.nkr-root .bg-white { background-color: #fff; }
+.nkr-root.nkr-root .border-line { border-color: var(--nkr-line); }

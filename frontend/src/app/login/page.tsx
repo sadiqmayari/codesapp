@@ -6,10 +6,9 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Eye, EyeOff, Lock } from 'lucide-react';
 import { WORK_HOURS_LOCKED, api, takeWorkLockNote } from '@/lib/api';
 import { useAuth } from '@/context/auth-context';
-import { CodesAppLogo } from '@/components/brand/codesapp-logo';
+import { AuthPage, TextField } from '@/components/outside/auth';
 
 const schema = z.object({
   email: z.string().email('Invalid email'),
@@ -22,7 +21,6 @@ export default function LoginPage() {
   const { login, user, loading } = useAuth();
   const router = useRouter();
   const [error, setError] = useState('');
-  const [showPw, setShowPw] = useState(false);
   // "Lock app after shift end": why the session ended (set by lib/api).
   const [lockNote, setLockNote] = useState<string | null>(null);
   useEffect(() => setLockNote(takeWorkLockNote()), []);
@@ -92,137 +90,41 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50">
-      <div className="w-full max-w-md bg-white rounded-2xl shadow p-8">
-        <div className="text-center mb-8">
-          <h1 className="flex justify-center">
-            <CodesAppLogo size={40} />
-          </h1>
-          <p className="text-gray-500 mt-1">Sign in to your account</p>
-        </div>
+    <AuthPage title="Good to see you" sub="Sign in to your workspace.">
+      {notice && <p role="status" className="ou-note go">{notice}</p>}
+      {lockNote && <p role="status" className="ou-note wait">{lockNote}</p>}
 
-        {notice && (
-          <div role="status" className="mb-4 rounded-xl border border-green-200 bg-green-50 p-3 text-sm text-green-900">
-            {notice}
-          </div>
-        )}
-
-        {lockNote && (
-          <div role="status" className="mb-4 flex gap-3 rounded-xl border border-orange-200 bg-orange-50 p-3 text-sm text-orange-900">
-            <Lock size={18} className="mt-0.5 shrink-0 text-orange-700" aria-hidden />
-            <p>{lockNote}</p>
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-          <div>
-            <label htmlFor="l-email" className="block text-sm font-medium text-gray-700 mb-1">
-              Email
-            </label>
-            <input
-              id="l-email"
-              {...register('email')}
-              type="email"
-              autoComplete="email"
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-green-500"
-              placeholder="you@company.com"
-            />
-            {errors.email && (
-              <p className="text-red-500 text-sm mt-1">{errors.email.message}</p>
-            )}
-          </div>
-
-          <div>
-            <label htmlFor="l-pw" className="block text-sm font-medium text-gray-700 mb-1">
-              Password
-            </label>
-            <div className="relative">
-              <input
-                id="l-pw"
-                {...register('password')}
-                type={showPw ? 'text' : 'password'}
-                autoComplete="current-password"
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 pr-10 focus:outline-none focus:ring-2 focus:ring-green-500"
-                placeholder="••••••••"
-              />
+      <form onSubmit={handleSubmit(onSubmit)}>
+        {error && (
+          <div role="alert" className="ou-note stop">
+            <p>{error}</p>
+            {unverifiedEmail && (
               <button
                 type="button"
-                onClick={() => setShowPw((s) => !s)}
-                aria-label={showPw ? 'Hide password' : 'Show password'}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                disabled={resent}
+                style={{ minHeight: 44 }}
+                onClick={async () => {
+                  try {
+                    await api.post('/auth/resend-verification', { email: unverifiedEmail });
+                  } catch {
+                    /* same answer either way */
+                  }
+                  setResent(true);
+                }}
               >
-                {showPw ? <EyeOff size={18} /> : <Eye size={18} />}
+                {resent ? 'New link sent. Check your inbox' : 'Send a new confirmation link'}
               </button>
-            </div>
-            {errors.password && (
-              <p className="text-red-500 text-sm mt-1">{errors.password.message}</p>
             )}
           </div>
+        )}
+        <TextField id="l-email" label="Email" type="email" autoComplete="email" placeholder="you@company.com" error={errors.email?.message} {...register('email')} />
+        <TextField id="l-pw" label="Password" type="password" autoComplete="current-password" error={errors.password?.message} {...register('password')} />
+        <p className="ou-aside" style={{ margin: '-10px 0 -6px' }}><Link href="/forgot-password">Forgot your password?</Link></p>
+        <button type="submit" disabled={isSubmitting} className="ou-btn go full">{isSubmitting ? 'Signing in…' : 'Sign in'}</button>
+      </form>
 
-          <div className="flex justify-end">
-            <Link
-              href="/forgot-password"
-              className="text-sm text-green-600 hover:underline"
-            >
-              Forgot password?
-            </Link>
-          </div>
-
-          {error && (
-            <div role="alert" className="text-red-600 text-sm text-center">
-              <p>{error}</p>
-              {unverifiedEmail && (
-                <button
-                  type="button"
-                  disabled={resent}
-                  onClick={async () => {
-                    try {
-                      await api.post('/auth/resend-verification', { email: unverifiedEmail });
-                    } catch {
-                      /* same answer either way */
-                    }
-                    setResent(true);
-                  }}
-                  className="mt-2 font-semibold text-green-700 underline disabled:no-underline disabled:text-gray-500"
-                >
-                  {resent ? 'New link sent — check your inbox' : 'Send a new confirmation link'}
-                </button>
-              )}
-            </div>
-          )}
-
-          <button
-            type="submit"
-            disabled={isSubmitting}
-            className="w-full bg-green-500 hover:bg-green-600 text-white font-semibold py-2 rounded-lg disabled:opacity-50 transition"
-          >
-            {isSubmitting ? 'Signing in...' : 'Sign In'}
-          </button>
-        </form>
-
-        <p className="text-center text-sm text-gray-500 mt-6">
-          No account?{' '}
-          <Link href="/register" className="text-green-600 hover:underline">
-            Create a workspace
-          </Link>
-          {' · '}
-          <Link href="/" className="text-green-600 hover:underline">
-            Home
-          </Link>
-        </p>
-        <p className="text-center text-xs text-gray-400 mt-6">
-          A{' '}
-          <a
-            href="https://codentra.pk"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="hover:text-gray-600"
-          >
-            Codentra
-          </a>{' '}
-          product
-        </p>
-      </div>
-    </div>
+      <hr className="ou-hr" />
+      <p className="ou-aside">New here? <Link href="/register">Create a workspace</Link></p>
+    </AuthPage>
   );
 }

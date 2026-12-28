@@ -4,6 +4,12 @@
 
 ---
 
+## 2026-12-28 — New design, eleventh pass (public pages, for everyone)
+- Owner said yes: landing `/`, sign-in and the bare `track.codentra.pk` page rebuilt in the parcel-slip look for everybody (no switch). The pages reached from sign-in (register, forgot, reset, verify email) got the same frame; all form logic unchanged.
+- New `components/outside/` (`outside.css` prefix `ou-`, `frame`, `stage`, `samples`, `auth`). `feature-slider.tsx` deleted.
+- Kept for search and AdSense: metadata, JSON-LD, section ids, server-side prices, status guide + FAQ text, the same two ad units on track.
+- Not touched: privacy, terms, data deletion, partner pages, PR form, invoice print.
+
 ## 2026-12-28 — New design, tenth pass (chat report)
 - `/analytics` rebuilt for the new design as "Chats and messages" (`components/new/chats/chat-report-new.tsx`). It never showed sales, so the menu entry "Sales report" under Money became "Chat report" under Chats.
 - Today: the "Report" link beside Net sales opened this chat page; it now opens the Order report (`/orders/analytics`).

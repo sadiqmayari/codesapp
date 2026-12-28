@@ -8,7 +8,7 @@ for (const f of readdirSync(new URL('./mocks/', import.meta.url)).filter((x) => 
 import { browser } from 'file:///c:/Users/sadiq/Desktop/Website/codesapp/design/redesign-preview/tools/browser.mjs';
 const FE = 'c:/Users/sadiq/Desktop/Website/codesapp/frontend';
 const OUT = process.argv[2];
-let role = 'owner', design = 'new';
+let role = 'owner', design = 'new', out = false; // out: signed out (refresh answers 401)
 const next = spawn(process.execPath, [`${FE}/node_modules/next/dist/bin/next`, 'start', '-p', '3457'], { cwd: FE, stdio: 'ignore' });
 const mods = new Proxy({}, { get: () => true });
 const modules = Object.fromEntries(['growth','growth_lab','competitor_intel','inventory','content','pr','leaderboard','tickets','social_comments','pack','pnl','social_publish','attendance','payroll','couriers','calls','meta_inbox','commissions'].map((k) => [k, true]));
@@ -17,7 +17,8 @@ const me = () => ({ id: 1, name: 'Hina Malik', email: 'hina@example.com', role, 
 const json = (res, data) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ success: true, data, message: 'ok', meta: { total: 3 } })); };
 const srv = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x');
-  if (u.pathname === '/__set') { role = u.searchParams.get('role') || role; design = u.searchParams.get('design') || design; return res.end('ok'); }
+  if (u.pathname === '/__set') { role = u.searchParams.get('role') || role; design = u.searchParams.get('design') || design; out = u.searchParams.get('out') === '1'; return res.end('ok'); }
+  if (out && u.pathname.startsWith('/api/auth/')) { res.writeHead(401, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ success: false, message: 'Invalid credentials' })); }
   if (u.pathname === '/api/auth/refresh') return json(res, { accessToken: 'x', user: me() });
   if (u.pathname === '/api/auth/me') return json(res, me());
   if (u.pathname === '/api/billing/account-status') return json(res, { suspendedForBilling: false });
@@ -63,7 +64,7 @@ const b = await browser(); const p = await b.page();
 const shots = JSON.parse(process.argv[3]);
 try {
   for (const s of shots) {
-    await fetch(`http://127.0.0.1:3456/__set?role=${s.role || 'owner'}&design=${s.design || 'new'}`);
+    await fetch(`http://127.0.0.1:3456/__set?role=${s.role || 'owner'}&design=${s.design || 'new'}&out=${s.out ? 1 : 0}`);
     await p.size(s.w, s.h, 1);
     await p.goto(`http://127.0.0.1:3456${s.path}`);
     await p.eval(`localStorage.setItem('ca_theme','${s.theme || 'light'}');localStorage.removeItem('ca_design_legacy');localStorage.setItem('sa_theme','${s.saTheme || 'codesapp'}')`);

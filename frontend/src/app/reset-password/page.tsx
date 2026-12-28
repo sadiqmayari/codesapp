@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { api } from '@/lib/api';
+import { AuthPage, TextField } from '@/components/outside/auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,60 +40,30 @@ function ResetPasswordInner() {
 
   if (!token) {
     return (
-      <main className="min-h-screen flex items-center justify-center bg-gray-50 px-4">
-        <div className="w-full max-w-md bg-white rounded-2xl shadow p-8 text-center">
-          <h1 className="text-xl font-bold mb-2">This link is incomplete</h1>
-          <p className="text-gray-600 text-sm">Open the full link from your email, or ask for a new one.</p>
-          <Link href="/forgot-password" className="mt-5 inline-block font-semibold text-green-700 hover:underline">
-            Send a new reset link
-          </Link>
-        </div>
-      </main>
+      <AuthPage title="This link is incomplete" sub="Open the full link from your email, or ask for a new one.">
+        <Link href="/forgot-password" className="ou-btn go full">Send a new link</Link>
+      </AuthPage>
     );
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50 px-4">
-      <div className="w-full max-w-md bg-white rounded-2xl shadow p-8">
-        <h1 className="text-xl font-bold mb-1">Reset Password</h1>
-        <p className="text-gray-500 text-sm mb-6">Enter your new password.</p>
-
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-          <div>
-            <label htmlFor="rp-pw" className="block text-sm font-medium text-gray-700 mb-1">New Password</label>
-            <input
-              id="rp-pw"
-              {...register('password')}
-              autoComplete="new-password"
-              type="password"
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-green-500"
-              placeholder="••••••••"
-            />
-            {errors.password && <p className="text-red-500 text-sm mt-1">{errors.password.message}</p>}
-          </div>
-
-          {error && (
-            <p role="alert" className="text-red-600 text-sm">
-              {error} <Link href="/forgot-password" className="underline">Get a new link</Link>
-            </p>
-          )}
-
-          <button
-            type="submit"
-            disabled={isSubmitting}
-            className="w-full bg-green-500 hover:bg-green-600 text-white font-semibold py-2 rounded-lg disabled:opacity-50 transition"
-          >
-            {isSubmitting ? 'Resetting...' : 'Reset Password'}
-          </button>
-        </form>
-      </div>
-    </div>
+    <AuthPage title="Choose a new password">
+      <form onSubmit={handleSubmit(onSubmit)}>
+        <TextField id="rp-pw" label="New password" type="password" autoComplete="new-password" hint="At least 8 characters" error={errors.password?.message} {...register('password')} />
+        {error && (
+          <p role="alert" className="ou-note stop">
+            {error} <Link href="/forgot-password">Get a new link</Link>
+          </p>
+        )}
+        <button type="submit" disabled={isSubmitting} className="ou-btn go full">{isSubmitting ? 'Saving…' : 'Save the new password'}</button>
+      </form>
+    </AuthPage>
   );
 }
 
 export default function ResetPasswordPage() {
   return (
-    <Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-gray-50"><p>Loading...</p></div>}>
+    <Suspense fallback={<div className="ou" />}>
       <ResetPasswordInner />
     </Suspense>
   );
