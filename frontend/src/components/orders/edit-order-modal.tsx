@@ -11,6 +11,7 @@ import { archiveOrders, bulkCancelShipments, updateOrderAddress } from '@/lib/co
 import { setOrderTags, updateOrderNote } from '@/lib/orders';
 import { COUNTRIES } from '@/lib/countries';
 import { OrderItemsEditor } from './order-items-editor';
+import { isWooGid, platformOf } from '@/lib/platform';
 
 /**
  * The single "Edit order" sheet for the detail drawer — Items, Customer &
@@ -62,6 +63,8 @@ export function EditOrderModal({
   /** addressChanged lets the drawer clear an address_issue flag after a fix. */
   onSaved: (opts?: { addressChanged?: boolean }) => void;
 }) {
+  const platform = platformOf(orderGid);
+  const woo = isWooGid(orderGid); // Woo orders have no tags
   const toast = useToast();
   // Booked → items/address locked; open on Note & tags (still editable).
   const [tab, setTab] = useState<Tab>(
@@ -110,7 +113,7 @@ export function EditOrderModal({
         city: city.trim(),
         countryCode,
       });
-      toast.success('Customer & address updated in Shopify & CodesApp');
+      toast.success(`Customer & address updated in ${platform} & CodesApp`);
       onSaved({ addressChanged: true });
     } catch (e) {
       toast.error(e instanceof ApiError ? e.userMessage : 'Failed to update address');
@@ -230,7 +233,7 @@ export function EditOrderModal({
           className="inline-flex items-center gap-1.5 rounded-lg bg-green-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-green-700 disabled:opacity-50"
         >
           {savingNote && <Loader2 size={14} className="animate-spin" />}
-          Save note &amp; tags
+          {woo ? 'Save note' : 'Save note & tags'}
         </button>
       </div>
     );
@@ -253,7 +256,7 @@ export function EditOrderModal({
       <div className="-mt-1 mb-3 flex gap-1 border-b border-gray-200">
         {canEditItems && <TabBtn id="items" icon={<Package size={14} />} label="Items" />}
         {canEditAddress && <TabBtn id="addr" icon={<MapPin size={14} />} label="Customer & address" />}
-        <TabBtn id="note" icon={<StickyNote size={14} />} label="Note & tags" />
+        <TabBtn id="note" icon={<StickyNote size={14} />} label={woo ? 'Note' : 'Note & tags'} />
       </div>
 
       {lockedReason && (tab === 'items' || tab === 'addr') && (
@@ -284,7 +287,7 @@ export function EditOrderModal({
       {tab === 'addr' && !lockedReason && (
         <div className="space-y-3">
           <p className="text-xs text-gray-500">
-            Saving updates the shipping address on the Shopify order and here, so the courier books to the
+            Saving updates the shipping address on the {platform} order and here, so the courier books to the
             corrected address.
           </p>
           <Field label="Customer name">
@@ -298,7 +301,7 @@ export function EditOrderModal({
               <input
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="Add email — links the Shopify customer"
+                placeholder={`Add email — links the ${platform} customer`}
                 className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
               />
             </Field>
@@ -329,7 +332,7 @@ export function EditOrderModal({
       {/* NOTE & TAGS */}
       {tab === 'note' && (
         <div className="space-y-4">
-          <Field label="Internal note (CodesApp only — never sent to Shopify or the customer)">
+          <Field label={`Internal note (CodesApp only — never sent to ${platform} or the customer)`}>
             <textarea
               value={note}
               onChange={(e) => setNote(e.target.value)}
@@ -339,7 +342,7 @@ export function EditOrderModal({
             />
           </Field>
 
-          <div>
+          <div className={woo ? 'hidden' : undefined}>
             <label className="mb-1 block text-xs text-gray-500">Shopify tags</label>
             {tags === undefined ? (
               <p className="rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-400">
@@ -404,7 +407,7 @@ export function EditOrderModal({
               </button>
             </div>
             <p className="mt-1.5 text-xs text-gray-400">
-              <b className="font-semibold text-gray-500">Cancel</b> voids the order in Shopify and archives it (the
+              <b className="font-semibold text-gray-500">Cancel</b> voids the order in {platform} and archives it (the
               same as the Orders board&apos;s cancel). <b className="font-semibold text-gray-500">Archive</b> just
               hides it from the active queue — it doesn&apos;t cancel or refund.
             </p>
@@ -417,7 +420,7 @@ export function EditOrderModal({
           open
           danger
           title="Discard unsaved changes?"
-          message="You have edits on this order that aren't saved to Shopify yet."
+          message={`You have edits on this order that aren't saved to ${platform} yet.`}
           confirmLabel="Discard"
           onConfirm={() => {
             setConfirmDiscard(false);
@@ -432,7 +435,7 @@ export function EditOrderModal({
           danger
           busy={archiving}
           title="Archive this order?"
-          message={`This hides ${orderName ?? 'the order'} from the active queue in Shopify and CodesApp. It does not cancel or refund it — you can un-archive it from Shopify later.`}
+          message={`This hides ${orderName ?? 'the order'} from the active queue in ${platform} and CodesApp. It does not cancel or refund it — you can un-archive it from ${platform} later.`}
           confirmLabel={archiving ? 'Archiving…' : 'Archive'}
           onConfirm={doArchive}
           onCancel={() => setConfirmArchive(false)}
@@ -444,7 +447,7 @@ export function EditOrderModal({
           danger
           busy={cancelling}
           title="Cancel this order?"
-          message={`This voids ${orderName ?? 'the order'} in Shopify and archives it. If it's already booked with a courier, that booking is cancelled too. This can't be undone from here.`}
+          message={`This voids ${orderName ?? 'the order'} in ${platform} and archives it. If it's already booked with a courier, that booking is cancelled too. This can't be undone from here.`}
           confirmLabel={cancelling ? 'Cancelling…' : 'Cancel order'}
           onConfirm={doCancel}
           onCancel={() => setConfirmCancel(false)}

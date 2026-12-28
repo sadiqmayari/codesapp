@@ -27,6 +27,7 @@ import {
 import { OrderDetailDrawer } from '@/components/orders/order-detail-view';
 import { useDesign } from '@/lib/design';
 import { AdOrdersNew } from '@/components/new/orders/ad-orders-new';
+import { platformOf } from '@/lib/platform';
 
 type Preset = 'today' | '7d' | '30d' | '90d' | 'custom';
 
@@ -569,7 +570,7 @@ export function OrdersList({ scope }: { scope: OrdersScope }) {
                             target="_blank"
                             rel="noopener noreferrer"
                             className="text-gray-300 hover:text-green-700"
-                            title="View in Shopify"
+                            title={`View in ${platformOf(r.orderGid)}`}
                           >
                             <ExternalLink size={13} />
                           </a>
@@ -584,10 +585,10 @@ export function OrdersList({ scope }: { scope: OrdersScope }) {
                           }`}
                           title={
                             r.returned
-                              ? 'Returned (RTO) — parcel came back; order cancelled on Shopify, kept as a record'
+                              ? 'Returned (RTO) — parcel came back; order cancelled in the store, kept as a record'
                               : `${
                                   r.cancelReason === 'voided' ? 'Voided' : 'Cancelled'
-                                } on Shopify — kept as a record, not counted in totals`
+                                } in the store — kept as a record, not counted in totals`
                           }
                         >
                           {r.returned

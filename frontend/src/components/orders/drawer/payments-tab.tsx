@@ -7,6 +7,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { ActionButton, daysSince, Section, Stat, type MoneyFmt } from './shared';
 import { courierName } from './next-step';
 
+
 export function shortGateway(g: string): string {
   const s = g.toLowerCase();
   if (s.includes('cod') || s.includes('cash on delivery')) return 'Cash on delivery';
@@ -84,7 +85,9 @@ export function PaymentsTab({
           </div>
         ) : !liveOk ? (
           <p className="text-[13px] text-muted">
-            {live.reason === 'not_connected'
+            {live.reason === 'woocommerce'
+              ? 'WooCommerce does not share a payment list. The amounts above come from the order itself.'
+              : live.reason === 'not_connected'
               ? 'Connect Shopify in Settings to see transactions.'
               : 'Shopify is not responding right now. Try Refresh in the ⋯ menu.'}
           </p>

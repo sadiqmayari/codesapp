@@ -7,6 +7,7 @@ import { useToast } from '@/components/toast';
 import { ApiError } from '@/lib/api';
 import { updateOrderAddress } from '@/lib/couriers';
 import { COUNTRIES } from '@/lib/countries';
+import { platformOf } from '@/lib/platform';
 
 /**
  * The single shared "Edit address" form — name / phone / address / city /
@@ -33,6 +34,7 @@ export function EditAddressModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const platform = platformOf(orderGid);
   const toast = useToast();
   const [name, setName] = useState(initial?.name ?? '');
   const [phone, setPhone] = useState(initial?.phone ?? '');
@@ -60,7 +62,7 @@ export function EditAddressModal({
         city: city.trim(),
         countryCode,
       });
-      toast.success('Address updated in Shopify & CodesApp');
+      toast.success(`Address updated in ${platform} & CodesApp`);
       onSaved();
     } catch (e) {
       toast.error(e instanceof ApiError ? e.userMessage : 'Failed to update address');
@@ -73,7 +75,7 @@ export function EditAddressModal({
     <Modal open onClose={onClose} title={`Edit address — ${orderName ?? 'order'}`}>
       <div className="space-y-3">
         <p className="text-xs text-gray-500">
-          Saving updates the shipping address on the Shopify order and here, so
+          Saving updates the shipping address on the {platform} order and here, so
           the courier books to the corrected address.
         </p>
         <Field label="Customer name">

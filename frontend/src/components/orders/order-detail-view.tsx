@@ -71,6 +71,7 @@ import { ActivityTab, buildActivity } from './drawer/activity-tab';
 import { ActiveMarker } from '@/components/motion/active-marker';
 import { useDesign } from '@/lib/design';
 import { CityCode, CollectBox, CourierMark } from './board/slip-parts';
+import { isWooGid, platformOf } from '@/lib/platform';
 
 /** True while the user is typing — drawer hotkeys must never fire then. */
 function isTyping(t: EventTarget | null): boolean {
@@ -292,7 +293,7 @@ export function OrderNameButton({
           target="_blank"
           rel="noreferrer"
           className="text-gray-300 hover:text-green-600"
-          title="View in Shopify"
+          title={adminUrl.includes('/wp-admin/') ? 'View in WooCommerce' : 'View in Shopify'}
         >
           <ExternalLink size={13} />
         </a>
@@ -481,6 +482,7 @@ export function OrderDetailContent({
   if (!d) return <DetailSkeleton />;
 
   const o = d.order;
+  const platform = platformOf(o.orderGid);
   const sh = d.shipment && d.shipment.status !== 'cancelled' ? d.shipment : null;
   const cur = o.currency ?? live?.currency ?? 'PKR';
   const money = (v: number | null | undefined) =>
@@ -509,7 +511,7 @@ export function OrderDetailContent({
   const lockedReason = bookedSh
     ? `Booked with ${courierName(bookedSh.courierType)}${bookedSh.trackingNumber ? ` (${bookedSh.trackingNumber})` : ''}. Cancel the booking first to change items or address — the courier can't be updated.`
     : null;
-  const canEditItems = unfulfilled && active;
+  const canEditItems = unfulfilled && active && !isWooGid(o.orderGid); // Woo items are edited in WooCommerce
   const canEditAddress = unfulfilled && active;
   const editable = canEditItems || canEditAddress;
   const canConfirmActions = !readOnly && active && unfulfilled;
@@ -736,13 +738,13 @@ export function OrderDetailContent({
       ? [
           {
             key: 'shopify',
-            label: 'View in Shopify ↗',
+            label: `View in ${platform} ↗`,
             icon: ExternalLink,
             onSelect: () => window.open(o.adminUrl!, '_blank', 'noopener'),
           },
         ]
       : []),
-    { key: 'refresh', label: 'Refresh from Shopify', icon: RefreshCw, onSelect: loadLive, disabled: refreshing },
+    { key: 'refresh', label: `Refresh from ${platform}`, icon: RefreshCw, onSelect: loadLive, disabled: refreshing },
   ];
 
   const manualPanel = manualOpen ? (
@@ -754,7 +756,7 @@ export function OrderDetailContent({
         <PackageCheck size={14} /> Fulfil manually
       </p>
       <p className="text-[13px] text-muted">
-        Marks this order fulfilled in Shopify with <b className="text-ink">no courier booking</b> (self or hand
+        Marks this order fulfilled in {platform} with <b className="text-ink">no courier booking</b> (self or hand
         delivery).
       </p>
       <div>
@@ -777,7 +779,7 @@ export function OrderDetailContent({
           onChange={(e) => setManualNotify(e.target.checked)}
           className="h-4 w-4 rounded border-line"
         />
-        Email the customer Shopify&apos;s shipment confirmation
+        Email the customer {platform}&apos;s shipment confirmation
       </label>
       {hasCOD && mayMarkPaid && (
         <label className="flex items-center gap-2 text-[13px] text-ink">
@@ -974,7 +976,7 @@ export function OrderDetailContent({
           type="button"
           onClick={loadLive}
           disabled={refreshing}
-          title="Refresh from Shopify (R)"
+          title={`Refresh from ${platform} (R)`}
           className="ml-auto inline-flex items-center gap-1.5 rounded-md px-1.5 py-1 text-xs text-muted hover:bg-sunken hover:text-ink"
         >
           {refreshing ? (
@@ -983,7 +985,7 @@ export function OrderDetailContent({
             <span
               className={cn(
                 'h-1.5 w-1.5 rounded-full',
-                live?.ok ? 'bg-brand-500' : live ? 'bg-amber-500' : 'bg-line',
+                live?.ok || (live && isWooGid(o.orderGid)) ? 'bg-brand-500' : live ? 'bg-amber-500' : 'bg-line',
               )}
             />
           )}
@@ -993,7 +995,9 @@ export function OrderDetailContent({
               : live?.ok
                 ? `Synced ${timeAgo(liveAt)}`
                 : live
-                  ? 'Shopify unavailable'
+                  ? isWooGid(o.orderGid)
+                    ? `Read ${timeAgo(liveAt)}`
+                    : 'Shopify unavailable'
                   : 'Syncing…'}
           </span>
         </button>

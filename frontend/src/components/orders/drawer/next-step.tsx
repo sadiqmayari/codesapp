@@ -20,6 +20,7 @@ import { cn } from '@/lib/utils';
 import type { OrderDetail } from '@/lib/orders';
 import { COURIER_LABELS, type CourierType } from '@/lib/couriers';
 import { ActionButton, daysSince, timeAgo, type MoneyFmt } from './shared';
+import { platformOf } from '@/lib/platform';
 
 /** Every action the callout can offer. The drawer maps each id to a handler;
  *  an id whose handler is missing (e.g. `book` outside the Orders board, or
@@ -53,6 +54,7 @@ export function courierName(t: string | null | undefined): string {
 /** Pure: what does this order need right now? Derived only from data the
  *  drawer already has (mirror + shipment + confirmation). */
 export function deriveNextStep(d: OrderDetail, money: MoneyFmt): NextStep {
+  const platform = platformOf(d.order.orderGid);
   const o = d.order;
   const sh = d.shipment && d.shipment.status !== 'cancelled' ? d.shipment : null;
   const st = (sh?.status ?? '').toLowerCase();
@@ -177,7 +179,7 @@ export function deriveNextStep(d: OrderDetail, money: MoneyFmt): NextStep {
       tone: 'green',
       eyebrow: 'Fulfilled',
       title: 'Fulfilled outside CodesApp',
-      detail: 'There is no CodesApp booking for this order, so delivery is tracked in Shopify.',
+      detail: `There is no CodesApp booking for this order, so delivery is tracked in ${platform}.`,
       actions: [],
     };
   }
@@ -188,7 +190,7 @@ export function deriveNextStep(d: OrderDetail, money: MoneyFmt): NextStep {
         tone: 'red',
         eyebrow: 'Customer replied',
         title: 'Customer asked to cancel',
-        detail: 'They chose Cancel on the WhatsApp confirmation. Check with them, or cancel the order in Shopify.',
+        detail: `They chose Cancel on the WhatsApp confirmation. Check with them, or cancel the order in ${platform}.`,
         actions: ['open_chat', 'call', 'confirm'],
       };
     }

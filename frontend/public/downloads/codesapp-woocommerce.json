@@ -1,8 +1,8 @@
 {
-  "version": "1.0.0",
-  "package": "https://apps.codentra.pk/downloads/codesapp-woocommerce.zip?v=1.0.0",
+  "version": "1.0.1",
+  "package": "https://apps.codentra.pk/downloads/codesapp-woocommerce.zip?v=1.0.1",
   "requires": "6.2",
   "tested": "7.2",
   "requires_php": "7.4",
-  "changelog": "<h4>1.0.0</h4><ul><li>First version: one-click connection, order updates, 30-day order copy, connection status, updates.</li></ul>"
+  "changelog": "<h4>1.0.1</h4><ul><li>The status page explains how long a new order takes to arrive.</li></ul><h4>1.0.0</h4><ul><li>First version: one-click connection, order updates, 30-day order copy, connection status, updates.</li></ul>"
 }

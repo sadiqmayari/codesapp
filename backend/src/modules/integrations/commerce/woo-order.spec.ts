@@ -1,4 +1,4 @@
-import { isWooDraft, priceWooLines, unpricedLines, wooMirrorLines, wooOrderMoney } from './woo-order';
+import { isWooDraft, parseWooGid, priceWooLines, unpricedLines, wooAdminUrl, wooIsPaid, wooMirrorLines, wooOrderMoney } from './woo-order';
 
 const prices = new Map([['16', 2490], ['31', 700]]);
 
@@ -55,5 +55,25 @@ describe('mirror mapping', () => {
   it('knows checkout drafts', () => {
     expect(isWooDraft('checkout-draft')).toBe(true);
     expect(isWooDraft('processing')).toBe(false);
+  });
+});
+
+describe('paid and links', () => {
+  const done = { payment_method: 'cod', date_paid: '2026-12-29T00:00:00' };
+  it('does not call a COD order paid while the courier holds the cash', () => {
+    expect(wooIsPaid(done, { courierType: 'trax', settled: false })).toBe(false);
+    expect(wooIsPaid(done, { courierType: 'trax', settled: true })).toBe(true);
+    expect(wooIsPaid(done, { courierType: 'manual', settled: true })).toBe(true);
+    expect(wooIsPaid(done, null)).toBe(true);
+  });
+  it('counts a real payment and the CodesApp mark', () => {
+    expect(wooIsPaid({ payment_method: 'bacs', date_paid: 'x' }, { courierType: 'trax', settled: false })).toBe(true);
+    expect(wooIsPaid({ payment_method: 'cod', meta_data: [{ key: '_codesapp_paid', value: 'yes' }] }, null)).toBe(true);
+    expect(wooIsPaid({ payment_method: 'cod' }, null)).toBe(false);
+  });
+  it('parses gids and builds the admin link', () => {
+    expect(parseWooGid('woo://4/50')).toEqual({ storeId: 4, orderId: '50' });
+    expect(parseWooGid('gid://shopify/Order/1')).toBeNull();
+    expect(wooAdminUrl('https://a.pk/', 'woo://4/50')).toBe('https://a.pk/wp-admin/post.php?post=50&action=edit');
   });
 });

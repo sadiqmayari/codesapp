@@ -3,7 +3,7 @@
  * Plugin Name: CodesApp for WooCommerce
  * Plugin URI: https://apps.codentra.pk/
  * Description: Connects your WooCommerce store to CodesApp: orders, stock and products, with nothing to copy and paste.
- * Version: 1.0.0
+ * Version: 1.0.1
  * Author: Codentra
  * Author URI: https://codentra.pk/
  * License: GPLv2 or later
@@ -18,7 +18,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'CODESAPP_WOO_VERSION', '1.0.0' );
+define( 'CODESAPP_WOO_VERSION', '1.0.1' );
 define( 'CODESAPP_WOO_FILE', __FILE__ );
 define( 'CODESAPP_WOO_APP', 'https://apps.codentra.pk' );
 

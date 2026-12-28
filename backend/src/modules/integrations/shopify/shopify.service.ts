@@ -26,6 +26,7 @@ import { FeatureService } from '../../../common/services/feature.service';
 import { OrderIdempotencyService } from '../../../common/services/order-idempotency.service';
 import { AgentActivityService } from '../../../common/services/agent-activity.service';
 import { ShopifyOrderSyncService } from './shopify-order-sync.service';
+import { parseWooGid, wooAdminUrl } from '../commerce/woo-order';
 import { WooCommerceService } from '../commerce/woocommerce.service';
 import { UsageMeteringService } from '../../usage-metering/usage-metering.service';
 import { InboxService } from '../../inbox/inbox.service';
@@ -7469,10 +7470,10 @@ export class ShopifyService implements OnModuleInit {
     // address here would never reach the courier (no courier has an update API).
     await this.assertOrderNotBooked(companyId, dto.orderGid);
     // Multi-Store: write to THIS order's own store, not the primary.
-    const api = await this.requireAdminApi(
-      companyId,
-      await this.storeIdForOrderGid(companyId, dto.orderGid),
-    );
+    const isWoo = WooCommerceService.isWooGid(dto.orderGid);
+    const api = isWoo
+      ? null
+      : await this.requireAdminApi(companyId, await this.storeIdForOrderGid(companyId, dto.orderGid));
     const name = (dto.name ?? '').trim();
     const [firstName, ...rest] = name.split(/\s+/).filter(Boolean);
     const lastName = rest.join(' ');
@@ -7494,6 +7495,15 @@ export class ShopifyService implements OnModuleInit {
       throw new BadRequestException('No fields to update.');
     }
 
+    if (!api) {
+      try {
+        await this.woo.updateAddress(companyId, dto.orderGid, dto);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        this.logger.warn(`Woo order address update failed (company ${companyId}): ${msg}`);
+        throw new BadRequestException(`WooCommerce did not accept the address: ${msg}`);
+      }
+    } else {
     const gql = `mutation($input: OrderInput!) {
       orderUpdate(input: $input) {
         order { id }
@@ -7528,6 +7538,7 @@ export class ShopifyService implements OnModuleInit {
           res?.errors?.map((e) => e.message).join('; ') ||
           'Shopify rejected the address update.',
       );
+    }
     }
 
     // Mirror the corrected address locally (targeted, tenant-scoped — never
@@ -7650,6 +7661,7 @@ export class ShopifyService implements OnModuleInit {
     /** The order's authoritative current total (incl. order-level discounts). */
     currentTotal: number | null;
   }> {
+    this.assertItemsEditable(orderGid);
     // If a courier shipment is already booked, items must not be edited (the slip
     // would diverge) — surface it so the editor opens read-only with the reason.
     const bookedStatus = await this.getActiveShipmentStatus(companyId, orderGid);
@@ -8289,6 +8301,7 @@ export class ShopifyService implements OnModuleInit {
     currency: string;
     warnings: string[];
   }> {
+    this.assertItemsEditable(orderGid);
     const api = await this.requireAdminApi(
       companyId,
       await this.storeIdForOrderGid(companyId, orderGid),
@@ -8324,6 +8337,7 @@ export class ShopifyService implements OnModuleInit {
       shipping?: { title: string; amount: number } | null;
     },
   ): Promise<{ ok: true }> {
+    this.assertItemsEditable(orderGid);
     // A booked courier shipment already holds this order's item list + COD amount;
     // editing the order afterwards can't reliably correct the courier's
     // consignment, so the physical slip would silently diverge. Block until the
@@ -8458,6 +8472,11 @@ export class ShopifyService implements OnModuleInit {
    * Busts the 5-min order-detail cache and pings open Orders boards.
    */
   async refreshOrderMirror(companyId: number, orderGid: string): Promise<void> {
+    if (WooCommerceService.isWooGid(orderGid)) {
+      await this.woo.refreshOrder(companyId, orderGid);
+      this.afterOrderMutated(companyId, orderGid);
+      return;
+    }
     const api = await this.requireAdminApi(
       companyId,
       await this.storeIdForOrderGid(companyId, orderGid),
@@ -8619,6 +8638,12 @@ export class ShopifyService implements OnModuleInit {
     const errors: string[] = [];
     const okGids: string[] = [];
     for (const gid of orderGids) {
+      // Woo has no archive: hiding the order is CodesApp's own state.
+      if (WooCommerceService.isWooGid(gid)) {
+        done++;
+        okGids.push(gid);
+        continue;
+      }
       try {
         const api = await apiFor(gid);
         const res = await this.shopifyGraphql<{
@@ -8669,6 +8694,16 @@ export class ShopifyService implements OnModuleInit {
     companyId: number,
     orderGid: string,
   ): Promise<{ ok: boolean; alreadyPaid: boolean; error?: string }> {
+    if (WooCommerceService.isWooGid(orderGid)) {
+      try {
+        await this.woo.markPaid(companyId, orderGid);
+        return { ok: true, alreadyPaid: false };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        this.logger.warn(`Woo mark paid failed for ${orderGid} (company ${companyId}): ${msg}`);
+        return { ok: false, alreadyPaid: false, error: msg };
+      }
+    }
     // Multi-Store: record the payment on THIS order's own store, not the primary.
     const api = await this.requireAdminApi(
       companyId,
@@ -11696,6 +11731,23 @@ export class ShopifyService implements OnModuleInit {
    * conversation link, admin URL and public-tracking link. The `/live` companion
    * hydrates transactions/refunds/timeline from Shopify on demand.
    */
+  private async wooOrderAdminUrl(companyId: number, orderGid: string): Promise<string | null> {
+    const ref = parseWooGid(orderGid);
+    if (!ref) return null;
+    const store = await this.prisma.shopifyStore.findFirst({
+      where: { id: ref.storeId, company_id: companyId },
+      select: { base_url: true },
+    });
+    return wooAdminUrl(store?.base_url, orderGid);
+  }
+
+  /** Item edits go through Shopify's order-edit API; Woo has no equivalent here. */
+  private assertItemsEditable(orderGid: string): void {
+    if (WooCommerceService.isWooGid(orderGid)) {
+      throw new BadRequestException('Change the items in WooCommerce. CodesApp updates itself after you save there.');
+    }
+  }
+
   async getOrderDetail(companyId: number, key: { gid?: string; number?: string; store?: number }) {
     const o = await this.findOrderDetailRow(companyId, key);
     if (!o) throw new NotFoundException('Order not found.');
@@ -11714,8 +11766,9 @@ export class ShopifyService implements OnModuleInit {
       });
       shopDomain = this.normalizeShopDomain(cfg?.shop_domain);
     }
-    const adminUrl =
-      shopDomain && numericId ? `https://${shopDomain}/admin/orders/${numericId}` : null;
+    const adminUrl = WooCommerceService.isWooGid(o.shopify_order_gid)
+      ? await this.wooOrderAdminUrl(companyId, o.shopify_order_gid)
+      : shopDomain && numericId ? `https://${shopDomain}/admin/orders/${numericId}` : null;
     const storeCount = await this.prisma.shopifyStore.count({
       where: { company_id: companyId, status: 'active' },
     });
@@ -11958,6 +12011,12 @@ export class ShopifyService implements OnModuleInit {
   ): Promise<{ ok: boolean; [k: string]: unknown }> {
     const o = await this.findOrderDetailRow(companyId, key);
     if (!o) throw new NotFoundException('Order not found.');
+    if (WooCommerceService.isWooGid(o.shopify_order_gid)) {
+      await this.woo.refreshOrder(companyId, o.shopify_order_gid).catch((e) =>
+        this.logger.warn(`Woo order refresh: ${e instanceof Error ? e.message : e}`),
+      );
+      return { ok: false, reason: 'woocommerce' };
+    }
     let api: Awaited<ReturnType<typeof this.requireAdminApi>>;
     try {
       // Multi-Store: query THIS order's own store, not the company's primary —
@@ -12352,6 +12411,9 @@ export class ShopifyService implements OnModuleInit {
     const addT = norm(add);
     const remT = norm(remove).filter((t) => !addT.includes(t));
     if (!addT.length && !remT.length) return { ok: true, changed: false };
+    if (WooCommerceService.isWooGid(orderGid)) {
+      throw new BadRequestException('WooCommerce orders have no tags. Use the internal note instead.');
+    }
     const api = await this.requireAdminApi(companyId);
     const { addOk, removeOk } = await this.shopifyTagMutate(
       api,

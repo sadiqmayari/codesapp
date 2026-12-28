@@ -1,3 +1,4 @@
+import { wooAdminUrl } from '../integrations/commerce/woo-order';
 import { createHash } from 'crypto';
 import { TicketHooksService } from '../../common/services/ticket-hooks.service';
 import { OrderAttributionService } from '../../common/services/order-attribution.service';
@@ -1694,6 +1695,7 @@ export class ShipmentService implements OnModuleInit {
         {
           label: s.label || s.shop_domain || s.base_url || 'Store',
           domain: (s.shop_domain || '').replace(/^https?:\/\//, '').replace(/\/+$/, '') || null,
+          baseUrl: s.base_url,
         },
       ]),
     );
@@ -1834,8 +1836,9 @@ export class ShipmentService implements OnModuleInit {
         orderGid: r.shopify_order_gid,
         orderName: r.order_name,
         // Clickable deep-link to the order in THIS order's store admin.
-        adminUrl:
-          rowDomain && numericOrderId
+        adminUrl: r.shopify_order_gid.startsWith('woo://')
+          ? wooAdminUrl(st?.baseUrl, r.shopify_order_gid)
+          : rowDomain && numericOrderId
             ? `https://${rowDomain}/admin/orders/${numericOrderId}`
             : null,
         // Multi-Store identity for the row pill (null unless the tenant has >1).
@@ -3087,7 +3090,7 @@ export class ShipmentService implements OnModuleInit {
     );
     if (!order) {
       throw new BadRequestException(
-        `Shopify order ${params.shopifyOrderName} not found.`,
+        `Order ${params.shopifyOrderName} was not found in the store.`,
       );
     }
     if (!order.shipping) {
@@ -3243,7 +3246,7 @@ export class ShipmentService implements OnModuleInit {
     );
     if (!order) {
       throw new BadRequestException(
-        `Shopify order ${params.shopifyOrderName} not found.`,
+        `Order ${params.shopifyOrderName} was not found in the store.`,
       );
     }
     if (!order.fulfillmentOrderId) {
@@ -3309,7 +3312,7 @@ export class ShipmentService implements OnModuleInit {
           .catch(() => undefined);
         await this.attribution.remove(params.companyId, gid, 'booked').catch(() => undefined);
         throw new BadRequestException(
-          `Shopify did not fulfil the order: ${errors.join('; ').slice(0, 300) || 'no fulfilment returned'}`,
+          `The store did not fulfil the order: ${errors.join('; ').slice(0, 300) || 'no fulfilment returned'}`,
         );
       }
       // A manual fulfilment has NO courier adapter, so nothing will ever advance
@@ -3403,7 +3406,7 @@ export class ShipmentService implements OnModuleInit {
       row = rows[0] ?? null;
     }
     if (!row?.shopify_order_gid) {
-      throw new BadRequestException(`Shopify order ${shopifyOrderName} not found.`);
+      throw new BadRequestException(`Order ${shopifyOrderName} was not found.`);
     }
     const res = await this.shopifyService.markOrderPaid(companyId, row.shopify_order_gid);
     if (!res.ok) {
@@ -4965,7 +4968,7 @@ export class ShipmentService implements OnModuleInit {
           where: { id: shipment.id },
           data: {
             booking_error:
-              'Booked at courier; Shopify had no open fulfillment to attach (already fulfilled/closed).',
+              'Booked at courier; the store had no open fulfillment to attach (already fulfilled/closed).',
           },
         });
         return;
@@ -4997,7 +5000,7 @@ export class ShipmentService implements OnModuleInit {
         await this.prisma.shipment.update({
           where: { id: shipment.id },
           data: {
-            booking_error: `Booked at courier, but Shopify fulfilment failed: ${
+            booking_error: `Booked at courier, but the store fulfilment failed: ${
               errors.join('; ').slice(0, 300) || 'no fulfilment returned'
             }`,
           },

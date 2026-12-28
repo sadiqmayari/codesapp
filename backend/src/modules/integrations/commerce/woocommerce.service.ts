@@ -31,7 +31,7 @@ import {
   SyncKnowledgeResult,
 } from './commerce-provider.interface';
 
-import { isWooDraft, priceWooLines, unpricedLines, wooMirrorLines, wooOrderMoney } from './woo-order';
+import { WOO_PAID_META, isWooDraft, parseWooGid, priceWooLines, unpricedLines, wooIsPaid, wooMirrorLines, wooOrderMoney } from './woo-order';
 import { freshTs } from './woo-plugin.util';
 import { advanceNoteLine, codToCollect } from '../../../common/utils/order-advance';
 import { formatLineItemsSummary } from '../../../common/utils/line-items-summary';
@@ -287,7 +287,8 @@ export class WooCommerceService implements CommerceProvider, OnModuleInit {
     const b = o.billing || {};
     const sh = o.shipping || {};
     const name = [sh.first_name || b.first_name, sh.last_name || b.last_name].filter(Boolean).join(' ');
-    const paid = !!o.date_paid;
+    const parcel = await this.parcelOf(companyId, orderGid);
+    const paid = wooIsPaid(o, parcel);
     await this.orderSync.upsertOrder(
       companyId,
       {
@@ -306,7 +307,8 @@ export class WooCommerceService implements CommerceProvider, OnModuleInit {
         currency: o.currency || null,
         financialStatus: paid ? 'paid' : 'pending',
         paymentGateway: o.payment_method || null,
-        fulfillmentStatus: o.status === 'completed' ? 'fulfilled' : 'unfulfilled',
+        // Woo has no 'shipped' state: an order on a live CodesApp parcel is fulfilled.
+        fulfillmentStatus: o.status === 'completed' || parcel?.live ? 'fulfilled' : 'unfulfilled',
         ...wooOrderMoney(o),
         lineItems: lines,
         lineItemsSummary: formatLineItemsSummary(lines),
@@ -916,7 +918,9 @@ export class WooCommerceService implements CommerceProvider, OnModuleInit {
       const deposit = dto.prepaid ? 0 : Number(dto.depositAmount ?? 0);
       let advance = 0;
       if (deposit > 0 && total > 0 && deposit >= total) {
-        order = await this.request<any>(api, 'PUT', `orders/${order.id}`, undefined, { set_paid: true }).catch(
+        order = await this.request<any>(api, 'PUT', `orders/${order.id}`, undefined, {
+          meta_data: [{ key: WOO_PAID_META, value: 'yes' }],
+        }).catch(
           (e) => {
             this.logger.warn(`Woo mark paid ${orderId}: ${(e as Error)?.message}`);
             return order;
@@ -950,6 +954,169 @@ export class WooCommerceService implements CommerceProvider, OnModuleInit {
     await this.request(api, 'PUT', `orders/${nativeId}`, undefined, { status: 'cancelled' }).catch(
       (e) => this.logger.warn(`Woo cancelOrder ${orderGid}: ${e?.message}`),
     );
+  }
+
+  // ── Order actions used by booking, the drawer and settlements ─────────────
+
+  /** The CodesApp parcel of an order (money + fulfilment state depend on it). */
+  private async parcelOf(companyId: number, orderGid: string) {
+    const s = await this.prisma.shipment.findFirst({
+      where: { company_id: companyId, shopify_order_gid: orderGid, status: { not: 'cancelled' } },
+      select: { courier_type: true, status: true, courier_tracking_number: true, courier_settled_at: true },
+    });
+    if (!s) return null;
+    return {
+      courierType: String(s.courier_type),
+      settled: !!s.courier_settled_at,
+      live: !!s.courier_tracking_number || s.courier_type === 'manual',
+      done: s.status === 'delivered',
+    };
+  }
+
+  private orderRef(orderGid: string): { storeId: number; orderId: string } {
+    const ref = parseWooGid(orderGid);
+    if (!ref) throw new BadRequestException('This is not a WooCommerce order.');
+    return ref;
+  }
+
+  /** The live order, for courier booking (same shape as the Shopify client). */
+  async getOrderForBooking(companyId: number, storeId: number, orderName: string) {
+    const number = orderName.replace(/[^0-9]/g, '');
+    if (!number) return null;
+    const row = await this.prisma.shopifyOrder.findFirst({
+      where: { company_id: companyId, shopify_store_id: storeId, provider: 'woocommerce', order_number: number },
+      orderBy: { id: 'desc' },
+      select: { shopify_order_gid: true },
+    });
+    if (!row) return null;
+    const { orderId } = this.orderRef(row.shopify_order_gid);
+    const api = await this.requireApi(companyId, storeId);
+    const o = await this.request<any>(api, 'GET', `orders/${orderId}`);
+    const paid = wooIsPaid(o, await this.parcelOf(companyId, row.shopify_order_gid));
+    const b = o.billing || {};
+    const s = o.shipping || {};
+    const useShipping = !!(s.address_1 || s.city);
+    const a = useShipping ? s : b;
+    const lines = wooMirrorLines(storeId, o.line_items).map((l) => ({
+      title: l.title ?? '',
+      quantity: l.quantity,
+      variantTitle: l.variantTitle,
+      variantId: l.variantId,
+      sku: l.sku,
+    }));
+    const open = ['processing', 'on-hold', 'pending'].includes(o.status);
+    return {
+      orderGid: row.shopify_order_gid,
+      orderName: `#${o.number ?? orderId}`,
+      fulfillmentOrderId: open ? row.shopify_order_gid : null,
+      shipping: {
+        name: [a.first_name, a.last_name].filter(Boolean).join(' '),
+        phone: s.phone || b.phone || '',
+        city: a.city || '',
+        address1: a.address_1 || '',
+        address2: a.address_2 || null,
+      },
+      lineItemsSummary: formatLineItemsSummary(lines),
+      lines,
+      totalOutstanding: paid ? 0 : this.num(o.total),
+      currentTotal: this.num(o.total),
+      cancelled: ['cancelled', 'refunded', 'failed'].includes(o.status),
+    };
+  }
+
+  /**
+   * Record a booking on the order. The order stays "Processing": Woo treats
+   * "Completed" as paid, and the courier still has to collect the cash.
+   */
+  async addShippedNote(
+    companyId: number,
+    orderGid: string,
+    p: { company: string; tracking?: string; url?: string; notifyCustomer: boolean },
+  ): Promise<string> {
+    const { storeId, orderId } = this.orderRef(orderGid);
+    const api = await this.requireApi(companyId, storeId);
+    const note = p.tracking
+      ? `Your order has been shipped with ${p.company}. Tracking number: ${p.tracking}.${p.url ? ` Track it here: ${p.url}` : ''}`
+      : 'Your order has been shipped.';
+    const r = await this.request<any>(api, 'POST', `orders/${orderId}/notes`, undefined, {
+      note,
+      customer_note: p.notifyCustomer,
+    });
+    await this.setFulfilled(companyId, orderGid, true);
+    return `woo-note:${storeId}/${orderId}/${r.id}`;
+  }
+
+  /** Undo of `addShippedNote` (booking cancelled); `ref` is its return value. */
+  async addUnshippedNote(companyId: number, ref: string): Promise<void> {
+    const m = /^woo-note:(\d+)\/(\d+)\//.exec(ref);
+    if (!m) return;
+    const api = await this.requireApi(companyId, Number(m[1]));
+    await this.setFulfilled(companyId, `woo://${m[1]}/${m[2]}`, false);
+    await this.request(api, 'POST', `orders/${m[2]}/notes`, undefined, {
+      note: 'Courier booking cancelled in CodesApp. The order is waiting to be booked again.',
+      customer_note: false,
+    });
+  }
+
+  private async setFulfilled(companyId: number, orderGid: string, on: boolean): Promise<void> {
+    await this.prisma.shopifyOrder.updateMany({
+      where: { company_id: companyId, shopify_order_gid: orderGid },
+      data: { fulfillment_status: on ? 'fulfilled' : 'unfulfilled', synced_at: new Date() },
+    });
+  }
+
+  /** The money is confirmed received. A delivered order also becomes "Completed". */
+  async markPaid(companyId: number, orderGid: string): Promise<void> {
+    const { storeId, orderId } = this.orderRef(orderGid);
+    const api = await this.requireApi(companyId, storeId);
+    const parcel = await this.parcelOf(companyId, orderGid);
+    const complete = !!parcel && (parcel.done || parcel.settled);
+    const current = await this.request<any>(api, 'GET', `orders/${orderId}`);
+    if (['cancelled', 'refunded', 'failed'].includes(current.status)) {
+      throw new BadRequestException(`This order is ${current.status} in WooCommerce, so it can't be marked paid.`);
+    }
+    const order = await this.request<any>(api, 'PUT', `orders/${orderId}`, undefined, {
+      meta_data: [{ key: WOO_PAID_META, value: 'yes' }],
+      ...(complete ? { status: 'completed' } : {}),
+    });
+    await this.request(api, 'POST', `orders/${orderId}/notes`, undefined, {
+      note: 'Payment received (recorded in CodesApp).',
+      customer_note: false,
+    }).catch(() => undefined);
+    await this.mirrorOrder(companyId, storeId, { nativeId: orderId, raw: order });
+  }
+
+  /** Correct the delivery address (Woo keeps billing + shipping; both are set). */
+  async updateAddress(
+    companyId: number,
+    orderGid: string,
+    a: { name?: string; phone?: string; email?: string; address1?: string; address2?: string; city?: string; countryCode?: string; zip?: string },
+  ): Promise<void> {
+    const { storeId, orderId } = this.orderRef(orderGid);
+    const api = await this.requireApi(companyId, storeId);
+    const [first, ...rest] = (a.name ?? '').trim().split(/\s+/).filter(Boolean);
+    const address: Record<string, string> = {
+      ...(first ? { first_name: first, last_name: rest.join(' ') } : {}),
+      ...(a.phone ? { phone: a.phone } : {}),
+      ...(a.address1 != null ? { address_1: a.address1 } : {}),
+      ...(a.address2 != null ? { address_2: a.address2 } : {}),
+      ...(a.city != null ? { city: a.city } : {}),
+      ...(a.countryCode ? { country: a.countryCode.toUpperCase() } : {}),
+      ...(a.zip != null ? { postcode: a.zip } : {}),
+    };
+    const email = a.email?.trim();
+    await this.request(api, 'PUT', `orders/${orderId}`, undefined, {
+      shipping: address,
+      billing: email ? { ...address, email } : address,
+    });
+  }
+
+  /** Re-read one order from the store into CodesApp. */
+  async refreshOrder(companyId: number, orderGid: string): Promise<void> {
+    const { storeId, orderId } = this.orderRef(orderGid);
+    const api = await this.requireApi(companyId, storeId);
+    const raw = await this.request<any>(api, 'GET', `orders/${orderId}`);
+    await this.mirrorOrder(companyId, storeId, { nativeId: orderId, raw });
   }
 
   private nativeIdFromGid(gid: string): string | null {

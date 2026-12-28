@@ -193,6 +193,7 @@ import {
 import { CourierPerformancePanel } from '@/components/orders/board/courier-performance';
 import { useDesign } from '@/lib/design';
 import { SlipCard, CityCode, MiniRoute, standingOfRow } from '@/components/orders/board/slip-parts';
+import { isWooGid, platformOf, usePlatformName } from '@/lib/platform';
 
 const STATUS_STYLES: Record<ShipmentStatus, string> = {
   booked: 'bg-blue-50 text-blue-700',
@@ -209,6 +210,7 @@ const STATUS_STYLES: Record<ShipmentStatus, string> = {
 };
 
 export default function FulfillmentPage() {
+  const platform = usePlatformName();
   const tenantCouriers = useTenantCouriers();
   const toast = useToast();
   const { user } = useAuth();
@@ -823,7 +825,7 @@ ${frames}</body></html>`);
               <button
                 onClick={() => setStgConfirmCancel('unbook')}
                 disabled={stgCancelBusy || labelSel.size === 0}
-                title="Cancel the courier booking + unfulfill in Shopify. The order stays open and returns to To-book."
+                title={`Cancel the courier booking + unfulfill in ${platform}. The order stays open and returns to To-book.`}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-surface px-3 py-1.5 text-xs font-medium text-amber-700 hover:bg-amber-50 disabled:opacity-40"
               >
                 <Ban className="h-3.5 w-3.5" />
@@ -832,7 +834,7 @@ ${frames}</body></html>`);
               <button
                 onClick={() => setStgConfirmCancel('cancel')}
                 disabled={stgCancelBusy || labelSel.size === 0}
-                title="Fully cancel the order in Shopify (cancel + archive) and CodesApp. Irreversible."
+                title={`Fully cancel the order in ${platform} (cancel + archive) and CodesApp. Irreversible.`}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-40"
               >
                 <Trash2 className="h-3.5 w-3.5" />
@@ -1118,8 +1120,8 @@ ${frames}</body></html>`);
         }
         message={
           stgConfirmCancel === 'cancel'
-            ? 'This fully cancels the selected orders in Shopify (cancel + archive) and CodesApp. Any courier booking is cancelled too. This cannot be undone.'
-            : 'This cancels the courier booking and unfulfills the selected orders in Shopify. The orders stay open and return to To-book so you can re-book them.'
+            ? `This fully cancels the selected orders in ${platform} (cancel + archive) and CodesApp. Any courier booking is cancelled too. This cannot be undone.`
+            : `This cancels the courier booking and unfulfills the selected orders in ${platform}. The orders stay open and return to To-book so you can re-book them.`
         }
         confirmLabel={
           stgConfirmCancel === 'cancel'
@@ -1165,6 +1167,7 @@ function BookShipmentModal({
   onClose: () => void;
   onBooked: () => void;
 }) {
+  const platform = usePlatformName();
   const tenantCouriers = useTenantCouriers();
   const toast = useToast();
   const [orderName, setOrderName] = useState('');
@@ -1173,7 +1176,7 @@ function BookShipmentModal({
 
   const submit = async (overrideAddressIssue = false) => {
     if (!orderName.trim()) {
-      toast.error('Enter a Shopify order number');
+      toast.error(`Enter a ${platform} order number`);
       return;
     }
     setBusy(true);
@@ -1203,7 +1206,7 @@ function BookShipmentModal({
       <div data-nko="form" className="space-y-4">
         <div>
           <label className="block text-xs text-muted mb-1">
-            Shopify order number
+            {platform} order number
           </label>
           <input
             value={orderName}
@@ -2097,6 +2100,7 @@ function FulfillmentQueue({
   toast: ReturnType<typeof useToast>;
   onChanged?: () => void;
 }) {
+  const platform = usePlatformName();
   const tenantCouriers = useTenantCouriers();
   const { user } = useAuth();
   const { on, status: socketStatus } = useSocket();
@@ -2701,7 +2705,7 @@ function FulfillmentQueue({
     try {
       await reconcileShopifyOrders(syncStoreId);
       toast.success(
-        `Reconcile started for ${syncScopeLabel} — orders archived/cancelled in Shopify will drop off shortly.`,
+        `Reconcile started for ${syncScopeLabel} — orders archived/cancelled in ${platform} will drop off shortly.`,
       );
       refreshLater(6000);
     } catch (e) {
@@ -2989,7 +2993,7 @@ function FulfillmentQueue({
       const res = await cancelBooking(cancelRow.shipment.id);
       const bits = [
         res.cancelledAtCourier ? 'cancelled at courier' : 'courier cancel skipped',
-        res.unfulfilled ? 'Shopify unfulfilled' : null,
+        res.unfulfilled ? `${platform} unfulfilled` : null,
       ]
         .filter(Boolean)
         .join(' · ');
@@ -3116,7 +3120,10 @@ function FulfillmentQueue({
         ...(flagged
           ? []
           : [{ key: 'addr', label: 'Edit address', icon: Pencil, onSelect: () => setEditRow(r), divider: true }]),
-        { key: 'items', label: 'Edit items', icon: Package, onSelect: () => setEditItemsRow(r), divider: flagged },
+        // Woo items are edited in WooCommerce itself.
+        ...(isWooGid(r.orderGid)
+          ? []
+          : [{ key: 'items', label: 'Edit items', icon: Package, onSelect: () => setEditItemsRow(r), divider: flagged }]),
         ...(flagged
           ? []
           : [{ key: 'flag', label: 'Flag wrong address', icon: MapPinOff, onSelect: () => setWrongAddrGid(r.orderGid) }]),
@@ -3159,7 +3166,7 @@ function FulfillmentQueue({
       const url = r.adminUrl;
       items.push({
         key: 'shopify',
-        label: 'View in Shopify',
+        label: `View in ${platformOf(r.orderGid)}`,
         icon: ExternalLink,
         onSelect: () => window.open(url, '_blank', 'noopener,noreferrer'),
         divider: true,
@@ -3608,7 +3615,7 @@ function FulfillmentQueue({
                 className="w-full rounded-lg px-3 py-2 text-left hover:bg-sunken"
               >
                 <span className="block text-sm text-ink">
-                  Import from Shopify
+                  Import from {platform}
                 </span>
                 <span className="block text-xs text-muted">
                   Pull new and updated open orders from {syncStoreId == null && stores.length > 1 ? 'every store' : 'the store'}.
@@ -3623,10 +3630,10 @@ function FulfillmentQueue({
                 className="w-full rounded-lg px-3 py-2 text-left hover:bg-sunken"
               >
                 <span className="block text-sm text-ink">
-                  Reconcile with Shopify
+                  Reconcile with {platform}
                 </span>
                 <span className="block text-xs text-muted">
-                  Drop orders archived or cancelled in Shopify.
+                  Drop orders archived or cancelled in {platform}.
                 </span>
               </button>
               <button
@@ -3667,7 +3674,7 @@ function FulfillmentQueue({
         <button
           type="button"
           onClick={() => setCreateOpen(true)}
-          title="Create a new Shopify order (no chat needed)"
+          title={`Create a new ${platform} order (no chat needed)`}
           className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-brand-600 px-3.5 text-[13px] font-semibold text-white hover:bg-brand-700"
         >
           <Plus size={15} /> Create order
@@ -4117,7 +4124,7 @@ function FulfillmentQueue({
             <EmptyState
               icon={CheckCircle2}
               title="Nothing waiting to be booked"
-              description="New Shopify orders land here automatically. Use Sync → Import from Shopify to pull older open orders."
+              description={`New ${platform} orders land here automatically. Use Sync → Import from ${platform} to pull older open orders.`}
             />
           ) : (
             <EmptyState
@@ -4534,7 +4541,7 @@ function FulfillmentQueue({
                                     }}
                                     disabled={confirmingGid === r.orderGid}
                                     className={cn(item, 'text-brand-700')}
-                                    title="Manually mark this order confirmed and apply the confirm tag in Shopify"
+                                    title={`Manually mark this order confirmed and apply the confirm tag in ${platform}`}
                                   >
                                     <Check size={15} />
                                     {confirmingGid === r.orderGid ? 'Marking…' : 'Mark confirmed'}
@@ -4588,7 +4595,7 @@ function FulfillmentQueue({
                                       }}
                                       disabled={noRespGid === r.orderGid}
                                       className={cn(item, 'text-amber-700')}
-                                      title="Called the customer, no answer — tag ❌ NO RESPONSE in Shopify + mark it here"
+                                      title={`Called the customer, no answer — tag ❌ NO RESPONSE in ${platform} + mark it here`}
                                     >
                                       <PhoneOff size={15} />
                                       {noRespGid === r.orderGid ? 'Marking…' : 'No response'}
@@ -5018,10 +5025,10 @@ function FulfillmentQueue({
           confirmBulkCancel === 'cancel'
             ? `This will CANCEL and ARCHIVE ${selected.size} order${
                 selected.size === 1 ? '' : 's'
-              } in Shopify (and cancel any courier booking + archive on CodesApp). This is irreversible.`
+              } in ${platform} (and cancel any courier booking + archive on CodesApp). This is irreversible.`
             : `This will cancel the courier booking and unfulfill ${selected.size} order${
                 selected.size === 1 ? '' : 's'
-              } in Shopify, returning them to To-book. The orders stay open. Orders with no active booking are skipped.`
+              } in ${platform}, returning them to To-book. The orders stay open. Orders with no active booking are skipped.`
         }
         confirmLabel={confirmBulkCancel === 'cancel' ? 'Cancel orders' : 'Cancel bookings'}
         onConfirm={() => {
@@ -5051,7 +5058,7 @@ function FulfillmentQueue({
         title="Mark parcel received (RTO)?"
         message={`This blacklists the customer and cancels + archives ${
           receiveRow?.orderName ?? 'the order'
-        } in Shopify. Refunds are NOT issued automatically. This can't be undone from here.`}
+        } in ${platform}. Refunds are NOT issued automatically. This can't be undone from here.`}
         confirmLabel="Mark received"
         onConfirm={doMarkReceived}
         onCancel={() => {
@@ -5068,7 +5075,7 @@ function FulfillmentQueue({
           confirmBulkReceive?.kind === 'selected'
             ? `${confirmBulkReceive.ids.length} selected parcel(s)`
             : `${confirmBulkReceive?.kind === 'names' ? confirmBulkReceive.names.length : 0} order(s)`
-        } in Shopify. Only failed/returned parcels are received. This can't be undone.`}
+        } in ${platform}. Only failed/returned parcels are received. This can't be undone.`}
         confirmLabel="Mark received"
         onConfirm={() => {
           if (!confirmBulkReceive) return;
@@ -5104,7 +5111,7 @@ function FulfillmentQueue({
         title="Cancel this booking?"
         message={`This cancels ${
           cancelRow?.orderName ?? 'the order'
-        } at the courier, unfulfills it in Shopify, removes the courier tag, and returns it to the To book list so you can re-book.`}
+        } at the courier, unfulfills it in ${platform}, removes the courier tag, and returns it to the To book list so you can re-book.`}
         confirmLabel="Cancel booking"
         onConfirm={doCancelBooking}
         onCancel={() => {

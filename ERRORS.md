@@ -5,6 +5,11 @@
 
 ---
 
+## [WooCommerce] Booking, address edit, mark paid, archive and manual fulfil failed for Woo orders (2026-12-29)
+- Symptom: "No Shopify store domain set" (found by reading the code before any Woo tenant booked).
+- Cause: `ShopifyFulfillmentClient` and several `ShopifyService` order methods always resolved a Shopify token.
+- Fix: Woo branches by order gid; see CLAUDE.md "WooCommerce orders".
+
 ## [WooCommerce] Store orders never reach CodesApp; discounts and email-less orders fail (2026-12-28)
 - Symptom: Woo webhooks "delivered" but no order appeared; an order without an email failed with "Something went wrong"; discounts were lost; the form subtotal showed 0.00; COD orders never reduced store stock.
 - Cause: `/webhooks/woocommerce` was not in `BACKEND_ROOTS` (main.ts), so Next answered 307 -> /login. `createOrder` sent `billing.email: ''` (Woo 400), ignored line/percentage discounts, price locks and advances, and used status `pending`. The preview priced lines from a field the form never sends.

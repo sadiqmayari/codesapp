@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useToast } from '@/components/toast';
 import { ShopifyIcon } from '@/components/icons/shopify-icon';
+import { usePlatformName } from '@/lib/platform';
 
 export type MediaKind = 'image' | 'audio' | 'video' | 'document';
 
@@ -113,6 +114,7 @@ export default function AttachmentPicker({
   const inputRef = useRef<HTMLInputElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const platform = usePlatformName();
   const toast = useToast();
 
   useEffect(() => {
@@ -242,7 +244,7 @@ export default function AttachmentPicker({
           {onShopify && (
             <MenuItem
               icon={<ShopifyIcon size={18} />}
-              label="Create Shopify order"
+              label={`Create ${platform} order`}
               onClick={() => {
                 setMenuOpen(false);
                 onShopify();

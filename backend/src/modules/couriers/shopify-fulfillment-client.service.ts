@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { EncryptionService } from '../../common/services/encryption.service';
 import { SHOPIFY_API_VERSIONS } from '../integrations/shopify/shopify.service';
+import { WooCommerceService } from '../integrations/commerce/woocommerce.service';
 import { ShopifyTokenService } from '../integrations/shopify/shopify-token.service';
 import { formatLineItemsSummary } from '../../common/utils/line-items-summary';
 import { effectiveQty } from '../../common/utils/order-lines';
@@ -60,7 +61,18 @@ export class ShopifyFulfillmentClient {
     private readonly prisma: PrismaService,
     private readonly encryption: EncryptionService,
     private readonly shopifyToken: ShopifyTokenService,
+    private readonly woo: WooCommerceService,
   ) {}
+
+  /** The WooCommerce store an order lookup belongs to (null = Shopify). */
+  private async wooStoreId(companyId: number, storeId?: number | null): Promise<number | null> {
+    const store = await this.prisma.shopifyStore.findFirst({
+      where: storeId ? { id: storeId, company_id: companyId } : { company_id: companyId, status: 'active' },
+      orderBy: [{ is_primary: 'desc' }, { id: 'asc' }],
+      select: { id: true, provider: true },
+    });
+    return store?.provider === 'woocommerce' ? store.id : null;
+  }
 
   private async getAdminApi(
     companyId: number,
@@ -214,6 +226,8 @@ export class ShopifyFulfillmentClient {
   ): Promise<ShopifyOrderForBooking | null> {
     const digits = orderName.replace(/[^0-9]/g, '');
     if (!digits) return null;
+    const wooStore = await this.wooStoreId(companyId, storeId);
+    if (wooStore) return this.woo.getOrderForBooking(companyId, wooStore, orderName);
     type Res = {
       data?: {
         orders?: {
@@ -361,7 +375,7 @@ export class ShopifyFulfillmentClient {
     variantGids: string[],
     storeId?: number | null,
   ): Promise<Map<string, string>> {
-    const ids = [...new Set(variantGids.filter(Boolean))];
+    const ids = [...new Set(variantGids.filter((g) => g && !g.startsWith('woo://')))];
     const out = new Map<string, string>();
     if (!ids.length) return out;
     type Res = {
@@ -410,6 +424,7 @@ export class ShopifyFulfillmentClient {
     orderGid: string,
     storeId?: number | null,
   ): Promise<string | null> {
+    if (WooCommerceService.isWooGid(orderGid)) return null; // Woo has no fulfilment records
     type Res = {
       data?: {
         node?: { fulfillments?: Array<{ id: string; status: string }> } | null;
@@ -442,6 +457,19 @@ export class ShopifyFulfillmentClient {
     // customer-notification toggle is exposed so a manual fulfil can stay silent.
     notifyCustomer = true,
   ): Promise<{ fulfillmentId: string | null; errors: string[] }> {
+    if (WooCommerceService.isWooGid(fulfillmentOrderId)) {
+      try {
+        const ref = await this.woo.addShippedNote(companyId, fulfillmentOrderId, {
+          company: trackingCompany,
+          tracking: trackingNumber.trim() || undefined,
+          url: trackingUrl,
+          notifyCustomer,
+        });
+        return { fulfillmentId: ref, errors: [] };
+      } catch (e) {
+        return { fulfillmentId: null, errors: [e instanceof Error ? e.message : String(e)] };
+      }
+    }
     type Res = {
       data?: {
         fulfillmentCreate?: {
@@ -491,6 +519,10 @@ export class ShopifyFulfillmentClient {
     fulfillmentId: string,
     storeId?: number | null,
   ): Promise<{ ok: boolean; errors: string[] }> {
+    if (fulfillmentId.startsWith('woo-note:')) {
+      await this.woo.addUnshippedNote(companyId, fulfillmentId);
+      return { ok: true, errors: [] };
+    }
     type Res = {
       data?: {
         fulfillmentCancel?: {
@@ -529,6 +561,7 @@ export class ShopifyFulfillmentClient {
     notifyCustomer = false,
     storeId?: number | null,
   ): Promise<{ ok: boolean; errors: string[] }> {
+    if (fulfillmentId.startsWith('woo-note:')) return { ok: true, errors: [] };
     type Res = {
       data?: {
         fulfillmentTrackingInfoUpdate?: {
@@ -566,6 +599,7 @@ export class ShopifyFulfillmentClient {
     message?: string,
     storeId?: number | null,
   ): Promise<void> {
+    if (fulfillmentId.startsWith('woo-note:')) return; // Woo has no delivery events
     type Res = {
       data?: { fulfillmentEventCreate?: { userErrors: Array<{ message: string }> } };
     };
@@ -599,6 +633,7 @@ export class ShopifyFulfillmentClient {
     removeTags: string[],
     storeId?: number | null,
   ): Promise<void> {
+    if (WooCommerceService.isWooGid(orderGid)) return; // Woo orders have no tags
     if (removeTags.length) {
       await this.graphql(
         companyId,

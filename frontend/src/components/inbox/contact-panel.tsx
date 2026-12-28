@@ -56,6 +56,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { LabelEditor } from '@/components/inbox/thread-header';
 import { ActiveMarker } from '@/components/motion/active-marker';
 import { RouteLine, orderStanding } from '@/components/new/chats/chat-parts';
+import { usePlatformName } from '@/lib/platform';
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 
@@ -642,6 +643,7 @@ function NextStep(p: ContactInfoPanelProps) {
 }
 
 function NoResponseButton({ o, onDone }: { o: ContactOrder; onDone: () => void }) {
+  const platform = usePlatformName();
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   if (o.noResponseAt) {
@@ -669,7 +671,7 @@ function NoResponseButton({ o, onDone }: { o: ContactOrder; onDone: () => void }
           setBusy(false);
         }
       }}
-      title="Called the customer, no answer — tags ❌ NO RESPONSE in Shopify"
+      title={`Called the customer, no answer — tags ❌ NO RESPONSE in ${platform}`}
       className="inline-flex items-center gap-1 rounded-lg border border-orange-200 px-2.5 py-1 text-xs font-semibold text-orange-800 hover:bg-orange-50 disabled:opacity-50"
     >
       {busy ? 'Marking…' : 'No response'}

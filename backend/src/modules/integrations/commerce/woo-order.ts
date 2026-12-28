@@ -116,3 +116,35 @@ export function wooOrderMoney(o: any) {
 export function isWooDraft(status: unknown): boolean {
   return ['checkout-draft', 'auto-draft', 'draft', 'trash', 'new'].includes(String(status ?? ''));
 }
+
+/** Order meta CodesApp writes when the money is confirmed received. */
+export const WOO_PAID_META = '_codesapp_paid';
+
+/**
+ * Is a Woo order really paid? Woo stamps `date_paid` on a cash-on-delivery order
+ * the moment someone marks it "Completed", even while the courier still holds the
+ * cash. So a COD order on a CodesApp courier parcel only counts as paid once the
+ * parcel is settled or CodesApp itself marked it paid.
+ */
+export function wooIsPaid(
+  o: any,
+  parcel?: { courierType: string; settled: boolean } | null,
+): boolean {
+  if ((o.meta_data ?? []).some((m: any) => m?.key === WOO_PAID_META && m?.value === 'yes')) return true;
+  if (!o.date_paid) return false;
+  const courierHoldsCash =
+    o.payment_method === 'cod' && !!parcel && parcel.courierType !== 'manual' && !parcel.settled;
+  return !courierHoldsCash;
+}
+
+/** `woo://<store>/<order>` -> its parts, or null. */
+export function parseWooGid(gid: string | null | undefined): { storeId: number; orderId: string } | null {
+  const m = /^woo:\/\/(\d+)\/(\d+)$/.exec(gid ?? '');
+  return m ? { storeId: Number(m[1]), orderId: m[2] } : null;
+}
+
+/** The order's page in the store's own admin. */
+export function wooAdminUrl(baseUrl: string | null | undefined, gid: string): string | null {
+  const p = parseWooGid(gid);
+  return p && baseUrl ? `${baseUrl.replace(/\/+$/, '')}/wp-admin/post.php?post=${p.orderId}&action=edit` : null;
+}

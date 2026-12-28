@@ -849,6 +849,27 @@ export class ShopifyOrderSyncService implements OnModuleInit {
     }
   }
 
+  /** WooCommerce stores re-read their last 30 days of orders (covers import and
+   *  reconcile); returns the remaining Shopify stores. */
+  private async enqueueWooImports(companyId: number, storeIds: number[]): Promise<number[]> {
+    if (!storeIds.length) return [];
+    const woo = await this.prisma.shopifyStore.findMany({
+      where: { id: { in: storeIds }, company_id: companyId, provider: 'woocommerce' },
+      select: { id: true },
+    });
+    for (const { id } of woo) {
+      await this.jobQueue
+        .enqueue(
+          'woocommerce',
+          { kind: 'importOrders', companyId, storeId: id },
+          { dedupKey: `woo-import:${companyId}:${id}` },
+        )
+        .catch(() => undefined);
+    }
+    const wooIds = new Set(woo.map((w) => w.id));
+    return storeIds.filter((id) => !wooIds.has(id));
+  }
+
   /** Active connected store ids for a company (primary first). Empty for a
    *  legacy single-store tenant that has no `shopify_stores` rows yet. */
   private async activeStoreIds(companyId: number): Promise<number[]> {
@@ -866,7 +887,9 @@ export class ShopifyOrderSyncService implements OnModuleInit {
   // skipped. A legacy tenant with no stores rows falls back to a single
   // store-less job (the primary/legacy credentials).
   async requestImport(companyId: number, storeId?: number): Promise<{ started: boolean }> {
-    const targets = storeId ? [storeId] : await this.activeStoreIds(companyId);
+    const all = storeId ? [storeId] : await this.activeStoreIds(companyId);
+    const targets = await this.enqueueWooImports(companyId, all);
+    if (all.length > 0 && targets.length === 0) return { started: true };
     if (targets.length === 0) {
       await this.getAdminApi(companyId); // clean 4xx if Shopify isn't connected
       await this.jobQueue.enqueue(
@@ -894,7 +917,9 @@ export class ShopifyOrderSyncService implements OnModuleInit {
    *  Multi-Store: a storeId reconciles that store only; omitting it reconciles
    *  every active store (one job each). */
   async requestReconcile(companyId: number, storeId?: number): Promise<{ started: boolean }> {
-    const targets = storeId ? [storeId] : await this.activeStoreIds(companyId);
+    const all = storeId ? [storeId] : await this.activeStoreIds(companyId);
+    const targets = await this.enqueueWooImports(companyId, all);
+    if (all.length > 0 && targets.length === 0) return { started: true };
     if (targets.length === 0) {
       await this.getAdminApi(companyId);
       await this.jobQueue.enqueue(
@@ -922,7 +947,7 @@ export class ShopifyOrderSyncService implements OnModuleInit {
    *  also covers legacy single-store tenants still on the companies.* columns. */
   async reconcileAllCompanies(): Promise<{ enqueued: number }> {
     const stores = await this.prisma.shopifyStore.findMany({
-      where: { status: 'active' },
+      where: { status: 'active', provider: 'shopify' },
       select: { id: true, company_id: true },
     });
     let enqueued = 0;

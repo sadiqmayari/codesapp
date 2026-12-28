@@ -11,6 +11,7 @@ import {
   type OrderDetail,
 } from '@/lib/orders';
 import { Section } from './shared';
+import { isWooGid } from '@/lib/platform';
 
 export function TagsTeamCard({
   d,
@@ -46,6 +47,7 @@ export function TagsTeamCard({
     savedNote.current = o.internalNote ?? '';
   }, [o.internalNote]);
 
+  const woo = isWooGid(o.orderGid); // Woo orders have no tags
   const changeTags = async (add: string[], remove: string[], key: string) => {
     const prev = tags ?? [];
     const next = [...prev.filter((t) => !remove.includes(t)), ...add.filter((t) => !prev.includes(t))];
@@ -85,7 +87,8 @@ export function TagsTeamCard({
   };
 
   return (
-    <Section title="Tags & team" icon={<Tag size={13} />}>
+    <Section title={woo ? 'Note & team' : 'Tags & team'} icon={<Tag size={13} />}>
+      {!woo && (
       <div className="flex flex-wrap items-center gap-1.5">
         {tags === undefined ? (
           <span className="text-xs text-muted">Loading Shopify tags…</span>
@@ -149,8 +152,9 @@ export function TagsTeamCard({
           </>
         )}
       </div>
+      )}
 
-      <div className="mt-3">
+      <div className={woo ? undefined : 'mt-3'}>
         <label htmlFor="order-internal-note" className="mb-1 block text-xs text-muted">
           Internal note <span className="text-muted/80">· only your team sees this</span>
         </label>

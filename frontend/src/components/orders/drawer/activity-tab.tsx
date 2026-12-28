@@ -9,6 +9,7 @@ import { updateOrderNote, type OrderDetail, type OrderLiveDetail } from '@/lib/o
 import type { TrackingCheckpoint } from '@/lib/couriers';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Section } from './shared';
+import { isWooGid } from '@/lib/platform';
 
 type Src = 'shopify' | 'courier' | 'whatsapp' | 'team';
 interface Ev {
@@ -205,7 +206,7 @@ export function ActivityTab({
           Show {Math.min(PAGE, shown.length - limit)} more
         </button>
       )}
-      {live && !live.ok && (
+      {live && !live.ok && !isWooGid(d.order.orderGid) && (
         <p className="mt-2 text-xs text-muted">Shopify events are unavailable right now.</p>
       )}
 
