@@ -59,6 +59,7 @@ const PLACES: Place[] = [
       { label: 'Team chat', href: '/team-chat', badge: 'teamUnread' },
       { label: 'Comments', href: '/comments' },
       { label: 'Contacts', href: '/contacts' },
+      { label: 'Chat report', href: '/analytics' },
     ],
   },
   {
@@ -87,7 +88,6 @@ const PLACES: Place[] = [
       { label: 'Payouts', href: '/finance' },
       { label: 'Profit and loss', href: '/pnl' },
       { label: 'Expenses', href: '/pnl/expenses' },
-      { label: 'Sales report', href: '/analytics' },
       { label: 'Order report', href: '/orders/analytics' },
       { label: 'Your plan', href: '/billing' },
     ],

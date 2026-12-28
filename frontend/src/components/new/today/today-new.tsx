@@ -242,7 +242,7 @@ function OwnerToday() {
           <section className="nk-card enter">
             <div className="nk-card-h">
               <h2>Net sales {long}</h2>
-              <A href="/analytics">Report</A>
+              <A href="/orders/analytics">Report</A>
             </div>
             {ready ? (
               <>

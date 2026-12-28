@@ -244,14 +244,6 @@ html[data-design='new'] [data-nkm='board'] button.text-xs, html[data-design='new
 /* Statement upload / check dialog and the statement paper. */
 html[data-design='new'] [data-nkm='upload'] .tabular-nums, html[data-design='new'] [data-nkm='upload'] .font-mono { font-family: var(--nf-code); font-weight: 800; font-size: 1.18em; line-height: 1.05; }
 html[data-design='new'] [data-nkm='upload'] .uppercase { text-transform: none; letter-spacing: 0; }
-/* Reports (analytics pages): quiet headings, condensed figures. */
-html[data-design='new'] [data-nkm='report'] h1 { font-size: 28px; font-weight: 800; letter-spacing: -0.02em; }
-html[data-design='new'] [data-nkm='report'] .uppercase { text-transform: none; letter-spacing: 0; }
-html[data-design='new'] [data-nkm='report'] .text-2xl.font-bold, html[data-design='new'] [data-nkm='report'] .text-2xl.font-semibold, html[data-design='new'] [data-nkm='report'] .text-xl.font-bold, html[data-design='new'] [data-nkm='report'] .text-xl.font-semibold, html[data-design='new'] [data-nkm='report'] .text-3xl.font-bold { font-family: var(--nf-code); font-weight: 800; font-size: 34px; line-height: 1; color: var(--nf-ink); font-variant-numeric: tabular-nums; }
-html[data-design='new'] [data-nkm='report'] td.tabular-nums, html[data-design='new'] [data-nkm='report'] td .tabular-nums { font-family: var(--nf-code); font-weight: 800; font-size: 1.2em; line-height: 1; }
-html[data-design='new'] [data-nkm='report'] .recharts-cartesian-axis-tick text { fill: var(--nf-muted); font-size: 12px; }
-html[data-design='new'] [data-nkm='report'] .recharts-cartesian-grid line { stroke: var(--nf-line); }
-html[data-design='new'] [data-nkm='report'] .recharts-default-tooltip { background: var(--nf-paper) !important; border-color: var(--nf-line) !important; color: var(--nf-ink); border-radius: 8px; }
 /* Cash view + older P&L cards shown inside the new page. */
 html[data-design='new'] .nkm-pnl .tabular-nums { font-family: var(--nf-code); font-weight: 800; font-size: 1.2em; line-height: 1.05; }
 html[data-design='new'] .nkm-pnl .text-2xl.tabular-nums { font-size: 34px; }

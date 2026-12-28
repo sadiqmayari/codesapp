@@ -654,3 +654,15 @@ html[data-design='new'] .nko-ad { display: inline-flex; align-items: center; gap
 html[data-design='new'] .nko-ad svg { flex: none; }
 html[data-design='new'] .nko-links { display: flex; flex-wrap: wrap; gap: 2px 18px; }
 @media (pointer: coarse) { html[data-design='new'] .nko-links .nk-a { min-height: 44px; } }
+
+/* ------------------------------------------ chats and messages report */
+html[data-design='new'] .nko-page.nkr-report { max-width: 1240px; }
+html[data-design='new'] :is(.nko-split, .nko-key) i.wait { background: var(--nk-wait); }
+html[data-design='new'] .nkr-check { display: inline-flex; align-items: center; gap: 9px; min-height: 44px; font-size: 15px; font-weight: 600; color: var(--nf-muted); cursor: pointer; }
+html[data-design='new'] .nkr-check input { width: 20px; height: 20px; accent-color: var(--nf-ink); }
+html[data-design='new'] .nkr-heat { display: flex; flex-direction: column; gap: 3px; }
+html[data-design='new'] .nkr-heat > div { display: grid; grid-template-columns: 34px repeat(8, minmax(0, 1fr)); gap: 3px; align-items: center; }
+html[data-design='new'] .nkr-heat span { font-size: 13px; font-weight: 600; color: var(--nf-muted); }
+html[data-design='new'] .nkr-heat > div:first-child span { font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
+html[data-design='new'] .nkr-heat i { display: grid; place-items: center; height: 32px; border-radius: 5px; font: 800 14px/1 var(--nf-code); font-variant-numeric: tabular-nums; color: var(--nf-ink); }
+html[data-design='new'].dark .nkr-heat i[data-hot] { color: #0e1a2b; }

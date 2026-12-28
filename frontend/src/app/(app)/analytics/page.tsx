@@ -22,90 +22,8 @@ import { cn, zonedDayRange, zonedPresetRange, zonedYMDString } from '@/lib/utils
 import AdAttribution from '@/components/analytics/ad-attribution';
 import { Skeleton, SkeletonCards } from '@/components/ui/skeleton';
 import { MessageCostCard } from '@/components/analytics/message-cost-card';
-import type { MessageCost } from '@/lib/crm-types';
-
-// ---------------------------------------------------------------------------
-// Types — the dashboard endpoint returns everything in one payload.
-// ---------------------------------------------------------------------------
-
-interface Kpi {
-  value: number;
-  prev: number | null;
-  deltaPct: number | null;
-}
-interface TrendPoint {
-  bucket: string;
-  sent: number;
-  received: number;
-  delivered: number;
-  read: number;
-}
-interface HeatPoint {
-  dow: number;
-  hour: number;
-  count: number;
-}
-interface AgentRow {
-  userId: number;
-  name: string;
-  sent: number;
-  conversations: number;
-  avgResponseSec: number | null;
-  orders: number;
-  orderValue: number;
-  currency: string | null;
-}
-interface TopContact {
-  contactId: number;
-  name: string;
-  phone: string;
-  messages: number;
-  lastSeenAt: string | null;
-}
-interface Dashboard {
-  range: {
-    from: string;
-    to: string;
-    prevFrom: string | null;
-    prevTo: string | null;
-    granularity: 'hour' | 'day';
-    spanDays: number;
-  };
-  kpis: {
-    messagesSent: Kpi;
-    messagesReceived: Kpi;
-    activeConversations: Kpi;
-    uniqueContactsEngaged: Kpi;
-    newContacts: Kpi;
-    deliveryRate: Kpi;
-    readRate: Kpi;
-    replyRate: Kpi;
-    avgFirstResponseSec: Kpi;
-    botHandledPct: Kpi;
-  };
-  trend: TrendPoint[];
-  funnel: { sent: number; delivered: number; read: number; replied: number };
-  statusBreakdown: { open: number; pending: number; resolved: number };
-  hourlyHeatmap: HeatPoint[];
-  agents: AgentRow[];
-  topContacts: TopContact[];
-  cost: MessageCost;
-  usage: {
-    period: string;
-    usage: {
-      messagesSent: number;
-      contactsStored: number;
-      templatesUsed: number;
-      webhookCalls: number;
-      conversationsOpened: number;
-    };
-    limits: {
-      contactLimit: number;
-      templateLimit: number;
-      userLimit: number;
-    } | null;
-  };
-}
+import type { ChatDashboard as Dashboard, ChatPreset as PresetKey, HeatPoint, Kpi } from '@/components/analytics/chat-dashboard-types';
+import { ChatReportNew } from '@/components/new/chats/chat-report-new';
 
 // ---------------------------------------------------------------------------
 // Range presets + helpers
@@ -117,7 +35,6 @@ const PRESETS = [
   { key: '30d', label: '30 days', days: 30 },
   { key: '90d', label: '90 days', days: 90 },
 ] as const;
-type PresetKey = (typeof PRESETS)[number]['key'] | 'custom';
 
 // Tenant-clock YYYY-MM-DD (the UTC day is "yesterday" before 05:00 PKT).
 function isoDate(d: Date) {
@@ -152,8 +69,8 @@ const DOW_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export default function AnalyticsPage() {
   const toast = useToast();
   const isNew = useDesign() === 'new';
-  const cSent = isNew ? 'var(--nf-ink)' : '#16a34a';
-  const cRcv = isNew ? 'var(--nf-move)' : '#3b82f6';
+  const cSent = '#16a34a';
+  const cRcv = '#3b82f6';
   const [data, setData] = useState<Dashboard | null>(null);
   const [loading, setLoading] = useState(true);
   const [preset, setPreset] = useState<PresetKey>('30d');
@@ -202,6 +119,25 @@ export default function AnalyticsPage() {
     load();
   }, [load]);
 
+  if (isNew) {
+    return (
+      <ChatReportNew
+        data={data}
+        loading={loading}
+        preset={preset}
+        setPreset={setPreset}
+        presets={[...PRESETS, { key: 'custom', label: 'Custom' }]}
+        customFrom={customFrom}
+        setCustomFrom={setCustomFrom}
+        customTo={customTo}
+        setCustomTo={setCustomTo}
+        compare={compare}
+        setCompare={setCompare}
+        reload={load}
+      />
+    );
+  }
+
   if (loading && !data) {
     return (
       <div className="p-4 sm:p-6 max-w-7xl mx-auto flex flex-col gap-6">
@@ -217,7 +153,7 @@ export default function AnalyticsPage() {
   const maxHeat = data.hourlyHeatmap.reduce((m, c) => Math.max(m, c.count), 0);
 
   return (
-    <div className="p-4 sm:p-6 max-w-[1400px] mx-auto space-y-4" data-nkm={isNew ? 'report' : undefined}>
+    <div className="p-4 sm:p-6 max-w-[1400px] mx-auto space-y-4">
       {/* Header + sticky filter bar */}
       <div className="flex items-end justify-between flex-wrap gap-3">
         <div>

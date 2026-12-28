@@ -5,7 +5,7 @@ import { ExternalLink, Megaphone } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
 import { fmtDate } from '@/lib/utils';
 
-interface AdRow {
+export interface AdRow {
   sourceId: string;
   headline: string | null;
   sourceType: string | null;
@@ -17,11 +17,8 @@ interface AdRow {
   lastAt: string | null;
 }
 
-/**
- * Click-to-WhatsApp ad attribution: chats / contacts / orders per ad or post
- * that drove conversations (grouped by the referral captured first-touch).
- */
-export default function AdAttribution() {
+/** Chats, people and orders per ad or post (all time). Null while loading. */
+export function useAdChats(): AdRow[] | null {
   const [rows, setRows] = useState<AdRow[] | null>(null);
 
   useEffect(() => {
@@ -29,6 +26,15 @@ export default function AdAttribution() {
       .then((r) => setRows(Array.isArray(r) ? r : []))
       .catch(() => setRows([]));
   }, []);
+  return rows;
+}
+
+/**
+ * Click-to-WhatsApp ad attribution: chats / contacts / orders per ad or post
+ * that drove conversations (grouped by the referral captured first-touch).
+ */
+export default function AdAttribution() {
+  const rows = useAdChats();
 
   return (
     <div className="bg-white rounded-xl border border-gray-200 p-5">

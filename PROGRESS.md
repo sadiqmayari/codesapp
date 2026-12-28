@@ -4,6 +4,11 @@
 
 ---
 
+## 2026-12-28 — New design, tenth pass (chat report)
+- `/analytics` rebuilt for the new design as "Chats and messages" (`components/new/chats/chat-report-new.tsx`). It never showed sales, so the menu entry "Sales report" under Money became "Chat report" under Chats.
+- Today: the "Report" link beside Net sales opened this chat page; it now opens the Order report (`/orders/analytics`).
+- Shared: `components/analytics/chat-dashboard-types.ts`, hook `useAdChats` in `ad-attribution.tsx`. Old design unchanged.
+
 ## 2026-12-28 — New design, ninth pass (order report, carts, orders from ads)
 - Orders analytics, Abandoned carts and Ad attribution rebuilt for the new design (`components/new/orders/{report-new,carts-new,ad-orders-new}.tsx`, styles at the end of `design-new-orders.css`). Pages keep all state, requests and dialogs; old design unchanged (photo compare identical).
 - Shared pieces: `components/orders/orders-analytics-types.ts`, `cartLines`/`parseItems` in `lib/orders.ts`. Mock `order-reports.mjs`.
