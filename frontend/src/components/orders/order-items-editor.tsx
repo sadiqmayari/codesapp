@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { platformOf } from '@/lib/platform';
 import {
   AlertTriangle,
   Loader2,
@@ -141,6 +142,7 @@ export function OrderItemsEditor({
   /** Unsaved-changes signal for the parent (confirm before closing/discarding). */
   onDirtyChange?: (dirty: boolean) => void;
 }) {
+  const platform = platformOf(orderGid);
   const toast = useToast();
 
   const [loading, setLoading] = useState(true);
@@ -245,7 +247,7 @@ export function OrderItemsEditor({
         }
       } catch (e) {
         // A load failure is NOT "already fulfilled" — show the real error + retry.
-        setLoadError(e instanceof ApiError ? e.userMessage : 'Could not load the order from Shopify.');
+        setLoadError(e instanceof ApiError ? e.userMessage : `Could not load the order from ${platform}.`);
       } finally {
         setLoading(false);
       }
@@ -564,7 +566,7 @@ export function OrderItemsEditor({
     setSaving(true);
     try {
       await editOrderItems(orderGid, changes);
-      toast.success('Order updated in Shopify');
+      toast.success(`Order updated in ${platform}`);
       // Fresh baseline from Shopify: a second click must never re-send the same
       // adds (that duplicated products on the order).
       void load();
@@ -607,7 +609,7 @@ export function OrderItemsEditor({
     <div className="space-y-3">
       {prepaid && (
         <p className="rounded-lg bg-blue-50 px-3 py-2 text-xs text-blue-700">
-          This order is already paid — changing it creates a balance or refund on the Shopify order
+          This order is already paid — changing it creates a balance or refund on the {platform} order
           that you&apos;ll need to settle there.
         </p>
       )}
@@ -778,7 +780,7 @@ export function OrderItemsEditor({
             <Truck size={15} className="text-gray-400" /> Shipping
           </span>
           <span className="text-gray-700">
-            {money(shipCurrent.amount)} <span className="text-xs text-gray-400">(change in Shopify)</span>
+            {money(shipCurrent.amount)} <span className="text-xs text-gray-400">(change in {platform})</span>
           </span>
         </div>
       ) : (
@@ -799,7 +801,7 @@ export function OrderItemsEditor({
               </label>
             ))}
             {!ratesLoading && ratesError && (
-              <p className="px-1.5 text-xs text-rose-600">Couldn&apos;t load shipping rates from Shopify.</p>
+              <p className="px-1.5 text-xs text-rose-600">Couldn&apos;t load shipping rates from {platform}.</p>
             )}
             {!ratesLoading && !ratesError && shipRates.length === 0 && (
               <p className="px-1.5 text-xs text-gray-400">No shipping rates for this address.</p>
@@ -811,7 +813,7 @@ export function OrderItemsEditor({
       {warnings.length > 0 && (
         <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5">
           <p className="flex items-center gap-1.5 text-xs font-semibold text-rose-700">
-            <AlertTriangle size={13} /> Shopify won&apos;t accept part of this edit
+            <AlertTriangle size={13} /> {platform} won&apos;t accept part of this edit
           </p>
           <ul className="mt-1 list-disc pl-5 text-xs text-rose-600">
             {warnings.map((w, i) => <li key={i}>{w}</li>)}
@@ -833,11 +835,11 @@ export function OrderItemsEditor({
         </div>
         <p className="mt-1 text-xs text-gray-400">
           {authoritative
-            ? 'Live from Shopify — exactly what the order will become when you save.'
+            ? `Live from ${platform} — exactly what the order will become when you save.`
             : dirty && previewError
-              ? 'Estimated — Shopify didn’t return a live total. It checks the edit again when you save.'
+              ? `Estimated — ${platform} didn’t return a live total. It checks the edit again when you save.`
               : dirty
-                ? 'Estimated — the live Shopify total appears in a moment.'
+                ? `Estimated — the live ${platform} total appears in a moment.`
                 : 'Current order total.'}
         </p>
         {allRemoved && (
@@ -864,7 +866,7 @@ export function OrderItemsEditor({
           <button onClick={onClose} className="rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-600 hover:bg-gray-50">Close</button>
           <button onClick={save} disabled={saving || !dirty || previewing || warnings.length > 0 || freeLine || allRemoved} className="inline-flex items-center gap-1.5 rounded-lg bg-green-600 px-4 py-2 text-sm font-medium text-white hover:bg-green-700 disabled:opacity-50">
             {saving && <Loader2 size={14} className="animate-spin" />}
-            Save to Shopify
+            Save to {platform}
           </button>
         </div>
       </div>

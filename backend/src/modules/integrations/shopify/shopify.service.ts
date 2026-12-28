@@ -7668,7 +7668,19 @@ export class ShopifyService implements OnModuleInit {
     /** The order's authoritative current total (incl. order-level discounts). */
     currentTotal: number | null;
   }> {
-    this.assertItemsEditable(orderGid);
+    if (WooCommerceService.isWooGid(orderGid)) {
+      const [blockedReason, o] = await Promise.all([
+        this.getActiveShipmentStatus(companyId, orderGid),
+        this.woo.editableItems(companyId, orderGid),
+      ]);
+      const { status, ...rest } = o;
+      return {
+        ...rest,
+        fulfillmentStatus: o.editable ? 'UNFULFILLED' : status.toUpperCase(),
+        editable: o.editable && !blockedReason,
+        blockedReason: blockedReason ?? (o.editable ? null : `This order is ${status} in WooCommerce, so its items can't be changed.`),
+      };
+    }
     // If a courier shipment is already booked, items must not be edited (the slip
     // would diverge) — surface it so the editor opens read-only with the reason.
     const bookedStatus = await this.getActiveShipmentStatus(companyId, orderGid);
@@ -8308,7 +8320,9 @@ export class ShopifyService implements OnModuleInit {
     currency: string;
     warnings: string[];
   }> {
-    this.assertItemsEditable(orderGid);
+    if (WooCommerceService.isWooGid(orderGid)) {
+      return this.woo.editItems(companyId, orderGid, changes, { save: false });
+    }
     const api = await this.requireAdminApi(
       companyId,
       await this.storeIdForOrderGid(companyId, orderGid),
@@ -8344,12 +8358,20 @@ export class ShopifyService implements OnModuleInit {
       shipping?: { title: string; amount: number } | null;
     },
   ): Promise<{ ok: true }> {
-    this.assertItemsEditable(orderGid);
     // A booked courier shipment already holds this order's item list + COD amount;
     // editing the order afterwards can't reliably correct the courier's
     // consignment, so the physical slip would silently diverge. Block until the
     // shipment is voided/cancelled (keeps the slip and the order in lock-step).
     await this.assertOrderNotBooked(companyId, orderGid);
+    if (WooCommerceService.isWooGid(orderGid)) {
+      const row = await this.prisma.shopifyOrder.findUnique({
+        where: { company_id_shopify_order_gid: { company_id: companyId, shopify_order_gid: orderGid } },
+        select: { advance_amount: true },
+      });
+      await this.woo.editItems(companyId, orderGid, changes, { save: true, advance: Number(row?.advance_amount ?? 0) });
+      this.afterOrderMutated(companyId, orderGid);
+      return { ok: true };
+    }
     const api = await this.requireAdminApi(
       companyId,
       await this.storeIdForOrderGid(companyId, orderGid),
@@ -11746,13 +11768,6 @@ export class ShopifyService implements OnModuleInit {
       select: { base_url: true },
     });
     return wooAdminUrl(store?.base_url, orderGid);
-  }
-
-  /** Item edits go through Shopify's order-edit API; Woo has no equivalent here. */
-  private assertItemsEditable(orderGid: string): void {
-    if (WooCommerceService.isWooGid(orderGid)) {
-      throw new BadRequestException('Change the items in WooCommerce. CodesApp updates itself after you save there.');
-    }
   }
 
   async getOrderDetail(companyId: number, key: { gid?: string; number?: string; store?: number }) {

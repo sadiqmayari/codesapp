@@ -31,7 +31,7 @@ import {
   SyncKnowledgeResult,
 } from './commerce-provider.interface';
 
-import { DELIVERY_EVENT_OF, WOO_PAID_META, isWooDraft, parseWooGid, priceWooLines, unpricedLines, wooCartToken, wooCheckoutPayload, wooIsPaid, wooMirrorLines, wooOrderMoney } from './woo-order';
+import { DELIVERY_EVENT_OF, WOO_PAID_META, WooItemChanges, isWooDraft, parseWooGid, planWooItemEdit, priceWooLines, unpricedLines, wooCartToken, wooCheckoutPayload, wooIsPaid, wooMirrorLines, wooOrderMoney } from './woo-order';
 import { FeatureService } from '../../../common/services/feature.service';
 import { SharedStateService } from '../../../common/services/shared-state.service';
 import { COURIER_DISPLAY_NAME, courierTrackingUrl } from '../../couriers/couriers.constants';
@@ -1246,6 +1246,67 @@ export class WooCommerceService implements CommerceProvider, OnModuleInit {
       shipping: address,
       billing: email ? { ...address, email } : address,
     });
+  }
+
+  /** The live order for the item editor (same shape as the Shopify one). */
+  async editableItems(companyId: number, orderGid: string) {
+    const { storeId, orderId } = this.orderRef(orderGid);
+    const api = await this.requireApi(companyId, storeId);
+    const o = await this.request<any>(api, 'GET', `orders/${orderId}`);
+    const mapped = wooMirrorLines(storeId, o.line_items);
+    const ship = (o.shipping_lines ?? [])[0];
+    const a = o.shipping?.address_1 || o.shipping?.city ? o.shipping : (o.billing ?? {});
+    return {
+      status: String(o.status),
+      editable: ['processing', 'on-hold', 'pending'].includes(o.status),
+      currency: String(o.currency ?? ''),
+      items: ((o.line_items ?? []) as any[]).map((li, i) => ({
+        lineItemId: String(li.id),
+        // Bare id, like the product search, so adding the same product bumps the line.
+        variantId: String(li.variation_id || li.product_id || '') || null,
+        title: mapped[i].title ?? '',
+        variantTitle: mapped[i].variantTitle,
+        quantity: mapped[i].quantity,
+        price: mapped[i].price,
+        discountAmount: mapped[i].lineDiscount,
+        image: (li.image?.src as string) || null,
+      })),
+      shipping: ship ? { title: String(ship.method_title ?? 'Delivery'), amount: this.num(ship.total) ?? 0 } : null,
+      shippingAddress: { address1: a.address_1 || null, city: a.city || null, countryCode: a.country || null },
+      currentTotal: this.num(o.total),
+    };
+  }
+
+  /** Work out an item edit; `save` also writes it to the store and CodesApp. */
+  async editItems(companyId: number, orderGid: string, changes: WooItemChanges, opts: { save: boolean; advance?: number }) {
+    const { storeId, orderId } = this.orderRef(orderGid);
+    const api = await this.requireApi(companyId, storeId);
+    const [o, prices] = await Promise.all([
+      this.request<any>(api, 'GET', `orders/${orderId}`),
+      this.liveUnitPrices(api, (changes.adds ?? []).map((a) => a.variantId)),
+    ]);
+    const plan = planWooItemEdit(o, changes, prices);
+    if (opts.save) {
+      if (!['processing', 'on-hold', 'pending'].includes(o.status)) {
+        throw new BadRequestException(`This order is ${o.status} in WooCommerce, so its items can't be changed.`);
+      }
+      if (plan.problems.length) throw new BadRequestException(`${plan.problems.join(' ')} No changes were saved.`);
+      if (opts.advance && plan.total < opts.advance - 0.004) {
+        throw new BadRequestException(
+          `The new total (${plan.total}) is below the advance the customer already paid (${opts.advance}). Lower the advance first (order drawer → Edit advance). No changes were saved.`,
+        );
+      }
+      const raw = await this.request<any>(api, 'PUT', `orders/${orderId}`, undefined, plan.payload);
+      await this.mirrorOrder(companyId, storeId, { nativeId: orderId, raw });
+    }
+    const paid = wooIsPaid(o, await this.parcelOf(companyId, orderGid));
+    return {
+      subtotal: plan.subtotal,
+      total: plan.total,
+      outstanding: paid ? Math.max(0, plan.total - (this.num(o.total) ?? 0)) : plan.total,
+      currency: String(o.currency ?? ''),
+      warnings: plan.problems,
+    };
   }
 
   /** Re-read one order from the store into CodesApp. */

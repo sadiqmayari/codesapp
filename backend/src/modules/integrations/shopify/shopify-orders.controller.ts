@@ -439,11 +439,10 @@ export class ShopifyOrdersController {
     if (max != null) {
       const lines = [...(body?.updates ?? []), ...(body?.adds ?? [])];
       const storeId = await this.shopifyService.orderStoreId(user.companyId, body.orderGid).catch(() => null);
-      const prices = await this.shopifyService.liveVariantPrices(
-        user.companyId,
-        storeId,
-        lines.map((l) => l.variantId ?? ''),
-      );
+      const ids = lines.map((l) => l.variantId ?? '');
+      const prices = body.orderGid?.startsWith('woo://')
+        ? await this.woo.variantPrices(user.companyId, storeId ?? undefined, ids)
+        : await this.shopifyService.liveVariantPrices(user.companyId, storeId, ids);
       const pct = editDiscountPct(lines, prices);
       if (pct > max + 0.01) {
         throw new ForbiddenException({ message: `Your role allows discounts up to ${max}%. This edit has ${Math.round(pct)}%. Ask an admin for a bigger one.`, code: 'DISCOUNT_LIMIT' });

@@ -1,4 +1,4 @@
-import { isWooDraft, parseWooGid, priceWooLines, unpricedLines, wooAdminUrl, wooCartToken, wooCheckoutPayload, wooIsPaid, wooMirrorLines, wooOrderMoney } from './woo-order';
+import { isWooDraft, parseWooGid, planWooItemEdit, priceWooLines, unpricedLines, wooAdminUrl, wooCartToken, wooCheckoutPayload, wooIsPaid, wooMirrorLines, wooOrderMoney } from './woo-order';
 
 const prices = new Map([['16', 2490], ['31', 700]]);
 
@@ -99,5 +99,44 @@ describe('unfinished checkouts', () => {
   it('reads the cart token off an order', () => {
     expect(wooCartToken({ meta_data: [{ key: '_codesapp_cart', value: token }] })).toBe(token);
     expect(wooCartToken({ meta_data: [] })).toBeNull();
+  });
+});
+
+describe('planWooItemEdit', () => {
+  const o = {
+    line_items: [
+      { id: 1, quantity: 2, subtotal: '1400', total: '1200' },
+      { id: 2, quantity: 1, subtotal: '1200', total: '1200' },
+    ],
+    shipping_total: '200', shipping_tax: '0', total_tax: '0',
+  };
+  const p = new Map([['25', 990]]);
+  it('scales price and discount with the quantity', () => {
+    const r = planWooItemEdit(o, { updates: [{ lineItemId: '1', quantity: 3 }] }, p);
+    expect(r.payload.line_items).toEqual([{ id: 1, quantity: 3, subtotal: '2100', total: '1800' }]);
+    expect(r).toMatchObject({ subtotal: 3000, total: 3200, problems: [] });
+  });
+  it('removes, re-discounts and adds', () => {
+    const r = planWooItemEdit(o, {
+      updates: [{ lineItemId: '1', quantity: 2, discountAmount: 0 }, { lineItemId: '2', quantity: 0 }],
+      adds: [{ variantId: '25', quantity: 1, discountAmount: 90 }],
+    }, p);
+    expect(r.payload.line_items).toEqual([
+      { id: 1, quantity: 2, subtotal: '1400', total: '1400' },
+      { id: 2, quantity: 0 },
+      { product_id: 25, quantity: 1, subtotal: '990', total: '900' },
+    ]);
+    expect(r.total).toBe(2500);
+  });
+  it('adds a delivery charge', () => {
+    const r = planWooItemEdit({ ...o, shipping_total: '0' }, { shipping: { title: 'Standard', amount: 150 } }, p);
+    expect(r.total).toBe(2550);
+    expect(r.payload).toEqual({ shipping_lines: [{ method_id: 'flat_rate', method_title: 'Standard', total: '150' }] });
+  });
+  it('refuses an empty order, unknown prices and stale lines', () => {
+    const none = { updates: [{ lineItemId: '1', quantity: 0 }, { lineItemId: '2', quantity: 0 }] };
+    expect(planWooItemEdit(o, none, p).problems).toHaveLength(1);
+    expect(planWooItemEdit(o, { adds: [{ variantId: '9', quantity: 1 }] }, p).problems).toHaveLength(1);
+    expect(planWooItemEdit(o, { updates: [{ lineItemId: '77', quantity: 1 }] }, p).problems).toHaveLength(1);
   });
 });

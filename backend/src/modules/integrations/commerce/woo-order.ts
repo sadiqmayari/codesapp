@@ -221,3 +221,83 @@ export function wooCheckoutPayload(body: any, baseUrl: string | null | undefined
     currency: text(body.currency, 3),
   };
 }
+
+export interface WooItemChanges {
+  updates?: Array<{ lineItemId?: string | null; quantity: number; discountAmount?: number | null }>;
+  adds?: Array<{ variantId: string; quantity: number; discountAmount?: number | null }>;
+  shipping?: { title: string; amount: number } | null;
+}
+
+/**
+ * Item edits on an existing order -> what to send to Woo, and the new totals.
+ * The preview and the save both use this, so they can't disagree. A line keeps
+ * the unit price it was sold at; its discount follows the quantity unless a new
+ * one is given. Quantity 0 removes the line.
+ */
+export function planWooItemEdit(o: any, c: WooItemChanges, prices: Map<string, number>) {
+  const problems: string[] = [];
+  const payload: Array<Record<string, unknown>> = [];
+  const updates = new Map((c.updates ?? []).map((u) => [String(u.lineItemId ?? ''), u]));
+  let net = 0;
+  let kept = 0;
+  for (const li of (o.line_items ?? []) as any[]) {
+    const u = updates.get(String(li.id));
+    updates.delete(String(li.id));
+    const oldQty = n(li.quantity);
+    if (!u) {
+      net += n(li.total);
+      if (oldQty > 0) kept++;
+      continue;
+    }
+    const qty = Math.max(0, Math.floor(n(u.quantity)));
+    if (qty === 0) {
+      payload.push({ id: li.id, quantity: 0 });
+      continue;
+    }
+    const subtotal = round2(oldQty > 0 ? (n(li.subtotal) / oldQty) * qty : 0);
+    const oldOff = Math.max(0, n(li.subtotal) - n(li.total));
+    const discount = u.discountAmount != null ? n(u.discountAmount) : oldQty > 0 ? (oldOff / oldQty) * qty : 0;
+    const total = round2(Math.max(0, subtotal - Math.max(0, discount)));
+    payload.push({ id: li.id, quantity: qty, subtotal: String(subtotal), total: String(total) });
+    net += total;
+    kept++;
+  }
+  if ([...updates.keys()].length) problems.push('The order changed in WooCommerce. Close this window and open it again.');
+  for (const a of c.adds ?? []) {
+    const qty = Math.max(0, Math.floor(n(a.quantity)));
+    if (qty === 0) continue;
+    const unit = prices.get(a.variantId);
+    if (unit == null) {
+      problems.push('Could not read a product price from WooCommerce. Please try again.');
+      continue;
+    }
+    const subtotal = round2(unit * qty);
+    const total = round2(Math.max(0, subtotal - Math.max(0, n(a.discountAmount))));
+    payload.push({ product_id: Number(a.variantId), quantity: qty, subtotal: String(subtotal), total: String(total) });
+    net += total;
+    kept++;
+  }
+  if (kept === 0) problems.push('An order needs at least one item. Cancel the order instead.');
+
+  const oldNet = ((o.line_items ?? []) as any[]).reduce((s2, l) => s2 + n(l.total), 0);
+  const fees = ((o.fee_lines ?? []) as any[]).reduce((s2, f) => s2 + n(f.total), 0);
+  // Woo works the tax out again on save; until then assume the same rate.
+  const itemTax = n(o.total_tax) - n(o.shipping_tax);
+  const tax = n(o.shipping_tax) + (oldNet > 0 ? (itemTax * net) / oldNet : itemTax);
+  const shipping = n(o.shipping_total) + (c.shipping ? n(c.shipping.amount) : 0);
+  return {
+    payload: {
+      ...(payload.length ? { line_items: payload } : {}),
+      ...(c.shipping
+        ? {
+            shipping_lines: [
+              { method_id: 'flat_rate', method_title: c.shipping.title, total: String(round2(n(c.shipping.amount))) },
+            ],
+          }
+        : {}),
+    },
+    subtotal: round2(net),
+    total: round2(net + fees + shipping + tax),
+    problems: [...new Set(problems)],
+  };
+}

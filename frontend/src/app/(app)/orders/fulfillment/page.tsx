@@ -193,7 +193,7 @@ import {
 import { CourierPerformancePanel } from '@/components/orders/board/courier-performance';
 import { useDesign } from '@/lib/design';
 import { SlipCard, CityCode, MiniRoute, standingOfRow } from '@/components/orders/board/slip-parts';
-import { isWooGid, platformOf, usePlatformName } from '@/lib/platform';
+import { platformOf, usePlatformName } from '@/lib/platform';
 
 const STATUS_STYLES: Record<ShipmentStatus, string> = {
   booked: 'bg-blue-50 text-blue-700',
@@ -3120,10 +3120,7 @@ function FulfillmentQueue({
         ...(flagged
           ? []
           : [{ key: 'addr', label: 'Edit address', icon: Pencil, onSelect: () => setEditRow(r), divider: true }]),
-        // Woo items are edited in WooCommerce itself.
-        ...(isWooGid(r.orderGid)
-          ? []
-          : [{ key: 'items', label: 'Edit items', icon: Package, onSelect: () => setEditItemsRow(r), divider: flagged }]),
+        { key: 'items', label: 'Edit items', icon: Package, onSelect: () => setEditItemsRow(r), divider: flagged },
         ...(flagged
           ? []
           : [{ key: 'flag', label: 'Flag wrong address', icon: MapPinOff, onSelect: () => setWrongAddrGid(r.orderGid) }]),

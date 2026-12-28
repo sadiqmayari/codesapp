@@ -511,7 +511,7 @@ export function OrderDetailContent({
   const lockedReason = bookedSh
     ? `Booked with ${courierName(bookedSh.courierType)}${bookedSh.trackingNumber ? ` (${bookedSh.trackingNumber})` : ''}. Cancel the booking first to change items or address — the courier can't be updated.`
     : null;
-  const canEditItems = unfulfilled && active && !isWooGid(o.orderGid); // Woo items are edited in WooCommerce
+  const canEditItems = unfulfilled && active;
   const canEditAddress = unfulfilled && active;
   const editable = canEditItems || canEditAddress;
   const canConfirmActions = !readOnly && active && unfulfilled;
