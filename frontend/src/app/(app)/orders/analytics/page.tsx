@@ -1,7 +1,9 @@
 'use client';
 
 import { useDesign } from '@/lib/design';
-import { GROSS_HELP, NET_HELP, SalesBreakdownRows, type SalesBreakdown } from '@/components/ui/sales-breakdown';
+import { GROSS_HELP, NET_HELP, SalesBreakdownRows } from '@/components/ui/sales-breakdown';
+import type { Kpi, OrdersAnalytics, PresetKey, TrendRow } from '@/components/orders/orders-analytics-types';
+import { OrderReportNew } from '@/components/new/orders/report-new';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, TrendingUp, TrendingDown } from 'lucide-react';
@@ -27,82 +29,6 @@ import {
   zonedStartOfDay,
 } from '@/lib/utils';
 import { CountUp } from '@/components/motion/count-up';
-
-interface Kpi {
-  value: number;
-  prev: number | null;
-  deltaPct: number | null;
-}
-interface CourierRow {
-  courier: string;
-  courierName: string;
-  delivered: number;
-  failed: number;
-  inTransit: number;
-  deliveredAmount: number;
-  codOutstanding: number;
-}
-interface AgentRow {
-  userId: number;
-  name: string;
-  orders: number;
-  amount: number;
-  currency: string | null;
-}
-interface TrendRow {
-  bucket: string;
-  orders: number;
-  sales: number;
-  gross?: number;
-  net?: number;
-  delivered: number;
-}
-interface StoreSplitRow {
-  storeId: number;
-  label: string;
-  isPrimary: boolean;
-  orders: number;
-  sales: number;
-  gross?: number;
-  net?: number;
-  shipped: number;
-  delivered: number;
-  deliveryRate: number | null;
-  codOutstanding: number;
-}
-interface OrdersAnalytics {
-  range: { granularity: 'hour' | 'day'; spanDays: number };
-  currency: string | null;
-  salesBreakdown?: SalesBreakdown;
-  kpis: {
-    gross?: Kpi;
-    net?: Kpi;
-    sales: Kpi;
-    salesActive: Kpi;
-    deliveredAmount: Kpi;
-    failedAmount: Kpi;
-    orders: Kpi;
-    ordersNet: Kpi;
-    delivered: Kpi;
-  };
-  delivery: {
-    shipped: number;
-    delivered: number;
-    failed: number;
-    deliveryRate: number | null;
-    codOutstanding: number;
-    codCollected: number;
-  };
-  byCourier: CourierRow[];
-  byAgent: AgentRow[];
-  trend: TrendRow[];
-  // Multi-Store additions.
-  multiStore?: boolean;
-  storeId?: number | null;
-  storeSplit?: StoreSplitRow[];
-}
-
-type PresetKey = 'today' | 'yesterday' | 'month' | 'last_month' | 'custom';
 
 const PRESETS: { key: PresetKey; label: string; compareLabel: string }[] = [
   { key: 'today', label: 'Today', compareLabel: 'vs yesterday' },
@@ -199,8 +125,27 @@ export default function OrdersAnalyticsPage() {
       maximumFractionDigits: 0,
     })}`;
 
+  if (isNew) {
+    return (
+      <OrderReportNew
+        data={data}
+        loading={loading}
+        preset={preset}
+        setPreset={setPreset}
+        presets={PRESETS}
+        customFrom={customFrom}
+        setCustomFrom={setCustomFrom}
+        customTo={customTo}
+        setCustomTo={setCustomTo}
+        stores={stores}
+        storeFilter={storeFilter}
+        setStoreFilter={setStoreFilter}
+      />
+    );
+  }
+
   return (
-    <div className="p-4 sm:p-6 max-w-7xl mx-auto" data-nkm={isNew ? 'report' : undefined}>
+    <div className="p-4 sm:p-6 max-w-7xl mx-auto">
       <div className="mb-4">
         <Link
           href="/orders/fulfillment"
@@ -476,21 +421,21 @@ export default function OrdersAnalyticsPage() {
                     yAxisId="left"
                     dataKey={(r: TrendRow) => r.gross ?? r.sales}
                     name="Gross sales"
-                    fill={isNew ? 'var(--nk-quiet)' : '#94a3b8'}
+                    fill="#94a3b8"
                     radius={[4, 4, 0, 0]}
                   />
                   <Bar
                     yAxisId="left"
                     dataKey={(r: TrendRow) => r.net ?? r.sales}
                     name="Net sales"
-                    fill={isNew ? 'var(--nf-go)' : '#16a34a'}
+                    fill="#16a34a"
                     radius={[4, 4, 0, 0]}
                   />
                   <Bar
                     yAxisId="right"
                     dataKey="orders"
                     name="orders"
-                    fill={isNew ? 'var(--nf-ink)' : '#3b82f6'}
+                    fill="#3b82f6"
                     radius={[4, 4, 0, 0]}
                   />
                 </BarChart>

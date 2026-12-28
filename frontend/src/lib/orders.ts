@@ -29,6 +29,31 @@ export interface AbandonedCheckout {
   createdAt: string;
 }
 
+/** Parse an "1x Title, 2x Title" summary into structured lines. */
+export function parseItems(summary: string | null): Array<{ qty: number; title: string }> {
+  if (!summary) return [];
+  return summary
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map((part) => {
+      const m = part.match(/^(\d+)\s*x\s*(.+)$/i);
+      return m ? { qty: Number(m[1]) || 1, title: m[2].trim() } : { qty: 1, title: part };
+    });
+}
+
+/** Lines of a cart: the structured items, else the flat summary (older carts). */
+export function cartLines(r: Pick<AbandonedCheckout, 'items' | 'itemsSummary'>): Array<{ title: string; qty: number; price: string | null }> {
+  if (r.items?.length) {
+    return r.items.map((it) => ({
+      title: it.variantTitle ? `${it.title} — ${it.variantTitle}` : it.title,
+      qty: it.quantity,
+      price: it.price,
+    }));
+  }
+  return parseItems(r.itemsSummary).map((it) => ({ ...it, price: null }));
+}
+
 export type AbandonedOutcome = 'contacted' | 'not_interested' | 'no_response';
 
 export interface AbandonedCartItem {

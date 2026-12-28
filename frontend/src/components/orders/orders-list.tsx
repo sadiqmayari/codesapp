@@ -25,6 +25,8 @@ import {
   type OrdersScope,
 } from '@/lib/orders';
 import { OrderDetailDrawer } from '@/components/orders/order-detail-view';
+import { useDesign } from '@/lib/design';
+import { AdOrdersNew } from '@/components/new/orders/ad-orders-new';
 
 type Preset = 'today' | '7d' | '30d' | '90d' | 'custom';
 
@@ -280,6 +282,7 @@ function toCsv(rows: CreatedOrderRow[], scope: OrdersScope): string {
 }
 
 export function OrdersList({ scope }: { scope: OrdersScope }) {
+  const isNew = useDesign() === 'new';
   const [preset, setPreset] = useState<Preset>('30d');
   // Tenant-clock defaults (the UTC day is still "yesterday" before 05:00 PKT).
   const [customFrom, setCustomFrom] = useState(() =>
@@ -358,6 +361,37 @@ export function OrdersList({ scope }: { scope: OrdersScope }) {
     a.click();
     URL.revokeObjectURL(url);
   };
+
+  if (isNew && scope === 'ad') {
+    return (
+      <>
+        <AdOrdersNew<Preset>
+          data={data}
+          loading={loading}
+          error={error}
+          preset={preset}
+          setPreset={setPreset}
+          presets={[...PRESETS, { key: 'custom', label: 'Custom' }]}
+          customFrom={customFrom}
+          setCustomFrom={setCustomFrom}
+          customTo={customTo}
+          setCustomTo={setCustomTo}
+          searchInput={searchInput}
+          setSearchInput={setSearchInput}
+          search={search}
+          page={page}
+          setPage={setPage}
+          totalPages={totalPages}
+          firstRow={firstRow}
+          lastRow={lastRow}
+          reload={load}
+          exportCsv={exportCsv}
+          openOrder={(gid) => setDrawerKey({ gid })}
+        />
+        {drawerKey && <OrderDetailDrawer orderKey={drawerKey} onClose={() => setDrawerKey(null)} />}
+      </>
+    );
+  }
 
   return (
     <div className="space-y-3">

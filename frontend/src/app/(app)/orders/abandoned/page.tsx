@@ -25,6 +25,7 @@ import { useDebouncedValue } from '@/lib/use-list-query';
 import { SearchInput } from '@/components/ui/search-input';
 import { NoResults } from '@/components/ui/empty-state';
 import {
+  cartLines,
   listAbandonedCheckouts,
   dismissAbandonedCheckout,
   getAbandonedStats,
@@ -37,6 +38,8 @@ import {
   type AbandonedStats,
 } from '@/lib/orders';
 import { celebrate } from '@/components/motion/celebrate';
+import { useDesign } from '@/lib/design';
+import { CartsNew } from '@/components/new/orders/carts-new';
 
 function money(v: number | null | undefined, cur: string | null): string {
   if (v == null || v <= 0) return '—';
@@ -171,21 +174,6 @@ function CustomerCell({ row }: { row: AbandonedCheckout }) {
   );
 }
 
-/** Parse an "1x Title, 2x Title" summary into structured lines. */
-function parseItems(summary: string | null): Array<{ qty: number; title: string }> {
-  if (!summary) return [];
-  return summary
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .map((part) => {
-      const m = part.match(/^(\d+)\s*x\s*(.+)$/i);
-      return m
-        ? { qty: Number(m[1]) || 1, title: m[2].trim() }
-        : { qty: 1, title: part };
-    });
-}
-
 /**
  * Items chip → popover listing each line. Prefers the STRUCTURED cart lines
  * (variant + price, captured from the checkout webhook); falls back to parsing
@@ -200,18 +188,7 @@ function ItemsCell({
   items?: AbandonedCartItem[];
   currency: string | null;
 }) {
-  const structured = items ?? [];
-  const lines = structured.length
-    ? structured.map((it) => ({
-        title: it.variantTitle ? `${it.title} — ${it.variantTitle}` : it.title,
-        qty: it.quantity,
-        price: it.price,
-      }))
-    : parseItems(summary).map((it) => ({
-        title: it.title,
-        qty: it.qty,
-        price: null as string | null,
-      }));
+  const lines = cartLines({ items, itemsSummary: summary });
   if (!lines.length) return <span className="text-gray-400">—</span>;
   const count = lines.reduce((n, it) => n + it.qty, 0);
   return (
@@ -262,6 +239,7 @@ function decay(iso: string): { rail: string; dot: string } {
 export default function AbandonedCheckoutsPage() {
   const { user } = useAuth();
   const toast = useToast();
+  const isNew = useDesign() === 'new';
   const [rows, setRows] = useState<AbandonedCheckout[]>([]);
   const [stats, setStats] = useState<AbandonedStats | null>(null);
   const [loading, setLoading] = useState(true);
@@ -441,6 +419,59 @@ export default function AbandonedCheckoutsPage() {
     ['contacted', 'Contacted'],
     ['not_interested', 'Not interested'],
   ];
+
+  const createModal = active && (
+    <CreateOrderModal
+      contactName={active.contactName}
+      contactPhone={active.phone}
+      contactEmail={active.email}
+      contactAddress1={active.address1}
+      contactCity={active.city}
+      contactCountry={active.countryCode}
+      assignedAgentName={user?.name ?? null}
+      extraTags={['Abandoned Checkout']}
+      orderSource="abandoned_cart"
+      prefillItems={active.items}
+      onCreated={onCreated}
+      onClose={() => setActive(null)}
+    />
+  );
+
+  if (isNew) {
+    return (
+      <>
+        <CartsNew
+          rows={sortedRows}
+          counts={counts}
+          stats={stats}
+          valueAtRisk={valueAtRisk}
+          cur={cur}
+          loading={loading}
+          error={error}
+          lane={lane}
+          setLane={setLane}
+          sort={sort}
+          setSort={setSort}
+          searchInput={searchInput}
+          setSearchInput={setSearchInput}
+          search={search}
+          reload={load}
+          selected={selected}
+          setSelected={setSelected}
+          toggleOne={toggleOne}
+          sending={sending}
+          sendMessage={sendMessage}
+          markOutcome={markOutcome}
+          busyOutcome={busyOutcome}
+          isAdmin={isAdmin}
+          agents={agents}
+          assign={assign}
+          openOrder={setActive}
+        />
+        {createModal}
+      </>
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -846,22 +877,7 @@ export default function AbandonedCheckoutsPage() {
         </>
       )}
 
-      {active && (
-        <CreateOrderModal
-          contactName={active.contactName}
-          contactPhone={active.phone}
-          contactEmail={active.email}
-          contactAddress1={active.address1}
-          contactCity={active.city}
-          contactCountry={active.countryCode}
-          assignedAgentName={user?.name ?? null}
-          extraTags={['Abandoned Checkout']}
-          orderSource="abandoned_cart"
-          prefillItems={active.items}
-          onCreated={onCreated}
-          onClose={() => setActive(null)}
-        />
-      )}
+      {createModal}
     </div>
   );
 }

@@ -4,6 +4,11 @@
 
 ---
 
+## 2026-12-28 — New design, ninth pass (order report, carts, orders from ads)
+- Orders analytics, Abandoned carts and Ad attribution rebuilt for the new design (`components/new/orders/{report-new,carts-new,ad-orders-new}.tsx`, styles at the end of `design-new-orders.css`). Pages keep all state, requests and dialogs; old design unchanged (photo compare identical).
+- Shared pieces: `components/orders/orders-analytics-types.ts`, `cartLines`/`parseItems` in `lib/orders.ts`. Mock `order-reports.mjs`.
+- Still only restyled: Sales report (`/analytics`).
+
 ## 2026-12-28 — New design, live check of 85 pages and fixes
 - Live sweep on a workspace that uses the new design: every page at laptop (1366) and phone (390) width, checked for sideways overflow, cut or squeezed text, endless loading and script errors.
 - Fixed (new design): AI profile industry cards overlapped on phones; Forecast budget sliders ran off the card; hidden labels stretched the document and gave a second scrollbar (Contacts); loss sentence on Profit and loss; break-even text cut on Campaigns; squeezed comparison text on Orders analytics and "Select N stale" on Abandoned carts.
