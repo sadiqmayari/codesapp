@@ -259,10 +259,55 @@ export default function settingsMock(u, ctx) {
     case '/settings/couriers/city-performance': return cityPerformance();
     case '/settings/whatsapp/calling-readiness': return callingReadiness();
 
+    case '/meta-connect/config':
+      return {
+        appId: '100000000000009', sdkVersion: 'v24.0', esVersion: 'v5',
+        whatsapp: { available: true, configId: '100000000000101' },
+        social: { available: true, configId: '100000000000102' },
+        connected: { whatsapp: null, social: { at: iso(60 * 24 * 12), account: 'Meher Lane' } },
+      };
+    case '/settings/meta-social/diagnostics':
+      return {
+        token: { set: true, source: 'whatsapp', scopesKnown: true },
+        groups: {
+          messaging: [{ scope: 'pages_messaging', granted: true }, { scope: 'instagram_manage_messages', granted: true }, { scope: 'pages_manage_metadata', granted: true }],
+          comments: [{ scope: 'pages_read_engagement', granted: true }, { scope: 'pages_manage_engagement', granted: true }, { scope: 'instagram_manage_comments', granted: false }],
+          publishing: [{ scope: 'pages_manage_posts', granted: true }, { scope: 'instagram_content_publish', granted: false }],
+        },
+        pages: [{ id: 1, name: 'Meher Lane', igUsername: 'meherlane.pk', status: 'active', lastError: null, lastEventAt: iso(12), subscribed: true, igMessages: { ok: true, error: null } }],
+        checkedAt: iso(1),
+      };
+    case '/ai/agent/performance':
+      return {
+        days: Number(u.searchParams.get('days')) || 30, aiChats: 1284, aiReplies: 3970, resolvedByAiPct: 71,
+        handoffs: 212,
+        handoffsByReason: [{ reason: 'asked_for_human', count: 88 }, { reason: 'payment_slip', count: 61 }, { reason: 'no_progress', count: 37 }, { reason: 'keyword', count: 26 }],
+        ordersCreated: 146, leadsQualified: 0, bookingsMade: 0,
+        feedback: { up: 94, down: 11, downPct: 10 },
+        billedUsd: 38.4, costPerChatUsd: 0.03,
+        unanswered: [{ question: 'Do you deliver to Gwadar?', count: 14 }, { question: 'Can I exchange a stitched suit?', count: 9 }, { question: 'Is there a shop in Lahore?', count: 6 }],
+        shadowTurns: 0,
+      };
+
     // Bots and webhooks
     case '/bots': return bots();
     case '/webhooks/endpoints': return endpoints();
     case '/webhooks/logs': return logs(u);
-    default: return undefined;
+    default: {
+      const pk = /^\/ai\/agent\/packs\/([a-z_]+)$/.exec(p);
+      if (pk) {
+        const base = PACKS.find((x) => x.key === pk[1]) || PACKS[0];
+        return {
+          key: pk[1], label: base.label, description: base.description,
+          agentName: 'Meher', agentRole: 'Shop assistant',
+          goals: 'Help customers choose, take the order, answer delivery questions.',
+          doRules: 'Keep replies short. Give the price with every product.',
+          dontRules: 'Do not promise a delivery date.',
+          skills: ['knowledge', 'orders', 'order_status', 'payments', 'handoff'],
+          leadFields: [], hotLeadRule: '', services: [],
+        };
+      }
+      return undefined;
+    }
   }
 }

@@ -58,8 +58,8 @@ export function OfficeSitesEditor({
 
   const shown = preview != null ? value[preview] : undefined;
   return (
-    <div className="space-y-3">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+    <div className="space-y-3" data-nkp="places">
+      <div data-nkp="places-head" className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <p className="text-sm font-semibold text-ink">Office locations</p>
           <p className="text-xs text-muted">
@@ -91,20 +91,22 @@ export function OfficeSitesEditor({
           No office locations yet.
         </p>
       ) : (
-        <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-3" data-nkp="sites">
           {shown && validLatLng(shown) && (
-            <div className="w-fit max-w-full overflow-hidden rounded-xl border border-line">
+            <div data-nkp="map" className="w-fit max-w-full overflow-hidden rounded-xl border border-line">
               <MiniMap lat={shown.lat} lng={shown.lng} />
               <p className="px-2 py-1 text-xs text-muted">{shown.label}</p>
             </div>
           )}
-          <ul className="min-w-0 divide-y divide-line rounded-xl border border-line">
+          <ul data-nkp="place-list" className="min-w-0 divide-y divide-line rounded-xl border border-line">
             {value.map((s, i) => {
               const bad = !validLatLng(s);
               const lbl = 'mb-1 block text-xs font-medium text-muted';
               return (
                 <li
                   key={s.id ?? `${i}-${value.length}`}
+                  data-nkp="site"
+                  data-on={preview === i ? '' : undefined}
                   className={cn('space-y-2 p-3', preview === i && 'bg-brand-50/40')}
                   onFocus={() => setPreview(i)}
                 >

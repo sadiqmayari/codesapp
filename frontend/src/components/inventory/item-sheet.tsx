@@ -7,6 +7,7 @@ import { Download, Link2, Minus, Plus, RefreshCw, Unlink } from 'lucide-react';
 import { useDesign } from '@/lib/design';
 import { Sum } from '@/components/new/stock/stock-parts';
 import { CostCardNew, DetailsNew, LedgerNew, PriceCardNew } from '@/components/new/stock/item-tabs-new';
+import { BatchesNew, StockNew } from '@/components/new/stock/item-stock-new';
 import { SideSheet } from '@/components/ui/side-sheet';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -27,6 +28,7 @@ import {
   linkCandidates,
   linkListing,
   listMovements,
+  setItemAvailable,
   MOVEMENT_REASON_LABEL,
   pushItem,
   unlinkListing,
@@ -39,7 +41,7 @@ import {
 } from '@/lib/inventory';
 import { setProductStatus } from '@/lib/inventory-products';
 import { getWaitlist, markWaitlistNotified } from '@/lib/inventory';
-import { BundleBadge, inputCls, itemName, money, parseMoney, ProductStatusBadge, PushChip, StockBadge, Thumb } from './shared';
+import { BundleBadge, inputCls, itemName, money, parseMoney, ProductStatusBadge, PushChip, pushStateOf, StockBadge, Thumb } from './shared';
 import { ActiveMarker } from '@/components/motion/active-marker';
 import { CountUp } from '@/components/motion/count-up';
 
@@ -218,6 +220,9 @@ function StockTab({ item, onChanged }: { item: ItemDetail; onChanged: (d?: ItemD
   const [saving, setSaving] = useState(false);
   const [linkOpen, setLinkOpen] = useState(false);
   const [skuOpen, setSkuOpen] = useState(false);
+  const isNew = useDesign() === 'new';
+  const [chg, setChg] = useState<{ id: number; mode: 'adjust' | 'set' } | null>(null);
+  const [setTo, setSetTo] = useState('');
   const loc = item.locations.find((l) => l.id === locationId);
   const d = Number(delta);
   const validDelta = /^-?\d+$/.test(delta.trim()) && d !== 0;
@@ -231,6 +236,7 @@ function StockTab({ item, onChanged }: { item: ItemDetail; onChanged: (d?: ItemD
       toast.success('Stock adjusted — pushing to stores');
       setDelta('');
       setNote('');
+      setChg(null);
       onChanged(next);
     } catch (e) {
       toast.error(e instanceof ApiError ? e.userMessage : 'Could not adjust stock');
@@ -238,6 +244,125 @@ function StockTab({ item, onChanged }: { item: ItemDetail; onChanged: (d?: ItemD
       setSaving(false);
     }
   };
+  const unlink = async (listingId: number) => {
+    try {
+      await unlinkListing(listingId);
+      toast.success('Unlinked — that store now has its own stock');
+      onChanged();
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.userMessage : 'Could not unlink');
+    }
+  };
+  const pushNow = async () => {
+    await pushItem(item.id).catch(() => undefined);
+    toast.info('Pushing current stock to every store');
+  };
+  // New design only: "Set to" a counted number (same endpoint as the board's inline edit).
+  const setN = Number(setTo);
+  const validSet = /^\d+$/.test(setTo.trim()) && !!loc && setN !== loc.available;
+  const saveSet = async () => {
+    if (!validSet || !loc) return;
+    setSaving(true);
+    try {
+      const next = await setItemAvailable(item.id, { locationId, available: setN, seen: loc.available });
+      toast.success('Stock set — pushing to stores');
+      setSetTo('');
+      setChg(null);
+      onChanged(next);
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.userMessage : 'Could not set stock');
+      if (e instanceof ApiError && e.status === 409) onChanged();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (isNew) {
+    const sendsTo = item.listings.length ? `, sent to ${stores}` : '';
+    return (
+      <StockNew
+        parts={item.isBundle && item.components ? item.components.map((c) => ({ id: c.itemId, text: `${c.quantity} × ${c.title}`, available: c.available, limiting: c.limiting })) : item.isBundle ? [] : null}
+        places={item.locations.map((l) => ({
+          id: l.id,
+          name: l.name,
+          active: l.isActive,
+          editable: locs.some((x) => x.id === l.id),
+          onShelf: l.available,
+          held: l.committed,
+          ready: l.available - l.committed,
+          incoming: l.incoming,
+        }))}
+        form={{
+          open: chg,
+          onOpen: (id, mode) => {
+            setLocationId(id);
+            setDelta('');
+            setSetTo('');
+            setChg({ id, mode });
+          },
+          onClose: () => setChg(null),
+          delta,
+          onDelta: setDelta,
+          setTo,
+          onSetTo: setSetTo,
+          reason,
+          onReason: setReason,
+          reasons: ADJUST_REASONS,
+          note,
+          onNote: setNote,
+          result:
+            chg?.mode === 'set'
+              ? validSet && loc
+                ? `${loc.name}: ${loc.available} becomes ${setN}${sendsTo}.`
+                : null
+              : loc && validDelta
+                ? `${loc.name}: ${loc.available} becomes ${loc.available + d}${sendsTo}.`
+                : null,
+          canSave: chg?.mode === 'set' ? validSet : validDelta,
+          saving,
+          onSave: () => void (chg?.mode === 'set' ? saveSet() : save()),
+        }}
+        conflict={item.conflict}
+        shops={item.listings.map((l) => {
+          const ps = pushStateOf([l]);
+          return {
+            id: l.id,
+            store: l.storeLabel,
+            status: l.productId ? (
+              <StatusSelect productId={l.productId} value={l.productStatus} pending={l.productStatusPush === 'pending'} error={l.productStatusError} onChanged={() => onChanged()} />
+            ) : (
+              <ProductStatusBadge status={l.productStatus} />
+            ),
+            storeQty: l.storeQty,
+            price: l.price != null ? money(l.price) : null,
+            linkedBy: l.linkSource && l.linkSource !== 'created' ? l.linkSource : null,
+            push:
+              ps.state === 'error'
+                ? { tone: 'stop' as const, text: `Could not update the store. ${ps.message ?? ''}`.trim() }
+                : ps.state === 'pending'
+                  ? { tone: 'move' as const, text: 'Sending the change to the store now.' }
+                  : ps.state === 'ok'
+                    ? { tone: 'go' as const, text: 'The store is up to date.' }
+                    : { text: 'Nothing has been sent to this store yet.' },
+            canUnlink: item.listings.length > 1,
+            onUnlink: () => void unlink(l.id),
+          };
+        })}
+        poolLine={
+          item.listings.length > 1
+            ? `One stock for ${stores}. A sale in one store lowers the other. Prices stay per store.`
+            : 'Sold in one store only. Link the same product from another store to share its stock.'
+        }
+        linkOpen={linkOpen}
+        onToggleLink={() => setLinkOpen((v) => !v)}
+        linkPicker={<LinkPicker itemId={item.id} onLinked={(x) => { setLinkOpen(false); onChanged(x); }} />}
+        onPushNow={() => void pushNow()}
+        onPushSku={item.itemCode && !item.isBundle ? () => setSkuOpen(true) : null}
+        waitlist={<Waitlist itemId={item.id} available={item.available} />}
+        extra={<SkuPushModal open={skuOpen} itemIds={[item.id]} onClose={() => setSkuOpen(false)} onDone={() => onChanged()} />}
+      />
+    );
+  }
 
   return (
     <div className="flex flex-col gap-5">
@@ -340,15 +465,7 @@ function StockTab({ item, onChanged }: { item: ItemDetail; onChanged: (d?: ItemD
                   size="sm"
                   variant="ghost"
                   aria-label={`Unlink ${l.storeLabel}`}
-                  onClick={async () => {
-                    try {
-                      await unlinkListing(l.id);
-                      toast.success('Unlinked — that store now has its own stock');
-                      onChanged();
-                    } catch (e) {
-                      toast.error(e instanceof ApiError ? e.userMessage : 'Could not unlink');
-                    }
-                  }}
+                  onClick={() => void unlink(l.id)}
                 >
                   <Unlink className="h-3.5 w-3.5" aria-hidden="true" /> Unlink
                 </Button>
@@ -366,10 +483,7 @@ function StockTab({ item, onChanged }: { item: ItemDetail; onChanged: (d?: ItemD
           <Button
             size="sm"
             variant="secondary"
-            onClick={async () => {
-              await pushItem(item.id).catch(() => undefined);
-              toast.info('Pushing current stock to every store');
-            }}
+            onClick={() => void pushNow()}
           >
             <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> Push now
           </Button>
@@ -784,6 +898,7 @@ function BatchesTab({ item, version }: { item: ItemDetail; version: number }) {
   const [suppliers, setSuppliers] = useState<Array<{ id: number; name: string }>>([]);
   const [add, setAdd] = useState<{ supplierId: string; price: string; moq: string; pack: string; lead: string }>({ supplierId: '', price: '', moq: '', pack: '', lead: '' });
   const [busy, setBusy] = useState(false);
+  const isNew = useDesign() === 'new';
 
   const load = useCallback(() => {
     getItemBatches(item.id).then(setData).catch(() => setData({ countedAt: null, held: 0, batches: [], costHistory: [] }));
@@ -812,6 +927,53 @@ function BatchesTab({ item, version }: { item: ItemDetail; version: number }) {
     }
   };
   const num = (v: string) => (v.trim() === '' ? null : Number(v));
+  const saveAdd = async () => {
+    const price = add.price.trim() === '' ? null : parseMoney(add.price);
+    if (price === 'invalid') return toast.error('Enter a price like 540');
+    await saveTerm({ supplierId: Number(add.supplierId), price, moq: num(add.moq), packSize: num(add.pack), leadDays: num(add.lead) });
+    setAdd({ supplierId: '', price: '', moq: '', pack: '', lead: '' });
+  };
+
+  if (isNew) {
+    // The API lists the newest batch first; the shelf sells the oldest first.
+    const oldestFirst = data ? [...data.batches].reverse() : null;
+    const ordered = oldestFirst ? [...oldestFirst.filter((b) => b.qtyLeft > 0), ...oldestFirst.filter((b) => b.qtyLeft <= 0)] : null;
+    const str = (v: number | null) => (v == null ? '' : String(v));
+    return (
+      <BatchesNew
+        notCounted={item.counted === false && !item.isBundle}
+        batches={
+          ordered &&
+          ordered.map((b) => ({
+            id: b.id,
+            date: fmtDate(b.receivedAt),
+            from: `${BATCH_SOURCE_LABEL[b.source] ?? b.source}${b.lotCode ? `, lot ${b.lotCode}` : ''}`,
+            cost: money(b.unitCost),
+            qtyIn: b.qtyIn,
+            qtyLeft: b.qtyLeft,
+            useBy: b.expiryOn ? fmtDate(`${b.expiryOn}T12:00:00Z`) : null,
+            soon: !!b.expiryOn && new Date(`${b.expiryOn}T00:00:00Z`).getTime() < Date.now() + 60 * 86_400_000,
+            next: b.id === oldestOpen,
+          }))
+        }
+        sumLine={`${open.reduce((a, b) => a + b.qtyLeft, 0)} on the shelf worth ${money(value)}. ${data?.held ?? 0} held for orders.`}
+        suppliers={terms && terms.map((t) => ({ id: t.supplierId, name: t.supplier, price: t.price != null ? money(t.price) : null, moq: t.moq, pack: t.packSize, days: t.leadDays, isDefault: t.isDefault }))}
+        busy={busy}
+        onDefault={(id) => void saveTerm({ supplierId: id, isDefault: true })}
+        onRemove={(id) => void saveTerm({ supplierId: id, remove: true })}
+        onEdit={(id) => {
+          const t = (terms ?? []).find((x) => x.supplierId === id);
+          if (!t) return;
+          setAdd({ supplierId: String(id), price: str(t.price), moq: str(t.moq), pack: str(t.packSize), lead: str(t.leadDays) });
+          document.getElementById('nkx-sup-add')?.scrollIntoView({ block: 'center' });
+        }}
+        options={suppliers}
+        add={add}
+        onAdd={(patch) => setAdd((a) => ({ ...a, ...patch }))}
+        onSaveAdd={() => void saveAdd()}
+      />
+    );
+  }
 
   return (
     <div className="flex flex-col gap-5">
@@ -898,12 +1060,7 @@ function BatchesTab({ item, version }: { item: ItemDetail; version: number }) {
             size="sm"
             className="col-span-2 sm:col-span-6 sm:justify-self-end"
             disabled={!add.supplierId || busy}
-            onClick={async () => {
-              const price = add.price.trim() === '' ? null : parseMoney(add.price);
-              if (price === 'invalid') return toast.error('Enter a price like 540');
-              await saveTerm({ supplierId: Number(add.supplierId), price, moq: num(add.moq), packSize: num(add.pack), leadDays: num(add.lead) });
-              setAdd({ supplierId: '', price: '', moq: '', pack: '', lead: '' });
-            }}
+            onClick={() => void saveAdd()}
           >
             Save supplier
           </Button>

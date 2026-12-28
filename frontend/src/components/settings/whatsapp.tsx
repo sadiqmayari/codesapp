@@ -594,7 +594,7 @@ function CallingCard() {
         </SettingRow>
       ) : (
         <>
-          <ol className="space-y-3 py-1">
+          <ol data-nks-checks="" className="space-y-3 py-1">
             {data.checks.map((c, i) => (
               <li key={c.key} className="flex gap-3">
                 <CheckIcon state={c.state} />

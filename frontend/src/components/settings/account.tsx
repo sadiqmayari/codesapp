@@ -237,7 +237,7 @@ function TwoFactorCard() {
           <p className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-brand-700 dark:text-brand-300">
             <ShieldCheck size={15} /> Backup codes — store these somewhere safe
           </p>
-          <div className="grid grid-cols-2 gap-1 font-mono text-xs text-ink sm:grid-cols-4">
+          <div data-nks-codes="" className="grid grid-cols-2 gap-1 font-mono text-xs text-ink sm:grid-cols-4">
             {backup.map((b) => (
               <span key={b}>{b}</span>
             ))}

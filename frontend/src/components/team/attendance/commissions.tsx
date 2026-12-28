@@ -193,7 +193,7 @@ function PlanEditor({
       subtitle={describePlan(d)}
       width="lg"
       footer={
-        <div className="flex w-full items-center gap-3">
+        <div data-nkp="plan-foot" className="flex w-full items-center gap-3">
           <Switch checked={d.active} onChange={(v) => set({ active: v })} label="Plan active" />
           <span className="text-sm text-muted">{d.active ? 'Active' : 'Paused'}</span>
           <span className="flex-1" />
@@ -202,7 +202,7 @@ function PlanEditor({
         </div>
       }
     >
-      <div className="space-y-5">
+      <div className="space-y-5" data-nkp="plan">
         <Field label="Plan name" htmlFor="pl-name">
           <input id="pl-name" className={inputCls} value={d.name} maxLength={120} onChange={(e) => set({ name: e.target.value })} />
         </Field>
@@ -330,7 +330,7 @@ function PlanEditor({
                 </select>
               </Field>
               {calc.tiers.map((t, i) => (
-                <div key={i} className="flex items-end gap-2">
+                <div key={i} data-nkp="tier" className="flex items-end gap-2">
                   <Field label={i === 0 ? `From (${basis === 'value' ? 'value' : 'units'})` : ' '} htmlFor={`tier-from-${i}`}>
                     <input
                       id={`tier-from-${i}`}
@@ -482,7 +482,7 @@ function PlanEditor({
           ) : preview.rows.length === 0 ? (
             <p className="text-sm text-muted">Nobody matches “who it applies to”.</p>
           ) : (
-            <div className="rounded-lg bg-sunken p-3 font-mono text-xs leading-6">
+            <div data-nkp="plan-preview" className="rounded-lg bg-sunken p-3 font-mono text-xs leading-6">
               {preview.rows.slice(0, 12).map((r) => (
                 <div key={r.userId} className="flex gap-3">
                   <span className="w-32 truncate">{r.name}</span>

@@ -498,7 +498,7 @@ export function AbandonedSection() {
               ) : (
                 <div className="flex flex-col gap-3">
                   {steps.map((st, idx) => (
-                    <div key={idx} className="rounded-xl border border-line bg-sunken/60 p-3.5">
+                    <div key={idx} data-nks-stepbox="" className="rounded-xl border border-line bg-sunken/60 p-3.5">
                       <div className="mb-3 flex flex-wrap items-center gap-2">
                         <span className="grid h-6 w-6 place-items-center rounded-full border border-line bg-surface text-xs font-extrabold text-ink">
                           {idx + 1}

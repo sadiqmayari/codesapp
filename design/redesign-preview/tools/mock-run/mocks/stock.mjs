@@ -288,9 +288,12 @@ export default function stock(u, ctx) {
         ]
       : it.listings;
     return {
-      ...it, listings: two, barcode: it.id === 3 ? '8961014203317' : it.barcode,
+      ...it, listings: two, barcode: it.id === 3 ? '8961014203317' : it.barcode, conflict: it.id === 3,
       reorderQty: 48, leadTimeDays: 10, notes: null, supplier: { id: 1, name: 'Sadaf Textiles' }, targetCoverDays: 30,
-      locations: [{ id: 1, name: 'Main warehouse', isActive: true, isDefault: true, storeIds: [1], available: it.available, committed: it.committed, incoming: it.incoming, onHand: it.onHand, version: 4 }],
+      locations: [
+        { id: 1, name: 'Main warehouse', isActive: true, isDefault: true, storeIds: [1], available: it.available, committed: it.committed, incoming: it.incoming, onHand: it.onHand, version: 4 },
+        ...(it.id === 3 ? [{ id: 2, name: 'Shop floor, Gulberg', isActive: true, isDefault: false, storeIds: [2], available: 4, committed: 0, incoming: 24, onHand: 4, version: 2 }] : []),
+      ],
       costHistory: [
         { at: ago(24 * 2), oldCost: Math.round(it.avgCost * 0.94), newCost: it.avgCost, source: 'po', ref: 'PO-0032' },
         { at: ago(24 * 9), oldCost: null, newCost: Math.round(it.avgCost * 0.94), source: 'count', ref: 'SC-0008' },
@@ -299,9 +302,22 @@ export default function stock(u, ctx) {
   }
   if (/^\/inventory\/items\/\d+\/recost-preview$/.test(path)) return { from: q.get('from'), parcels: 14, units: 19, fromBatches: 6 };
   if (/^\/inventory\/items\/\d+\/batches$/.test(path)) {
-    return { countedAt: ago(24 * 9), held: 2, batches: [{ id: 1, locationId: 1, source: 'count', sourceId: 8, receivedAt: ago(24 * 9), unitCost: 1100, qtyIn: 40, qtyLeft: 22, expiryOn: null, lotCode: null }], costHistory: [] };
+    // newest first, like the API; the sheet shows the oldest first
+    return {
+      countedAt: ago(24 * 40), held: 2, costHistory: [],
+      batches: [
+        { id: 3, locationId: 1, source: 'po', sourceId: 32, receivedAt: ago(24 * 2), unitCost: 640, qtyIn: 24, qtyLeft: 24, expiryOn: null, lotCode: 'L-2291' },
+        { id: 2, locationId: 1, source: 'return', sourceId: 77, receivedAt: ago(24 * 12), unitCost: 600, qtyIn: 3, qtyLeft: 3, expiryOn: day(30), lotCode: null },
+        { id: 1, locationId: 1, source: 'count', sourceId: 8, receivedAt: ago(24 * 40), unitCost: 600, qtyIn: 40, qtyLeft: 6, expiryOn: null, lotCode: null },
+        { id: 0, locationId: 1, source: 'opening', sourceId: null, receivedAt: ago(24 * 90), unitCost: 580, qtyIn: 20, qtyLeft: 0, expiryOn: null, lotCode: null },
+      ],
+    };
   }
-  if (/^\/inventory\/items\/\d+\/suppliers$/.test(path)) return [{ supplierId: 1, supplier: 'Sadaf Textiles', price: 1100, moq: 24, packSize: 12, leadDays: 10, isDefault: true }];
+  if (/^\/inventory\/items\/\d+\/suppliers$/.test(path)) return [
+    { supplierId: 1, supplier: 'Sadaf Textiles', price: 640, moq: 24, packSize: 12, leadDays: 10, isDefault: true },
+    { supplierId: 2, supplier: 'Karakoram Weaves', price: 690, moq: 12, packSize: null, leadDays: 14, isDefault: false },
+  ];
+  if (/^\/inventory\/items\/\d+\/link-candidates$/.test(path)) return [{ listingId: 903, storeId: 4, storeLabel: 'Meher Lane Kids', title: 'Zari chiffon dupatta', variantTitle: 'Rose', sku: 'MK-ZD-RS' }];
   if (/^\/inventory\/items\/\d+\/waitlist$/.test(path)) return [];
   if (path === '/inventory/summary') return SUMMARY;
   if (path === '/inventory/categories') return ['Lawn', 'Dupattas', 'Shawls', 'Trousers', 'Shirts'];

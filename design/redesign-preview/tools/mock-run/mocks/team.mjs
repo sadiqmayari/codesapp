@@ -385,8 +385,8 @@ function members(role) {
       workEnd: null,
       graceMinutes: null,
       requireOfficeIp: u.id % 2 === 0,
-      requireLocation: false,
-      siteIds: [],
+      requireLocation: u.id % 4 === 1,
+      siteIds: u.id % 8 === 5 ? ['s2'] : [],
       effectiveStart: START,
       effectiveEnd: END,
       effectiveGrace: 10,
@@ -415,14 +415,20 @@ const SETTINGS = {
   workEndTime: END,
   graceMinutes: 10,
   officeIps: '',
-  officeNetworks: [{ label: 'Office WiFi', ip: '203.0.113.24' }],
-  officeSites: [{ id: 's1', label: 'Meher Lane office', lat: 24.8607, lng: 67.0011, radiusM: 100 }],
+  officeNetworks: [
+    { label: 'Office WiFi', ip: '203.0.113.24' },
+    { label: 'Warehouse WiFi', ip: '198.51.100.0/28' },
+  ],
+  officeSites: [
+    { id: 's1', label: 'Meher Lane office', lat: 24.8607, lng: 67.0011, radiusM: 100 },
+    { id: 's2', label: 'Korangi warehouse', lat: 24.8312, lng: 67.1326, radiusM: 150 },
+  ],
   yourNetwork: 'Office WiFi',
   lockAfterShift: false,
   lockBufferMinutes: 30,
   checkinWindowMinutes: 150,
-  payrollPolicy: POLICY,
-  autoCheckout: AUTO,
+  payrollPolicy: { ...POLICY, statutory: [{ label: 'EOBI', type: 'fixed', value: 370 }] },
+  autoCheckout: { ...AUTO, mode: 'shift_end' },
   weeklyOff: [0],
   annualPaidLeave: 14,
   yourIp: '203.0.113.24',
@@ -980,7 +986,15 @@ export default function teamMock(u, ctx = {}) {
       { id: 2, userId: 9, month, kind: 'advance', label: 'Advance', amount: 3000, note: 'Paid on the 10th', additive: false, createdAt: iso(`${month}-10`, '12:00') },
     ];
   if (p === '/attendance/settings') return SETTINGS;
-  if (p === '/attendance/holidays') return [{ id: 1, date: `${TODAY.slice(0, 4)}-12-25`, name: 'Quaid-e-Azam Day' }];
+  if (p === '/attendance/holidays') {
+    const y = q.get('year') ?? TODAY.slice(0, 4);
+    return [
+      { id: 1, date: `${y}-02-05`, name: 'Kashmir Day' },
+      { id: 2, date: `${y}-03-23`, name: 'Pakistan Day' },
+      { id: 3, date: `${y}-08-14`, name: 'Independence Day' },
+      { id: 4, date: `${y}-12-25`, name: 'Quaid-e-Azam Day' },
+    ];
+  }
   if (p === '/attendance/members') return members(role);
   if (p === '/attendance/leave/mine') {
     if (role === 'owner') return { requests: [], balance: null };

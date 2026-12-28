@@ -4,6 +4,10 @@
 
 ---
 
+## 2026-12-28 — New design, sixth pass
+- Item sheet Stock + Batches tabs, attendance Settings tab and its dialogs, Settings sections one by one (WhatsApp, stores, order messages, courier sheet, AI pages, account).
+- Checked: tsc, lint, build, 65 new-design photos + 17 legacy before/after pairs (unchanged).
+
 ## 2026-12-28 — New design, fifth pass
 - Rebuilt the screens that were only restyled: Ask Growth, single-campaign sheet, the three new-ad builders as step-by-step wizards (state moved into shared hooks used by both designs), Connections leftovers, stock item sheet Pricing / Ledger / Details, Settings shared parts + courier grid cards on phones.
 - Checked: tsc, lint, build, 93 new-design photos + 14 legacy before/after pairs (only clock times differ).

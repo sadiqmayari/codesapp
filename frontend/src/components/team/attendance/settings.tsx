@@ -10,6 +10,7 @@ import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
 import { SaveBar } from '@/components/ui/save-bar';
 import { PersonForm } from '@/components/team/person-form';
+import { MembersNew } from '@/components/new/team/members-new';
 import { DataTable } from '@/components/ui/data-table';
 import { EmptyState } from '@/components/ui/empty-state';
 import { SkeletonRows } from '@/components/ui/skeleton';
@@ -69,8 +70,8 @@ function OfficeNetworksEditor({
   const yours = yourIp ? value.findIndex((n) => ipMatchesEntry(yourIp, n.ip)) : -1;
   const setAt = (i: number, x: Partial<OfficeNetwork>) => onChange(value.map((n, j) => (j === i ? { ...n, ...x } : n)));
   return (
-    <div className="space-y-3">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+    <div className="space-y-3" data-nkp="places">
+      <div data-nkp="places-head" className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <p className="text-sm font-semibold text-ink">Office networks</p>
           <p className="text-xs text-muted">
@@ -93,9 +94,9 @@ function OfficeNetworksEditor({
           No office networks yet. Open this page on the office WiFi and press &quot;Add the network I&apos;m on&quot;.
         </p>
       ) : (
-        <ul className="divide-y divide-line rounded-xl border border-line">
+        <ul data-nkp="place-list" className="divide-y divide-line rounded-xl border border-line">
           {value.map((n, i) => (
-            <li key={i} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 p-2.5 sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_auto_auto] sm:items-center">
+            <li key={i} data-nkp="net" className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 p-2.5 sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_auto_auto] sm:items-center">
               <input
                 aria-label={`Network ${i + 1} name`}
                 className={inputCls}
@@ -169,7 +170,7 @@ function HolidaysCard() {
         }
       />
       <CardBody className="space-y-3">
-        <div className="flex flex-wrap items-end gap-2">
+        <div data-nkp="hol-add" className="flex flex-wrap items-end gap-2">
           <Field label="Date" htmlFor="hol-date">
             <input id="hol-date" type="date" className={`${inputCls} w-auto`} value={date} onChange={(e) => setDate(e.target.value)} />
           </Field>
@@ -187,10 +188,10 @@ function HolidaysCard() {
         ) : list.length === 0 ? (
           <p className="text-sm text-muted">No holidays for {year}.</p>
         ) : (
-          <ul className="divide-y divide-line">
+          <ul data-nkp="hol-list" className="divide-y divide-line">
             {list.map((h) => (
               <li key={h.id} className="flex items-center gap-3 py-2 text-sm">
-                <span className="w-28 tabular-nums text-muted">{h.date}</span>
+                <span className="w-28 tabular-nums text-muted" data-nkp="hol-date">{h.date}</span>
                 <span className="flex-1 text-ink">{h.name}</span>
                 <Button
                   variant="ghost"
@@ -369,7 +370,7 @@ export default function SettingsTab() {
             assigned={siteAssigned}
           />
           {members && members.length > 0 && (draft.officeSites ?? []).length > 0 && (
-            <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
+            <div data-nkp="bulk" className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
               <span className="text-xs text-muted">
                 {members.filter((m) => m.requireLocation).length} of {members.length} members must be at an office location.
               </span>
@@ -394,7 +395,7 @@ export default function SettingsTab() {
             onChange={(v) => setDraft({ ...draft, officeNetworks: v })}
           />
           {members && members.length > 0 && draft.officeNetworks.length > 0 && (
-            <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
+            <div data-nkp="bulk" className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
               <span className="text-xs text-muted">
                 {members.filter((m) => m.requireOfficeIp).length} of {members.length} members are office-only.
               </span>
@@ -529,7 +530,7 @@ export default function SettingsTab() {
           <Row title="Statutory deductions" hint="Tax, EOBI, provident fund… fixed or % of base.">
             <div className="space-y-2">
               {p.statutory.map((s, i) => (
-                <div key={i} className="flex gap-2">
+                <div key={i} data-nkp="stat" className="flex gap-2">
                   <input aria-label="Deduction name" className={`${inputCls} w-28`} value={s.label} placeholder="EOBI" onChange={(e) => setStat(i, { label: e.target.value })} />
                   <select aria-label="Deduction type" className={`${inputCls} w-20`} value={s.type} onChange={(e) => setStat(i, { type: e.target.value as 'fixed' | 'percent' })}>
                     <option value="fixed">{p.currency}</option>
@@ -564,6 +565,8 @@ export default function SettingsTab() {
           <CardBody>
             {!members ? (
               <SkeletonRows rows={4} />
+            ) : design === 'new' ? (
+              <MembersNew members={members} currency={p.currency} sites={saved.officeSites ?? []} onPick={setEdit} />
             ) : (
               <DataTable<AttendanceMember>
                 rows={members}

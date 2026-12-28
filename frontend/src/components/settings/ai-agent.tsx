@@ -475,7 +475,7 @@ function ServicesEditor({ value, onChange }: { value: BookableService[]; onChang
   return (
     <div className="flex flex-col gap-2">
       {value.map((s, i) => (
-        <div key={i} className="grid grid-cols-[1fr_90px_90px_1fr_auto] items-center gap-2">
+        <div key={i} data-nks-edrow="services" className="grid grid-cols-[1fr_90px_90px_1fr_auto] items-center gap-2">
           <input className={inputCls} value={s.name} placeholder="Service" onChange={(e) => up(i, { name: e.target.value })} aria-label="Service name" />
           <input className={inputCls} type="number" min={5} value={s.durationMin} onChange={(e) => up(i, { durationMin: Number(e.target.value) || 30 })} aria-label="Minutes" title="Minutes" />
           <input className={inputCls} type="number" min={1} value={s.capacity} onChange={(e) => up(i, { capacity: Number(e.target.value) || 1 })} aria-label="Capacity" title="Capacity per slot" />
@@ -494,7 +494,7 @@ function LeadFieldsEditor({ value, onChange }: { value: LeadField[]; onChange: (
   return (
     <div className="flex flex-col gap-2">
       {value.map((fld, i) => (
-        <div key={i} className="grid grid-cols-[1fr_1fr_auto_auto] items-center gap-2">
+        <div key={i} data-nks-edrow="leads" className="grid grid-cols-[1fr_1fr_auto_auto] items-center gap-2">
           <input className={inputCls} value={fld.label} placeholder="Label (e.g. Budget)" onChange={(e) => up(i, { label: e.target.value, key: fld.key || e.target.value.toLowerCase().replace(/[^a-z0-9]+/g, '_') })} aria-label="Field label" />
           <input className={cn(inputCls, 'font-mono text-xs')} value={fld.key} placeholder="key" onChange={(e) => up(i, { key: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_') })} aria-label="Field key" />
           <label className="flex items-center gap-1.5 text-xs font-semibold text-muted"><input type="checkbox" checked={fld.required} onChange={(e) => up(i, { required: e.target.checked })} className="accent-brand-600" /> required</label>
@@ -642,7 +642,7 @@ export function AiHandoffSection() {
       >
         <div className="flex flex-col gap-2">
           {DAYS.map(([d, label]) => (
-            <div key={d} className="grid grid-cols-[110px_1fr_1fr_auto] items-center gap-2">
+            <div key={d} data-nks-day="" className="grid grid-cols-[110px_1fr_1fr_auto] items-center gap-2">
               <span className="text-sm font-semibold text-ink">{label}</span>
               <input type="time" className={inputCls} value={hours.days[d].open} disabled={!hours.days[d].on} onChange={(e) => setDay(d, { open: e.target.value })} aria-label={`${label} opens`} />
               <input type="time" className={inputCls} value={hours.days[d].close} disabled={!hours.days[d].on} onChange={(e) => setDay(d, { close: e.target.value })} aria-label={`${label} closes`} />
@@ -734,7 +734,7 @@ export function AiPlaygroundSection() {
     >
       <div className="grid gap-5 lg:grid-cols-[1.25fr_1fr]">
         <SettingsCard flush>
-          <div className="flex h-[480px] flex-col">
+          <div data-nks-chat="" className="flex h-[480px] flex-col">
             <div className="flex-1 space-y-2 overflow-y-auto bg-sunken/60 p-4">
               {msgs.length === 0 && (
                 <div className="flex flex-col items-start gap-2">
@@ -887,7 +887,7 @@ export function AiPerformanceSection() {
               ) : (
                 <ul className="flex flex-col gap-2">
                   {p.handoffsByReason.map((h) => (
-                    <li key={h.reason} className="grid grid-cols-[140px_1fr_40px] items-center gap-2 text-sm">
+                    <li key={h.reason} data-nks-bar="" className="grid grid-cols-[140px_1fr_40px] items-center gap-2 text-sm">
                       <span className="truncate text-ink">{h.reason.replace(/_/g, ' ')}</span>
                       <span className="h-3 overflow-hidden rounded bg-sunken"><span className="block h-full rounded bg-brand-500" style={{ width: `${(h.count / maxReason) * 100}%` }} /></span>
                       <b className="text-right tabular-nums">{h.count}</b>

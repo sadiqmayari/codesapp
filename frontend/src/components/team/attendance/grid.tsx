@@ -80,7 +80,7 @@ function EditDayModal({
         </>
       }
     >
-      <div className="space-y-3">
+      <div className="space-y-3" data-nkp="day">
         {(target?.cell?.checkoutSource === 'auto' || target?.cell?.checkoutSource === 'auto_activity') && (
           <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
             This day was closed automatically
