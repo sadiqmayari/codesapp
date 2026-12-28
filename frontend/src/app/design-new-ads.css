@@ -136,7 +136,7 @@ html[data-design='new'] [data-nka='stagebar'] button:last-child { background: va
 /* --------------------------------------------------------- read: the answer */
 html[data-design='new'] .nka-hero { font-size: 64px; margin: 6px 0 10px; }
 @media (min-width: 1024px) { html[data-design='new'] .nka-hero { font-size: 84px; } }
-html[data-design='new'] .nka-top { display: grid; gap: 14px; }
+html[data-design='new'] .nka-top { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 @media (min-width: 1024px) { html[data-design='new'] .nka-top { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); align-items: start; } }
 
 /* Even bar: everything is drawn against the break-even line. */

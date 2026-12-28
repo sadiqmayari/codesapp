@@ -2467,19 +2467,33 @@ export class ShopifyService implements OnModuleInit {
       });
       rowId = existing.id;
     } else {
-      const created = await this.prisma.shopifyAbandonedCheckout.create({
-        data: {
-          company_id: companyId,
-          checkout_token: token,
-          phone,
-          recovery_url: checkout.abandoned_checkout_url ?? null,
-          contact_name: name,
-          email,
-          items_summary: items || null,
-          shopify_store_id: storeId,
-        },
-        select: { id: true },
-      });
+      // Shopify fires checkouts/create and checkouts/update almost together: the
+      // other delivery may have inserted the row since the lookup above.
+      const created = await this.prisma.shopifyAbandonedCheckout
+        .create({
+          data: {
+            company_id: companyId,
+            checkout_token: token,
+            phone,
+            recovery_url: checkout.abandoned_checkout_url ?? null,
+            contact_name: name,
+            email,
+            items_summary: items || null,
+            shopify_store_id: storeId,
+          },
+          select: { id: true },
+        })
+        .catch(async (e: unknown) => {
+          if ((e as { code?: string })?.code !== 'P2002') throw e;
+          const row = await this.prisma.shopifyAbandonedCheckout.findUnique({
+            where: {
+              company_id_checkout_token: { company_id: companyId, checkout_token: token },
+            },
+            select: { id: true },
+          });
+          if (!row) throw e;
+          return row;
+        });
       rowId = created.id;
     }
     // Cart value + shipping address live in raw columns (not in schema.prisma) —
@@ -3577,7 +3591,9 @@ export class ShopifyService implements OnModuleInit {
         : this.prisma.$queryRawUnsafe<
             Array<{ value: unknown; currency: string | null }>
           >(
-            `SELECT COALESCE(SUM(COALESCE((SELECT ${netOrderSql('mo')} FROM shopify_orders mo WHERE mo.company_id = poh.company_id AND mo.shopify_order_gid COLLATE utf8mb4_general_ci = poh.order_gid COLLATE utf8mb4_general_ci LIMIT 1), poh.order_total)), 0) value, MAX(poh.order_currency) currency ${summaryWhere}`,
+            // Ad orders usually have no poh row (the shopper ordered on the store),
+            // so the value comes from the mirror row already joined as sord.
+            `SELECT COALESCE(SUM(CASE WHEN sord.id IS NULL THEN poh.order_total ELSE ${netOrderSql('sord')} END), 0) value, MAX(COALESCE(sord.currency, poh.order_currency)) currency ${summaryWhere}`,
             ...baseParams,
           ),
     ]);

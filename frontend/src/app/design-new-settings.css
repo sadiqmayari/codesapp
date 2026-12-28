@@ -541,7 +541,7 @@ html[data-design='new'] [data-set='page'] [data-ui='btn'] { white-space: nowrap;
 
 /* buttons never break a word; long labels shrink the gap, not the word */
 html[data-design='new'] .nks-body :is(button, a[role='button'], [data-ui='btn']) { white-space: nowrap; }
-html[data-design='new'] .nks-body :is([data-conn], [data-nks-tiles] > button, [data-cg] button, .nks-item, ul.divide-y > li > button, label, [role='radiogroup'] > button, [data-nks-person]) { white-space: normal; }
+html[data-design='new'] .nks-body :is([data-conn], [data-nks-tiles] > button, [data-cg] button, .nks-item, ul.divide-y > li > button, label, [role='radiogroup'] > button, [data-nks-person], button[class*='flex-col']) { white-space: normal; }
 
 /* side sheet footer: with three or more actions the main one gets its own last row */
 @media (max-width: 639px) {

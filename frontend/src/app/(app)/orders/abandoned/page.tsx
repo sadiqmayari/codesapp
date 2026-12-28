@@ -509,11 +509,11 @@ export default function AbandonedCheckoutsPage() {
             </button>
           ))}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {lane === 'new' && staleRows.length > 0 && (
             <button
               onClick={selectStale}
-              className="rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs text-gray-600 hover:bg-gray-50"
+              className="whitespace-nowrap rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-xs text-gray-600 hover:bg-gray-50"
               title="Select every cart older than 7 days so you can clear them"
             >
               Select {staleRows.length} stale

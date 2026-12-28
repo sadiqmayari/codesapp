@@ -4,6 +4,12 @@
 
 ---
 
+## 2026-12-28 — New design, live check of 85 pages and fixes
+- Live sweep on a workspace that uses the new design: every page at laptop (1366) and phone (390) width, checked for sideways overflow, cut or squeezed text, endless loading and script errors.
+- Fixed (new design): AI profile industry cards overlapped on phones; Forecast budget sliders ran off the card; hidden labels stretched the document and gave a second scrollbar (Contacts); loss sentence on Profit and loss; break-even text cut on Campaigns; squeezed comparison text on Orders analytics and "Select N stale" on Abandoned carts.
+- Fixed (both designs): Ad attribution "Total value" was 0 for orders placed on the store (it only read the created-in-CodesApp row); abandoned-cart webhook returned 500 when Shopify sent create and update at the same moment.
+- Orders analytics, Abandoned carts and Ad attribution are only restyled, not rebuilt.
+
 ## 2026-12-28 — New design, eighth pass (tracking page + super-admin theme)
 - Customer per-order tracking page follows the store's design switch (public API field `design`); new view `components/new/tracking/track-order-new.tsx`, styles `design-new-tracking.css` (`.nkr-root`). Old page unchanged for stores on the old design (photo compare: only clock times differ).
 - Super-admin: fourth theme "Parcel slip" in the theme picker (`sa-parcel.css`), default theme unchanged (photo compare identical on 6 screens). Tables become cards on phones in that theme.

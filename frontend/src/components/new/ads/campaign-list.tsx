@@ -111,7 +111,7 @@ export function CampaignList({
 
   return (
     <div>
-      <div className="nka-side" style={{ marginBottom: 4 }}>
+      <div className="nka-side" style={{ marginBottom: 4, flexWrap: 'wrap', overflow: 'visible' }}>
         <select aria-label="Sort campaigns" className="nka-chip" value={sortId} onChange={(e) => onSort(e.target.value)}>
           {sortOptions.map(([id, label]) => <option key={id} value={id}>Sort: {label}</option>)}
         </select>

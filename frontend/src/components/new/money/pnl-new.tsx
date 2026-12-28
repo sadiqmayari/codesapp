@@ -50,7 +50,7 @@ export function PnlNew({
           {num(Math.abs(s.netProfit))}
         </p>
         <p className="nkm-say">
-          {s.margins.net != null ? `${s.margins.net} of every 100 in sales stayed with you.` : 'No sales in this period yet.'}
+          {s.margins.net != null ? s.margins.net < 0 ? `For every 100 in sales you lost ${Math.abs(s.margins.net)}.` : `${s.margins.net} of every 100 in sales stayed with you.` : 'No sales in this period yet.'}
           {r.previous
             ? ` ${prev} ${r.previous.netProfit < 0 ? 'lost' : 'kept'} ${sym(cur)} ${num(Math.abs(r.previous.netProfit))}.`
             : ''}

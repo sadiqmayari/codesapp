@@ -1340,3 +1340,11 @@ The old `/ad-report` had these defects; each is fixed by the Growth module (see 
 - **Cause 3:** visits coming back from the store's own checkout, and Shopify's literal referrer text "direct", were counted as Referral.
 - **Fix:** one message row per order, `mergeLandingSite()`, own-host and placeholder referrers = Direct. The nightly full rebuild (or Connections → Rebuild) repairs history.
 - **Check:** `SELECT order_gid, SUM(credit) FROM growth_attribution WHERE model='last' AND win=28 GROUP BY 1 HAVING SUM(credit) > 1.01` must return nothing.
+
+### [Orders] Ad attribution "Total value" shows 0 with orders listed (2026-12-28)
+- Cause: the ad scope looked the order up through `pending_order_hashes.order_gid`, which is NULL for orders the shopper placed on the store.
+- Fix: value comes from the mirror row already joined as `sord` (`netOrderSql('sord')`), hash total only when there is no mirror row.
+
+### [Shopify] Abandoned-cart webhook 500 `shopify_abandoned_checkouts_company_id_checkout_token_key` (2026-12-28)
+- Cause: Shopify sends checkouts/create and checkouts/update together; both passed the lookup, the second insert hit the unique key. Nothing was lost (Shopify retries).
+- Fix: catch P2002 and use the row the other delivery made. Prisma `upsert` is NOT atomic on MariaDB, so it would not have fixed this.

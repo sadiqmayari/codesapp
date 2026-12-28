@@ -728,7 +728,7 @@ function Delta({
   const color = deltaPct === 0 ? 'text-gray-400' : good ? 'text-green-600' : 'text-red-600';
   const Icon = up ? TrendingUp : TrendingDown;
   return (
-    <div className={cn('flex items-center gap-1 mt-1 text-xs', color)}>
+    <div className={cn('flex flex-wrap items-center gap-1 mt-1 text-xs', color)}>
       <Icon className="w-3.5 h-3.5" />
       <span className="font-medium">
         {up ? '+' : ''}
