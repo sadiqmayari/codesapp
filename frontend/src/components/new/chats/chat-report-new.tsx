@@ -291,7 +291,7 @@ function Body({ data, loading }: { data: ChatDashboard; loading: boolean }) {
     <div className="nk-grid" style={loading ? { opacity: 0.6, pointerEvents: 'none' } : undefined}>
       <div className="nk-stack">
         <Paper>
-          <p className="nkm-lbl">You usually answer a new message in</p>
+          <p className="nkm-lbl">A new message usually gets an answer in</p>
           <p className="nk-hero nkm-hero">{first ? first.map(([v, unit]) => <span key={unit}>{v}<small style={{ marginLeft: 6 }}>{unit}</small></span>) : '—'}</p>
           <p className="nkm-say">
             {!first ? 'No answered message in this period.' : k.avgFirstResponseSec.prev ? (
@@ -300,6 +300,7 @@ function Body({ data, loading }: { data: ChatDashboard; loading: boolean }) {
               )
             ) : 'Half of the answers were faster than this.'}
           </p>
+          {first ? <p className="nko-muted mt-1 text-[14px]">Bots and automatic messages count too. Your team&apos;s own times are under &ldquo;Who answers&rdquo;.</p> : null}
         </Paper>
         <Trend data={data} />
         <When heat={data.hourlyHeatmap} />
