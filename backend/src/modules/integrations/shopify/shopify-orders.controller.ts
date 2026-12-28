@@ -1,3 +1,4 @@
+import { priceWooLines, unpricedLines } from '../commerce/woo-order';
 import {
   ForbiddenException,
   BadRequestException,
@@ -179,7 +180,7 @@ export class ShopifyOrdersController {
     // Woo has no server-side draft calculator — compute a local total from the
     // cart + manual discounts + shipping (same shape the Shopify path returns).
     const kind = await this.commerce.kindForStore(user.companyId, dto.storeId);
-    if (kind === 'woocommerce') return this.localCalculate(dto);
+    if (kind === 'woocommerce') return this.wooCalculate(user.companyId, dto);
     return this.shopifyService.calculateOrder(user.companyId, dto, dto.storeId);
   }
 
@@ -277,11 +278,11 @@ export class ShopifyOrdersController {
     // are the store's own price, not an agent discount).
     const max = user.access?.settings.discountMax;
     if (max != null) {
-      const prices = await this.shopifyService.liveVariantPrices(
-        user.companyId,
-        dto.storeId,
-        (dto.lineItems ?? []).map((li) => li.variantId ?? ''),
-      );
+      const ids = (dto.lineItems ?? []).map((li) => li.variantId ?? '');
+      const isWoo = (await this.commerce.kindForStore(user.companyId, dto.storeId)) === 'woocommerce';
+      const prices = isWoo
+        ? await this.woo.variantPrices(user.companyId, dto.storeId, ids)
+        : await this.shopifyService.liveVariantPrices(user.companyId, dto.storeId, ids);
       const pct = manualDiscountPct(dto, prices);
       if (pct > max + 0.01) {
         throw new ForbiddenException({ message: `Your role allows discounts up to ${max}%. This order has ${Math.round(pct)}%. Ask an admin for a bigger one.`, code: 'DISCOUNT_LIMIT' });
@@ -292,29 +293,24 @@ export class ShopifyOrdersController {
   }
 
   /** Local cart calculator for providers without a server-side draft calc (Woo). */
-  private localCalculate(dto: CreateShopifyOrderDto) {
-    const lineItems = (dto.lineItems || []).map((li) => {
-      const original = (li.price ?? 0) * li.quantity;
-      let discounted = original;
-      if (li.discount) {
-        discounted =
-          li.discount.type === 'percentage'
-            ? original * (1 - li.discount.value / 100)
-            : Math.max(0, original - li.discount.value);
-      }
-      return { title: li.title ?? '', quantity: li.quantity, original, discounted };
-    });
-    const subtotal = lineItems.reduce((s, l) => s + l.discounted, 0);
-    let discount = 0;
-    if (dto.orderDiscount) {
-      discount =
-        dto.orderDiscount.type === 'percentage'
-          ? subtotal * (dto.orderDiscount.value / 100)
-          : Math.min(subtotal, dto.orderDiscount.value);
+  private async wooCalculate(companyId: number, dto: CreateShopifyOrderDto) {
+    const items = dto.lineItems || [];
+    const prices = await this.woo.variantPrices(companyId, dto.storeId, items.map((li) => li.variantId ?? ''));
+    // No total is better than a wrong one: the form falls back to its own maths.
+    if (unpricedLines(items, prices).length) {
+      throw new BadRequestException('Could not read a product price from WooCommerce.');
     }
+    const r = priceWooLines(items, prices, dto.orderDiscount);
     const shipping = dto.shippingLine?.price ?? 0;
-    const total = Math.max(0, subtotal - discount) + shipping;
-    return { subtotal, discount, shipping, tax: 0, total, currency: null, lineItems };
+    return {
+      subtotal: r.subtotal,
+      discount: r.discount,
+      shipping,
+      tax: 0,
+      total: r.net + shipping,
+      currency: null,
+      lineItems: r.lines.map(({ title, quantity, original, discounted }) => ({ title, quantity, original, discounted })),
+    };
   }
 
   private intOrUndef(v?: string | number): number | undefined {

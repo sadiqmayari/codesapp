@@ -210,6 +210,9 @@ export default function CreateOrderModal({
     };
   }, []);
 
+  const isWoo = stores.find((s) => s.id === storeId)?.provider === 'woocommerce';
+  const platform = isWoo ? 'WooCommerce' : 'Shopify';
+
   // Product search
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<ProductVariant[]>([]);
@@ -791,7 +794,7 @@ export default function CreateOrderModal({
       toast.success(
         res.advance
           ? `Order ${res.orderName} created · advance ${money(res.advance)} saved · courier collects ${money(res.codToCollect ?? balance)}`
-          : `Order ${res.orderName} created in Shopify`,
+          : `Order ${res.orderName} created in ${platform}`,
       );
     } catch (e) {
       toast.error(
@@ -807,7 +810,7 @@ export default function CreateOrderModal({
       <DraggableShell title="Order created" onClose={onClose}>
         <div className="space-y-3 text-sm">
           <p className="text-gray-700">
-            Shopify order{' '}
+            {platform} order{' '}
             <span className="font-semibold">{created.orderName}</span> was
             created (
             {prepaid
@@ -819,9 +822,16 @@ export default function CreateOrderModal({
           </p>
           {payMode === 'partial' && created.advance != null && !created.advanceInShopify && (
             <p className="rounded-lg border border-violet-200 bg-violet-50 p-2 text-violet-800">
-              Advance saved in CodesApp. Your Shopify plan can&apos;t record
-              part-payments, so Shopify still shows {money(disp.total)} due and
-              has a <span className="font-medium">💰 Advance</span> tag. The courier
+              Advance saved in CodesApp.{' '}
+              {isWoo ? (
+                <>WooCommerce can&apos;t record part-payments, so it still shows {money(disp.total)} due, with the advance in the order notes.</>
+              ) : (
+                <>
+                  Your Shopify plan can&apos;t record part-payments, so Shopify still shows {money(disp.total)} due and
+                  has a <span className="font-medium">💰 Advance</span> tag.
+                </>
+              )}{' '}
+              The courier
               will be booked for {money(created.codToCollect ?? balance)}.
             </p>
           )}
@@ -831,7 +841,7 @@ export default function CreateOrderModal({
             rel="noopener noreferrer"
             className="inline-block text-green-700 underline"
           >
-            Open in Shopify admin
+            Open in {platform} admin
           </a>
           <div className="pt-2">
             <button
@@ -849,7 +859,7 @@ export default function CreateOrderModal({
 
   return (
     <DraggableShell
-      title="Create Shopify order"
+      title={`Create ${platform} order`}
       onClose={onClose}
       footer={
         <>
@@ -1297,7 +1307,7 @@ export default function CreateOrderModal({
             </div>
             {!calc && !calcLoading && (
               <p className="text-xs text-gray-400">
-                Estimated — Shopify will confirm the final total.
+                Estimated — {platform} will confirm the final total.
               </p>
             )}
           </div>
@@ -1451,7 +1461,7 @@ export default function CreateOrderModal({
             <Clock size={15} className="text-amber-500 mt-0.5 shrink-0" />
             <p className="text-xs text-amber-700 leading-relaxed">
               <span className="font-medium">Customer lookup is under development.</span>{' '}
-              For now the order automatically creates (or reuses) a Shopify
+              For now the order automatically creates (or reuses) a {platform}
               customer from the details above.
             </p>
           </div>
@@ -1520,7 +1530,7 @@ export default function CreateOrderModal({
             : payMode === 'partial'
               ? 'partially-paid (advance + COD balance)'
               : 'payment-pending (COD)'}{' '}
-          order in your connected Shopify store.
+          order in your connected {platform} store.
         </p>
       </div>
     </DraggableShell>

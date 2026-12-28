@@ -35,6 +35,7 @@ const BACKEND_ROOTS = [
   // `/webhooks`, only `/webhooks/meta`.
   '/webhooks/meta',
   '/webhooks/shopify',
+  '/webhooks/woocommerce',
   '/webhooks/couriers',
   '/integrations',
   '/cron',

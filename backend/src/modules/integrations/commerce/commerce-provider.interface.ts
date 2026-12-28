@@ -40,6 +40,8 @@ export interface OrderLineItemInput {
   title?: string;
   quantity: number;
   price?: number;
+  /** Abandoned cart: the unit price the shopper saw. */
+  lockUnitPrice?: number;
   discount?: { type: 'percentage' | 'fixed'; value: number };
 }
 
@@ -54,8 +56,7 @@ export interface CreateOrderInput {
   note?: string;
   tags?: string[];
   prepaid?: boolean;
-  // Partial payment: fixed advance already received (Shopify provider only;
-  // WooCommerce ignores it). Balance becomes the COD amount.
+  // Partial payment: fixed advance already received. Balance becomes the COD amount.
   depositAmount?: number;
   shippingLine?: { title: string; price: number };
   orderDiscount?: { type: 'percentage' | 'fixed'; value: number };
@@ -69,6 +70,9 @@ export interface CreateOrderResult {
   orderId: string;
   orderName: string;
   adminUrl: string;
+  advance?: number;
+  advanceInShopify?: boolean;
+  codToCollect?: number;
 }
 
 export interface ShippingRateInput {

@@ -5,6 +5,11 @@
 
 ---
 
+## [WooCommerce] Store orders never reach CodesApp; discounts and email-less orders fail (2026-12-28)
+- Symptom: Woo webhooks "delivered" but no order appeared; an order without an email failed with "Something went wrong"; discounts were lost; the form subtotal showed 0.00; COD orders never reduced store stock.
+- Cause: `/webhooks/woocommerce` was not in `BACKEND_ROOTS` (main.ts), so Next answered 307 -> /login. `createOrder` sent `billing.email: ''` (Woo 400), ignored line/percentage discounts, price locks and advances, and used status `pending`. The preview priced lines from a field the form never sends.
+- Fix: route added; `commerce/woo-order.ts` prices the preview and the order from live store prices. Check a Woo delivery in WooCommerce -> Status -> Logs -> webhooks-delivery (response code).
+
 ## [New design] Settings page title squeezed to one letter per line (2026-12-28)
 - Symptom: Knowledge base on a laptop with five header buttons showed the title as a narrow column ("Kn owl edg e").
 - Cause: settings buttons were made nowrap + no-shrink (to stop mid-word breaks), so the flex-1 title absorbed all the squeeze.

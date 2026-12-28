@@ -31,6 +31,10 @@ import {
   SyncKnowledgeResult,
 } from './commerce-provider.interface';
 
+import { isWooDraft, priceWooLines, unpricedLines, wooMirrorLines, wooOrderMoney } from './woo-order';
+import { advanceNoteLine, codToCollect } from '../../../common/utils/order-advance';
+import { formatLineItemsSummary } from '../../../common/utils/line-items-summary';
+
 const WC_TIMEOUT_MS = 15000;
 const RAG_DESC_CHARS = 1500;
 
@@ -151,9 +155,17 @@ export class WooCommerceService implements CommerceProvider, OnModuleInit {
       });
       if (!store) return { ok: false };
       // A store with no configured secret can't be authenticated — reject.
-      if (!store.webhook_secret_encrypted) return { ok: false };
+      if (!store.webhook_secret_encrypted) {
+        this.logger.warn(`Woo webhook refused (store ${store.id}): no signing secret saved in CodesApp`);
+        return { ok: false };
+      }
       const secret = this.encryption.decrypt(store.webhook_secret_encrypted);
-      if (!this.verifyWebhook(rawBody, signature, secret)) return { ok: false };
+      if (!this.verifyWebhook(rawBody, signature, secret)) {
+        this.logger.warn(
+          `Woo webhook refused (store ${store.id}, topic ${topic || 'none'}): signature does not match the saved signing secret`,
+        );
+        return { ok: false };
+      }
 
       let body: unknown;
       try {
@@ -163,6 +175,7 @@ export class WooCommerceService implements CommerceProvider, OnModuleInit {
       }
       const event = this.parseWebhook(topic, body);
       if (!event) return { ok: true }; // nothing actionable, but authentic
+      if (isWooDraft((event.raw as { status?: string }).status)) return { ok: true };
 
       await this.mirrorOrder(store.company_id, store.id, event);
       // A new order drives the WhatsApp order-confirmation flow — reuse the
@@ -184,8 +197,10 @@ export class WooCommerceService implements CommerceProvider, OnModuleInit {
     companyId: number,
     storeId: number,
     event: { nativeId: string; raw: unknown },
+    opts: { source?: 'codesapp' | 'webhook'; advance?: number } = {},
   ): Promise<void> {
     const o = event.raw as any;
+    const lines = wooMirrorLines(storeId, o.line_items);
     const orderGid = `woo://${storeId}/${event.nativeId}`;
     const b = o.billing || {};
     const sh = o.shipping || {};
@@ -210,14 +225,15 @@ export class WooCommerceService implements CommerceProvider, OnModuleInit {
         financialStatus: paid ? 'paid' : 'pending',
         paymentGateway: o.payment_method || null,
         fulfillmentStatus: o.status === 'completed' ? 'fulfilled' : 'unfulfilled',
-        lineItems: o.line_items ?? undefined,
-        lineItemsSummary: (o.line_items || [])
-          .map((li: any) => `${li.quantity}× ${li.name}`)
-          .join(', '),
+        ...wooOrderMoney(o),
+        lineItems: lines,
+        lineItemsSummary: formatLineItemsSummary(lines),
+        shopifyUpdatedAt: o.date_modified_gmt ? new Date(`${o.date_modified_gmt}Z`) : null,
+        ...(opts.advance ? { advanceAmount: opts.advance, advanceInShopify: false } : {}),
         shopifyCreatedAt: o.date_created_gmt ? new Date(`${o.date_created_gmt}Z`) : null,
         cancelledAt: o.status === 'cancelled' && o.date_modified_gmt ? new Date(`${o.date_modified_gmt}Z`) : null,
       },
-      'webhook',
+      opts.source ?? 'webhook',
       storeId,
       'woocommerce',
     );
@@ -425,6 +441,29 @@ export class WooCommerceService implements CommerceProvider, OnModuleInit {
       if (payload) req.write(payload);
       req.end();
     });
+  }
+
+  /** Live unit prices (sale price included) by product/variation id. */
+  private async liveUnitPrices(api: WooApi, ids: string[]): Promise<Map<string, number>> {
+    const out = new Map<string, number>();
+    const unique = [...new Set(ids.filter((v) => /^\d+$/.test(v)))];
+    await Promise.all(
+      unique.map(async (id) => {
+        try {
+          const p = await this.request<any>(api, 'GET', `products/${id}`);
+          const price = this.num(p?.price);
+          if (price !== null) out.set(id, price);
+        } catch (e) {
+          this.logger.warn(`Woo price ${id}: ${(e as Error)?.message}`);
+        }
+      }),
+    );
+    return out;
+  }
+
+  /** Store prices for a cart (order-form preview + the role discount limit). */
+  async variantPrices(companyId: number, storeId: number | undefined, ids: string[]): Promise<Map<string, number>> {
+    return this.liveUnitPrices(await this.requireApi(companyId, storeId), ids);
   }
 
   // ── Products ─────────────────────────────────────────────────────────────
@@ -677,6 +716,12 @@ export class WooCommerceService implements CommerceProvider, OnModuleInit {
       countryCode: dto.countryCode,
       lineItems: dto.lineItems,
       prepaid: dto.prepaid,
+      depositAmount: dto.depositAmount,
+      storeId: api.storeId,
+      pricingKey: JSON.stringify([
+        dto.lineItems.map((l) => [l.price ?? null, l.lockUnitPrice ?? null, l.discount ?? null]),
+        dto.orderDiscount ?? null,
+      ]),
       identityFallback: dto.conversationId ?? null,
     });
     let reservationId = -1;
@@ -714,9 +759,24 @@ export class WooCommerceService implements CommerceProvider, OnModuleInit {
         city: dto.city || '',
         country: dto.countryCode || '',
         phone: dto.phone || '',
-        email: dto.email || '',
       };
-      const lineItems = dto.lineItems.map((li) => {
+      // Woo refuses the whole order when billing.email is an empty string.
+      const email = dto.email?.trim();
+      // Any discount is sent as explicit line totals (`subtotal` = before,
+      // `total` = charged): Woo has no per-order manual discount field.
+      const discounted =
+        !!(dto.orderDiscount && dto.orderDiscount.value > 0) ||
+        dto.lineItems.some((l) => (l.discount && l.discount.value > 0) || l.lockUnitPrice != null);
+      const prices = discounted
+        ? await this.liveUnitPrices(api, dto.lineItems.map((l) => l.variantId ?? ''))
+        : new Map<string, number>();
+      if (discounted && unpricedLines(dto.lineItems, prices).length) {
+        throw new BadRequestException(
+          'Could not read a product price from WooCommerce, so the discount was not applied. Please try again.',
+        );
+      }
+      const priced = priceWooLines(dto.lineItems, prices, dto.orderDiscount);
+      const lineItems = dto.lineItems.map((li, i) => {
         const base: Record<string, unknown> = { quantity: li.quantity };
         if (li.variantId) {
           // Woo variation ids differ from product ids; the REST API accepts a
@@ -727,43 +787,37 @@ export class WooCommerceService implements CommerceProvider, OnModuleInit {
           base.name = li.title;
           base.total = String((li.price ?? 0) * li.quantity);
         }
+        if (discounted) {
+          base.subtotal = String(priced.lines[i].original);
+          base.total = String(priced.lines[i].final);
+        }
         return base;
       });
-
-      const feeLines: Array<Record<string, unknown>> = [];
-      if (dto.orderDiscount) {
-        // Woo order-level discounts are expressed as a negative fee line (coupons
-        // need a pre-created code; a fee keeps it self-contained).
-        const amount =
-          dto.orderDiscount.type === 'percentage'
-            ? undefined // computed below once subtotal is known server-side; omit for safety
-            : dto.orderDiscount.value;
-        if (amount) feeLines.push({ name: 'Discount', total: String(-Math.abs(amount)) });
-      }
 
       const body: Record<string, unknown> = {
         payment_method: dto.prepaid ? 'prepaid' : 'cod',
         payment_method_title: dto.prepaid ? 'Prepaid' : 'Cash on Delivery',
         set_paid: !!dto.prepaid,
-        status: dto.prepaid ? 'processing' : 'pending',
-        billing: address,
+        // COD is 'processing' in Woo ('pending' = waiting for an online payment,
+        // which never reduces the store's stock).
+        status: 'processing',
+        billing: email ? { ...address, email } : address,
         shipping: address,
         line_items: lineItems,
         customer_note: dto.note || '',
       };
       if (dto.customerId) body.customer_id = Number(dto.customerId);
-      if (feeLines.length) body.fee_lines = feeLines;
       if (dto.shippingLine) {
         body.shipping_lines = [
           { method_id: 'flat_rate', method_title: dto.shippingLine.title, total: String(dto.shippingLine.price) },
         ];
       }
 
-      const order = await this.request<any>(api, 'POST', 'orders', undefined, body);
+      let order = await this.request<any>(api, 'POST', 'orders', undefined, body);
       const orderId = `woo://${api.storeId}/${order.id}`;
       const orderName = `#${order.number ?? order.id}`;
       const adminUrl = `${api.baseUrl}/wp-admin/post.php?post=${order.id}&action=edit`;
-      const ref = { orderId, orderName, adminUrl };
+      const ref: CreateOrderResult = { orderId, orderName, adminUrl };
 
       await this.idempotency
         .finalize(
@@ -773,6 +827,33 @@ export class WooCommerceService implements CommerceProvider, OnModuleInit {
           dto.source === 'abandoned_cart' ? 'abandoned_cart' : 'inbox',
         )
         .catch(() => undefined);
+
+      // The order exists from here on: nothing below may fail the request (a
+      // retry would create a second one).
+      const total = this.num(order.total) ?? 0;
+      const deposit = dto.prepaid ? 0 : Number(dto.depositAmount ?? 0);
+      let advance = 0;
+      if (deposit > 0 && total > 0 && deposit >= total) {
+        order = await this.request<any>(api, 'PUT', `orders/${order.id}`, undefined, { set_paid: true }).catch(
+          (e) => {
+            this.logger.warn(`Woo mark paid ${orderId}: ${(e as Error)?.message}`);
+            return order;
+          },
+        );
+      } else if (deposit > 0) {
+        advance = deposit;
+        const collect = codToCollect(total, total, advance);
+        await this.request(api, 'POST', `orders/${order.id}/notes`, undefined, {
+          note: advanceNoteLine(advance, collect, order.currency),
+          customer_note: false,
+        }).catch((e) => this.logger.warn(`Woo advance note ${orderId}: ${(e as Error)?.message}`));
+        Object.assign(ref, { advance, advanceInShopify: false, codToCollect: collect ?? undefined });
+      }
+      // Show it on the board now instead of waiting for the store's webhook.
+      await this.mirrorOrder(companyId, api.storeId, { nativeId: String(order.id), raw: order }, {
+        source: 'codesapp',
+        advance,
+      }).catch((e) => this.logger.warn(`Woo mirror ${orderId}: ${(e as Error)?.message}`));
       return ref;
     } catch (e) {
       await this.idempotency.release(reservationId).catch(() => undefined);
