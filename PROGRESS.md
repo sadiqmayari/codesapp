@@ -4,6 +4,10 @@
 
 ---
 
+## 2026-12-28 — New design, seventh pass
+- Own new-design views for Roles & access, Facebook & Instagram, Competition, Stock settings and the Knowledge base dialogs.
+- Checked: tsc, lint, build, 45 new-design photos + 9 legacy before/after pairs (unchanged apart from the new deep links).
+
 ## 2026-12-28 — New design, sixth pass
 - Item sheet Stock + Batches tabs, attendance Settings tab and its dialogs, Settings sections one by one (WhatsApp, stores, order messages, courier sheet, AI pages, account).
 - Checked: tsc, lint, build, 65 new-design photos + 17 legacy before/after pairs (unchanged).

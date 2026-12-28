@@ -19,6 +19,8 @@ import {
 } from '@/lib/inventory';
 import { Rows, SettingRow, SettingsCard, SettingsPage, SettingsSkeleton } from './shared';
 import { SkuPushModal } from '@/components/inventory/sku-push-modal';
+import { useDesign } from '@/lib/design';
+import { StockSettingsNew } from '@/components/new/settings/stock-settings-new';
 
 const inputCls =
   'h-10 rounded-lg border border-line bg-surface px-3 text-sm text-ink focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20';
@@ -30,6 +32,7 @@ export function InventorySection() {
   const [s, setS] = useState<InventorySettings | null>(null);
   const [newName, setNewName] = useState('');
   const [skuAll, setSkuAll] = useState(false);
+  const isNew = useDesign() === 'new';
 
   useEffect(() => {
     getLocations().then(setLocs).catch(() => setLocs([]));
@@ -58,6 +61,30 @@ export function InventorySection() {
   };
 
   if (!locs || !s) return <SettingsSkeleton cards={2} />;
+
+  if (isNew)
+    return (
+      <SettingsPage title="Stock settings" description="Where your stock is kept, how stores share it, and the rules for selling and ordering again. Every change is saved as you make it.">
+        <StockSettingsNew
+          locs={locs}
+          s={s}
+          save={(patch) => void save(patch)}
+          renameLoc={(id, name) => void wrap(updateLocation(id, { name }))}
+          makeDefault={(id) => void wrap(updateLocation(id, { isDefault: true }), 'Default location changed')}
+          setActive={(l, on) => void wrap(updateLocation(l.id, { isActive: on }))}
+          moveLink={(linkId, locationId) => void wrap(updateLocationLink(linkId, { locationId }), 'Mapping saved — re-reading the store')}
+          syncLink={(linkId, on) => void wrap(updateLocationLink(linkId, { syncEnabled: on }))}
+          newName={newName}
+          setNewName={setNewName}
+          addLoc={() => {
+            void wrap(createLocation({ name: newName.trim() }), 'Location added');
+            setNewName('');
+          }}
+          onPushSkus={() => setSkuAll(true)}
+        />
+        <SkuPushModal open={skuAll} all onClose={() => setSkuAll(false)} />
+      </SettingsPage>
+    );
 
   const toggle = (key: keyof InventorySettings, title: string, description: string) => (
     <SettingRow title={title} description={description}>

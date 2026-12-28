@@ -25,6 +25,8 @@ import { Switch } from '@/components/ui/switch';
 import { EmptyState } from '@/components/ui/empty-state';
 import { SkeletonRows } from '@/components/ui/skeleton';
 import { Callout, SettingsCard, SettingsPage, inputCls } from './shared';
+import { useDesign } from '@/lib/design';
+import { KbEntryBodyNew, KbImportBodyNew, KbTestDialogNew, KbUploadDialogNew } from '@/components/new/settings/knowledge-new';
 
 /**
  * Settings → Knowledge base (owner/admin + agents). The manual KB entries the
@@ -37,6 +39,9 @@ export function KnowledgeSection() {
   const [index, setIndex] = useState<KnowledgeIndexStatus | null>(null);
   const [stores, setStores] = useState<StoreAiProfile[]>([]);
   const [importOpen, setImportOpen] = useState(false);
+  const isNew = useDesign() === 'new';
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [testOpen, setTestOpen] = useState(false);
   const [importUrl, setImportUrl] = useState('');
   const [importing, setImporting] = useState(false);
   const [question, setQuestion] = useState('');
@@ -185,6 +190,16 @@ export function KnowledgeSection() {
     loadStatus();
   }, [load, loadStatus]);
 
+  // /settings/knowledge?open=new|import|upload|test opens that dialog once
+  // (upload and test are dialogs in the new design only).
+  useEffect(() => {
+    const o = new URLSearchParams(window.location.search).get('open');
+    if (o === 'new') setShowForm(true);
+    else if (o === 'import') setImportOpen(true);
+    else if (o === 'upload') setUploadOpen(true);
+    else if (o === 'test') setTestOpen(true);
+  }, []);
+
   const openNew = () => {
     setEditing(null);
     setTitle('');
@@ -256,6 +271,16 @@ export function KnowledgeSection() {
           <Button variant="secondary" onClick={() => setImportOpen(true)}>
             <Globe size={14} /> Import website
           </Button>
+          {isNew ? (
+            <>
+              <Button variant="secondary" onClick={() => setUploadOpen(true)}>
+                <FileUp size={14} /> Upload a file
+              </Button>
+              <Button variant="secondary" onClick={() => setTestOpen(true)}>
+                <Search size={14} /> Test a question
+              </Button>
+            </>
+          ) : (
           <label className={cn('inline-flex h-10 cursor-pointer items-center gap-2 rounded-lg border border-line bg-surface px-4 text-sm font-semibold text-ink hover:bg-sunken', importing && 'pointer-events-none opacity-60')}>
             <FileUp size={14} /> Upload PDF / text
             <input
@@ -268,6 +293,7 @@ export function KnowledgeSection() {
               }}
             />
           </label>
+          )}
           <Button onClick={openNew}>
             <Plus size={15} /> Add entry
           </Button>
@@ -321,6 +347,7 @@ export function KnowledgeSection() {
         </SettingsCard>
       )}
 
+      {!isNew && (
       <SettingsCard title="Test a question" description="See exactly which knowledge the AI would read for a customer question.">
         <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); doTest(); }}>
           <input value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="e.g. what is your return policy?" className={inputCls} aria-label="Test question" />
@@ -344,6 +371,7 @@ export function KnowledgeSection() {
           )
         )}
       </SettingsCard>
+      )}
       {kbStatus && (kbStatus.total > 0 || syncing) && (
         <Callout tone="brand" icon={syncing ? <RefreshCw size={14} className="animate-spin" /> : <CheckCircle2 size={15} className="text-brand-600" />}>
           {syncing ? (
@@ -441,6 +469,17 @@ export function KnowledgeSection() {
           </div>
         }
       >
+        {isNew ? (
+          <KbEntryBodyNew
+            key={editing ? editing.id : 'new'}
+            title={title}
+            setTitle={setTitle}
+            content={content}
+            setContent={setContent}
+            enabled={editing ? editing.enabled : null}
+            onToggle={() => editing && void toggle(editing)}
+          />
+        ) : (
         <div className="space-y-3">
           <div>
             <label htmlFor="kb-title" className="mb-1 block text-[13px] font-semibold text-ink">Title</label>
@@ -466,6 +505,7 @@ export function KnowledgeSection() {
             />
           </div>
         </div>
+        )}
       </Modal>
 
       <Modal
@@ -479,12 +519,31 @@ export function KnowledgeSection() {
           </div>
         }
       >
+        {isNew ? (
+          <KbImportBodyNew url={importUrl} setUrl={setImportUrl} importing={importing} />
+        ) : (
         <div className="space-y-2">
           <label htmlFor="kb-url" className="block text-[13px] font-semibold text-ink">Page or sitemap URL</label>
           <input id="kb-url" value={importUrl} onChange={(e) => setImportUrl(e.target.value)} placeholder="https://yourshop.com/pages/faq  or  …/sitemap.xml" className={inputCls} />
           <p className="text-xs text-muted">A single page, or a sitemap.xml (up to 25 pages). Each page becomes an entry you can edit or switch off.</p>
         </div>
+        )}
       </Modal>
+
+      {isNew && (
+        <>
+          <KbUploadDialogNew open={uploadOpen} onClose={() => setUploadOpen(false)} importing={importing} onUpload={(f) => void doImportFile(f)} />
+          <KbTestDialogNew
+            open={testOpen}
+            onClose={() => setTestOpen(false)}
+            question={question}
+            setQuestion={setQuestion}
+            testing={testing}
+            hits={hits}
+            onTest={() => void doTest()}
+          />
+        </>
+      )}
 
       <ConfirmDialog
         open={!!deleteTarget}

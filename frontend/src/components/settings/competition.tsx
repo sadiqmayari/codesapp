@@ -7,6 +7,8 @@ import { useToast } from '@/components/toast';
 import { cn } from '@/lib/utils';
 import { SaveBar } from '@/components/ui/save-bar';
 import { Switch } from '@/components/ui/switch';
+import { useDesign } from '@/lib/design';
+import { CompetitionNew } from '@/components/new/settings/competition-new';
 import { FormField, Rows, SettingRow, SettingsCard, SettingsPage, SettingsSkeleton, inputCls } from './shared';
 
 // ── Competition (gamification) config tab ────────────────────────────────
@@ -18,6 +20,7 @@ export function CompetitionSection() {
   const [saved, setSaved] = useState<GameConfig | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const isNew = useDesign() === 'new';
 
   useEffect(() => {
     getGameConfig()
@@ -73,6 +76,22 @@ export function CompetitionSection() {
   ];
 
   const num = cn(inputCls, 'w-24 text-right tabular-nums');
+  if (isNew)
+    return (
+      <SettingsPage
+        title="Competition"
+        description="How the leaderboard turns each agent's day into points. Changes count the next time the board loads."
+      >
+        <CompetitionNew
+          config={config}
+          setPoint={setPoint}
+          setSpeed={setSpeed}
+          setBadge={setBadge}
+          setVisibility={(patch) => setConfig((c) => (c ? { ...c, visibility: { ...c.visibility, ...patch } } : c))}
+        />
+        <SaveBar dirty={dirty} saving={saving} onSave={save} onDiscard={() => setConfig(saved)} />
+      </SettingsPage>
+    );
   return (
     <SettingsPage
       title="Competition"

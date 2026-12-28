@@ -23,6 +23,8 @@ import {
   updateCustomRole,
 } from '@/lib/access';
 import { ApiError } from '@/lib/api';
+import { useDesign } from '@/lib/design';
+import { RolesTabNew, SeeAsTabNew, SuggestionsTabNew } from '@/components/new/settings/roles-new';
 
 type Tab = 'roles' | 'suggestions' | 'seeas';
 
@@ -53,6 +55,11 @@ export function RolesSection() {
   useEffect(() => {
     void load();
   }, [load]);
+  // /settings/roles?tab=suggestions|seeas opens that tab (both designs).
+  useEffect(() => {
+    const t = new URLSearchParams(window.location.search).get('tab');
+    if (t === 'suggestions' || t === 'seeas') setTab(t);
+  }, []);
 
   if (!catalog || !members) return <SettingsSkeleton cards={3} />;
   const active = members.filter((m) => m.status !== 'suspended');
@@ -105,6 +112,7 @@ function SuggestionsTab({ onApplied }: { onApplied: () => void | Promise<void> }
   const [data, setData] = useState<{ days: number; items: AccessSuggestion[] } | null>(null);
   const [done, setDone] = useState<Record<number, 'ok' | 'skip'>>({});
   const [busy, setBusy] = useState<number | null>(null);
+  const isNew = useDesign() === 'new';
 
   useEffect(() => {
     getAccessSuggestions().then(setData).catch((e) => toast.error(errMsg(e)));
@@ -125,6 +133,17 @@ function SuggestionsTab({ onApplied }: { onApplied: () => void | Promise<void> }
   };
 
   if (!data) return <SettingsSkeleton cards={2} />;
+  if (isNew)
+    return (
+      <SuggestionsTabNew
+        days={data.days}
+        items={data.items}
+        done={done}
+        busy={busy}
+        onApprove={(s) => void approve(s)}
+        onSkip={(s) => setDone((d) => ({ ...d, [s.userId]: 'skip' }))}
+      />
+    );
   if (!data.items.length)
     return (
       <SettingsCard>
@@ -203,11 +222,17 @@ function RolesTab({ catalog, onChanged }: { catalog: AccessCatalog; onChanged: (
   const [name, setName] = useState('');
   const [perms, setPerms] = useState<string[] | null>(null);
   const [del, setDel] = useState(false);
+  const isNew = useDesign() === 'new';
   const role = all.find((r) => r.key === sel) ?? all[0];
   const editable = role.custom;
   const current = perms ?? role.permissions;
 
   useEffect(() => setPerms(null), [sel]);
+  // /settings/roles?role=<key> picks that role (both designs).
+  useEffect(() => {
+    const k = new URLSearchParams(window.location.search).get('role');
+    if (k) setSel(k);
+  }, []);
 
   const create = async () => {
     try {
@@ -232,6 +257,55 @@ function RolesTab({ catalog, onChanged }: { catalog: AccessCatalog; onChanged: (
       toast.error(errMsg(e));
     }
   };
+
+  const delDialog = (
+      <ConfirmDialog
+        open={del}
+        title={`Delete “${role.name}”?`}
+        message="People must be moved to another role first."
+        confirmLabel="Delete role"
+        danger
+        onCancel={() => setDel(false)}
+        onConfirm={async () => {
+          setDel(false);
+          if (!role.id) return;
+          try {
+            await deleteCustomRole(role.id);
+            toast.success('Role deleted');
+            setSel('admin');
+            await onChanged();
+          } catch (e) {
+            toast.error(errMsg(e));
+          }
+        }}
+      />
+  );
+
+  if (isNew)
+    return (
+      <>
+        <RolesTabNew
+          roles={all}
+          permissions={catalog.permissions}
+          role={role}
+          sel={sel}
+          setSel={setSel}
+          current={current}
+          editable={editable}
+          dirty={!!perms}
+          onTogglePerm={(key, on) => setPerms(on ? current.filter((x) => x !== key) : [...current, key])}
+          onDiscard={() => setPerms(null)}
+          onSave={() => void savePerms()}
+          creating={creating}
+          setCreating={setCreating}
+          name={name}
+          setName={setName}
+          onCreate={() => void create()}
+          onDelete={() => setDel(true)}
+        />
+        {delDialog}
+      </>
+    );
 
   return (
     <div className="grid gap-4 lg:grid-cols-[260px_minmax(0,1fr)]">
@@ -341,26 +415,7 @@ function RolesTab({ catalog, onChanged }: { catalog: AccessCatalog; onChanged: (
         )}
       </SettingsCard>
 
-      <ConfirmDialog
-        open={del}
-        title={`Delete “${role.name}”?`}
-        message="People must be moved to another role first."
-        confirmLabel="Delete role"
-        danger
-        onCancel={() => setDel(false)}
-        onConfirm={async () => {
-          setDel(false);
-          if (!role.id) return;
-          try {
-            await deleteCustomRole(role.id);
-            toast.success('Role deleted');
-            setSel('admin');
-            await onChanged();
-          } catch (e) {
-            toast.error(errMsg(e));
-          }
-        }}
-      />
+      {delDialog}
     </div>
   );
 }
@@ -393,6 +448,7 @@ const NAV: [string, string[]][] = [
 
 function SeeAsTab({ members, catalog }: { members: AccessMember[]; catalog: AccessCatalog }) {
   const [id, setId] = useState(members.find((m) => m.role !== 'owner')?.id ?? members[0]?.id);
+  const isNew = useDesign() === 'new';
   const m = members.find((x) => x.id === id) ?? members[0];
   if (!m) return null;
   const a: Access = m.access;
@@ -401,6 +457,23 @@ function SeeAsTab({ members, catalog }: { members: AccessMember[]; catalog: Acce
   const money = a.permissions.includes('money.view') ? 'Can see' : 'Own sales only';
   const perf = a.permissions.includes('performance.team') ? 'Whole team' : a.permissions.includes('performance.view') ? `Own + ${a.settings.board === 'ops' ? 'warehouse' : 'sales'} board` : 'None';
   void catalog;
+  if (isNew)
+    return (
+      <SeeAsTabNew
+        members={members}
+        member={m}
+        onPick={setId}
+        menu={NAV.filter(([, p]) => has(p)).map(([l]) => l)}
+        home={a.settings.home}
+        viewOnly={!!a.settings.viewOnly}
+        actions={ACTIONS.map(([l, p]) => ({ label: l, ok: !a.settings.viewOnly && a.permissions.includes(p) }))}
+        scopes={[
+          ['Chats', chats],
+          ['Company money', money],
+          ['Performance', perf],
+        ]}
+      />
+    );
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap gap-1.5">

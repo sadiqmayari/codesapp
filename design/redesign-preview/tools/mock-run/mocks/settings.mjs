@@ -178,8 +178,19 @@ const callingReadiness = () => ({
 });
 
 export default function settingsMock(u, ctx) {
-  if (ctx && ctx.method && ctx.method !== 'GET') return undefined;
   const p = u.pathname.replace(/^\/api/, '').replace(/\/$/, '');
+  if (ctx && ctx.method && ctx.method !== 'GET') {
+    // The few writes the settings screens need an answer from to show their result.
+    if (ctx.method === 'POST' && p === '/ai/knowledge/test') {
+      return { hits: [
+        { title: 'Exchange and return policy', sourceType: 'manual', storeId: 0, score: 0.86, preview: 'You can exchange an unstitched suit within 7 days if it is unused and in its packing. Stitched suits are exchanged only when the size we sent is wrong.' },
+        { title: 'Refund policy', sourceType: 'policy', storeId: 1, score: 0.74, preview: 'Refunds are made to the same payment method within 5 working days after the parcel reaches us and is checked.' },
+        { title: 'Lawn suit, sage, 3 piece', sourceType: 'product', storeId: 1, score: 0.41, preview: 'Printed lawn shirt, dyed trouser and chiffon dupatta. Rs 4,950. Sizes S, M, L. Exchange within 7 days.' },
+      ] };
+    }
+    if (ctx.method === 'POST' && p === '/ai/knowledge/import-url') return { imported: 6, failed: 1, titles: ['Delivery', 'Returns', 'Size guide', 'Payment', 'About us', 'Contact'] };
+    return undefined;
+  }
 
   switch (p) {
     // WhatsApp
@@ -288,6 +299,13 @@ export default function settingsMock(u, ctx) {
         unanswered: [{ question: 'Do you deliver to Gwadar?', count: 14 }, { question: 'Can I exchange a stitched suit?', count: 9 }, { question: 'Is there a shop in Lahore?', count: 6 }],
         shadowTurns: 0,
       };
+
+    case '/team/access/suggestions':
+      return { days: 60, items: [
+        { userId: 3, name: 'Sana Tariq', from: 'Admin', to: 'Manager (view only)', template: 'manager', add: [], why: 'Has not changed a setting, a role or a payout in 60 days, but opens reports every day.', effect: 'Keeps every screen. Can no longer change settings, roles or money.', risk: 'high', stats: [{ v: '0', l: 'settings changed' }, { v: '41', l: 'days active' }, { v: '212', l: 'reports opened' }] },
+        { userId: 5, name: 'Usman Raza', from: 'Sales agent', to: 'Sales agent + booking', template: null, add: ['orders.book', 'orders.dispatch'], why: 'Asked a teammate to book 118 parcels for orders he created.', effect: 'Can book a courier and add parcels to a loadsheet himself.', risk: 'add', stats: [{ v: '118', l: 'parcels booked for him' }, { v: '342', l: 'orders created' }] },
+        { userId: 7, name: 'Hamza Ali', from: 'Packer', to: 'Packer', template: null, add: [], why: 'Has the right to pack but packed nothing in 60 days.', effect: 'Nothing changes. Check whether he still needs the Pack screen.', risk: 'workflow', stats: [{ v: '0', l: 'parcels packed' }] },
+      ] };
 
     // Bots and webhooks
     case '/bots': return bots();

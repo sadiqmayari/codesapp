@@ -21,6 +21,8 @@ import {
   SettingsSkeleton,
   inputCls,
 } from './shared';
+import { useDesign } from '@/lib/design';
+import { MetaChecklistNew, MetaPagesNew, type ChecklistGroup } from '@/components/new/settings/meta-social-new';
 
 interface MetaPage {
   id: number;
@@ -73,6 +75,7 @@ export function MetaSocialSection() {
   const [editToken, setEditToken] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [origin, setOrigin] = useState('');
+  const isNew = useDesign() === 'new';
 
   useEffect(() => setOrigin(window.location.origin), []);
   // Connected through CodesApp's own Meta app (Connect with Facebook): no token
@@ -181,38 +184,7 @@ export function MetaSocialSection() {
   const all = [...rows, ...extra];
   const callback = st.webhookKey ? `${origin}/webhooks/meta/${st.webhookKey}` : '';
 
-  return (
-    <SettingsPage
-      title="Facebook & Instagram"
-      description="Messenger and Instagram DMs arrive in the inbox; Page and Instagram comments arrive in Comments. Uses your own Meta app, the same one as your WhatsApp."
-      icon={<BrandMark brand="messenger" />}
-    >
-      {st.tokenSet && <SetupChecklist />}
-      <SettingsCard
-        title="Meta connection"
-        description={
-          viaFacebook
-            ? 'Connected with Facebook through CodesApp. Connect again any time to add more Pages.'
-            : 'One token for WhatsApp, Facebook and Instagram: CodesApp uses the WhatsApp token you already saved. Give that system-user token the Page and Instagram permissions too.'
-        }
-        action={st.tokenSet ? <Badge tone="success">Connected</Badge> : <Badge tone="neutral">Not connected</Badge>}
-      >
-        <QuickConnect
-          hasOwnSetup={st.tokenSet}
-          onConnected={async (r) => {
-            setMissing(r.missingScopes);
-            setAvailable(null);
-            await load();
-            await reloadMetaCfg();
-          }}
-          onDisconnected={async () => {
-            setMissing([]);
-            setAvailable(null);
-            await load();
-            await reloadMetaCfg();
-          }}
-        />
-        {viaFacebook ? null : st.tokenSet && !editToken ? (
+  const tokenBox = st.tokenSet && !editToken ? (
           <div className="flex flex-wrap items-center gap-3">
             <code className="min-w-0 flex-1 rounded-lg border border-line bg-sunken px-3 py-2 font-mono text-[12.5px] text-muted">
               {st.tokenSource === 'own' ? 'Separate Facebook & Instagram token (stored encrypted)' : 'Using your WhatsApp token'}
@@ -253,12 +225,170 @@ export function MetaSocialSection() {
               )}
             </div>
           </div>
-        )}
-        {missing.length > 0 && (
+        );
+  const missingNote = missing.length > 0 && (
           <Callout tone="warn" icon={<AlertTriangle size={16} className="text-amber-600" />}>
             The token is missing: <b>{missing.join(', ')}</b>. In Business Settings → System users, generate the token again with these permissions ticked too, then save it in Settings → WhatsApp so WhatsApp, Facebook and Instagram keep sharing one token.
           </Callout>
+        );
+  const manualBody = (
+    <>
+        {callback ? (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <CopyField label="Callback URL" value={callback} />
+            <CopyField label="Verify token" value={st.verifyToken ?? ''} />
+          </div>
+        ) : (
+          <Callout tone="warn">Connect WhatsApp first: the Facebook & Instagram webhook uses the same callback URL.</Callout>
         )}
+        <ol className="flex list-decimal flex-col gap-2 pl-5 text-[13px] text-ink">
+          <li>
+            Meta app → Webhooks → <b>Page</b>: use the URL above and subscribe <b>messages, messaging_postbacks, message_echoes, message_reads, message_reactions, feed</b>.
+          </li>
+          <li>
+            Webhooks → <b>Instagram</b>: same URL, subscribe <b>messages, comments</b>.
+          </li>
+          <li>
+            Instagram app → Settings → Privacy → Messages → Connected tools: turn on <b>Allow access to messages</b>.
+          </li>
+          <li>Turn the Page on above. CodesApp subscribes it to your app automatically.</li>
+        </ol>
+        <p className="text-xs text-muted">
+          You can reply within 24 hours of the customer&apos;s last message, the Messenger and Instagram rule. Templates and calls are WhatsApp-only.
+        </p>
+    </>
+  );
+
+  if (isNew) {
+    const quick = (
+      <QuickConnect
+        hasOwnSetup={st.tokenSet}
+        onConnected={async (r) => {
+          setMissing(r.missingScopes);
+          setAvailable(null);
+          await load();
+          await reloadMetaCfg();
+        }}
+        onDisconnected={async () => {
+          setMissing([]);
+          setAvailable(null);
+          await load();
+          await reloadMetaCfg();
+        }}
+      />
+    );
+    return (
+      <SettingsPage
+        title="Facebook & Instagram"
+        description="Messenger and Instagram messages arrive in Chats; Page and Instagram comments arrive in Comments."
+        icon={<BrandMark brand="messenger" />}
+      >
+        <section className="nks-pcard nks-mconn" data-on={st.tokenSet ? '1' : '0'}>
+          <div className="nks-pcard-h">
+            <h3>Connection</h3>
+            <span className="nks-yn" data-on={st.tokenSet ? '1' : '0'}>
+              {st.tokenSet ? 'Connected' : 'Not connected'}
+            </span>
+          </div>
+          <p className="nks-hint">
+            {viaFacebook
+              ? 'Connected with Facebook through CodesApp. Connect again any time to add more Pages.'
+              : 'CodesApp uses the WhatsApp token you already saved. That token needs the Page and Instagram permissions too.'}
+          </p>
+          {quick}
+          {!viaFacebook && tokenBox}
+          {missingNote}
+        </section>
+
+        {st.tokenSet && (
+          <MetaPagesNew
+            loading={available === null}
+            rows={all.map((a) => {
+              const row = pageRow(a.pageId);
+              const on = !!row && row.status !== 'disconnected';
+              return {
+                pageId: a.pageId,
+                name: a.name,
+                pictureUrl: a.pictureUrl,
+                igUsername: a.igUsername,
+                on,
+                status: row?.status ?? null,
+                lastError: row?.lastError ?? null,
+                lastEventAt: row?.lastEventAt ?? null,
+                otherWorkspace: a.otherWorkspace,
+                busy: busy === a.pageId,
+                retrying: !!row && busy === `re-${row.id}`,
+                canRetry: !!row && row.status === 'error',
+              };
+            })}
+            onToggle={(pageId, on) => {
+              const a = all.find((x) => x.pageId === pageId);
+              if (a) void toggle(a, on);
+            }}
+            onRetry={(pageId) => {
+              const row = pageRow(pageId);
+              if (row) void resubscribe(row);
+            }}
+            onRefresh={() => {
+              setAvailable(null);
+              void load();
+            }}
+          />
+        )}
+
+        {st.tokenSet && <SetupChecklist />}
+
+        {viaFacebook ? (
+          <details className="nks-fold">
+            <summary>Use your own Meta app instead</summary>
+            <div className="nks-fold-b">
+              {tokenBox}
+              {manualBody}
+            </div>
+          </details>
+        ) : (
+          <details className="nks-fold" open={!st.tokenSet || st.pages.length === 0}>
+            <summary>Steps to finish in your Meta app</summary>
+            <div className="nks-fold-b">{manualBody}</div>
+          </details>
+        )}
+      </SettingsPage>
+    );
+  }
+
+  return (
+    <SettingsPage
+      title="Facebook & Instagram"
+      description="Messenger and Instagram DMs arrive in the inbox; Page and Instagram comments arrive in Comments. Uses your own Meta app, the same one as your WhatsApp."
+      icon={<BrandMark brand="messenger" />}
+    >
+      {st.tokenSet && <SetupChecklist />}
+      <SettingsCard
+        title="Meta connection"
+        description={
+          viaFacebook
+            ? 'Connected with Facebook through CodesApp. Connect again any time to add more Pages.'
+            : 'One token for WhatsApp, Facebook and Instagram: CodesApp uses the WhatsApp token you already saved. Give that system-user token the Page and Instagram permissions too.'
+        }
+        action={st.tokenSet ? <Badge tone="success">Connected</Badge> : <Badge tone="neutral">Not connected</Badge>}
+      >
+        <QuickConnect
+          hasOwnSetup={st.tokenSet}
+          onConnected={async (r) => {
+            setMissing(r.missingScopes);
+            setAvailable(null);
+            await load();
+            await reloadMetaCfg();
+          }}
+          onDisconnected={async () => {
+            setMissing([]);
+            setAvailable(null);
+            await load();
+            await reloadMetaCfg();
+          }}
+        />
+        {viaFacebook ? null : tokenBox}
+        {missingNote}
       </SettingsCard>
 
       {st.tokenSet && (
@@ -348,29 +478,7 @@ export function MetaSocialSection() {
         title="Finish in your Meta app"
         description="Same callback URL and verify token as your WhatsApp webhook."
       >
-        {callback ? (
-          <div className="grid gap-3 sm:grid-cols-2">
-            <CopyField label="Callback URL" value={callback} />
-            <CopyField label="Verify token" value={st.verifyToken ?? ''} />
-          </div>
-        ) : (
-          <Callout tone="warn">Connect WhatsApp first: the Facebook & Instagram webhook uses the same callback URL.</Callout>
-        )}
-        <ol className="flex list-decimal flex-col gap-2 pl-5 text-[13px] text-ink">
-          <li>
-            Meta app → Webhooks → <b>Page</b>: use the URL above and subscribe <b>messages, messaging_postbacks, message_echoes, message_reads, message_reactions, feed</b>.
-          </li>
-          <li>
-            Webhooks → <b>Instagram</b>: same URL, subscribe <b>messages, comments</b>.
-          </li>
-          <li>
-            Instagram app → Settings → Privacy → Messages → Connected tools: turn on <b>Allow access to messages</b>.
-          </li>
-          <li>Turn the Page on above. CodesApp subscribes it to your app automatically.</li>
-        </ol>
-        <p className="text-xs text-muted">
-          You can reply within 24 hours of the customer&apos;s last message, the Messenger and Instagram rule. Templates and calls are WhatsApp-only.
-        </p>
+        {manualBody}
       </SettingsCard>
       )}
     </SettingsPage>
@@ -417,6 +525,7 @@ function Mark({ ok }: { ok: boolean | null }) {
 function SetupChecklist() {
   const [d, setD] = useState<Diagnostics | null>(null);
   const [busy, setBusy] = useState(false);
+  const isNew = useDesign() === 'new';
   const load = useCallback(async (fresh = false) => {
     setBusy(true);
     try {
@@ -433,6 +542,59 @@ function SetupChecklist() {
 
   if (!d) return busy ? <SettingsSkeleton cards={1} /> : null;
   const missing = (g: keyof Diagnostics['groups']) => d.groups[g].filter((x) => x.granted === false).map((x) => x.scope);
+  if (isNew) {
+    const perm = (g: keyof Diagnostics['groups'], title: string) => {
+      const miss = missing(g);
+      const ok = !d.token.scopesKnown ? null : miss.length === 0;
+      return {
+        key: `perm-${g}`,
+        title,
+        ok,
+        detail:
+          ok === null
+            ? 'Meta did not say which permissions this token has.'
+            : miss.length
+              ? `Make the system-user token again with ${miss.join(', ')} ticked, then save it in Settings, WhatsApp.`
+              : `${d.groups[g].length} permissions granted.`,
+      };
+    };
+    const groups: ChecklistGroup[] = [
+      {
+        name: 'Messages',
+        steps: [
+          perm('messaging', 'Permission to read and send messages'),
+          ...d.pages.flatMap((p) => [
+            {
+              key: `sub-${p.id}`,
+              title: `${p.name} sends its messages to CodesApp`,
+              ok: p.subscribed,
+              detail:
+                p.subscribed === false
+                  ? 'Not connected. Press Try again on the Page above.'
+                  : p.lastEventAt
+                    ? `Last message or comment ${fmtDateTime(p.lastEventAt)}.`
+                    : 'No messages yet. Send the Page a test message.',
+            },
+            ...(p.igMessages
+              ? [
+                  {
+                    key: `ig-${p.id}`,
+                    title: `Instagram @${p.igUsername ?? ''} messages`,
+                    ok: p.igMessages.ok,
+                    detail: p.igMessages.ok
+                      ? 'Readable.'
+                      : 'Meta is blocking Instagram messages for this app until it passes App Review. Instagram accounts added as testers still work.',
+                  },
+                ]
+              : []),
+          ]),
+        ],
+      },
+      { name: 'Comments', steps: [perm('comments', 'Permission to read and answer comments')] },
+      { name: 'Posting', steps: [perm('publishing', 'Permission to publish posts')] },
+    ];
+    return <MetaChecklistNew groups={groups} busy={busy} onCheck={() => void load(true)} />;
+  }
   return (
     <SettingsCard
       title="Setup checklist"
