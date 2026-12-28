@@ -171,7 +171,7 @@ class CodesApp_Admin {
 					$last
 						/* translators: %s: time difference, e.g. "5 mins" */
 						? sprintf( __( '%s ago', 'codesapp-woocommerce' ), human_time_diff( $last, time() ) )
-						: __( 'None yet. New orders arrive within about a minute.', 'codesapp-woocommerce' )
+						: __( 'None yet. New orders arrive within a few seconds.', 'codesapp-woocommerce' )
 				)
 			);
 		}
