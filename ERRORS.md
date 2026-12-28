@@ -24,6 +24,11 @@
 
 ## Entries
 
+### [Attendance] Check-in inside the grace time marked late — FIXED 2026-12-28
+- **Symptom:** shift 09:00 with 15 min grace; a check-in shown as 09:15 was marked late.
+- **Cause:** `minutesSinceShiftStart` used `Math.round`, so 09:15:30–09:15:59 became minute 16 (> 15).
+- **Fix:** `Math.floor` — the whole 15th minute is on time, late starts at 09:16:00. Payroll late minutes and the check-in window use the same helper.
+
 ### [New design] Re-attempt / Return to shipper looked dead on the order page — FIXED 2026-12-23
 - **Cause:** the next step is pinned at the bottom in the new design, but the remarks form it opens still rendered at the top of the page, off screen.
 - **Fix:** the form (`data-nko="advice"`) takes the place of the pinned next step while open (`design-new-orders.css`).

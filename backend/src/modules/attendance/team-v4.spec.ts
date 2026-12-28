@@ -4,6 +4,7 @@ import { resolvePolicy } from './payroll';
 import {
   isValidDay,
   localTimeToInstant,
+  minutesSinceShiftStart,
   resolveWeeklyOff,
   shiftMinutes,
   workDayFor,
@@ -23,6 +24,14 @@ describe('schedule', () => {
     expect(shiftMinutes('22:00', '06:00')).toBe(480);
     expect(shiftMinutes('09:30', '18:30')).toBe(540);
     expect(shiftMinutes('09:30', null)).toBeNull();
+  });
+  it('counts the whole last grace minute as on time (rounds down)', () => {
+    const since = (hms: string) =>
+      minutesSinceShiftStart(new Date(`2026-12-16T${hms}+05:00`), '2026-12-16', '09:00', TZ);
+    expect(since('09:15:00')).toBe(15);
+    expect(since('09:15:59')).toBe(15);
+    expect(since('09:16:00')).toBe(16);
+    expect(since('08:29:59')).toBe(-31);
   });
   it('assigns small-hours punches of a night shift to the previous day', () => {
     expect(workDayFor(at('2026-11-21', '02:00'), TZ, '22:00', '06:00')).toBe('2026-11-20');

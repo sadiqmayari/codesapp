@@ -173,10 +173,11 @@ export function workDayFor(
   return lp.dateStr;
 }
 
-/** Minutes from a shift's own start on `workDay` to instant `at` (can exceed 1440 on overnight). */
+/** Minutes from a shift's own start on `workDay` to instant `at` (can exceed 1440 on overnight).
+ *  Whole minutes, rounded DOWN: 09:15:59 is minute 15, so with a 15-minute grace it is still on time. */
 export function minutesSinceShiftStart(at: Date, workDay: string, start: string, tz: string | null): number {
   const startAt = localTimeToInstant(workDay, start, tz);
-  return Math.round((at.getTime() - startAt.getTime()) / 60000);
+  return Math.floor((at.getTime() - startAt.getTime()) / 60000);
 }
 
 /** Instant the shift ends for `workDay` (overnight → next calendar day). */

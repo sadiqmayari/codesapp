@@ -4,6 +4,9 @@
 
 ---
 
+## 2026-12-28 — Attendance: grace minute fix
+- A check-in in the second half of the last grace minute (e.g. 09:15:45 with 15 min grace) was marked late. Minutes are now rounded down (`schedule.ts`), with a unit test.
+
 ## 2026-12-28 — New design, eleventh pass (public pages, for everyone)
 - Owner said yes: landing `/`, sign-in and the bare `track.codentra.pk` page rebuilt in the parcel-slip look for everybody (no switch). The pages reached from sign-in (register, forgot, reset, verify email) got the same frame; all form logic unchanged.
 - New `components/outside/` (`outside.css` prefix `ou-`, `frame`, `stage`, `samples`, `auth`). `feature-slider.tsx` deleted.
