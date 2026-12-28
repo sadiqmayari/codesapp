@@ -65,7 +65,7 @@ export class PublicTrackingService {
     if (!cleanSlug) throw new NotFoundException('Not found');
     const company = await this.prisma.company.findUnique({
       where: { public_slug: cleanSlug },
-      select: { id: true, company_name: true, logo_url: true, tracking_ads_enabled: true },
+      select: { id: true, company_name: true, logo_url: true, tracking_ads_enabled: true, ui_design: true },
     });
     if (!company) throw new NotFoundException('Not found');
 
@@ -136,6 +136,8 @@ export class PublicTrackingService {
       },
       delivery,
       ads: this.adsConfig(company.tracking_ads_enabled),
+      // Which look the page draws (workspace design switch). Same data either way.
+      design: company.ui_design === 'new' ? 'new' : 'legacy',
     });
   }
 

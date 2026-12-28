@@ -1,17 +1,39 @@
 'use client';
 
 import { createContext, useContext, useEffect, useState } from 'react';
-import { Monitor, Moon, Palette } from 'lucide-react';
+import { Monitor, Moon, Package, Palette } from 'lucide-react';
 
-export type SaTheme = 'codesapp' | 'emerald' | 'system';
+export type SaTheme = 'codesapp' | 'emerald' | 'system' | 'parcel';
 
 const THEMES: { id: SaTheme; label: string; icon: typeof Palette }[] = [
   { id: 'codesapp', label: 'CodesApp', icon: Palette },
   { id: 'emerald', label: 'Emerald', icon: Moon },
   { id: 'system', label: 'System', icon: Monitor },
+  { id: 'parcel', label: 'Parcel slip', icon: Package },
 ];
 
 const STORAGE_KEY = 'sa_theme';
+
+function isSaTheme(v: string | null): v is SaTheme {
+  return v === 'codesapp' || v === 'emerald' || v === 'system' || v === 'parcel';
+}
+
+/**
+ * The saved theme for screens outside the themed shell (the sign-in page).
+ * Read-only: `null` until mounted or when nothing is saved.
+ */
+export function useSavedSaTheme(): SaTheme | null {
+  const [theme, setTheme] = useState<SaTheme | null>(null);
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (isSaTheme(saved)) setTheme(saved);
+    } catch {
+      /* blocked storage: keep the default look */
+    }
+  }, []);
+  return theme;
+}
 
 interface Ctx {
   theme: SaTheme;
@@ -36,14 +58,22 @@ export function SaThemeProvider({ children }: { children: React.ReactNode }) {
   // Hydrate the saved choice after mount (SSR defaults to codesapp).
   useEffect(() => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY) as SaTheme | null;
-      if (saved === 'codesapp' || saved === 'emerald' || saved === 'system') {
-        setThemeState(saved);
-      }
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (isSaTheme(saved)) setThemeState(saved);
     } catch {
       /* private mode / blocked storage — keep the default */
     }
   }, []);
+
+  // Parcel slip only: mirror the theme on <html> so anything rendered outside
+  // `.sa-root` (portalled popovers, toasts) can follow it. Removed on leave, and
+  // never set for the other three themes.
+  useEffect(() => {
+    if (theme !== 'parcel') return;
+    const root = document.documentElement;
+    root.setAttribute('data-sa-theme', 'parcel');
+    return () => root.removeAttribute('data-sa-theme');
+  }, [theme]);
 
   const setTheme = (t: SaTheme) => {
     setThemeState(t);

@@ -1,0 +1,185 @@
+/* New design — public per-order tracking page (/track/<slug>/<orderId>).
+   Drawn by components/new/tracking/track-order-new.tsx when the store's
+   workspace is on the new design. This page is PUBLIC and has no
+   <html data-design>, so every rule sits under .nkr-root and the colours
+   and fonts are set here (not taken from design-new.css). Light only, like
+   the old page. Class prefix: nkr-. */
+
+.nkr-root {
+  --nkr-table: #e9eef0;
+  --nkr-paper: #ffffff;
+  --nkr-inset: #f4f7f8;
+  --nkr-line: #d5dde2;
+  --nkr-ink: #0e1a2b;
+  --nkr-muted: #56657a;
+  --nkr-go: #12b76a;
+  --nkr-go-ink: #0a7a45;
+  --nkr-move: #22b8cf;
+  --nkr-wait: #f5a524;
+  --nkr-wait-ink: #8a5300;
+  --nkr-bad: #d92d20;
+  --nkr-code: var(--font-code), 'Arial Narrow', sans-serif;
+
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding-bottom: 40px;
+  background: var(--nkr-table);
+  color: var(--nkr-ink);
+  color-scheme: light;
+  font-family: var(--font-new), var(--font-sans), system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.4;
+}
+.nkr-root *, .nkr-root *::before, .nkr-root *::after { box-sizing: border-box; }
+.nkr-root p, .nkr-root h1, .nkr-root h2, .nkr-root ol, .nkr-root ul, .nkr-root dl, .nkr-root dd { margin: 0; padding: 0; }
+.nkr-root ol, .nkr-root ul { list-style: none; }
+.nkr-root a { color: inherit; text-decoration: none; }
+.nkr-root :focus-visible { outline: 3px solid var(--nkr-move); outline-offset: 2px; }
+
+.nkr-root .nkr-code { font-family: var(--nkr-code); font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: 0.005em; }
+.nkr-root .nkr-cap { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--nkr-muted); }
+.nkr-root .nkr-min { min-width: 0; }
+
+/* ------------------------------------------------------------ top bar */
+.nkr-root .nkr-top { background: var(--nkr-paper); border-bottom: 1px solid var(--nkr-line); }
+.nkr-root .nkr-top-in { display: flex; align-items: center; gap: 10px; max-width: 1000px; margin: 0 auto; padding: 8px 12px; min-height: 60px; }
+.nkr-root .nkr-logo { width: 36px; height: 36px; flex: none; border-radius: 8px; border: 1px solid var(--nkr-line); background: var(--nkr-inset); object-fit: contain; }
+.nkr-root .nkr-logo-none { display: flex; align-items: center; justify-content: center; border: 0; background: var(--nkr-ink); color: #fff; font-weight: 800; }
+.nkr-root .nkr-brand { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 800; font-size: 16px; }
+.nkr-root .nkr-top-acts { display: flex; flex: none; gap: 8px; }
+
+/* ------------------------------------------------------------ buttons */
+.nkr-root .nkr-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-width: 44px; min-height: 44px; padding: 0 14px; flex: none;
+  border: 1.5px solid var(--nkr-line); border-radius: 8px; background: var(--nkr-paper);
+  color: var(--nkr-ink); font: inherit; font-size: 15px; font-weight: 800; cursor: pointer;
+}
+.nkr-root .nkr-btn:hover { background: var(--nkr-inset); }
+.nkr-root .nkr-btn-go { border-color: var(--nkr-go); background: var(--nkr-go); }
+.nkr-root .nkr-btn-go:hover { background: #10a860; }
+.nkr-root .nkr-btn svg { width: 18px; height: 18px; flex: none; }
+.nkr-root .nkr-btn-wide { width: 100%; margin-top: 14px; }
+.nkr-root .nkr-top .nkr-btn { padding: 0 12px; }
+.nkr-root .nkr-btn-t { display: none; }
+@media (min-width: 480px) { .nkr-root .nkr-btn-t { display: inline; } }
+
+/* ------------------------------------------------------------ layout */
+.nkr-root .nkr-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; max-width: 584px; margin: 0 auto; padding: 14px 12px 0; }
+.nkr-root .nkr-col { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-content: start; min-width: 0; }
+@media (min-width: 1000px) {
+  .nkr-root .nkr-main { grid-template-columns: minmax(0, 560px) minmax(0, 400px); justify-content: center; gap: 20px; max-width: 1000px; padding-top: 24px; }
+  .nkr-root .nkr-foot { grid-column: 1 / -1; }
+}
+.nkr-root .nkr-foot { padding-top: 6px; text-align: center; font-size: 12px; color: var(--nkr-muted); }
+
+/* ------------------------------------------------------------ the slip */
+.nkr-root .nkr-slip-wrap { filter: drop-shadow(0 1px 0 rgb(14 26 43 / 0.06)) drop-shadow(0 2px 4px rgb(14 26 43 / 0.1)); }
+.nkr-root .nkr-slip {
+  --nkr-tooth: 6px;
+  position: relative; padding: 18px 16px 22px; border-radius: 8px 8px 0 0; background: var(--nkr-paper);
+  /* torn bottom edge: a row of half-round bites */
+  -webkit-mask: radial-gradient(var(--nkr-tooth) at 50% 100%, #0000 96%, #000) 50% 100% / calc(var(--nkr-tooth) * 2.6) 100% repeat-x;
+  mask: radial-gradient(var(--nkr-tooth) at 50% 100%, #0000 96%, #000) 50% 100% / calc(var(--nkr-tooth) * 2.6) 100% repeat-x;
+}
+.nkr-root .nkr-slip-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.nkr-root .nkr-no { font-size: 46px; line-height: 0.95; overflow-wrap: anywhere; }
+.nkr-root .nkr-pay { flex: none; max-width: 56%; text-align: right; }
+.nkr-root .nkr-amt { font-size: 32px; line-height: 1; margin-top: 2px; white-space: nowrap; }
+.nkr-root .nkr-pay-paid { text-align: center; }
+.nkr-root .nkr-stamp {
+  display: inline-block; padding: 3px 12px 2px; margin-bottom: 4px; transform: rotate(-4deg);
+  border: 3px solid var(--nkr-go-ink); border-radius: 6px; color: var(--nkr-go-ink);
+  font-size: 28px; line-height: 1; letter-spacing: 0.08em; text-transform: uppercase;
+}
+.nkr-root .nkr-pay-paid .nkr-cap { letter-spacing: 0.02em; text-transform: none; }
+
+.nkr-root .nkr-meta { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--nkr-line); }
+.nkr-root .nkr-city { font-size: 26px; line-height: 1; text-transform: uppercase; overflow-wrap: anywhere; }
+.nkr-root .nkr-meta-r { margin-left: auto; text-align: right; }
+.nkr-root .nkr-meta-v { font-size: 14px; font-weight: 700; }
+
+/* route line: stops across, a dot each, the line between them */
+.nkr-root .nkr-route { display: grid; margin: 20px -6px 0; }
+.nkr-root .nkr-stop { position: relative; min-width: 0; padding: 24px 2px 0; text-align: center; }
+.nkr-root .nkr-stop::before { content: ''; position: absolute; top: 7px; right: 50%; width: 100%; height: 3px; background: var(--nkr-line); }
+.nkr-root .nkr-stop:first-child::before { display: none; }
+.nkr-root .nkr-stop::after {
+  content: ''; position: absolute; z-index: 1; top: 0; left: 50%; width: 17px; height: 17px; margin-left: -8.5px;
+  border: 3px solid var(--nkr-line); border-radius: 50%; background: var(--nkr-paper);
+}
+.nkr-root .nkr-stop b { display: block; font-size: 12.5px; font-weight: 800; line-height: 1.15; color: var(--nkr-muted); }
+.nkr-root .nkr-stop span { display: block; margin-top: 2px; font-size: 12px; line-height: 1.15; color: var(--nkr-muted); }
+.nkr-root .nkr-stop[data-state='done']::before,
+.nkr-root .nkr-stop[data-state='now']::before { background: var(--nkr-ink); }
+.nkr-root .nkr-stop[data-state='done']::after { border-color: var(--nkr-ink); background: var(--nkr-ink); }
+.nkr-root .nkr-stop[data-state='done'] b,
+.nkr-root .nkr-stop[data-state='now'] b,
+.nkr-root .nkr-stop[data-state='bad'] b { color: var(--nkr-ink); }
+.nkr-root .nkr-stop[data-state='now']::after { border-color: var(--nkr-tone, var(--nkr-move)); background: var(--nkr-tone, var(--nkr-move)); box-shadow: 0 0 0 4px var(--nkr-halo, rgb(34 184 207 / 0.25)); }
+.nkr-root .nkr-stop[data-state='bad']::before { background: repeating-linear-gradient(90deg, var(--nkr-bad) 0 6px, transparent 6px 10px); }
+.nkr-root .nkr-stop[data-state='bad']::after { border-color: var(--nkr-bad); background: var(--nkr-bad); box-shadow: 0 0 0 4px rgb(217 45 32 / 0.2); }
+.nkr-root .nkr-stop[data-state='bad'] b { color: var(--nkr-bad); }
+
+.nkr-root [data-tone='go'] { --nkr-tone: var(--nkr-go); --nkr-halo: rgb(18 183 106 / 0.25); }
+.nkr-root [data-tone='move'] { --nkr-tone: var(--nkr-move); --nkr-halo: rgb(34 184 207 / 0.25); }
+.nkr-root [data-tone='wait'] { --nkr-tone: var(--nkr-wait); --nkr-halo: rgb(245 165 36 / 0.28); }
+.nkr-root [data-tone='bad'] { --nkr-tone: var(--nkr-bad); --nkr-halo: rgb(217 45 32 / 0.2); }
+
+/* the tear line and the stub under it: the one state */
+.nkr-root .nkr-stub { position: relative; margin: 18px -16px 0; padding: 16px 16px 0 30px; border-top: 2px dashed var(--nkr-line); }
+.nkr-root .nkr-stub::before,
+.nkr-root .nkr-stub::after { content: ''; position: absolute; top: -10px; width: 18px; height: 18px; border-radius: 50%; background: var(--nkr-table); }
+.nkr-root .nkr-stub::before { left: -9px; }
+.nkr-root .nkr-stub::after { right: -9px; }
+.nkr-root .nkr-state { position: relative; margin-top: 2px; font-size: 22px; font-weight: 800; line-height: 1.2; }
+.nkr-root .nkr-state::before { content: ''; position: absolute; left: -18px; top: 0.36em; width: 10px; height: 10px; border-radius: 50%; background: var(--nkr-tone); }
+.nkr-root .nkr-stub[data-tone='bad'] .nkr-state { color: var(--nkr-bad); }
+.nkr-root .nkr-state-sub { margin-top: 4px; font-size: 15px; color: var(--nkr-muted); }
+
+/* ------------------------------------------------------------ cards */
+.nkr-root .nkr-card { padding: 16px; border-radius: 8px; background: var(--nkr-paper); box-shadow: 0 1px 0 rgb(14 26 43 / 0.05), 0 1px 3px rgb(14 26 43 / 0.08); }
+.nkr-root .nkr-h { margin-bottom: 12px; font-size: 12px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--nkr-muted); }
+.nkr-root .nkr-none { padding: 12px; border-radius: 8px; background: var(--nkr-inset); font-size: 14px; color: var(--nkr-muted); }
+
+.nkr-root .nkr-cn { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; padding: 10px 10px 10px 14px; border-radius: 8px; background: var(--nkr-inset); }
+.nkr-root .nkr-cn-no { font-size: 26px; line-height: 1.05; overflow-wrap: anywhere; }
+
+.nkr-root .nkr-log-i { position: relative; padding: 0 0 16px 24px; }
+.nkr-root .nkr-log-i:last-child { padding-bottom: 0; }
+.nkr-root .nkr-log-i::before { content: ''; position: absolute; left: 5px; top: 14px; bottom: -4px; width: 2px; background: var(--nkr-line); }
+.nkr-root .nkr-log-i:last-child::before { display: none; }
+.nkr-root .nkr-log-i::after { content: ''; position: absolute; left: 0; top: 4px; width: 12px; height: 12px; border-radius: 50%; background: var(--nkr-line); }
+.nkr-root .nkr-log-now::after { background: var(--nkr-ink); box-shadow: 0 0 0 3px rgb(14 26 43 / 0.12); }
+.nkr-root .nkr-log-s { font-size: 15px; font-weight: 700; overflow-wrap: anywhere; }
+.nkr-root .nkr-log-now .nkr-log-s { font-weight: 800; }
+.nkr-root .nkr-log-d { font-size: 14px; color: var(--nkr-muted); overflow-wrap: anywhere; }
+.nkr-root .nkr-log-t { margin-top: 1px; font-size: 13px; color: var(--nkr-muted); }
+
+.nkr-root .nkr-item { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--nkr-line); }
+.nkr-root .nkr-item:first-child { padding-top: 0; border-top: 0; }
+.nkr-root .nkr-thumb { width: 52px; height: 52px; flex: none; border-radius: 8px; border: 1px solid var(--nkr-line); object-fit: cover; }
+.nkr-root .nkr-thumb-none { display: flex; align-items: center; justify-content: center; background: var(--nkr-inset); color: var(--nkr-muted); }
+.nkr-root .nkr-item-m { flex: 1; min-width: 0; }
+.nkr-root .nkr-item-t { font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+.nkr-root .nkr-item-v { font-size: 13px; color: var(--nkr-muted); }
+.nkr-root .nkr-item-p { flex: none; text-align: right; }
+.nkr-root .nkr-item-a { font-size: 20px; line-height: 1.1; }
+
+.nkr-root .nkr-sum { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--nkr-line); }
+.nkr-root .nkr-sum > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 2px 0; font-size: 14px; color: var(--nkr-muted); }
+.nkr-root .nkr-sum > .nkr-sum-total { color: var(--nkr-ink); font-weight: 700; }
+.nkr-root .nkr-sum > .nkr-sum-total dd { font-size: 22px; line-height: 1.1; }
+.nkr-root .nkr-sum > .nkr-sum-cod { margin-top: 8px; padding: 10px 12px; border-radius: 8px; background: #e3f6ec; color: var(--nkr-go-ink); font-weight: 800; }
+.nkr-root .nkr-sum > .nkr-sum-cod dd { font-size: 24px; line-height: 1.1; color: var(--nkr-ink); }
+
+.nkr-root .nkr-who > div { display: flex; align-items: flex-start; gap: 12px; padding: 10px 0; border-top: 1px solid var(--nkr-line); }
+.nkr-root .nkr-who > div:first-child { padding-top: 0; border-top: 0; }
+.nkr-root .nkr-who > div:last-child { padding-bottom: 0; }
+.nkr-root .nkr-who svg { flex: none; margin-top: 3px; color: var(--nkr-muted); }
+.nkr-root .nkr-who dt { font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--nkr-muted); }
+.nkr-root .nkr-who dd { font-size: 16px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.nkr-root .nkr-who dd a { display: inline-flex; align-items: center; min-height: 44px; margin: -10px 0; text-decoration: underline; text-underline-offset: 3px; }
+
+/* the ad label inside the old ad unit keeps its own classes; just give the unit room */
+.nkr-root .adsbygoogle { border-radius: 8px; }

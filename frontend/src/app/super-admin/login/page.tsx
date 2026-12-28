@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { useRouter } from 'next/navigation';
 import { Eye, EyeOff } from 'lucide-react';
 import { api, getAccessToken, setAccessToken } from '@/lib/api';
+import { useSavedSaTheme } from '../_components/sa-theme';
 
 const schema = z.object({
   email: z.string().email(),
@@ -18,6 +19,8 @@ export default function SuperAdminLoginPage() {
   const router = useRouter();
   const [error, setError] = useState('');
   const [showPw, setShowPw] = useState(false);
+  // Styling hook only: lets a saved theme (Parcel slip) dress this page.
+  const savedTheme = useSavedSaTheme() ?? undefined;
   // While true, we're checking for an existing session before showing the
   // form — avoids flashing the login form for an already-authenticated admin.
   const [checking, setChecking] = useState(true);
@@ -71,15 +74,15 @@ export default function SuperAdminLoginPage() {
 
   if (checking) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-900">
+      <div data-sa-login data-sa-theme={savedTheme} className="min-h-screen flex items-center justify-center bg-gray-900">
         <p className="text-white">Loading…</p>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-900">
-      <div className="w-full max-w-sm bg-gray-800 rounded-2xl p-8">
+    <div data-sa-login data-sa-theme={savedTheme} className="min-h-screen flex items-center justify-center bg-gray-900">
+      <div data-sa-login-card className="w-full max-w-sm bg-gray-800 rounded-2xl p-8">
         <div className="text-center mb-8">
           <h1 className="text-xl font-bold text-white">CodesApp</h1>
           <p className="text-gray-400 text-sm mt-1">Super Admin Access</p>
@@ -115,6 +118,7 @@ export default function SuperAdminLoginPage() {
 
           <button
             type="submit"
+            data-sa-login-go
             disabled={isSubmitting}
             className="w-full bg-green-500 hover:bg-green-600 text-white font-semibold py-2 rounded-lg disabled:opacity-50 transition"
           >

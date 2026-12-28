@@ -1,0 +1,391 @@
+/*
+ * Super-admin theme 4: "Parcel slip" (the tenant app's new look).
+ * Picked in the theme menu; saved as localStorage sa_theme = "parcel".
+ *
+ * EVERY rule here is scoped to the theme:
+ *   .sa-root[data-sa-theme='parcel']           the themed shell (all pages)
+ *   [data-sa-login][data-sa-theme='parcel']    the sign-in page (outside the shell)
+ *   html[data-sa-theme='parcel']               set by the provider while the theme is on
+ * so the other three themes are untouched.
+ *
+ * Colour rules: navy ink on white paper, thin lines. Go green only for the main
+ * action and money received. Cyan = moving / live. Amber = waiting. Red = problem.
+ * No dark twin: the existing themes are not light/dark pairs (only "System"
+ * follows the OS), so this theme is light only.
+ */
+
+/* ------------------------------------------------------------ 1. tokens */
+.sa-root[data-sa-theme='parcel'],
+[data-sa-login][data-sa-theme='parcel'] {
+  --sp-table: #e9eef0;
+  --sp-paper: #ffffff;
+  --sp-inset: #f4f7f8;
+  --sp-line: #d5dde2;
+  --sp-ink: #0e1a2b;
+  --sp-muted: #56657a;
+  --sp-go: #12b76a;
+  --sp-go-ink: #0a7a47;
+  --sp-move: #22b8cf;
+  --sp-move-ink: #0b7f92;
+  --sp-wait: #b45309;
+  --sp-bad: #c8322b;
+  --sp-night: #0e1a2b;
+  --sp-night-2: #18283f;
+  --sp-night-line: #2a3d57;
+  --sp-on-night: #eef3f7;
+  --sp-on-night-2: #a9b8c8;
+  --sp-code: var(--font-code), 'Arial Narrow', sans-serif;
+  --sp-text: var(--font-new), var(--font-sans), system-ui, sans-serif;
+  --sp-paper-shadow: 0 1px 0 rgb(14 26 43 / 0.05), 0 1px 3px rgb(14 26 43 / 0.08);
+  font-family: var(--sp-text);
+}
+
+.sa-root[data-sa-theme='parcel'] {
+  --sa-bg: var(--sp-table);
+  --sa-surface: var(--sp-paper);
+  --sa-surface-2: var(--sp-inset);
+  --sa-topbar: var(--sp-paper);
+  --sa-rail: var(--sp-night);
+  --sa-rail-fg: var(--sp-on-night-2);
+  --sa-rail-muted: #7f90a4;
+  --sa-rail-hover: var(--sp-night-2);
+  --sa-rail-border: var(--sp-night-line);
+  --sa-rail-active: #ffffff;
+  --sa-rail-active-fg: var(--sp-ink);
+  --sa-rail-bar: transparent;
+  --sa-border: var(--sp-line);
+  --sa-fg: var(--sp-ink);
+  --sa-fg-muted: var(--sp-muted);
+  --sa-fg-faint: #6b7a8d;
+  --sa-accent: var(--sp-go);
+  --sa-accent-ink: var(--sp-go-ink);
+  --sa-accent-wash: #e3f6ec;
+  --sa-good: #0e9a59; --sa-good-wash: #e3f6ec;
+  --sa-warn: var(--sp-wait); --sa-warn-wash: #fdf1d7;
+  --sa-crit: var(--sp-bad); --sa-crit-wash: #fde8e6;
+  --sa-info: var(--sp-move-ink); --sa-info-wash: #dff5f9;
+  --sa-badge: var(--sp-bad);
+  --sa-shadow: var(--sp-paper-shadow);
+  color-scheme: light;
+}
+.sa-root[data-sa-theme='parcel'] :focus-visible { outline: 3px solid var(--sp-move); outline-offset: 2px; }
+
+/* Behind the shell (overscroll, portalled layers) while the theme is on. */
+html[data-sa-theme='parcel'] body { background: #e9eef0; }
+
+/* ------------------------------------------------------------ 2. shell */
+/* Rail: navy, white pill on the page you are on, quiet group names. */
+.sa-root[data-sa-theme='parcel'] .sa-rail-head { border-bottom-color: transparent; height: 68px; }
+.sa-root[data-sa-theme='parcel'] .sa-rail-mark { background: var(--sp-go); color: var(--sp-ink); border-radius: 9px; }
+.sa-root[data-sa-theme='parcel'] .sa-rail-name { font-family: var(--sp-code); font-weight: 800; font-size: 24px; letter-spacing: 0.01em; }
+.sa-root[data-sa-theme='parcel'] .sa-rail-name small { font-family: var(--sp-text); font-size: 11px; font-weight: 600; letter-spacing: 0.08em; color: var(--sp-on-night-2); margin-top: 1px; }
+.sa-root[data-sa-theme='parcel'] .sa-nav { padding: 6px 12px 14px; gap: 2px; }
+.sa-root[data-sa-theme='parcel'] .sa-nav-sep { display: none; }
+.sa-root[data-sa-theme='parcel'] .sa-nav-group { font-size: 11px; font-weight: 700; letter-spacing: 0.1em; color: #7f90a4; padding: 16px 12px 6px; }
+.sa-root[data-sa-theme='parcel'] .sa-nav-item { border-radius: 999px; padding: 9px 14px; font-size: 14.5px; font-weight: 600; color: var(--sp-on-night); margin-bottom: 2px; }
+.sa-root[data-sa-theme='parcel'] .sa-nav-item svg { opacity: 0.75; flex: none; }
+.sa-root[data-sa-theme='parcel'] .sa-nav-item:hover { background: var(--sp-night-2); color: #fff; }
+.sa-root[data-sa-theme='parcel'] .sa-nav-item.active { background: #fff; color: var(--sp-ink); font-weight: 700; }
+.sa-root[data-sa-theme='parcel'] .sa-nav-item.active svg { opacity: 1; }
+.sa-root[data-sa-theme='parcel'] .sa-rail-foot { border-top-color: var(--sp-night-line); font-size: 12px; }
+
+/* Top bar: paper, no rule, a hairline shadow. */
+.sa-root[data-sa-theme='parcel'] .sa-topbar { border-bottom: 0; box-shadow: 0 1px 0 rgb(14 26 43 / 0.08); height: 60px; }
+.sa-root[data-sa-theme='parcel'] .sa-live { font-size: 13px; font-weight: 600; color: var(--sp-muted); }
+.sa-root[data-sa-theme='parcel'] .sa-live-dot { background: var(--sp-move); box-shadow: 0 0 0 3px rgb(34 184 207 / 0.22); }
+.sa-root[data-sa-theme='parcel'] .sa-topbar .sa-btn { box-shadow: none; border-color: var(--sp-line); }
+.sa-root[data-sa-theme='parcel'] .sa-burger { color: var(--sp-ink); min-width: 44px; min-height: 44px; margin-left: -8px; }
+.sa-root[data-sa-theme='parcel'] .sa-iconbtn { min-width: 40px; min-height: 40px; color: var(--sp-ink); }
+
+/* ------------------------------------------------------------ 3. shared pieces */
+/* Page title. */
+.sa-root[data-sa-theme='parcel'] .sa-h1 { font-size: 26px; font-weight: 800; letter-spacing: -0.01em; }
+.sa-root[data-sa-theme='parcel'] .sa-sub { font-size: 14px; max-width: 70ch; }
+
+/* Cards: plain paper, soft shadow, no outline. */
+.sa-root[data-sa-theme='parcel'] .sa-card,
+.sa-root[data-sa-theme='parcel'] .sa-tile { border-color: transparent; border-radius: 10px; box-shadow: var(--sp-paper-shadow); }
+.sa-root[data-sa-theme='parcel'] .sa-card-head { padding: 14px 18px; }
+.sa-root[data-sa-theme='parcel'] .sa-card-head h3 { font-size: 15px; font-weight: 800; letter-spacing: 0; }
+.sa-root[data-sa-theme='parcel'] .sa-card-head .r { font-size: 12.5px; }
+.sa-root[data-sa-theme='parcel'] .sa-card-head .chip { font-size: 13px; color: var(--sp-ink); text-decoration: underline; text-underline-offset: 3px; }
+.sa-root[data-sa-theme='parcel'] .sa-card-body { padding: 16px 18px; }
+
+/* KPI tiles: quiet label, condensed number. */
+.sa-root[data-sa-theme='parcel'] .sa-tile { padding: 14px 16px; gap: 6px; }
+.sa-root[data-sa-theme='parcel'] .sa-tile-lab { font-size: 12.5px; font-weight: 600; }
+.sa-root[data-sa-theme='parcel'] .sa-tile-val { font-family: var(--sp-code); font-weight: 800; font-size: 32px; letter-spacing: 0.005em; line-height: 1.05; overflow-wrap: anywhere; }
+.sa-root[data-sa-theme='parcel'] .sa-tile-val small { font-size: 18px; }
+.sa-root[data-sa-theme='parcel'] .sa-tile-foot { font-size: 12.5px; }
+.sa-root[data-sa-theme='parcel'] .sa-tile-ico { border-radius: 999px; }
+.sa-root[data-sa-theme='parcel'] .sa-ico-slate { background: var(--sp-inset); color: var(--sp-ink); }
+
+/* Pills. */
+.sa-root[data-sa-theme='parcel'] .sa-pill { font-size: 12px; font-weight: 700; padding: 3px 10px; }
+
+/* Numbers, codes and money: the condensed cut. */
+.sa-root[data-sa-theme='parcel'] .sa-mono,
+.sa-root[data-sa-theme='parcel'] .sa-table td.n { font-family: var(--sp-code); font-weight: 700; font-size: 1.22em; letter-spacing: 0.01em; }
+.sa-root[data-sa-theme='parcel'] .sa-vbars .bar b { font-family: var(--sp-code); font-size: 13px; font-weight: 800; color: var(--sp-ink); top: -18px; }
+.sa-root[data-sa-theme='parcel'] .sa-vbars .bar { background: var(--sp-ink); opacity: 1; border-radius: 4px 4px 0 0; }
+.sa-root[data-sa-theme='parcel'] .sa-vbars .cl { font-size: 12px; color: var(--sp-muted); }
+
+.sa-root[data-sa-theme='parcel'] .sa-table td.n :is(.sa-btn, .sa-input, .sa-select, .sa-pill, .sub),
+.sa-root[data-sa-theme='parcel'] .sa-mono :is(.sa-btn, .sa-input, .sa-select, .sa-pill) { font-family: var(--sp-text); }
+.sa-root[data-sa-theme='parcel'] .sa-table td.n .sub { font-weight: 500; }
+
+/* Tables: comfortable rows, thin lines, readable heads. */
+.sa-root[data-sa-theme='parcel'] .sa-table { font-size: 14px; }
+.sa-root[data-sa-theme='parcel'] .sa-table th { font-size: 12px; letter-spacing: 0.03em; color: var(--sp-muted); font-weight: 700; padding: 12px 16px 10px; white-space: nowrap; }
+.sa-root[data-sa-theme='parcel'] .sa-table td { padding: 13px 16px; border-top-color: var(--sp-line); }
+.sa-root[data-sa-theme='parcel'] .sa-table .sub { font-size: 12.5px; color: var(--sp-muted); }
+.sa-root[data-sa-theme='parcel'] .sa-table tbody tr:hover td { background: var(--sp-inset); }
+.sa-root[data-sa-theme='parcel'] .sa-lw-row { padding: 12px 18px; }
+.sa-root[data-sa-theme='parcel'] .sa-lw-meta .t { font-size: 14px; font-weight: 700; }
+.sa-root[data-sa-theme='parcel'] .sa-lw-meta .s { font-size: 12.5px; color: var(--sp-muted); }
+
+/* Buttons: quiet by default; ONE green main action; never break mid-word. */
+.sa-root[data-sa-theme='parcel'] .sa-btn { border-radius: 8px; box-shadow: none; font-size: 14px; font-weight: 700; padding: 8px 14px; white-space: nowrap; min-height: 38px; justify-content: center; border-color: var(--sp-line); flex-shrink: 0; }
+.sa-root[data-sa-theme='parcel'] .sa-btn:hover { background: var(--sp-inset); }
+.sa-root[data-sa-theme='parcel'] .sa-btn.primary { background: var(--sp-go); border-color: var(--sp-go); color: var(--sp-ink); }
+.sa-root[data-sa-theme='parcel'] .sa-btn.primary:hover { background: var(--sp-go); filter: brightness(0.96); }
+.sa-root[data-sa-theme='parcel'] .sa-btn.danger { color: var(--sp-bad); border-color: #f3c6c2; }
+.sa-root[data-sa-theme='parcel'] .sa-btn[style*='999'] { min-height: 36px; font-size: 13.5px !important; }
+/* A filter chip that is "on" is a state, not the main action: ink, not green. */
+.sa-root[data-sa-theme='parcel'] .sa-btn.primary[style*='999'],
+.sa-root[data-sa-theme='parcel'] .sa-btn.primary[style*='font-size: 12.5px'] { background: var(--sp-ink); border-color: var(--sp-ink); color: #fff; }
+.sa-root[data-sa-theme='parcel'] .sa-btn.primary[style*='999']:hover,
+.sa-root[data-sa-theme='parcel'] .sa-btn.primary[style*='font-size: 12.5px']:hover { background: var(--sp-ink); filter: none; }
+.sa-root[data-sa-theme='parcel'] .sa-seg { border-radius: 999px; border-color: var(--sp-line); padding: 3px; gap: 2px; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.sa-root[data-sa-theme='parcel'] .sa-seg::-webkit-scrollbar { display: none; }
+.sa-root[data-sa-theme='parcel'] .sa-seg button { border-radius: 999px; font-size: 13.5px; font-weight: 700; padding: 7px 14px; white-space: nowrap; flex: none; }
+.sa-root[data-sa-theme='parcel'] .sa-seg button.on { background: var(--sp-ink); color: #fff; }
+.sa-root[data-sa-theme='parcel'] .sa-spinner { border-color: var(--sp-ink); border-top-color: transparent; }
+
+/* Fields. */
+.sa-root[data-sa-theme='parcel'] .sa-input,
+.sa-root[data-sa-theme='parcel'] .sa-select { border-radius: 8px; box-shadow: none; font-size: 14px; padding: 9px 12px; border-color: #c3ced6; min-height: 38px; }
+.sa-root[data-sa-theme='parcel'] textarea.sa-input { line-height: 1.5; }
+.sa-root[data-sa-theme='parcel'] .sa-input:focus,
+.sa-root[data-sa-theme='parcel'] .sa-select:focus { border-color: var(--sp-ink); box-shadow: 0 0 0 3px rgb(34 184 207 / 0.3); }
+.sa-root[data-sa-theme='parcel'] .sa-alert-error { border-radius: 8px; border-color: #f3c6c2; font-size: 14px; font-weight: 600; }
+
+/* Small print floor: nothing under 12px. */
+.sa-root[data-sa-theme='parcel'] .sa-content [style*='font-size: 9'],
+.sa-root[data-sa-theme='parcel'] .sa-content [style*='font-size: 10'],
+.sa-root[data-sa-theme='parcel'] .sa-content [style*='font-size: 11px'],
+.sa-root[data-sa-theme='parcel'] .sa-content [style*='font-size: 11.5px'],
+.sa-root[data-sa-theme='parcel'] .text-\[10px\],
+.sa-root[data-sa-theme='parcel'] .text-\[11px\] { font-size: 12px !important; }
+
+/* Dialogs (shared Modal / ConfirmDialog render inside .sa-root). */
+.sa-root[data-sa-theme='parcel'] [role='dialog'] { color: var(--sp-ink); }
+.sa-root[data-sa-theme='parcel'] [role='dialog'] h2 { font-weight: 800; color: var(--sp-ink); }
+.sa-root[data-sa-theme='parcel'] [role='dialog'] .border-gray-200,
+.sa-root[data-sa-theme='parcel'] [role='dialog'] .border-gray-300 { border-color: var(--sp-line); }
+.sa-root[data-sa-theme='parcel'] [role='dialog'] .text-gray-600,
+.sa-root[data-sa-theme='parcel'] [role='dialog'] .text-gray-700 { color: var(--sp-muted); }
+.sa-root[data-sa-theme='parcel'] [data-ui='modal-foot'] button { min-height: 40px; font-weight: 700; white-space: nowrap; border-radius: 8px; }
+.sa-root[data-sa-theme='parcel'] [data-ui='modal-foot'] button.bg-green-600 { background: var(--sp-go); color: var(--sp-ink); }
+.sa-root[data-sa-theme='parcel'] [data-ui='modal-foot'] button.bg-red-600 { background: var(--sp-bad); }
+/* The theme menu (inline styled, inside the top bar). */
+.sa-root[data-sa-theme='parcel'] .sa-tb-right > div > div[style] { border-color: transparent !important; box-shadow: 0 8px 28px rgb(14 26 43 / 0.18) !important; }
+.sa-root[data-sa-theme='parcel'] .sa-tb-right > div > div[style] button { min-height: 40px; }
+
+/* ------------------------------------------------------------ 4. client page
+   (clients/[id], modules card, metrics: built with Tailwind greys/greens) */
+.sa-root[data-sa-theme='parcel'] [data-sa-page='client'] { color: var(--sp-ink); }
+/* The client page is a centred flex item: without a set width it grows to its
+   widest child and runs off a phone. */
+.sa-root[data-sa-theme='parcel'] [data-sa-page='client'] { width: 100%; min-width: 0; }
+.sa-root[data-sa-theme='parcel'] [data-sa-page='client'] > * { min-width: 0; max-width: 100%; }
+/* Sales autopilot and Creative studio have no page wrapper of their own. */
+.sa-root[data-sa-theme='parcel'] main.sa-main > div[style*='display: grid']:not(.sa-content) { padding: clamp(14px, 2.5vw, 24px); padding-block: 20px; max-width: 1440px; width: 100%; margin: 0 auto; min-width: 0; }
+.sa-root[data-sa-theme='parcel'] .sa-main .bg-white.rounded-xl.border,
+.sa-root[data-sa-theme='parcel'] .sa-main .rounded-xl.border.bg-white { border-color: transparent; border-radius: 10px; box-shadow: var(--sp-paper-shadow); }
+/* Number tiles: plain paper, ink condensed number, no tinted wash. */
+.sa-root[data-sa-theme='parcel'] .sa-main .enter.rounded-xl.border.bg-gradient-to-br { background: var(--sp-paper); background-image: none; border-color: transparent; border-radius: 10px; box-shadow: var(--sp-paper-shadow); }
+.sa-root[data-sa-theme='parcel'] .sa-main .enter.rounded-xl.border.bg-gradient-to-br > p.text-xl { font-family: var(--sp-code); font-weight: 800; font-size: 28px; line-height: 1.1; color: var(--sp-ink); overflow-wrap: anywhere; }
+.sa-root[data-sa-theme='parcel'] .sa-main .enter.rounded-xl.border.bg-gradient-to-br .rounded-md { border-radius: 999px; }
+.sa-root[data-sa-theme='parcel'] [data-sa-page='client'] h1 { font-weight: 800; color: var(--sp-ink); }
+.sa-root[data-sa-theme='parcel'] [data-sa-page='client'] h3 { font-size: 15px; font-weight: 800; color: var(--sp-ink); }
+.sa-root[data-sa-theme='parcel'] [data-sa-page='client'] .tabular-nums.font-bold { font-family: var(--sp-code); font-weight: 800; font-size: 28px; line-height: 1.1; }
+.sa-root[data-sa-theme='parcel'] .sa-main .text-gray-900,
+.sa-root[data-sa-theme='parcel'] .sa-main .text-gray-800,
+.sa-root[data-sa-theme='parcel'] .sa-main .text-slate-800 { color: var(--sp-ink); }
+.sa-root[data-sa-theme='parcel'] .sa-main .text-gray-700,
+.sa-root[data-sa-theme='parcel'] .sa-main .text-gray-600,
+.sa-root[data-sa-theme='parcel'] .sa-main .text-gray-500,
+.sa-root[data-sa-theme='parcel'] .sa-main .text-gray-400 { color: var(--sp-muted); }
+.sa-root[data-sa-theme='parcel'] .sa-main .border-gray-100,
+.sa-root[data-sa-theme='parcel'] .sa-main .border-gray-200,
+.sa-root[data-sa-theme='parcel'] .sa-main .border-gray-300 { border-color: var(--sp-line); }
+.sa-root[data-sa-theme='parcel'] .sa-main .divide-gray-100 > * + * { border-color: var(--sp-line); }
+.sa-root[data-sa-theme='parcel'] .sa-main .bg-gray-50 { background-color: var(--sp-inset); }
+.sa-root[data-sa-theme='parcel'] .sa-main .text-green-700,
+.sa-root[data-sa-theme='parcel'] .sa-main .text-green-600 { color: var(--sp-go-ink); }
+/* Buttons on this page. */
+.sa-root[data-sa-theme='parcel'] .sa-main button[class*='rounded-lg'],
+.sa-root[data-sa-theme='parcel'] .sa-main a[class*='rounded-lg'][class*='px-3'] { border-radius: 8px; font-weight: 700; white-space: nowrap; }
+.sa-root[data-sa-theme='parcel'] .sa-main :is(button, a).bg-green-600 { background: var(--sp-go); color: var(--sp-ink); }
+.sa-root[data-sa-theme='parcel'] .sa-main :is(button, a).bg-green-600:hover { background: var(--sp-go); filter: brightness(0.96); }
+.sa-root[data-sa-theme='parcel'] .sa-main :is(input, select, textarea)[class*='border-gray-'] { border-color: #c3ced6; border-radius: 8px; color: var(--sp-ink); }
+.sa-root[data-sa-theme='parcel'] .sa-main :is(input, select, textarea)[class*='focus:ring-green']:focus { --tw-ring-color: rgb(34 184 207 / 0.45); border-color: var(--sp-ink); }
+.sa-root[data-sa-theme='parcel'] .sa-main input[type='checkbox'] { accent-color: var(--sp-ink); width: 18px; height: 18px; }
+/* Tables on this page (plain Tailwind tables). */
+.sa-root[data-sa-theme='parcel'] [data-sa-page='client'] table.min-w-full { font-size: 14px; }
+.sa-root[data-sa-theme='parcel'] [data-sa-page='client'] table.min-w-full thead { background: transparent; color: var(--sp-muted); }
+.sa-root[data-sa-theme='parcel'] [data-sa-page='client'] table.min-w-full th { font-weight: 700; white-space: nowrap; padding-top: 10px; padding-bottom: 10px; }
+.sa-root[data-sa-theme='parcel'] [data-sa-page='client'] table.min-w-full td { padding-top: 12px; padding-bottom: 12px; }
+/* Hand-built dialogs on this page and Billing. */
+.sa-root[data-sa-theme='parcel'] .sa-main .fixed.inset-0:not([data-ui]) > .bg-white.shadow-xl { border-radius: 12px; box-shadow: 0 18px 50px rgb(14 26 43 / 0.28); }
+.sa-root[data-sa-theme='parcel'] .sa-main .fixed.inset-0:not([data-ui]) > .bg-white.shadow-xl h3 { font-size: 18px; font-weight: 800; }
+.sa-root[data-sa-theme='parcel'] .sa-main .fixed.inset-0:not([data-ui]) > .bg-white.shadow-xl > .flex.justify-end button { min-height: 40px; }
+
+/* ------------------------------------------------------------ 5. laptops */
+@media (min-width: 861px) {
+  .sa-root[data-sa-theme='parcel'] .sa-shell { grid-template-columns: 244px 1fr; }
+}
+/* A row of tiles never squeezes a number: 6 across only when there is room. */
+@media (min-width: 1161px) and (max-width: 1500px) {
+  .sa-root[data-sa-theme='parcel'] .sa-kpis { grid-template-columns: repeat(3, 1fr); }
+}
+/* Wide tables scroll inside their card, with the first column readable. */
+.sa-root[data-sa-theme='parcel'] .sa-table-wrap { scrollbar-width: thin; }
+.sa-root[data-sa-theme='parcel'] .sa-table td[style*='max-width'] { overflow-wrap: anywhere; }
+
+/* ------------------------------------------------------------ 6. touch */
+@media (pointer: coarse) {
+  .sa-root[data-sa-theme='parcel'] .sa-btn,
+  .sa-root[data-sa-theme='parcel'] .sa-main button[class*='rounded-lg'],
+  .sa-root[data-sa-theme='parcel'] [data-ui='modal-foot'] button { min-height: 44px; }
+  .sa-root[data-sa-theme='parcel'] .sa-btn[style*='999'] { min-height: 40px; }
+  .sa-root[data-sa-theme='parcel'] .sa-seg button { min-height: 40px; }
+  .sa-root[data-sa-theme='parcel'] .sa-nav-item { min-height: 44px; }
+  .sa-root[data-sa-theme='parcel'] .sa-iconbtn { min-width: 44px; min-height: 44px; }
+  .sa-root[data-sa-theme='parcel'] .sa-input,
+  .sa-root[data-sa-theme='parcel'] .sa-select { min-height: 44px; }
+}
+
+/* ------------------------------------------------------------ 7. phones */
+@media (max-width: 860px) {
+  .sa-root[data-sa-theme='parcel'] .sa-rail { width: min(300px, 86vw); }
+  .sa-root[data-sa-theme='parcel'] .sa-nav-item { min-height: 44px; font-size: 15.5px; }
+  .sa-root[data-sa-theme='parcel'].sa-nav-open .sa-scrim { background: rgb(14 26 43 / 0.55); }
+}
+
+@media (max-width: 639px) {
+  .sa-root[data-sa-theme='parcel'] .sa-topbar { height: 56px; padding: 0 14px; gap: 8px; }
+  .sa-root[data-sa-theme='parcel'] .sa-tb-right { gap: 6px; }
+  .sa-root[data-sa-theme='parcel'] .sa-content { padding: 16px 12px 28px; gap: 14px; }
+  .sa-root[data-sa-theme='parcel'] [data-sa-page='client'] { padding: 16px 12px 28px; }
+  .sa-root[data-sa-theme='parcel'] main.sa-main > div[style*='display: grid']:not(.sa-content) { padding: 16px 12px 28px; }
+  .sa-root[data-sa-theme='parcel'] .sa-h1 { font-size: 24px; }
+
+  /* Page head: title on its own line, actions fill the next one. */
+  .sa-root[data-sa-theme='parcel'] [data-sa='page-head'] { align-items: stretch !important; gap: 10px !important; }
+  .sa-root[data-sa-theme='parcel'] [data-sa='page-head'] > :first-child { flex: 1 1 100%; margin-right: 0 !important; min-width: 0; }
+  .sa-root[data-sa-theme='parcel'] [data-sa='page-head'] > :not(:first-child) { flex: 1 1 auto; min-width: 0 !important; }
+  .sa-root[data-sa-theme='parcel'] [data-sa='page-head'] > div:not(:first-child) { display: flex; flex-wrap: wrap; gap: 8px; }
+  .sa-root[data-sa-theme='parcel'] [data-sa='page-head'] > div:not(:first-child) > .sa-btn { flex: 1 1 auto; }
+
+  /* Fields: 16px so the phone does not zoom, 44px tall. */
+  .sa-root[data-sa-theme='parcel'] .sa-input,
+  .sa-root[data-sa-theme='parcel'] .sa-select,
+  .sa-root[data-sa-theme='parcel'] .sa-main :is(input:not([type='checkbox']):not([type='radio']), select, textarea) { font-size: 16px !important; min-height: 44px; }
+  /* Fixed-width fields and search boxes give way to the screen. */
+  .sa-root[data-sa-theme='parcel'] .sa-content :is(.sa-input, .sa-select)[style*='width'] { width: auto !important; max-width: 100%; min-width: 0 !important; flex: 1 1 130px !important; margin-left: 0 !important; }
+  .sa-root[data-sa-theme='parcel'] .sa-content div[style*='min-width: 2'] { min-width: 0 !important; flex: 1 1 100%; }
+  .sa-root[data-sa-theme='parcel'] .sa-content label[style*='flex'] { flex-wrap: wrap; flex: 1 1 100%; }
+  .sa-root[data-sa-theme='parcel'] .sa-card-head { flex-wrap: wrap; row-gap: 8px; padding: 14px; }
+  .sa-root[data-sa-theme='parcel'] .sa-card-head .r { min-width: 0; }
+  .sa-root[data-sa-theme='parcel'] .sa-card-body { padding: 14px; }
+
+  /* Action rows wrap instead of running off the paper. */
+  .sa-root[data-sa-theme='parcel'] .sa-content [style*='display: flex']:not([style*='column']):has(> .sa-btn) { flex-wrap: wrap; }
+  .sa-root[data-sa-theme='parcel'] .sa-content [style*='margin-left: auto'].sa-btn { margin-left: 0 !important; }
+
+  /* Tiles: two across, slightly smaller number. */
+  .sa-root[data-sa-theme='parcel'] .sa-kpis { gap: 10px; }
+  .sa-root[data-sa-theme='parcel'] .sa-tile { padding: 12px; }
+  .sa-root[data-sa-theme='parcel'] .sa-tile-val { font-size: 27px; }
+  .sa-root[data-sa-theme='parcel'] .sa-content [style*='repeat(4, 1fr)'] { grid-template-columns: repeat(2, 1fr) !important; }
+  .sa-root[data-sa-theme='parcel'] .sa-content [style*='grid-template-columns: 1fr 1fr'] { grid-template-columns: minmax(0, 1fr) !important; }
+
+  /* Tables as cards (attributes written by shell-new/auto-cards.tsx, mounted
+     by the super-admin layout only while this theme is on). */
+  .sa-root[data-sa-theme='parcel'] table[data-cards='auto'] { display: block; width: 100% !important; min-width: 0 !important; }
+  .sa-root[data-sa-theme='parcel'] table[data-cards='auto'] > :is(tbody, tfoot) { display: block; }
+  .sa-root[data-sa-theme='parcel'] table[data-cards='auto'] > thead { display: none; }
+  .sa-root[data-sa-theme='parcel'] table[data-cards='auto'] > :is(tbody, tfoot) > tr { display: block; padding: 12px 14px; border: 0; border-bottom: 1px solid var(--sp-line); }
+  .sa-root[data-sa-theme='parcel'] table[data-cards='auto'] > :is(tbody, tfoot) > tr:last-child { border-bottom: 0; }
+  .sa-root[data-sa-theme='parcel'] table[data-cards='auto'] > tfoot > tr { background: var(--sp-inset); font-weight: 700; }
+  .sa-root[data-sa-theme='parcel'] table[data-cards='auto'] > :is(tbody, tfoot) > tr > :is(td, th) {
+    display: block; position: static; width: auto !important; min-width: 0 !important; max-width: none !important;
+    padding: 4px 0 !important; border: 0; text-align: right; white-space: normal; overflow: hidden; background: transparent !important;
+    overflow-wrap: anywhere; font-size: 14px;
+  }
+  .sa-root[data-sa-theme='parcel'] table[data-cards='auto'] > :is(tbody, tfoot) > tr > :is(td, th)[data-label]::before {
+    content: attr(data-label); float: left; margin-right: 14px; text-align: left; font-family: var(--sp-text);
+    font-size: 12.5px; font-weight: 600; line-height: 1.7; color: var(--sp-muted); text-transform: none; letter-spacing: 0;
+  }
+  .sa-root[data-sa-theme='parcel'] table[data-cards='auto'] > :is(tbody, tfoot) > tr > :is(td, th):first-child { text-align: left; font-size: 15.5px; font-weight: 700; padding-bottom: 6px !important; }
+  .sa-root[data-sa-theme='parcel'] table[data-cards='auto'] > :is(tbody, tfoot) > tr > :is(td, th):first-child::before { content: none; }
+  .sa-root[data-sa-theme='parcel'] table[data-cards='auto'] > :is(tbody, tfoot) > tr > :is(td, th):empty { display: none; }
+  .sa-root[data-sa-theme='parcel'] table[data-cards='auto'] > :is(tbody, tfoot) > tr > td[colspan] { text-align: left; }
+  /* Things inside a card cell line up on the value side. */
+  .sa-root[data-sa-theme='parcel'] table[data-cards='auto'] > tbody > tr > td:not(:first-child) > :is(div, span)[style*='display: flex'],
+  .sa-root[data-sa-theme='parcel'] table[data-cards='auto'] > tbody > tr > td:not(:first-child) > .flex { justify-content: flex-end; flex-wrap: wrap; }
+  .sa-root[data-sa-theme='parcel'] table[data-cards='auto'] > tbody > tr > td :is(.sa-input, .sa-select) { width: auto !important; max-width: 62%; display: inline-block; }
+  /* The card wrapper no longer needs to scroll sideways, or bleed. */
+  .sa-root[data-sa-theme='parcel'] .sa-table-wrap:has(> table[data-cards='auto']) { overflow-x: visible; }
+  .sa-root[data-sa-theme='parcel'] .overflow-x-auto.-mx-5:has(> table[data-cards='auto']) { margin-left: -6px; margin-right: -6px; }
+
+  /* Dialogs: whole screen, main action pinned at the bottom. */
+  .sa-root[data-sa-theme='parcel'] [data-ui='modal-foot'] { position: sticky; bottom: 0; background: var(--sp-paper); padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+  .sa-root[data-sa-theme='parcel'] [data-ui='modal-foot'] > * { flex: 1 1 0; justify-content: center; min-height: 48px; }
+  .sa-root[data-sa-theme='parcel'] .sa-main .fixed.inset-0:not([data-ui]):has(> :is(.sa-card, .bg-white.shadow-xl)) { padding: 0; align-items: stretch; }
+  .sa-root[data-sa-theme='parcel'] .sa-main .fixed.inset-0:not([data-ui]) > :is(.sa-card, .bg-white.shadow-xl) {
+    max-width: none !important; width: 100%; min-height: 100dvh; max-height: 100dvh !important; border-radius: 0;
+    overflow-y: auto; display: flex; flex-direction: column; padding: 18px 16px max(16px, env(safe-area-inset-bottom));
+  }
+  .sa-root[data-sa-theme='parcel'] .sa-main .fixed.inset-0:not([data-ui]) > :is(.sa-card, .bg-white.shadow-xl) > :is(.flex.justify-end, div[style*='flex-end']):last-child {
+    margin-top: auto; position: sticky; bottom: 0; background: var(--sp-paper); padding-top: 12px;
+  }
+  .sa-root[data-sa-theme='parcel'] .sa-main .fixed.inset-0:not([data-ui]) > :is(.sa-card, .bg-white.shadow-xl) > :is(.flex.justify-end, div[style*='flex-end']):last-child > * { flex: 1 1 0; min-height: 48px; justify-content: center; }
+  /* Customer side sheet: the whole screen. */
+  .sa-root[data-sa-theme='parcel'] aside[role='dialog'] { width: 100vw !important; border-left: 0 !important; }
+
+  /* Client page: the head card stacks; actions fill the row. */
+  .sa-root[data-sa-theme='parcel'] [data-sa-page='client'] .bg-white.rounded-xl.border { padding: 16px; }
+  .sa-root[data-sa-theme='parcel'] [data-sa-page='client'] > .bg-white .flex.items-center.gap-2.flex-wrap > :is(button, a) { flex: 1 1 auto; justify-content: center; min-height: 44px; }
+  .sa-root[data-sa-theme='parcel'] [data-sa-page='client'] > .bg-white .flex.items-center.gap-2.flex-wrap > .text-right { flex: 1 1 100%; text-align: left; margin-right: 0; }
+  .sa-root[data-sa-theme='parcel'] [data-sa-page='client'] .w-28 { width: auto; min-width: 5.5rem; }
+  .sa-root[data-sa-theme='parcel'] [data-sa-page='client'] .min-w-\[200px\] { min-width: 0; }
+}
+
+/* ------------------------------------------------------------ 8. sign-in */
+[data-sa-login][data-sa-theme='parcel'] { background: var(--sp-night); color: var(--sp-ink); padding: 16px; }
+[data-sa-login][data-sa-theme='parcel'] > p { color: var(--sp-on-night); }
+[data-sa-login][data-sa-theme='parcel'] [data-sa-login-card] {
+  background: var(--sp-paper); border-radius: 12px; padding: 30px 26px 26px; box-shadow: 0 24px 60px rgb(0 0 0 / 0.35);
+  /* a slip: perforated rule under the head */
+  background-image: radial-gradient(circle at 5px 0.5px, var(--sp-line) 1.3px, transparent 1.6px);
+  background-size: 10px 2px; background-repeat: repeat-x; background-position: 0 104px;
+}
+[data-sa-login][data-sa-theme='parcel'] [data-sa-login-card] h1 { color: var(--sp-ink); font-family: var(--sp-code); font-weight: 800; font-size: 34px; line-height: 1; letter-spacing: 0.01em; }
+[data-sa-login][data-sa-theme='parcel'] [data-sa-login-card] h1 + p { color: var(--sp-muted); font-size: 14px; font-weight: 600; margin-top: 6px; }
+[data-sa-login][data-sa-theme='parcel'] [data-sa-login-card] input {
+  background: var(--sp-paper); border-color: #c3ced6; color: var(--sp-ink); font-size: 16px; min-height: 48px; border-radius: 8px; padding-left: 14px;
+}
+[data-sa-login][data-sa-theme='parcel'] [data-sa-login-card] input::placeholder { color: #6b7a8d; }
+[data-sa-login][data-sa-theme='parcel'] [data-sa-login-card] input:focus { --tw-ring-color: rgb(34 184 207 / 0.45); border-color: var(--sp-ink); }
+[data-sa-login][data-sa-theme='parcel'] [data-sa-login-card] button[type='button'] { color: var(--sp-muted); min-width: 40px; min-height: 40px; display: grid; place-items: center; right: 4px; }
+[data-sa-login][data-sa-theme='parcel'] [data-sa-login-card] form > p { color: var(--sp-bad); font-weight: 600; }
+[data-sa-login][data-sa-theme='parcel'] [data-sa-login-go] { background: var(--sp-go); color: var(--sp-ink); font-weight: 800; font-size: 16px; min-height: 48px; border-radius: 8px; white-space: nowrap; }
+[data-sa-login][data-sa-theme='parcel'] [data-sa-login-go]:hover { background: var(--sp-go); filter: brightness(0.96); }
+[data-sa-login][data-sa-theme='parcel'] :focus-visible { outline: 3px solid var(--sp-move); outline-offset: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .sa-root[data-sa-theme='parcel'] .sa-btn { transition: none; }
+}

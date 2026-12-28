@@ -1,6 +1,7 @@
 'use client';
 
 import './theme.css';
+import './sa-parcel.css';
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -27,6 +28,7 @@ import {
 } from 'lucide-react';
 import { api, getAccessToken, setAccessToken } from '@/lib/api';
 import { SaThemeProvider, SaThemeToggle, useSaTheme } from './_components/sa-theme';
+import { AutoCards } from '@/components/shell-new/auto-cards';
 
 // Grouped sidebar nav. Active-state matches nested routes.
 const NAV_GROUPS: {
@@ -139,7 +141,19 @@ function Shell({
   router: ReturnType<typeof useRouter>;
   children: React.ReactNode;
 }) {
-  const { navOpen, setNavOpen } = useSaTheme();
+  const { navOpen, setNavOpen, theme } = useSaTheme();
+  const parcel = theme === 'parcel';
+
+  // Leaving Parcel slip: drop the phone-card marks its table helper wrote, so
+  // the other themes see untouched tables.
+  useEffect(() => {
+    if (!parcel) return;
+    return () => {
+      document
+        .querySelectorAll('.sa-root table[data-cards]')
+        .forEach((t) => t.removeAttribute('data-cards'));
+    };
+  }, [parcel]);
 
   // Close the drawer whenever the route changes (mobile).
   useEffect(() => {
@@ -156,6 +170,8 @@ function Shell({
 
   return (
     <div className="sa-shell">
+      {/* Parcel slip, phones: hand-built tables become label + value cards. */}
+      {parcel && <AutoCards />}
       <aside className="sa-rail">
         <div className="sa-rail-head">
           <span className="sa-rail-mark">

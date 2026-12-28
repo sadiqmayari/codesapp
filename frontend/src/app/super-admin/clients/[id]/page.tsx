@@ -729,7 +729,7 @@ export default function SuperAdminClientProfilePage() {
       : 0;
 
   return (
-    <div className="p-4 sm:p-6 max-w-[1400px] mx-auto space-y-4">
+    <div data-sa-page="client" className="p-4 sm:p-6 max-w-[1400px] mx-auto space-y-4">
       {/* Breadcrumb */}
       <Link
         href="/super-admin/clients"

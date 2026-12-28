@@ -4,6 +4,12 @@
 
 ---
 
+## 2026-12-28 — New design, eighth pass (tracking page + super-admin theme)
+- Customer per-order tracking page follows the store's design switch (public API field `design`); new view `components/new/tracking/track-order-new.tsx`, styles `design-new-tracking.css` (`.nkr-root`). Old page unchanged for stores on the old design (photo compare: only clock times differ).
+- Super-admin: fourth theme "Parcel slip" in the theme picker (`sa-parcel.css`), default theme unchanged (photo compare identical on 6 screens). Tables become cards on phones in that theme.
+- Fixed in the theme before release: client page ran off the phone screen; Sales autopilot + Creative studio had no page padding.
+- Not done, waits for the owner's yes: landing, sign-in, bare track.codentra.pk front page.
+
 ## 2026-12-28 — New design, seventh pass
 - Own new-design views for Roles & access, Facebook & Instagram, Competition, Stock settings and the Knowledge base dialogs.
 - Checked: tsc, lint, build, 45 new-design photos + 9 legacy before/after pairs (unchanged apart from the new deep links).

@@ -6,6 +6,7 @@ import { Loader2, PackageX, ExternalLink, MapPin, Phone, Package, User } from 'l
 import { api } from '@/lib/api';
 import { cn, mediaUrl, fmtDateTime } from '@/lib/utils';
 import { AdSenseScript, AdSenseUnit } from '@/components/ads/adsense-unit';
+import { TrackOrderNew } from '@/components/new/tracking/track-order-new';
 
 // Standalone types — the public page must NOT import authed fetchers.
 interface TrackItem {
@@ -46,6 +47,8 @@ interface TrackData {
   delivery: TrackDelivery | null;
   /** AdSense units — null when ads are off for this tenant or not configured. */
   ads?: { client: string; slots: { top: string | null; bottom: string | null } } | null;
+  /** The store workspace's design (companies.ui_design). 'new' draws the parcel-slip view. */
+  design?: 'new' | 'legacy';
 }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -162,6 +165,28 @@ export default function PublicTrackingPage() {
       )}`
     : null;
   const telHref = waDigits ? `tel:+${waDigits}` : null;
+
+  // Stores on the new design get the parcel-slip view: same data, links and ads.
+  if (data.design === 'new') {
+    return (
+      <TrackOrderNew
+        brand={brand}
+        order={order}
+        delivery={delivery}
+        ads={ads}
+        logo={logo}
+        cod={cod}
+        subtotal={subtotal}
+        discount={discount}
+        extra={extra}
+        waHref={waHref}
+        telHref={telHref}
+        money={money}
+        statusLabel={STATUS_LABEL}
+        waIcon={<WhatsAppIcon />}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen bg-gray-50 pb-12">

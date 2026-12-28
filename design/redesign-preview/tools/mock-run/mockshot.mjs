@@ -66,7 +66,7 @@ try {
     await fetch(`http://127.0.0.1:3456/__set?role=${s.role || 'owner'}&design=${s.design || 'new'}`);
     await p.size(s.w, s.h, 1);
     await p.goto(`http://127.0.0.1:3456${s.path}`);
-    await p.eval(`localStorage.setItem('ca_theme','${s.theme || 'light'}');localStorage.removeItem('ca_design_legacy')`);
+    await p.eval(`localStorage.setItem('ca_theme','${s.theme || 'light'}');localStorage.removeItem('ca_design_legacy');localStorage.setItem('sa_theme','${s.saTheme || 'codesapp'}')`);
     await p.goto(`http://127.0.0.1:3456${s.path}`);
     await p.wait(2500);
     if (s.js) { await p.eval(s.js); await p.wait(700); }
