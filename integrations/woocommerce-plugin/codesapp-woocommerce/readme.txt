@@ -1,0 +1,16 @@
+=== CodesApp for WooCommerce ===
+Requires at least: 6.2
+Tested up to: 7.2
+Requires PHP: 7.4
+Stable tag: 1.0.0
+License: GPLv2 or later
+
+Connects your WooCommerce store to CodesApp. Nothing to copy and paste.
+
+== Description ==
+Install, open WooCommerce > CodesApp, click Connect and approve. Orders, products and stock then flow to your CodesApp workspace.
+This plugin sends your store address, an API key, and your orders (including customer names, phone numbers and addresses) to CodesApp (https://apps.codentra.pk, privacy: https://apps.codentra.pk/privacy).
+
+== Changelog ==
+= 1.0.0 =
+* First version: one-click connection, order updates, 30-day order copy, connection status, updates.

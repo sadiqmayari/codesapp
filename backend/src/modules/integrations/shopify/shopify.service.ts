@@ -9943,6 +9943,9 @@ export class ShopifyService implements OnModuleInit {
     auth_mode?: string | null;
     client_id_encrypted?: string | null;
     client_secret_encrypted?: string | null;
+    last_webhook_at?: Date | null;
+    webhook_refused_at?: Date | null;
+    plugin_version?: string | null;
   }) {
     const origin = (
       this.config.get<string>('APP_URL') ?? 'https://apps.codentra.pk'
@@ -9982,6 +9985,10 @@ export class ShopifyService implements OnModuleInit {
       // UI shows a "reconnect" prompt until a token re-save or a successful call.
       tokenInvalid: !!s.token_invalid_at,
       tokenInvalidAt: s.token_invalid_at ?? null,
+      // WooCommerce connection check: last order webhook accepted / refused.
+      lastWebhookAt: s.last_webhook_at ?? null,
+      webhookRefusedAt: s.webhook_refused_at ?? null,
+      pluginVersion: s.plugin_version ?? null,
     };
   }
 

@@ -35,11 +35,11 @@ export default function LoginPage() {
   const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
   const [resent, setResent] = useState(false);
 
-  // Where to go after signing in: only the MCP OAuth consent page may be a
-  // `next` target (an allow-list, so ?next= can never become an open redirect).
+  // Where to go after signing in: only the MCP OAuth consent page and the
+  // WooCommerce plugin approval page may be a `next` target (an allow-list, so ?next= can never become an open redirect).
   const afterLogin = () => {
     const next = new URLSearchParams(window.location.search).get('next') ?? '';
-    return next.startsWith('/oauth/authorize?') || next === '/oauth/authorize' ? next : '/dashboard';
+    return next.startsWith('/oauth/authorize?') || next === '/oauth/authorize' || next.startsWith('/connect/woocommerce?') ? next : '/dashboard';
   };
 
   // Already signed in (silent refresh restored the session) → go straight in.

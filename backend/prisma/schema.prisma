@@ -2660,6 +2660,10 @@ model ShopifyStore {
   // nullability through ShopifyService internals; a Woo row stores '' here and
   // uses the wc_* pair instead.
   admin_token_encrypted        String        @db.Text
+  // WooCommerce connection check + installed CodesApp plugin version.
+  last_webhook_at              DateTime?
+  webhook_refused_at           DateTime?
+  plugin_version               String?       @db.VarChar(20)
   wc_consumer_key_encrypted    String?       @db.Text
   wc_consumer_secret_encrypted String?       @db.Text
   webhook_key                  String        @unique @db.VarChar(160)

@@ -11,7 +11,7 @@ import { JobQueueService } from '../../../common/services/job-queue.service';
 import { ShopifyOrderSyncService } from '../shopify/shopify-order-sync.service';
 
 interface WooJob {
-  kind: 'syncKnowledge';
+  kind: 'syncKnowledge' | 'importOrders';
   companyId: number;
   storeId?: number;
 }
@@ -32,6 +32,7 @@ import {
 } from './commerce-provider.interface';
 
 import { isWooDraft, priceWooLines, unpricedLines, wooMirrorLines, wooOrderMoney } from './woo-order';
+import { freshTs } from './woo-plugin.util';
 import { advanceNoteLine, codToCollect } from '../../../common/utils/order-advance';
 import { formatLineItemsSummary } from '../../../common/utils/line-items-summary';
 
@@ -112,6 +113,11 @@ export class WooCommerceService implements CommerceProvider, OnModuleInit {
   }
 
   private async processJob(job: WooJob): Promise<void> {
+    if (job.kind === 'importOrders') {
+      const n = await this.importOrders(job.companyId, job.storeId);
+      this.logger.log(`Woo order import (company ${job.companyId}, store ${job.storeId}): ${n} orders`);
+      return;
+    }
     if (job.kind === 'syncKnowledge') {
       const res = await this.syncKnowledge(job.companyId, job.storeId);
       this.logger.log(
@@ -135,6 +141,79 @@ export class WooCommerceService implements CommerceProvider, OnModuleInit {
     return { started: true, storeId: api.storeId };
   }
 
+  /** Can CodesApp read this store with its saved keys? (never throws) */
+  async canRead(companyId: number, storeId: number): Promise<boolean> {
+    try {
+      const api = await this.requireApi(companyId, storeId);
+      return Array.isArray(await this.request<any[]>(api, 'GET', 'orders', { per_page: 1 }));
+    } catch (e) {
+      this.logger.warn(`Woo store ${storeId} not readable: ${(e as Error)?.message}`);
+      return false;
+    }
+  }
+
+  /** Copy the last 30 days of orders into CodesApp (background). */
+  async requestOrderImport(companyId: number, storeId: number): Promise<{ started: boolean }> {
+    await this.requireApi(companyId, storeId); // clean 4xx if this isn't their Woo store
+    await this.jobQueue.enqueue(
+      'woocommerce',
+      { kind: 'importOrders', companyId, storeId },
+      { dedupKey: `woo-import:${companyId}:${storeId}` },
+    );
+    return { started: true };
+  }
+
+  /** History only: no confirmation messages are sent for imported orders. */
+  private async importOrders(companyId: number, storeId?: number): Promise<number> {
+    const api = await this.requireApi(companyId, storeId);
+    const after = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 19);
+    let n = 0;
+    for (let page = 1; page <= 20; page++) {
+      const rows = await this.request<any[]>(api, 'GET', 'orders', {
+        after,
+        per_page: 50,
+        page,
+        orderby: 'date',
+        order: 'desc',
+        status: 'processing,on-hold,completed,cancelled',
+      });
+      for (const o of rows ?? []) {
+        await this.mirrorOrder(companyId, api.storeId, { nativeId: String(o.id), raw: o }, { source: 'import' });
+        n++;
+      }
+      if (!rows || rows.length < 50) break;
+    }
+    return n;
+  }
+
+  /** Signed calls from the CodesApp WordPress plugin (same secret as the webhooks). */
+  private async handlePluginCall(
+    store: { id: number; status: string; last_webhook_at: Date | null },
+    topic: string,
+    body: unknown,
+  ): Promise<{ ok: boolean; status?: string; lastOrderAt?: Date | null }> {
+    const b = (body ?? {}) as { ts?: unknown; pluginVersion?: unknown };
+    if (!freshTs(b.ts)) return { ok: false };
+    if (topic === 'codesapp.disconnect') {
+      await this.stampStore(store.id, { status: 'inactive' });
+      return { ok: true, status: 'inactive' };
+    }
+    if (topic !== 'codesapp.status') return { ok: false };
+    if (typeof b.pluginVersion === 'string') {
+      await this.stampStore(store.id, { plugin_version: b.pluginVersion.slice(0, 20) });
+    }
+    return { ok: true, status: store.status, lastOrderAt: store.last_webhook_at };
+  }
+
+  private async stampStore(
+    id: number,
+    data: { last_webhook_at?: Date; webhook_refused_at?: Date | null; plugin_version?: string; status?: 'inactive' },
+  ): Promise<void> {
+    await this.prisma.shopifyStore
+      .update({ where: { id }, data })
+      .catch((e) => this.logger.warn(`Woo store ${id} stamp: ${(e as Error)?.message}`));
+  }
+
   // ── Inbound webhook handling ───────────────────────────────────────────────
 
   /**
@@ -148,7 +227,7 @@ export class WooCommerceService implements CommerceProvider, OnModuleInit {
     topic: string,
     signature: string,
     rawBody: Buffer,
-  ): Promise<{ ok: boolean }> {
+  ): Promise<{ ok: boolean; status?: string; lastOrderAt?: Date | null }> {
     try {
       const store = await this.prisma.shopifyStore.findFirst({
         where: { webhook_key: key, provider: 'woocommerce' },
@@ -164,6 +243,7 @@ export class WooCommerceService implements CommerceProvider, OnModuleInit {
         this.logger.warn(
           `Woo webhook refused (store ${store.id}, topic ${topic || 'none'}): signature does not match the saved signing secret`,
         );
+        await this.stampStore(store.id, { webhook_refused_at: new Date() });
         return { ok: false };
       }
 
@@ -173,11 +253,13 @@ export class WooCommerceService implements CommerceProvider, OnModuleInit {
       } catch {
         return { ok: false };
       }
+      if (topic.startsWith('codesapp.')) return this.handlePluginCall(store, topic, body);
       const event = this.parseWebhook(topic, body);
       if (!event) return { ok: true }; // nothing actionable, but authentic
       if (isWooDraft((event.raw as { status?: string }).status)) return { ok: true };
 
       await this.mirrorOrder(store.company_id, store.id, event);
+      await this.stampStore(store.id, { last_webhook_at: new Date(), webhook_refused_at: null });
       // A new order drives the WhatsApp order-confirmation flow — reuse the
       // Shopify send worker by mapping the Woo order into the shared payload
       // shape (the confirmation template send + order-message row + confirm/
@@ -197,7 +279,7 @@ export class WooCommerceService implements CommerceProvider, OnModuleInit {
     companyId: number,
     storeId: number,
     event: { nativeId: string; raw: unknown },
-    opts: { source?: 'codesapp' | 'webhook'; advance?: number } = {},
+    opts: { source?: 'codesapp' | 'webhook' | 'import'; advance?: number } = {},
   ): Promise<void> {
     const o = event.raw as any;
     const lines = wooMirrorLines(storeId, o.line_items);

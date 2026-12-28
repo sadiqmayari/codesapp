@@ -1,10 +1,10 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, Check, Plus, RefreshCw, ShieldCheck, Star, X } from 'lucide-react';
+import { AlertTriangle, Check, Download, Plus, RefreshCw, ShieldCheck, Star, X } from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
 import { useToast } from '@/components/toast';
-import { cn } from '@/lib/utils';
+import { cn, fmtDateTime } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { ConfirmDialog } from '@/components/ui/modal';
@@ -42,6 +42,10 @@ export type ShopifyStoreRow = {
   // (CodesApp mints a ~24h token from the client id/secret automatically).
   authMode?: 'legacy' | 'client_credentials';
   clientCredentialsSet?: boolean;
+  /** WooCommerce: last order the store sent / last one refused (wrong secret). */
+  lastWebhookAt?: string | null;
+  webhookRefusedAt?: string | null;
+  pluginVersion?: string | null;
 };
 
 type Provider = 'shopify' | 'woocommerce';
@@ -259,6 +263,52 @@ function StoreTile({ store: s, onOpen }: { store: ShopifyStoreRow; onOpen: () =>
         </span>
       </div>
     </button>
+  );
+}
+
+const WOO_PLUGIN_ZIP = '/downloads/codesapp-woocommerce.zip';
+
+/** The easy way to connect WooCommerce: our WordPress plugin, no keys to copy. */
+function WooPluginCard() {
+  return (
+    <div className="flex flex-col gap-3 rounded-xl border border-line bg-sunken p-4">
+      <p className="text-sm font-bold text-ink">Use the CodesApp plugin (easiest)</p>
+      <ol className="flex list-decimal flex-col gap-1 pl-5 text-[13px] text-muted">
+        <li>Download the plugin.</li>
+        <li>In WordPress: Plugins, Add New, Upload Plugin. Choose the file, install and activate.</li>
+        <li>Open WooCommerce, CodesApp and click Connect.</li>
+      </ol>
+      <a
+        href={WOO_PLUGIN_ZIP}
+        download
+        className="inline-flex w-fit items-center gap-2 rounded-lg bg-brand-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-brand-700"
+      >
+        <Download size={16} /> Download plugin
+      </a>
+    </div>
+  );
+}
+
+/** Are this store's orders really arriving? */
+function WooOrdersCheck({ store: s }: { store: ShopifyStoreRow }) {
+  if (s.webhookRefusedAt) {
+    return (
+      <Callout tone="danger">
+        An order was refused on {fmtDateTime(s.webhookRefusedAt)} because the signing secret doesn’t match. Connect again
+        with the plugin, or save the same secret here and on every CodesApp webhook in WooCommerce.
+      </Callout>
+    );
+  }
+  if (!s.webhookSecretSet) {
+    return <Callout tone="warn">No signing secret is saved, so orders from this store are refused.</Callout>;
+  }
+  return (
+    <Callout tone={s.lastWebhookAt ? 'brand' : 'info'}>
+      {s.lastWebhookAt
+        ? `Orders are arriving. Last one: ${fmtDateTime(s.lastWebhookAt)}.`
+        : 'No order received yet. This changes after the store’s next order.'}
+      {s.pluginVersion ? ` Plugin version ${s.pluginVersion}.` : ''}
+    </Callout>
   );
 }
 
@@ -485,12 +535,14 @@ function StoreSheet({
         </div>
       )}
 
+      {woo && <WooOrdersCheck store={s} />}
+
       <CopyField
-        label={woo ? 'Order created webhook — delivery URL' : 'Order webhook URL (orders/create)'}
+        label={woo ? 'Order webhooks — delivery URL' : 'Order webhook URL (orders/create)'}
         value={s.webhookUrl}
         hint={
           woo
-            ? 'WooCommerce → Settings → Advanced → Webhooks → Order created.'
+            ? 'WooCommerce → Settings → Advanced → Webhooks → Order created and Order updated. The plugin does this for you.'
             : 'Register orders/create (and optional checkout webhooks) in this store’s Shopify app.'
         }
       />
@@ -662,6 +714,8 @@ function AddStoreSheet({
 
       {woo ? (
         <>
+          <WooPluginCard />
+          <p className="text-[13px] font-semibold text-ink">Or connect by hand</p>
           <FormField label="Store URL" htmlFor="ns-url">
             <input id="ns-url" value={form.baseUrl} onChange={(e) => set({ baseUrl: e.target.value })} placeholder="https://store.example.com" className={inputCls} />
           </FormField>
@@ -710,7 +764,7 @@ function AddStoreSheet({
       </FormField>
       <Callout tone="info">
         {woo
-          ? 'After connecting, create an “Order created” webhook in WooCommerce using the delivery URL shown on the store.'
+          ? 'By hand you also need a signing secret and two WooCommerce webhooks, “Order created” and “Order updated”, both with the delivery URL shown on the store and the same secret.'
           : 'After connecting, register the orders/create webhook in the store’s Shopify app using the URL shown on the store.'}
       </Callout>
     </SideSheet>

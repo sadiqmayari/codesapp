@@ -19,6 +19,8 @@ import { ProductPublishService } from './product-publish.service';
 import { WooCommerceService } from '../commerce/woocommerce.service';
 import { CommerceResolverService } from '../commerce/commerce-provider.resolver';
 import { WooCommerceWebhookController } from '../commerce/woocommerce-webhook.controller';
+import { WooPluginController, WooPluginPublicController } from '../commerce/woo-plugin.controller';
+import { WooPluginService } from '../commerce/woo-plugin.service';
 
 // AiModule import is safe (it depends only on AuthModule — no path back to
 // Shopify). The auto-order worker is reached from BotsModule via the `ai-order`
@@ -36,6 +38,7 @@ import { WooCommerceWebhookController } from '../commerce/woocommerce-webhook.co
     ShopifyTokenService,
     ShopifyOrderSyncService,
     WooCommerceService,
+    WooPluginService,
     CommerceResolverService,
     ShopifyInventoryService,
     ProductPublishService,
@@ -61,6 +64,8 @@ import { WooCommerceWebhookController } from '../commerce/woocommerce-webhook.co
     ShopifyOrdersController,
     ShopifyCronController,
     WooCommerceWebhookController,
+    WooPluginController,
+    WooPluginPublicController,
   ],
 })
 export class ShopifyModule {}
