@@ -148,3 +148,76 @@ export function wooAdminUrl(baseUrl: string | null | undefined, gid: string): st
   const p = parseWooGid(gid);
   return p && baseUrl ? `${baseUrl.replace(/\/+$/, '')}/wp-admin/post.php?post=${p.orderId}&action=edit` : null;
 }
+
+/** Courier event (Shopify vocabulary) -> the tenant's delivery-update setting. */
+export const DELIVERY_EVENT_OF: Record<string, string> = {
+  OUT_FOR_DELIVERY: 'out_for_delivery',
+  DELIVERED: 'delivered',
+  ATTEMPTED_DELIVERY: 'attempted',
+  FAILURE: 'failed',
+};
+
+/** Order meta the plugin writes at checkout: links an order to its saved cart. */
+export const WOO_CART_META = '_codesapp_cart';
+
+export function wooCartToken(o: any): string | null {
+  const v = (o?.meta_data ?? []).find((m: any) => m?.key === WOO_CART_META)?.value;
+  return typeof v === 'string' && /^[a-f0-9]{32}$/.test(v) ? v : null;
+}
+
+const text = (v: unknown, max: number): string | undefined => {
+  const t = typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '';
+  return t || undefined;
+};
+
+/**
+ * An unfinished checkout sent by the plugin -> the checkout payload the
+ * abandoned-cart code already understands. Null when it can't be used.
+ */
+export function wooCheckoutPayload(body: any, baseUrl: string | null | undefined) {
+  const token = String(body?.token ?? '');
+  if (!/^[a-f0-9]{32}$/.test(token)) return null;
+  const items = (Array.isArray(body.items) ? body.items : []).slice(0, 50).flatMap((i: any) => {
+    const id = Number(i?.id);
+    const quantity = Math.floor(Number(i?.quantity));
+    if (!(id > 0) || !(quantity > 0)) return [];
+    return [{
+      variant_gid: String(id),
+      title: text(i.title, 255) ?? 'item',
+      variant_title: text(i.variant, 255) ?? null,
+      quantity,
+      price: n(i.price) >= 0 ? String(round2(n(i.price))) : null,
+    }];
+  });
+  if (!items.length) return null;
+  const c = body.customer ?? {};
+  let recovery: string | undefined;
+  try {
+    const u = new URL(String(body.recovery_url ?? ''));
+    if (baseUrl && u.host === new URL(baseUrl).host && u.protocol === 'https:') recovery = u.toString().slice(0, 1500);
+  } catch {
+    /* no link */
+  }
+  const phone = text(c.phone, 32);
+  const names = { first_name: text(c.first_name, 100), last_name: text(c.last_name, 100) };
+  return {
+    token,
+    abandoned_checkout_url: recovery,
+    phone,
+    email: text(c.email, 255),
+    customer: { ...names, phone, email: text(c.email, 255) },
+    shipping_address: {
+      ...names,
+      phone,
+      address1: text(c.address_1, 500),
+      address2: text(c.address_2, 500),
+      city: text(c.city, 255),
+      province: text(c.state, 255),
+      zip: text(c.postcode, 32),
+      country_code: text(c.country, 2),
+    },
+    line_items: items,
+    total_price: String(round2(Math.max(0, n(body.total)))),
+    currency: text(body.currency, 3),
+  };
+}

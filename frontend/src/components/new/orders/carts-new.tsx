@@ -5,6 +5,7 @@
  * outcomes and the create-order dialog; this file only draws them.
  */
 import { useState } from 'react';
+import { WOO_CARTS_HINT, usePlatformName } from '@/lib/platform';
 import { ExternalLink, Loader2, MessageCircle, MoreVertical, Phone, RefreshCw, RotateCcw, Search, ShoppingCart, ThumbsDown, UserCheck, X } from 'lucide-react';
 import { cartLines, type AbandonedCheckout, type AbandonedOutcome, type AbandonedStats } from '@/lib/orders';
 import { fmtDateTime } from '@/lib/utils';
@@ -233,6 +234,7 @@ function Cart({ r, vm }: { r: AbandonedCheckout; vm: CartsVm }) {
 
 function Nothing({ vm }: { vm: CartsVm }) {
   const { stats, lane, search } = vm;
+  const platform = usePlatformName();
   if (search) {
     return (
       <div className="nko-card pad flex flex-col items-center gap-3 py-12 text-center">
@@ -246,8 +248,10 @@ function Nothing({ vm }: { vm: CartsVm }) {
     return (
       <div className="nko-note wait flex-col">
         <b>No cart has reached CodesApp yet.</b>
+        {platform === 'WooCommerce' ? <p>{WOO_CARTS_HINT}</p> : <>
         <p>In Shopify open Settings, Notifications, Webhooks. Add <b>Checkout creation</b> and <b>Checkout update</b> (JSON), both to this address:</p>
         <code className="w-full break-all rounded bg-surface px-3 py-2 text-[14px]">{typeof window === 'undefined' ? '' : window.location.origin}{stats.webhookPath}</code>
+        </>}
       </div>
     );
   }

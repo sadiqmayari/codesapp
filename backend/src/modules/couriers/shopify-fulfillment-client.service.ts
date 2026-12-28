@@ -601,7 +601,10 @@ export class ShopifyFulfillmentClient {
     message?: string,
     storeId?: number | null,
   ): Promise<void> {
-    if (fulfillmentId.startsWith('woo-note:')) return; // Woo has no delivery events
+    if (fulfillmentId.startsWith('woo-note:')) {
+      await this.woo.notifyDelivery(companyId, fulfillmentId, status);
+      return;
+    }
     type Res = {
       data?: { fulfillmentEventCreate?: { userErrors: Array<{ message: string }> } };
     };

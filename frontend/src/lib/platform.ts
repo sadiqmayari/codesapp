@@ -39,3 +39,7 @@ export function usePlatformName(): string {
   }, []);
   return name;
 }
+
+/** How a WooCommerce store gets its unfinished checkouts here. */
+export const WOO_CARTS_HINT =
+  'Install the CodesApp plugin on your store (Settings, Stores, Connect a store). Carts appear here when a shopper types a phone number or email at checkout but does not finish. Already installed? Update it to version 1.1.0 or newer.';

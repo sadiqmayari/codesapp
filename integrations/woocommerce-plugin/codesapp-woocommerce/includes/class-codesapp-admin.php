@@ -82,6 +82,10 @@ class CodesApp_Admin {
 			CodesApp_Connection::install_webhooks();
 			self::done( 'success', __( 'Order updates are switched on again.', 'codesapp-woocommerce' ) );
 		}
+		if ( 'carts_on' === $do || 'carts_off' === $do ) {
+			update_option( CodesApp_Carts::OPTION, 'carts_on' === $do ? 'yes' : 'no' );
+			self::done( 'success', 'carts_on' === $do ? __( 'Unfinished checkouts are sent to CodesApp.', 'codesapp-woocommerce' ) : __( 'Unfinished checkouts are no longer sent.', 'codesapp-woocommerce' ) );
+		}
 		if ( 'disconnect' === $do ) {
 			CodesApp_Connection::disconnect();
 			self::done( 'success', __( 'Disconnected. New orders no longer go to CodesApp.', 'codesapp-woocommerce' ) );
@@ -126,7 +130,7 @@ class CodesApp_Admin {
 		if ( ! $c ) {
 			echo '<h2>' . esc_html__( 'Connect this store', 'codesapp-woocommerce' ) . '</h2>';
 			echo '<p>' . esc_html__( 'CodesApp opens, you sign in and approve, and you come back here. There is nothing to copy.', 'codesapp-woocommerce' ) . '</p>';
-			echo '<p>' . esc_html__( 'CodesApp will be able to read and change your products, stock, orders and customers. Orders from the last 30 days are copied when you connect.', 'codesapp-woocommerce' ) . '</p>';
+			echo '<p>' . esc_html__( 'CodesApp will be able to read and change your products, stock, orders and customers. Orders from the last 30 days are copied when you connect. Unfinished checkouts are sent too; you can turn that off here.', 'codesapp-woocommerce' ) . '</p>';
 			$blocker = CodesApp_Connection::blocker();
 			if ( $blocker ) {
 				echo '<div class="notice notice-error inline"><p>' . esc_html( $blocker ) . '</p></div>';
@@ -162,6 +166,18 @@ class CodesApp_Admin {
 			$hooks_ok,
 			$hooks_ok ? __( 'On', 'codesapp-woocommerce' ) : __( 'Off. Click "Turn order updates on".', 'codesapp-woocommerce' )
 		);
+		$carts = CodesApp_Carts::enabled();
+		printf(
+			'<tr><th scope="row">%s</th><td><p style="margin:0 0 8px">%s</p>',
+			esc_html__( 'Unfinished checkouts', 'codesapp-woocommerce' ),
+			esc_html(
+				$carts
+					? __( 'On. When a shopper types a phone number or email at checkout but does not order, the cart appears in CodesApp under Orders, Abandoned.', 'codesapp-woocommerce' )
+					: __( 'Off.', 'codesapp-woocommerce' )
+			)
+		);
+		self::button( $carts ? 'carts_off' : 'carts_on', $carts ? __( 'Turn off', 'codesapp-woocommerce' ) : __( 'Turn on', 'codesapp-woocommerce' ) );
+		echo '</td></tr>';
 		if ( $reach ) {
 			$last = ! empty( $s['lastOrderAt'] ) ? strtotime( $s['lastOrderAt'] ) : 0;
 			printf(

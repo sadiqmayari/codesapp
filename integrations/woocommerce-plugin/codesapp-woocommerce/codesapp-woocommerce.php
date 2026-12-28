@@ -2,8 +2,8 @@
 /**
  * Plugin Name: CodesApp for WooCommerce
  * Plugin URI: https://apps.codentra.pk/
- * Description: Connects your WooCommerce store to CodesApp: orders, stock and products, with nothing to copy and paste.
- * Version: 1.0.2
+ * Description: Connects your WooCommerce store to CodesApp: orders, stock, products and unfinished checkouts, with nothing to copy and paste.
+ * Version: 1.1.0
  * Author: Codentra
  * Author URI: https://codentra.pk/
  * License: GPLv2 or later
@@ -18,13 +18,14 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'CODESAPP_WOO_VERSION', '1.0.2' );
+define( 'CODESAPP_WOO_VERSION', '1.1.0' );
 define( 'CODESAPP_WOO_FILE', __FILE__ );
 define( 'CODESAPP_WOO_APP', 'https://apps.codentra.pk' );
 
 require_once __DIR__ . '/includes/class-codesapp-connection.php';
 require_once __DIR__ . '/includes/class-codesapp-admin.php';
 require_once __DIR__ . '/includes/class-codesapp-delivery.php';
+require_once __DIR__ . '/includes/class-codesapp-carts.php';
 require_once __DIR__ . '/includes/class-codesapp-updater.php';
 
 // Works with WooCommerce's high-performance order tables.
@@ -44,6 +45,7 @@ add_action(
 		if ( class_exists( 'WooCommerce' ) ) {
 			CodesApp_Admin::init();
 			CodesApp_Delivery::init();
+			CodesApp_Carts::init();
 		}
 	}
 );

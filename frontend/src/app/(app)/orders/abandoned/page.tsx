@@ -15,6 +15,7 @@ import {
   Send,
 } from 'lucide-react';
 import CreateOrderModal from '@/components/inbox/create-order-modal';
+import { WOO_CARTS_HINT, usePlatformName } from '@/lib/platform';
 import { StorePill } from '@/components/store-pill';
 import { useAuth } from '@/context/auth-context';
 import { useToast } from '@/components/toast';
@@ -432,6 +433,7 @@ export default function AbandonedCheckoutsPage() {
       extraTags={['Abandoned Checkout']}
       orderSource="abandoned_cart"
       prefillItems={active.items}
+      initialStoreId={active.storeId}
       onCreated={onCreated}
       onClose={() => setActive(null)}
     />
@@ -909,6 +911,7 @@ function Stat({
 }
 
 function EmptyState({ stats }: { stats: AbandonedStats | null }) {
+  const platform = usePlatformName();
   // Never captured a single cart → almost always a missing webhook subscription.
   if (stats && stats.everRecorded === 0 && stats.webhookPath) {
     const url =
@@ -922,9 +925,11 @@ function EmptyState({ stats }: { stats: AbandonedStats | null }) {
           No abandoned carts captured yet
         </div>
         <p>
-          To track abandoned carts, add these webhook topics in your Shopify
-          admin (Settings → Notifications → Webhooks), both pointing to:
+          {platform === 'WooCommerce' && WOO_CARTS_HINT}
+          {platform !== 'WooCommerce' && <>To track abandoned carts, add these webhook topics in your Shopify
+          admin (Settings → Notifications → Webhooks), both pointing to:</>}
         </p>
+        {platform !== 'WooCommerce' && <>
         <code className="block bg-white border border-amber-200 rounded px-2 py-1 text-xs break-all text-gray-700">
           {url}
         </code>
@@ -933,6 +938,7 @@ function EmptyState({ stats }: { stats: AbandonedStats | null }) {
           <span className="font-mono">Checkout update</span> (JSON). Carts appear
           here automatically once Shopify starts sending them.
         </p>
+        </>}
       </div>
     );
   }

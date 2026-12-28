@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { WOO_CARTS_HINT, usePlatformName } from '@/lib/platform';
 import Link from 'next/link';
 import { Lock, Plus, Trash2, Zap } from 'lucide-react';
 import { apiFetch, ApiError } from '@/lib/api';
@@ -685,6 +686,7 @@ export function DeliverySection() {
 /* ───────────── Checkout (abandoned-cart) webhooks ───────────── */
 
 function CheckoutWebhooksCard() {
+  const platform = usePlatformName();
   const toast = useToast();
   const [status, setStatus] = useState<{ url: string; create: boolean; update: boolean } | null>(null);
   const [loading, setLoading] = useState(true);
@@ -731,6 +733,17 @@ function CheckoutWebhooksCard() {
   };
 
   const both = !!status && status.create && status.update;
+  if (platform === 'WooCommerce') {
+    return (
+      <SettingsCard
+        icon={<BrandMark brand="woocommerce" size="md" />}
+        title="Checkout tracking"
+        description="The CodesApp plugin puts unfinished checkouts into Orders → Abandoned."
+      >
+        <p className="text-sm text-muted">{WOO_CARTS_HINT}</p>
+      </SettingsCard>
+    );
+  }
   return (
     <SettingsCard
       icon={<BrandMark brand="shopify" size="md" />}

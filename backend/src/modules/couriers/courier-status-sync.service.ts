@@ -411,6 +411,7 @@ export class CourierStatusSyncService implements OnModuleInit, OnModuleDestroy {
         shipper_advice_at: true,
         shipper_advice_required_at: true,
         received_at: true,
+        booked_at: true,
         courier_settled_at: true,
       },
       // Newest bookings first so a tenant with a huge backlog still gets its
@@ -454,7 +455,7 @@ export class CourierStatusSyncService implements OnModuleInit, OnModuleDestroy {
     enrich = await this.shopify
       .getFulfillmentTracking(
         companyId,
-        shipments.map((s) => s.shopify_order_gid),
+        shipments.map((s) => s.shopify_order_gid).filter((g) => !g.startsWith('woo://')),
       )
       .catch(() => enrich);
 
@@ -676,6 +677,16 @@ export class CourierStatusSyncService implements OnModuleInit, OnModuleDestroy {
           // Shopify fulfillment GID and a mappable delivery-lifecycle event
           // (returned/cancelled have none — Shopify keeps its own order state).
           const shopifyEvent = SHIPMENT_STATUS_TO_SHOPIFY_EVENT[mapped];
+          // WooCommerce: nothing to push, but the customer gets the same message a
+          // courier webhook would trigger. Only for fresh news, never a catch-up.
+          if (s.shopify_fulfillment_gid?.startsWith('woo-note:') && shopifyEvent) {
+            const age = Date.now() - (happenedAt?.getTime() ?? s.booked_at?.getTime() ?? 0);
+            if (age < (happenedAt ? 24 * 3600_000 : 30 * 24 * 3600_000)) {
+              await this.shopifyFulfillment
+                .createFulfillmentEvent(companyId, s.shopify_fulfillment_gid, shopifyEvent)
+                .catch(() => undefined);
+            }
+          }
           if (enr?.fulfillmentGid && shopifyEvent) {
             const numId = s.shopify_order_gid.split('/').pop();
             if (numId) {

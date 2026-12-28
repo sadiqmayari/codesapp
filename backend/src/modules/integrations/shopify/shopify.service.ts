@@ -126,6 +126,8 @@ interface ShopifyCheckoutPayload {
     quantity?: number;
     title?: string;
     variant_id?: number | string | null;
+    /** Ready-made variant id (WooCommerce carts). */
+    variant_gid?: string | null;
     variant_title?: string | null;
     price?: string | number | null;
   }>;
@@ -242,6 +244,8 @@ type ShopifyJob =
       checkoutToken: string;
       stepIndex?: number;
     }
+  // An unfinished checkout sent by the WooCommerce plugin.
+  | { kind: 'checkoutCart'; companyId: number; storeId: number; checkout: ShopifyCheckoutPayload }
   // Inventory module: pull the catalogue into the local mirror.
   | { kind: 'syncInventory'; companyId: number; storeId?: number | null }
   // Push one variant's local_qty → Shopify "available".
@@ -587,6 +591,8 @@ export class ShopifyService implements OnModuleInit {
       await this.markCheckoutConverted(job.companyId, job.order);
     } else if (job.kind === 'notify') {
       await this.processNotify(job.companyId, job.eventKey, job.order);
+    } else if (job.kind === 'checkoutCart') {
+      await this.handleAbandonedCheckout(job.companyId, Buffer.from(JSON.stringify(job.checkout)), job.storeId);
     } else if (job.kind === 'abandonedRecovery') {
       await this.processAbandonedRecovery(
         job.companyId,
@@ -2427,9 +2433,10 @@ export class ShopifyService implements OnModuleInit {
     // products) are kept for display but can't be pre-filled.
     const structuredItems = (checkout.line_items ?? []).map((li) => ({
       variantId:
-        li.variant_id != null && String(li.variant_id).trim()
+        li.variant_gid ??
+        (li.variant_id != null && String(li.variant_id).trim()
           ? `gid://shopify/ProductVariant/${String(li.variant_id).trim()}`
-          : null,
+          : null),
       title: li.title ?? 'item',
       variantTitle: li.variant_title ?? null,
       price: li.price != null ? String(li.price) : null,

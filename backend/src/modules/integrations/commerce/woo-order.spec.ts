@@ -1,4 +1,4 @@
-import { isWooDraft, parseWooGid, priceWooLines, unpricedLines, wooAdminUrl, wooIsPaid, wooMirrorLines, wooOrderMoney } from './woo-order';
+import { isWooDraft, parseWooGid, priceWooLines, unpricedLines, wooAdminUrl, wooCartToken, wooCheckoutPayload, wooIsPaid, wooMirrorLines, wooOrderMoney } from './woo-order';
 
 const prices = new Map([['16', 2490], ['31', 700]]);
 
@@ -75,5 +75,29 @@ describe('paid and links', () => {
     expect(parseWooGid('woo://4/50')).toEqual({ storeId: 4, orderId: '50' });
     expect(parseWooGid('gid://shopify/Order/1')).toBeNull();
     expect(wooAdminUrl('https://a.pk/', 'woo://4/50')).toBe('https://a.pk/wp-admin/post.php?post=50&action=edit');
+  });
+});
+
+describe('unfinished checkouts', () => {
+  const token = 'a'.repeat(32);
+  const body = {
+    token,
+    items: [{ id: 16, title: 'Kurta', variant: 'M', quantity: 2, price: '2490' }, { id: 0, quantity: 1 }],
+    customer: { phone: ' 0300 1 ', first_name: 'A', city: 'Lahore', country: 'PK' },
+    total: '4980', currency: 'PKR', recovery_url: 'https://shop.pk/?codesapp_cart=16x2',
+  };
+  it('maps to the shared checkout shape', () => {
+    const r = wooCheckoutPayload(body, 'https://shop.pk')!;
+    expect(r.line_items).toEqual([{ variant_gid: '16', title: 'Kurta', variant_title: 'M', quantity: 2, price: '2490' }]);
+    expect(r).toMatchObject({ token, phone: '0300 1', total_price: '4980', abandoned_checkout_url: body.recovery_url });
+  });
+  it('drops a link to another site, and refuses junk', () => {
+    expect(wooCheckoutPayload({ ...body, recovery_url: 'https://evil.com/' }, 'https://shop.pk')!.abandoned_checkout_url).toBeUndefined();
+    expect(wooCheckoutPayload({ ...body, token: 'x' }, 'https://shop.pk')).toBeNull();
+    expect(wooCheckoutPayload({ ...body, items: [] }, 'https://shop.pk')).toBeNull();
+  });
+  it('reads the cart token off an order', () => {
+    expect(wooCartToken({ meta_data: [{ key: '_codesapp_cart', value: token }] })).toBe(token);
+    expect(wooCartToken({ meta_data: [] })).toBeNull();
   });
 });

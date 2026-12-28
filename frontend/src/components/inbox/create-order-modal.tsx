@@ -134,6 +134,7 @@ export default function CreateOrderModal({
   extraTags,
   orderSource,
   prefillItems,
+  initialStoreId,
   onCreated,
   onClose,
 }: {
@@ -154,6 +155,8 @@ export default function CreateOrderModal({
   orderSource?: 'abandoned_cart' | 'inbox';
   /** Cart lines to open the order with (abandoned-cart recovery). */
   prefillItems?: AbandonedCartItem[];
+  /** The store the cart came from (its products only exist there). */
+  initialStoreId?: number | null;
   /** Called after the order is created (before the user closes the modal). */
   onCreated?: (order: CreatedOrder) => void;
   onClose: () => void;
@@ -172,7 +175,7 @@ export default function CreateOrderModal({
       provider?: 'shopify' | 'woocommerce';
     }[]
   >([]);
-  const [storeId, setStoreId] = useState<number | null>(null);
+  const [storeId, setStoreId] = useState<number | null>(initialStoreId ?? null);
   // When the tenant has locked a fixed order store, the picker is read-only and
   // every order goes to it (server enforces this regardless).
   const [fixedStoreId, setFixedStoreId] = useState<number | null>(null);

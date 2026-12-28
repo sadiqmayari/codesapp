@@ -31,7 +31,10 @@ import {
   SyncKnowledgeResult,
 } from './commerce-provider.interface';
 
-import { WOO_PAID_META, isWooDraft, parseWooGid, priceWooLines, unpricedLines, wooIsPaid, wooMirrorLines, wooOrderMoney } from './woo-order';
+import { DELIVERY_EVENT_OF, WOO_PAID_META, isWooDraft, parseWooGid, priceWooLines, unpricedLines, wooCartToken, wooCheckoutPayload, wooIsPaid, wooMirrorLines, wooOrderMoney } from './woo-order';
+import { FeatureService } from '../../../common/services/feature.service';
+import { SharedStateService } from '../../../common/services/shared-state.service';
+import { COURIER_DISPLAY_NAME, courierTrackingUrl } from '../../couriers/couriers.constants';
 import { freshTs } from './woo-plugin.util';
 import { advanceNoteLine, codToCollect } from '../../../common/utils/order-advance';
 import { formatLineItemsSummary } from '../../../common/utils/line-items-summary';
@@ -98,6 +101,8 @@ export class WooCommerceService implements CommerceProvider, OnModuleInit {
     private readonly idempotency: OrderIdempotencyService,
     private readonly orderSync: ShopifyOrderSyncService,
     private readonly jobQueue: JobQueueService,
+    private readonly features: FeatureService,
+    private readonly sharedState: SharedStateService,
   ) {}
 
   onModuleInit(): void {
@@ -188,7 +193,7 @@ export class WooCommerceService implements CommerceProvider, OnModuleInit {
 
   /** Signed calls from the CodesApp WordPress plugin (same secret as the webhooks). */
   private async handlePluginCall(
-    store: { id: number; status: string; last_webhook_at: Date | null },
+    store: { id: number; company_id: number; base_url: string | null; status: string; last_webhook_at: Date | null },
     topic: string,
     body: unknown,
   ): Promise<{ ok: boolean; status?: string; lastOrderAt?: Date | null }> {
@@ -198,11 +203,126 @@ export class WooCommerceService implements CommerceProvider, OnModuleInit {
       await this.stampStore(store.id, { status: 'inactive' });
       return { ok: true, status: 'inactive' };
     }
+    if (topic === 'codesapp.cart') {
+      const checkout = wooCheckoutPayload(body, store.base_url);
+      if (!checkout || store.status !== 'active') return { ok: false };
+      // Same queue + code as Shopify carts (list, recovery messages, matching).
+      await this.jobQueue.enqueue(
+        'shopify',
+        { kind: 'checkoutCart', companyId: store.company_id, storeId: store.id, checkout },
+        { serialKey: `woo-cart:${store.id}:${checkout.token}` },
+      );
+      return { ok: true };
+    }
     if (topic !== 'codesapp.status') return { ok: false };
     if (typeof b.pluginVersion === 'string') {
       await this.stampStore(store.id, { plugin_version: b.pluginVersion.slice(0, 20) });
     }
     return { ok: true, status: store.status, lastOrderAt: store.last_webhook_at };
+  }
+
+  /** An order was placed: its unfinished checkout must not be chased any more. */
+  private async closeCart(companyId: number, storeId: number, event: NormalizedOrderEvent): Promise<void> {
+    const o = event.raw as any;
+    const token = wooCartToken(o);
+    if (event.type !== 'created' && !token) return;
+    if (!['processing', 'on-hold', 'completed'].includes(o.status)) return; // unpaid online order: still open
+    const order = this.sharedOrderPayload(storeId, event);
+    const key = `woo-cart-close:${companyId}:${order.admin_graphql_api_id}`;
+    for (const delayMs of [0, 20 * 60_000]) {
+      await this.jobQueue
+        .enqueue(
+          'shopify',
+          { kind: 'reconcileOrderCarts', companyId, order: { ...order, checkout_token: token ?? undefined } },
+          { delayMs, dedupKey: `${key}:${delayMs}` },
+        )
+        .catch(() => undefined);
+    }
+  }
+
+  /**
+   * WhatsApp the customer about their parcel. Shopify stores get this from
+   * Shopify's own webhooks; Woo has none, so CodesApp raises the same event
+   * itself. The tenant's Delivery updates settings (on/off, template) are applied
+   * by the shared `notify` worker.
+   */
+  async notifyCustomer(
+    companyId: number,
+    orderGid: string,
+    eventKey: string,
+    parcel: { tracking?: string; company?: string; url?: string } = {},
+  ): Promise<void> {
+    try {
+      const { orderId } = this.orderRef(orderGid);
+      // Set by the statement import: a bulk catch-up must never message people.
+      if (await this.sharedState.get(`shopify-sync-suppress:${companyId}:${orderId}`)) return;
+      if (!(await this.features.proactiveNotificationsEnabled(companyId))) return;
+      const [o, s] = await Promise.all([
+        this.prisma.shopifyOrder.findUnique({
+          where: { company_id_shopify_order_gid: { company_id: companyId, shopify_order_gid: orderGid } },
+        }),
+        this.prisma.shipment.findFirst({
+          where: { company_id: companyId, shopify_order_gid: orderGid, status: { not: 'cancelled' } },
+          select: { courier_type: true, courier_tracking_number: true, received_at: true },
+        }),
+      ]);
+      if (!o || s?.received_at) return; // back at the shop: not a delivery update
+      const manual = s?.courier_type === 'manual';
+      const tracking = parcel.tracking ?? s?.courier_tracking_number ?? undefined;
+      // Once per parcel and event; a second delivery attempt on another day counts.
+      const day = eventKey === 'attempted' ? new Date().toISOString().slice(0, 10) : '';
+      const once = `woo-notify:${companyId}:${orderId}:${eventKey}:${eventKey === 'order_cancelled' ? '' : tracking ?? ''}:${day}`;
+      if (await this.sharedState.get(once)) return;
+      const [first, ...rest] = (o.customer_name ?? '').trim().split(/\s+/).filter(Boolean);
+      const person = { first_name: first, last_name: rest.join(' ') || undefined, phone: o.phone ?? undefined };
+      await this.jobQueue.enqueue(
+        'shopify',
+        {
+          kind: 'notify',
+          companyId,
+          eventKey,
+          order: {
+            id: Number(orderId),
+            admin_graphql_api_id: orderGid,
+            name: o.order_name ?? undefined,
+            order_number: o.order_number ?? undefined,
+            total_price: o.total_price != null ? String(o.total_price) : undefined,
+            currency: o.currency ?? undefined,
+            financial_status: o.financial_status ?? undefined,
+            fulfillment_status: o.fulfillment_status ?? undefined,
+            phone: o.phone ?? undefined,
+            email: o.email ?? undefined,
+            customer: { ...person, email: o.email ?? undefined },
+            shipping_address: {
+              ...person,
+              city: o.city ?? undefined,
+              address1: o.address1 ?? undefined,
+              address2: o.address2 ?? undefined,
+              country_code: o.country_code ?? undefined,
+            },
+            line_items: (Array.isArray(o.line_items) ? (o.line_items as any[]) : []).map((l) => ({
+              quantity: l.quantity,
+              title: [l.title, l.variantTitle].filter(Boolean).join(' - '),
+            })),
+            tracking_number: tracking,
+            tracking_company: parcel.company ?? (s && !manual ? COURIER_DISPLAY_NAME[s.courier_type] : undefined),
+            tracking_url:
+              parcel.url ?? (s && !manual && tracking ? courierTrackingUrl(s.courier_type, tracking) : undefined),
+          },
+        },
+        { serialKey: once, dedupKey: once },
+      );
+      await this.sharedState.set(once, 1, 30 * 86_400);
+    } catch (e) {
+      this.logger.warn(`Woo notify ${eventKey} ${orderGid}: ${(e as Error)?.message}`);
+    }
+  }
+
+  /** A courier status change, reported on the `woo-note:` reference of a booking. */
+  async notifyDelivery(companyId: number, ref: string, courierEvent: string): Promise<void> {
+    const m = /^woo-note:(\d+)\/(\d+)\//.exec(ref);
+    const eventKey = DELIVERY_EVENT_OF[courierEvent];
+    if (m && eventKey) await this.notifyCustomer(companyId, `woo://${m[1]}/${m[2]}`, eventKey);
   }
 
   private async stampStore(
@@ -258,7 +378,18 @@ export class WooCommerceService implements CommerceProvider, OnModuleInit {
       if (!event) return { ok: true }; // nothing actionable, but authentic
       if (isWooDraft((event.raw as { status?: string }).status)) return { ok: true };
 
+      const gid = `woo://${store.id}/${event.nativeId}`;
+      const held = await this.prisma.shopifyOrder.findUnique({
+        where: { company_id_shopify_order_gid: { company_id: store.company_id, shopify_order_gid: gid } },
+        select: { cancelled_at: true },
+      });
       await this.mirrorOrder(store.company_id, store.id, event);
+      await this.closeCart(store.company_id, store.id, event);
+      // Tell the customer about a cancellation that just happened (not about an
+      // old cancelled order someone touched again).
+      const status = (event.raw as { status?: string }).status;
+      const fresh = held && (!held.cancelled_at || Date.now() - held.cancelled_at.getTime() < 10 * 60_000);
+      if (status === 'cancelled' && fresh) await this.notifyCustomer(store.company_id, gid, 'order_cancelled');
       await this.stampStore(store.id, { last_webhook_at: new Date(), webhook_refused_at: null });
       // A new order drives the WhatsApp order-confirmation flow — reuse the
       // Shopify send worker by mapping the Woo order into the shared payload
@@ -323,21 +454,14 @@ export class WooCommerceService implements CommerceProvider, OnModuleInit {
     );
   }
 
-  /** Map a Woo order to the shared Shopify-shaped payload + enqueue the existing
-   *  `shopify` send worker (confirmation template). The synthetic woo:// gid in
-   *  `admin_graphql_api_id` links the order-message row to the mirror so the
-   *  confirm/cancel tagging path (provider-aware) can reach back to Woo. */
-  private async enqueueConfirmationSend(
-    companyId: number,
-    storeId: number,
-    event: { nativeId: string; raw: unknown },
-  ): Promise<void> {
+  /** A Woo order in the shape the shared (Shopify) workers read. */
+  private sharedOrderPayload(storeId: number, event: { nativeId: string; raw: unknown }) {
     const o = event.raw as any;
     const b = o.billing || {};
     const sh = o.shipping || {};
     const paid = !!o.date_paid;
     const total = this.str(o.total);
-    const payload = {
+    return {
       id: o.id,
       admin_graphql_api_id: `woo://${storeId}/${event.nativeId}`,
       name: `#${o.number ?? event.nativeId}`,
@@ -366,6 +490,18 @@ export class WooCommerceService implements CommerceProvider, OnModuleInit {
         title: li.name,
       })),
     };
+  }
+
+  /** Map a Woo order to the shared Shopify-shaped payload + enqueue the existing
+   *  `shopify` send worker (confirmation template). The synthetic woo:// gid in
+   *  `admin_graphql_api_id` links the order-message row to the mirror so the
+   *  confirm/cancel tagging path (provider-aware) can reach back to Woo. */
+  private async enqueueConfirmationSend(
+    companyId: number,
+    storeId: number,
+    event: { nativeId: string; raw: unknown },
+  ): Promise<void> {
+    const payload = this.sharedOrderPayload(storeId, event);
     const orderKey = `shopify-order:${companyId}:${payload.admin_graphql_api_id}`;
     await this.jobQueue.enqueue(
       'shopify',
@@ -1043,6 +1179,7 @@ export class WooCommerceService implements CommerceProvider, OnModuleInit {
       customer_note: p.notifyCustomer,
     });
     await this.setFulfilled(companyId, orderGid, true);
+    await this.notifyCustomer(companyId, orderGid, 'order_fulfilled', p);
     return `woo-note:${storeId}/${orderId}/${r.id}`;
   }
 

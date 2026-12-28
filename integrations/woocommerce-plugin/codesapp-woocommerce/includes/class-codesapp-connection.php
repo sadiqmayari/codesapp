@@ -187,6 +187,7 @@ class CodesApp_Connection {
 			self::delete_api_key( (int) $c['key_id'] );
 		}
 		delete_option( self::OPTION );
+		delete_option( 'codesapp_woo_carts' );
 	}
 
 	private static function create_api_key() {
@@ -221,12 +222,15 @@ class CodesApp_Connection {
 	}
 
 	/** POST signed the same way WooCommerce signs its webhooks. */
-	private static function signed( $topic ) {
+	public static function signed( $topic, $data = array(), $timeout = 30 ) {
 		$c    = self::get();
 		$body = wp_json_encode(
-			array(
-				'ts'            => time(),
-				'pluginVersion' => CODESAPP_WOO_VERSION,
+			array_merge(
+				$data,
+				array(
+					'ts'            => time(),
+					'pluginVersion' => CODESAPP_WOO_VERSION,
+				)
 			)
 		);
 		return self::post(
@@ -235,16 +239,17 @@ class CodesApp_Connection {
 			array(
 				'X-WC-Webhook-Topic'     => $topic,
 				'X-WC-Webhook-Signature' => base64_encode( hash_hmac( 'sha256', $body, $c['secret'], true ) ), // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions
-			)
+			),
+			$timeout
 		);
 	}
 
 	/** @return array|WP_Error the `data` part of CodesApp's answer */
-	private static function post( $url, $body, $headers = array() ) {
+	private static function post( $url, $body, $headers = array(), $timeout = 30 ) {
 		$res = wp_remote_post(
 			$url,
 			array(
-				'timeout'     => 30,
+				'timeout'     => $timeout,
 				'redirection' => 0,
 				'headers'     => array_merge( array( 'Content-Type' => 'application/json' ), $headers ),
 				'body'        => is_string( $body ) ? $body : wp_json_encode( $body ),

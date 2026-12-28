@@ -1,8 +1,8 @@
 {
-  "version": "1.0.2",
-  "package": "https://apps.codentra.pk/downloads/codesapp-woocommerce.zip?v=1.0.2",
+  "version": "1.1.0",
+  "package": "https://apps.codentra.pk/downloads/codesapp-woocommerce.zip?v=1.1.0",
   "requires": "6.2",
   "tested": "7.2",
   "requires_php": "7.4",
-  "changelog": "<h4>1.0.2</h4><ul><li>New and changed orders are sent to CodesApp right away, even when nobody is visiting the store.</li></ul><h4>1.0.1</h4><ul><li>The status page explains how long a new order takes to arrive.</li></ul><h4>1.0.0</h4><ul><li>First version: one-click connection, order updates, 30-day order copy, connection status, updates.</li></ul>"
+  "changelog": "<h4>1.1.0</h4><ul><li>Unfinished checkouts appear in CodesApp under Orders, Abandoned, with a link that puts the same items back in the cart. Can be turned off on the plugin page.</li><li>Suggested text for your privacy policy (Settings, Privacy).</li></ul><h4>1.0.2</h4><ul><li>New and changed orders are sent to CodesApp right away, even when nobody is visiting the store.</li></ul><h4>1.0.1</h4><ul><li>The status page explains how long a new order takes to arrive.</li></ul><h4>1.0.0</h4><ul><li>First version: one-click connection, order updates, 30-day order copy, connection status, updates.</li></ul>"
 }
