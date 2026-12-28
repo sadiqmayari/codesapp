@@ -140,6 +140,43 @@ const logs = (u) => {
   return LOGS.filter((l) => (!st || l.delivery_status === st) && (!ev || l.event_name === ev));
 };
 
+// City and courier grid (Settings, Couriers). Rates are invented.
+const GRID_COURIERS = ['trax', 'leopards', 'postex', 'tcs'];
+const GRID_ACTIVE = { trax: false, leopards: true, postex: true, tcs: true };
+const CITY_ROWS = [
+  ['Karachi', 412, 1854000, 'leopards', { trax: [140, 0.86], leopards: [260, 0.91], postex: [120, 0.84], tcs: [64, 0.88] }],
+  ['Lahore', 366, 1647000, 'postex', { trax: [90, 0.82], leopards: [210, 0.92], postex: [150, 0.83], tcs: [40, 0.87] }],
+  ['Islamabad', 148, 702000, 'leopards', { leopards: [96, 0.93], postex: [44, 0.9], tcs: [12, 0.92] }],
+  ['Faisalabad', 96, 398000, null, { leopards: [38, 0.81], postex: [52, 0.77], tcs: [9, 0.89] }],
+  ['Multan', 71, 286000, 'postex', { leopards: [33, 0.85], postex: [41, 0.66] }],
+  ['Peshawar', 54, 231000, 'leopards', { leopards: [36, 0.72], postex: [8, 0.75], tcs: [31, 0.74] }],
+  ['Quetta', 22, 97000, 'tcs', { tcs: [19, 0.63] }],
+  ['Gwadar', 6, 24000, null, {}],
+];
+const cityCoverage = () => CITY_ROWS.map(([city, orders, , def, perf]) => ({
+  city, cityName: city.toLowerCase(), orders, defaultCourier: def,
+  couriers: GRID_COURIERS.map((c) => ({ courierType: c, serves: !!perf[c], cityCode: perf[c] ? city.slice(0, 3).toUpperCase() : null, isDefault: def === c, active: GRID_ACTIVE[c] })),
+}));
+const cityPerformance = () => ({
+  windowDays: { from: 21, to: 180 },
+  cities: CITY_ROWS.map(([city, orders, value, , perf]) => ({
+    cityName: city.toLowerCase(), orders90d: orders, value90d: value,
+    couriers: Object.entries(perf).map(([c, [parcels, rate]]) => ({ courierType: c, parcels, delivered: Math.round(parcels * rate), returned: parcels - Math.round(parcels * rate), rate })),
+  })),
+});
+const callingReadiness = () => ({
+  ready: false, tier: 'TIER_2K', callingStatus: null, displayNumber: '+92 300 5550142',
+  checks: [
+    { key: 'number', state: 'ok', detail: '+92 300 5550142 is connected.' },
+    { key: 'tier', state: 'ok', detail: 'Your limit is 2,000 customers a day.' },
+    { key: 'module', state: 'ok', detail: 'Calling is part of your plan.' },
+    { key: 'meta_calling', state: 'todo', detail: 'Turn on calling for this number in WhatsApp Manager.' },
+    { key: 'server', state: 'todo', detail: 'Add the calling server in WhatsApp Manager, then press Re-sync.' },
+    { key: 'agents', state: 'unknown', detail: 'Checked once calling is connected.' },
+  ],
+  sip: { host: 'sip.codesapp.example', port: 5061, appId: '100000000000009' },
+});
+
 export default function settingsMock(u, ctx) {
   if (ctx && ctx.method && ctx.method !== 'GET') return undefined;
   const p = u.pathname.replace(/^\/api/, '').replace(/\/$/, '');
@@ -217,6 +254,10 @@ export default function settingsMock(u, ctx) {
     case '/content/drive/status': return { connected: true, email: 'studio@meherlane.example' };
     case '/billing/subscription':
       return { plan_name: 'Growth', features: { webhookEnabled: true, aiEnabled: true }, limits: { shopifyStoreLimit: 3, whatsappNumberLimit: 3 } };
+
+    case '/settings/couriers/city-coverage': return cityCoverage();
+    case '/settings/couriers/city-performance': return cityPerformance();
+    case '/settings/whatsapp/calling-readiness': return callingReadiness();
 
     // Bots and webhooks
     case '/bots': return bots();

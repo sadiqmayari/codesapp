@@ -387,12 +387,14 @@ const ACCOUNTS = {
   accounts: [
     { id: 1, platform: 'meta', externalId: 'act_418820011', name: 'Meher Lane Ads', currency: CUR, timezone: 'Asia/Karachi', storeId: null, status: 'active', usingOverrideToken: false, capiEnabled: true, capiDatasetId: '90210044771', syncIntervalMin: 240, connectedAt: iso(140), lastAttemptAt: iso(0, -1), lastSuccessAt: iso(0, -1), lastError: null, health: 'ok', currencyMismatch: false, timezoneMismatch: false },
     { id: 2, platform: 'tiktok', externalId: '7412400000', name: 'Meher Lane TikTok', currency: CUR, timezone: 'Asia/Karachi', storeId: null, status: 'active', usingOverrideToken: false, capiEnabled: false, capiDatasetId: null, syncIntervalMin: 240, connectedAt: iso(48), lastAttemptAt: iso(0, -2), lastSuccessAt: iso(0, -2), lastError: null, health: 'ok', currencyMismatch: false, timezoneMismatch: false },
+    { id: 3, platform: 'google', externalId: '481-220-9917', name: 'Meher Lane Google Ads', currency: CUR, timezone: 'Asia/Karachi', storeId: null, status: 'active', usingOverrideToken: false, capiEnabled: false, capiDatasetId: null, syncIntervalMin: 240, connectedAt: iso(48), lastAttemptAt: iso(0, -2), lastSuccessAt: iso(0, -2), lastError: null, health: 'ok', currencyMismatch: false, timezoneMismatch: false },
   ],
 };
 
 const ACCESS = [
   { accountId: 1, platform: 'meta', name: 'Meher Lane Ads', canManage: true, missing: [], granted: ['ads_read', 'ads_management', 'business_management'], reason: null },
   { accountId: 2, platform: 'tiktok', name: 'Meher Lane TikTok', canManage: true, missing: [], granted: [], reason: null },
+  { accountId: 3, platform: 'google', name: 'Meher Lane Google Ads', canManage: true, missing: [], granted: [], reason: null },
 ];
 
 /* ---------------------------------------------------------- growth lab */
@@ -858,8 +860,13 @@ function entitySettings(u) {
 function createAssets(u) {
   const id = Number(u.searchParams.get('accountId')) || 1;
   const tiktok = id === 2;
+  const google = id === 3;
   return {
-    account: { id, name: tiktok ? 'Meher Lane TikTok' : 'Meher Lane Ads', currency: CUR, platform: tiktok ? 'tiktok' : 'meta' },
+    account: { id, name: google ? 'Meher Lane Google Ads' : tiktok ? 'Meher Lane TikTok' : 'Meher Lane Ads', currency: CUR, platform: google ? 'google' : tiktok ? 'tiktok' : 'meta' },
+    ...(google ? {
+      conversionActions: [{ id: 'ca-1', name: 'Purchase', category: 'PURCHASE', primary: true }, { id: 'ca-2', name: 'Add to cart', category: 'ADD_TO_CART', primary: false }],
+      youtubeVideos: [{ id: 'yt-1', title: 'Try-on: lawn 3-piece', thumb: T.lawn }, { id: 'yt-2', title: 'Eid edit unboxing', thumb: T.eid }],
+    } : {}),
     pages: tiktok ? [] : [{ id: '104400220011', name: 'Meher Lane', instagramId: '17841400011' }],
     instagram: tiktok ? [] : [{ id: '17841400011', username: 'meherlane', pageId: '104400220011' }],
     pixels: [{ id: '90210044771', name: 'Meher Lane pixel' }],
@@ -948,7 +955,7 @@ export default function ads(u, ctx = {}) {
     case '/growth/playbooks/templates': return PB_TEMPLATES;
     case '/growth/playbooks/runs': return PB_RUNS;
     case '/growth/youtube/channels': return YT;
-    case '/growth/meta/oauth/config': return { available: false, appId: null, configId: null, sdkVersion: 'v24.0' };
+    case '/growth/meta/oauth/config': return { available: true, appId: '000000000000000', configId: '000000000000000', sdkVersion: 'v24.0' };
     case '/growth/create/assets': return createAssets(u);
     case '/growth/create/cities': return [];
     case '/growth/create/draft': return null;

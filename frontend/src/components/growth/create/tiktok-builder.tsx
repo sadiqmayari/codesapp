@@ -8,6 +8,8 @@ import { cn } from '@/lib/utils';
 import { ApiError } from '@/lib/api';
 import { money, ratio } from '@/lib/format-number';
 import { useToast } from '@/components/toast';
+import { useDesign } from '@/lib/design';
+import { WizardShell } from '@/components/new/ads/wizard-new';
 import { useGrowth } from '@/components/growth/growth-filters';
 import { growthManageApi, type CreateAssets, type DraftBid, type TikTokCreateDraft } from '@/lib/growth-manage';
 import { Card, Field, Segmented, inputCls } from './meta-builder';
@@ -47,7 +49,8 @@ const CTAS: Array<[string, string]> = [['SHOP_NOW', 'Shop now'], ['ORDER_NOW', '
 const EVENTS: Array<[string, string]> = [['SHOPPING', 'Complete payment'], ['ON_WEB_ORDER', 'Place an order'], ['INITIATE_ORDER', 'Initiate checkout'], ['ON_WEB_CART', 'Add to cart']];
 
 /** TikTok campaign builder: campaign → ad group → video ad, all created DISABLED (paused). */
-export function TikTokBuilder({ accounts, store }: BuilderProps) {
+/** State, checks and requests of this builder. The legacy layout and the new-design steps both use it. */
+export function useTikTokBuilder({ accounts, store }: BuilderProps) {
   const router = useRouter();
   const toast = useToast();
   const { mode } = useGrowth();
@@ -167,6 +170,15 @@ export function TikTokBuilder({ accounts, store }: BuilderProps) {
     }
   };
 
+
+  return { router, toast, mode, accountId, setAccountId, assets, setAssets, assetsErr, setAssetsErr, d, setD, localVideo, setLocalVideo, uploading, setUploading, saved, setSaved, creating, setCreating, locQ, setLocQ, locHits, setLocHits, locNames, setLocNames, hydrated, fileRef, set, cur, fmt, b, web, onFile, checks, ready, create, accounts, store };
+}
+
+export function TikTokBuilder(props: BuilderProps) {
+  const vm = useTikTokBuilder(props);
+  const { router, toast, mode, accountId, setAccountId, assets, setAssets, assetsErr, setAssetsErr, d, setD, localVideo, setLocalVideo, uploading, setUploading, saved, setSaved, creating, setCreating, locQ, setLocQ, locHits, setLocHits, locNames, setLocNames, hydrated, fileRef, set, cur, fmt, b, web, onFile, checks, ready, create, accounts, store } = vm;
+  const [wstep, setWstep] = useState(0);
+  const isNew = useDesign() === 'new';
   const strategies: Array<[DraftBid, string, string]> = [
     ['LOWEST_COST_WITHOUT_CAP', 'Maximum delivery', 'Spend the budget for the most results. Best while learning.'],
     ['COST_CAP', 'Cost cap', 'Keep the average cost per result around a target.'],
@@ -176,27 +188,7 @@ export function TikTokBuilder({ accounts, store }: BuilderProps) {
   const pickedLib = library.find((v) => v.id === d.videoId);
   const identity = assets?.identities?.find((i) => i.id === d.identityId);
 
-  return (
-    <div data-nka="builder">
-      <input ref={fileRef} type="file" accept="video/mp4,video/quicktime" className="hidden" onChange={(e) => { void onFile(e.target.files?.[0]); e.target.value = ''; }} />
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <Link href="/growth/campaigns" aria-label="Back to campaigns" className="rounded-lg border border-line p-2 text-muted hover:bg-sunken hover:text-ink"><ArrowLeft size={16} /></Link>
-          <div>
-            <h2 className="flex items-center gap-2 text-lg font-extrabold text-ink"><Music2 size={18} /> Create TikTok campaign</h2>
-            <p className="text-xs text-muted">Created <b className="text-ink">disabled</b>. Draft {saved === 'saving' ? 'saving…' : saved === 'saved' ? 'saved' : 'not saved yet'}.</p>
-          </div>
-        </div>
-        {accounts.length > 1 && (
-          <select aria-label="TikTok advertiser" value={accountId ?? ''} onChange={(e) => setAccountId(Number(e.target.value))} className="rounded-lg border border-line bg-surface px-3 py-2 text-sm font-semibold text-ink">
-            {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-          </select>
-        )}
-      </div>
-      {assetsErr && <div className="mb-4 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">{assetsErr}</div>}
-
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
-        <div className="space-y-5">
+  const card1El = (
           <Card title="Campaign">
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Campaign name"><input className={inputCls} value={d.name} onChange={(e) => set('name', e.target.value)} maxLength={400} /></Field>
@@ -219,7 +211,8 @@ export function TikTokBuilder({ accounts, store }: BuilderProps) {
               </Field>
             </div>
           </Card>
-
+  );
+  const card2El = (
           <Card title="Ad group">
             {web && (
               <div className="grid gap-4 sm:grid-cols-2">
@@ -317,7 +310,8 @@ export function TikTokBuilder({ accounts, store }: BuilderProps) {
               <Field label="End" hint={d.budgetType === 'lifetime' ? 'Required for a lifetime budget.' : 'Optional.'}><input type="date" className={inputCls} value={d.endTime?.slice(0, 10) ?? ''} onChange={(e) => set('endTime', e.target.value ? `${e.target.value}T23:59:00Z` : null)} /></Field>
             </div>
           </Card>
-
+  );
+  const card3El = (
           <Card title="Ad">
             <Field label="Identity" hint={assets?.identities?.length ? 'The name and picture shown on the ad.' : 'No identity yet: enter a display name and CodesApp creates one.'}>
               {assets?.identities?.length ? (
@@ -361,8 +355,8 @@ export function TikTokBuilder({ accounts, store }: BuilderProps) {
               </Field>
             </div>
           </Card>
-        </div>
-
+  );
+  const asideEl = (
         <aside className="space-y-4 xl:sticky xl:top-4 xl:self-start">
           <section className="rounded-2xl border border-line bg-surface p-4 shadow-sm">
             <div className="text-xs font-bold uppercase tracking-wide text-muted">Preview</div>
@@ -403,6 +397,54 @@ export function TikTokBuilder({ accounts, store }: BuilderProps) {
             <p className="mt-2 text-xs text-muted">Nothing spends until you turn it on from Campaigns.</p>
           </section>
         </aside>
+  );
+  const fileEl = (
+      <input ref={fileRef} type="file" accept="video/mp4,video/quicktime" className="hidden" onChange={(e) => { void onFile(e.target.files?.[0]); e.target.value = ''; }} />
+  );
+
+  if (isNew) {
+    return (
+      <WizardShell
+        platform="TikTok" saved={saved} error={assetsErr} accounts={accounts} accountId={accountId} setAccountId={setAccountId}
+        steps={[{ label: 'Campaign' }, { label: 'Ad group' }, { label: 'Ad' }, { label: 'Check' }]}
+        step={wstep} setStep={setWstep} forms={[card1El, card2El, card3El]} side={asideEl}
+        checks={checks.map(([ok, label]) => ({ ok, label }))}
+        canCreate={ready && !creating && !!accountId} createLabel={creating ? 'Creating…' : 'Create it, switched off'} onCreate={() => void create()}
+      >
+        {fileEl}
+      </WizardShell>
+    );
+  }
+
+  return (
+    <div data-nka="builder">
+        {fileEl}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <Link href="/growth/campaigns" aria-label="Back to campaigns" className="rounded-lg border border-line p-2 text-muted hover:bg-sunken hover:text-ink"><ArrowLeft size={16} /></Link>
+          <div>
+            <h2 className="flex items-center gap-2 text-lg font-extrabold text-ink"><Music2 size={18} /> Create TikTok campaign</h2>
+            <p className="text-xs text-muted">Created <b className="text-ink">disabled</b>. Draft {saved === 'saving' ? 'saving…' : saved === 'saved' ? 'saved' : 'not saved yet'}.</p>
+          </div>
+        </div>
+        {accounts.length > 1 && (
+          <select aria-label="TikTok advertiser" value={accountId ?? ''} onChange={(e) => setAccountId(Number(e.target.value))} className="rounded-lg border border-line bg-surface px-3 py-2 text-sm font-semibold text-ink">
+            {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+          </select>
+        )}
+      </div>
+      {assetsErr && <div className="mb-4 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">{assetsErr}</div>}
+
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="space-y-5">
+          {card1El}
+
+          {card2El}
+
+          {card3El}
+        </div>
+
+        {asideEl}
       </div>
     </div>
   );

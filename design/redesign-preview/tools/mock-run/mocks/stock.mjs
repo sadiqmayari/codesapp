@@ -279,12 +279,25 @@ export default function stock(u, ctx) {
   }
   if ((m = path.match(/^\/inventory\/items\/(\d+)$/))) {
     const it = ITEMS.find((r) => r.id === Number(m[1])) || ITEMS[0];
+    // item 3 sells in two shops, so the Pricing tab shows every push state
+    const two = it.id === 3
+      ? [
+          { ...it.listings[0], compareAtPrice: 1950 },
+          { ...it.listings[0], id: 103, storeId: 2, storeLabel: 'Meher Lane Wholesale', price: 1400, pricePushStatus: 'pending' },
+          { ...it.listings[0], id: 203, storeId: 3, storeLabel: 'Meher Lane Outlet', provider: 'woocommerce', price: 1500, pricePushStatus: 'error', pricePushError: 'the product was deleted in the store', costPushStatus: 'skipped' },
+        ]
+      : it.listings;
     return {
-      ...it, reorderQty: 48, leadTimeDays: 10, notes: null, supplier: { id: 1, name: 'Sadaf Textiles' }, targetCoverDays: 30,
+      ...it, listings: two, barcode: it.id === 3 ? '8961014203317' : it.barcode,
+      reorderQty: 48, leadTimeDays: 10, notes: null, supplier: { id: 1, name: 'Sadaf Textiles' }, targetCoverDays: 30,
       locations: [{ id: 1, name: 'Main warehouse', isActive: true, isDefault: true, storeIds: [1], available: it.available, committed: it.committed, incoming: it.incoming, onHand: it.onHand, version: 4 }],
-      costHistory: [{ at: ago(24 * 9), oldCost: null, newCost: it.avgCost, source: 'count', ref: 'SC-0008' }],
+      costHistory: [
+        { at: ago(24 * 2), oldCost: Math.round(it.avgCost * 0.94), newCost: it.avgCost, source: 'po', ref: 'PO-0032' },
+        { at: ago(24 * 9), oldCost: null, newCost: Math.round(it.avgCost * 0.94), source: 'count', ref: 'SC-0008' },
+      ],
     };
   }
+  if (/^\/inventory\/items\/\d+\/recost-preview$/.test(path)) return { from: q.get('from'), parcels: 14, units: 19, fromBatches: 6 };
   if (/^\/inventory\/items\/\d+\/batches$/.test(path)) {
     return { countedAt: ago(24 * 9), held: 2, batches: [{ id: 1, locationId: 1, source: 'count', sourceId: 8, receivedAt: ago(24 * 9), unitCost: 1100, qtyIn: 40, qtyLeft: 22, expiryOn: null, lotCode: null }], costHistory: [] };
   }
@@ -430,7 +443,22 @@ export default function stock(u, ctx) {
     ];
   }
   if (path === '/inventory/ledger') {
-    const mv = (id, h, item, sku, delta, after, reason, ref, by) => ({ id, at: ago(h), itemId: id, item, sku, location: 'Main warehouse', delta, after, reason, ref, refType: ref ? 'order' : null, note: null, by });
+    const mv = (id, h, item, sku, delta, after, reason, ref, by, note = null) => ({ id, at: ago(h), itemId: id, item, sku, location: 'Main warehouse', delta, after, reason, ref, refType: ref ? 'order' : null, note, by });
+    // One item's own history (item sheet, Ledger tab). The runner always
+    // answers meta.total = 3, so page 1 gives two lines and page 2 the third:
+    // that keeps "Load more" on screen for the photo.
+    if (q.get('itemId')) {
+      const t = 'Zari chiffon dupatta · Rose';
+      let own = [
+        mv(11, 3, t, 'ML-ZD-RS', -2, 9, 'sale', '#4188', null),
+        mv(12, 27, t, 'ML-ZD-RS', 1, 11, 'return', '#4102', 'Bilal Yousaf'),
+        mv(13, 52, t, 'ML-ZD-RS', 24, 10, 'po_receive', 'po:PO-0032', 'Bilal Yousaf', 'two pieces had loose threads'),
+      ];
+      const reason = q.get('reason');
+      if (reason) own = own.filter((r) => r.reason === reason);
+      const p = Number(q.get('page')) || 1;
+      return reason ? (p === 1 ? own : []) : p === 1 ? own.slice(0, 2) : p === 2 ? own.slice(2) : [];
+    }
     return [
       mv(1, 1, 'Sitara 2-piece cotton · Mustard / L', 'ML-ST-MU-L', -1, 62, 'sale', '#4190', null),
       mv(2, 3, 'Zari chiffon dupatta · Rose', 'ML-ZD-RS', -2, 9, 'sale', '#4188', null),

@@ -143,7 +143,7 @@ export function CouriersSection() {
       title="Couriers"
       description="Connect courier accounts to book parcels, print labels and loadsheets, and get delivery updates. Credentials are encrypted and never shown again."
     >
-      <div className="grid grid-cols-3 gap-3">
+      <div data-nks-stats="" className="grid grid-cols-3 gap-3">
         {[
           ['Connected', rows ? `${connected} of ${COURIER_TYPES.length}` : '—'],
           ['Offered for booking', rows ? String(bookable) : '—'],

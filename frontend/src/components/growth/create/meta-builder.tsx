@@ -10,6 +10,8 @@ import { cn } from '@/lib/utils';
 import { ApiError } from '@/lib/api';
 import { money, ratio } from '@/lib/format-number';
 import { useToast } from '@/components/toast';
+import { useDesign } from '@/lib/design';
+import { WizardShell } from '@/components/new/ads/wizard-new';
 import { Modal } from '@/components/ui/modal';
 import { useGrowth } from '@/components/growth/growth-filters';
 import {
@@ -93,7 +95,8 @@ export function Card({ title, sub, children }: { title: string; sub?: string; ch
 }
 
 /** Meta campaign builder (campaign → ad set → creative → ad, all PAUSED). */
-export function MetaBuilder({ accounts: list, store }: BuilderProps) {
+/** State, checks and requests of this builder. The legacy layout and the new-design steps both use it. */
+export function useMetaBuilder({ accounts: list, store }: BuilderProps) {
   const router = useRouter();
   const toast = useToast();
   const { mode } = useGrowth();
@@ -248,6 +251,15 @@ export function MetaBuilder({ accounts: list, store }: BuilderProps) {
     }
   };
 
+
+  return { router, toast, mode, accounts, accountId, setAccountId, assets, setAssets, assetsErr, setAssetsErr, d, setD, section, setSection, media, setMedia, uploading, setUploading, saved, setSaved, review, setReview, creating, setCreating, placement, setPlacement, cityQ, setCityQ, cityHits, setCityHits, hydrated, fileRef, set, cur, fmt, b, wa, setLocation, est, checks, ready, upload, create, store };
+}
+
+export function MetaBuilder(props: BuilderProps) {
+  const vm = useMetaBuilder(props);
+  const { router, toast, mode, accounts, accountId, setAccountId, assets, setAssets, assetsErr, setAssetsErr, d, setD, section, setSection, media, setMedia, uploading, setUploading, saved, setSaved, review, setReview, creating, setCreating, placement, setPlacement, cityQ, setCityQ, cityHits, setCityHits, hydrated, fileRef, set, cur, fmt, b, wa, setLocation, est, checks, ready, upload, create, store } = vm;
+  const [wstep, setWstep] = useState(0);
+  const isNew = useDesign() === 'new';
   if (!accounts.length && hydrated.current) {
     return (
       <div className="mx-auto max-w-lg rounded-2xl border border-line bg-surface p-8 text-center">
@@ -322,62 +334,7 @@ export function MetaBuilder({ accounts: list, store }: BuilderProps) {
     </>
   );
 
-  return (
-    <div data-nka="builder">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <Link href="/growth/campaigns" aria-label="Back to campaigns" className="rounded-lg border border-line p-2 text-muted hover:bg-sunken hover:text-ink"><ArrowLeft size={16} /></Link>
-          <div>
-            <h2 className="text-lg font-extrabold text-ink">Create campaign</h2>
-            <p className="text-xs text-muted">Everything is created <b className="text-ink">paused</b>. Nothing spends until you turn it on.</p>
-          </div>
-        </div>
-        {accounts.length > 1 && (
-          <select aria-label="Ad account" value={accountId ?? ''} onChange={(e) => setAccountId(Number(e.target.value))} className="rounded-lg border border-line bg-surface px-3 py-2 text-sm font-semibold text-ink">
-            {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-          </select>
-        )}
-      </div>
-      {assetsErr && <div className="mb-4 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">{assetsErr}</div>}
-
-      <div className="grid gap-5 xl:grid-cols-[220px_minmax(0,1fr)_360px]">
-        {/* Tree + readiness */}
-        <nav aria-label="Builder sections" data-nka="steps" className="space-y-4 xl:sticky xl:top-4 xl:self-start">
-          <ol className="space-y-1">
-            {([['campaign', 'Campaign', d.name || 'New campaign'], ['adset', 'Ad set', wa ? 'WhatsApp · ' + (d.countries.join(', ') || '—') : 'Website · ' + (d.countries.join(', ') || '—')], ['ad', 'Ad', d.headline || 'New ad']] as Array<[Section, string, string]>).map(([id, l, sub], i) => {
-              const done = checks.filter((c) => c.section === id).every((c) => c.ok);
-              return (
-                <li key={id}>
-                  <button type="button" onClick={() => setSection(id)} aria-current={section === id ? 'step' : undefined}
-                    className={cn('flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left transition', section === id ? 'bg-ink text-surface' : 'hover:bg-sunken')}
-                    style={{ marginLeft: i * 10, width: `calc(100% - ${i * 10}px)` }}>
-                    <span className={cn('grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs font-bold', done ? 'bg-emerald-500 text-white' : section === id ? 'bg-white/20' : 'bg-sunken text-muted')}>
-                      {done ? <Check size={13} /> : i + 1}
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block text-sm font-bold">{l}</span>
-                      <span className={cn('block truncate text-xs', section === id ? 'text-surface/70' : 'text-muted')}>{sub}</span>
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ol>
-          <div className="rounded-xl border border-line bg-surface p-3">
-            <div className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">Ready to create</div>
-            <ul className="space-y-1.5">
-              {checks.map((c) => (
-                <li key={c.label}>
-                  <button type="button" onClick={() => setSection(c.section)} className="flex items-center gap-2 text-xs text-ink hover:underline">
-                    {c.ok ? <CheckCircle2 size={14} className="text-emerald-600" /> : <Circle size={14} className="text-muted" />} {c.label}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </nav>
-
-        {/* Form */}
+  const formEl = (
         <div className="min-w-0 space-y-4">
           {section === 'campaign' && (
             <>
@@ -606,8 +563,8 @@ export function MetaBuilder({ accounts: list, store }: BuilderProps) {
             </>
           )}
         </div>
-
-        {/* Preview rail */}
+  );
+  const asideEl = (
         <aside className="space-y-4 xl:sticky xl:top-4 xl:self-start">
           <div className="rounded-2xl border border-line bg-surface p-4 shadow-sm">
             <div className="mb-3 flex items-center justify-between">
@@ -681,20 +638,8 @@ export function MetaBuilder({ accounts: list, store }: BuilderProps) {
             )}
           </div>
         </aside>
-      </div>
-
-      {/* Bottom bar */}
-      <div data-nka="buildbar" className="sticky bottom-0 z-30 -mx-4 mt-6 border-t border-line bg-surface/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3">
-          <span className="text-xs text-muted">{saved === 'saving' ? 'Saving draft…' : saved === 'saved' ? 'Draft saved' : ''}</span>
-          <div className="flex items-center gap-2">
-            {!ready && <span className="hidden text-xs text-muted sm:inline">{checks.filter((c) => !c.ok).length} item{checks.filter((c) => !c.ok).length === 1 ? '' : 's'} left</span>}
-            <button type="button" onClick={() => setReview(true)} disabled={!ready || uploading}
-              className="rounded-lg bg-ink px-4 py-2 text-sm font-bold text-surface disabled:opacity-40">Review &amp; create (paused)</button>
-          </div>
-        </div>
-      </div>
-
+  );
+  const reviewEl = (
       <Modal open={review} onClose={() => setReview(false)} title="Create this campaign?" size="lg"
         footer={
           <div className="flex w-full items-center justify-end gap-2">
@@ -716,6 +661,99 @@ export function MetaBuilder({ accounts: list, store }: BuilderProps) {
           <AlertTriangle size={14} className="mt-px shrink-0" /> The campaign, ad set and ad are all created <b className="text-ink">paused</b>. Turn the campaign on from Campaigns when you’re ready.
         </p>
       </Modal>
+  );
+
+  if (isNew) {
+    const SECS: Section[] = ['campaign', 'adset', 'ad'];
+    const go = (i: number) => { setWstep(i); if (i < 3) setSection(SECS[i]); };
+    return (
+      <WizardShell
+        platform="Meta" saved={saved} error={assetsErr} accounts={accounts} accountId={accountId} setAccountId={setAccountId}
+        steps={[...SECS.map((id, i) => ({ label: ['Campaign', 'Ad set', 'Ad'][i], done: checks.filter((c) => c.section === id).every((c) => c.ok) })), { label: 'Check' }]}
+        step={wstep} setStep={go} forms={[formEl, formEl, formEl]} side={asideEl}
+        checks={checks.map((c) => ({ label: c.label, ok: c.ok, go: () => go(SECS.indexOf(c.section)) }))} showChecks
+        canCreate={ready && !uploading} createLabel="Look it over and create" onCreate={() => setReview(true)}
+      >
+        {reviewEl}
+      </WizardShell>
+    );
+  }
+
+  return (
+    <div data-nka="builder">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <Link href="/growth/campaigns" aria-label="Back to campaigns" className="rounded-lg border border-line p-2 text-muted hover:bg-sunken hover:text-ink"><ArrowLeft size={16} /></Link>
+          <div>
+            <h2 className="text-lg font-extrabold text-ink">Create campaign</h2>
+            <p className="text-xs text-muted">Everything is created <b className="text-ink">paused</b>. Nothing spends until you turn it on.</p>
+          </div>
+        </div>
+        {accounts.length > 1 && (
+          <select aria-label="Ad account" value={accountId ?? ''} onChange={(e) => setAccountId(Number(e.target.value))} className="rounded-lg border border-line bg-surface px-3 py-2 text-sm font-semibold text-ink">
+            {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+          </select>
+        )}
+      </div>
+      {assetsErr && <div className="mb-4 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">{assetsErr}</div>}
+
+      <div className="grid gap-5 xl:grid-cols-[220px_minmax(0,1fr)_360px]">
+        {/* Tree + readiness */}
+        <nav aria-label="Builder sections" data-nka="steps" className="space-y-4 xl:sticky xl:top-4 xl:self-start">
+          <ol className="space-y-1">
+            {([['campaign', 'Campaign', d.name || 'New campaign'], ['adset', 'Ad set', wa ? 'WhatsApp · ' + (d.countries.join(', ') || '—') : 'Website · ' + (d.countries.join(', ') || '—')], ['ad', 'Ad', d.headline || 'New ad']] as Array<[Section, string, string]>).map(([id, l, sub], i) => {
+              const done = checks.filter((c) => c.section === id).every((c) => c.ok);
+              return (
+                <li key={id}>
+                  <button type="button" onClick={() => setSection(id)} aria-current={section === id ? 'step' : undefined}
+                    className={cn('flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left transition', section === id ? 'bg-ink text-surface' : 'hover:bg-sunken')}
+                    style={{ marginLeft: i * 10, width: `calc(100% - ${i * 10}px)` }}>
+                    <span className={cn('grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs font-bold', done ? 'bg-emerald-500 text-white' : section === id ? 'bg-white/20' : 'bg-sunken text-muted')}>
+                      {done ? <Check size={13} /> : i + 1}
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block text-sm font-bold">{l}</span>
+                      <span className={cn('block truncate text-xs', section === id ? 'text-surface/70' : 'text-muted')}>{sub}</span>
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+          <div className="rounded-xl border border-line bg-surface p-3">
+            <div className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">Ready to create</div>
+            <ul className="space-y-1.5">
+              {checks.map((c) => (
+                <li key={c.label}>
+                  <button type="button" onClick={() => setSection(c.section)} className="flex items-center gap-2 text-xs text-ink hover:underline">
+                    {c.ok ? <CheckCircle2 size={14} className="text-emerald-600" /> : <Circle size={14} className="text-muted" />} {c.label}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </nav>
+
+        {/* Form */}
+        {formEl}
+
+        {/* Preview rail */}
+        {asideEl}
+      </div>
+
+      {/* Bottom bar */}
+      <div data-nka="buildbar" className="sticky bottom-0 z-30 -mx-4 mt-6 border-t border-line bg-surface/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3">
+          <span className="text-xs text-muted">{saved === 'saving' ? 'Saving draft…' : saved === 'saved' ? 'Draft saved' : ''}</span>
+          <div className="flex items-center gap-2">
+            {!ready && <span className="hidden text-xs text-muted sm:inline">{checks.filter((c) => !c.ok).length} item{checks.filter((c) => !c.ok).length === 1 ? '' : 's'} left</span>}
+            <button type="button" onClick={() => setReview(true)} disabled={!ready || uploading}
+              className="rounded-lg bg-ink px-4 py-2 text-sm font-bold text-surface disabled:opacity-40">Review &amp; create (paused)</button>
+          </div>
+        </div>
+      </div>
+
+        {reviewEl}
     </div>
   );
 }

@@ -16,6 +16,7 @@ import { MetaAdsConnect } from '@/components/growth/meta-ads-connect';
 import { ClaudeConnector } from '@/components/growth/claude-connector';
 import { useDesign } from '@/lib/design';
 import { AccountsNew, DataToolsNew, YoutubeNew } from '@/components/new/ads/connections-new';
+import { ConnectNew } from '@/components/new/ads/connect-more-new';
 
 const LOGO: Record<string, [string, string]> = { meta: ['M', '#1877f2'], google: ['G', '#ea4335'], tiktok: ['T', '#111827'], snap: ['S', '#eab308'] };
 const ID_HELP: Record<string, string> = {
@@ -158,6 +159,22 @@ export default function GrowthConnectionsPage() {
       .catch((e) => { toast.error(err(e, 'Could not start Google sign-in')); setBusy(null); });
   };
 
+  const submitConnect = () =>
+    void run('connect', () => growthApi.connect({ platform: form.platform, externalId: form.externalId.trim(), ...(form.token.trim() ? { token: form.token.trim() } : {}) }), 'Connected — pulling the last 90 days')
+      .then(() => setForm((f) => ({ ...f, externalId: '', token: '' })));
+  const startTiktok = () => {
+    setBusy('tiktok');
+    growthApi.tiktokAuthUrl()
+      .then((r) => { window.location.href = r.url; })
+      .catch((e) => { toast.error(err(e, 'Could not start TikTok sign-in')); setBusy(null); });
+  };
+  const metaConnectEl = (
+    <MetaAdsConnect
+      connectedIds={(acc?.accounts ?? []).filter((a) => a.platform === 'meta').map((a) => a.externalId.replace(/^act_/, ''))}
+      onConnected={() => void load()}
+    />
+  );
+
   const tools: Array<[string, string, string, () => Promise<unknown>, string]> = [
     ['attr', 'Backfill attribution', 'Fetch Shopify customer journeys (every visit) for the last 90 days of orders without one.', () => growthApi.backfillAttribution(), 'Journey backfill started'],
     ['fin', 'Backfill order financials', 'Re-import the last 90 days so discounts and the subtotal breakdown are captured.', () => growthApi.backfillFinancials(), 'Financial backfill started'],
@@ -261,11 +278,18 @@ export default function GrowthConnectionsPage() {
 
       <WriteAccessPanel />
 
+      {isNew ? (
+        <ConnectNew
+          platforms={acc?.platforms ?? []} platform={form.platform} setPlatform={(p) => setForm({ ...form, platform: p })} busy={busy}
+          startGoogle={() => startGoogle('ads')} startTiktok={startTiktok} metaSlot={metaConnectEl}
+          externalId={form.externalId} setExternalId={(v) => setForm({ ...form, externalId: v })} token={form.token} setToken={(v) => setForm({ ...form, token: v })}
+          idHelp={ID_HELP[form.platform] ?? ''} tokenHelp={TOKEN_HELP[form.platform] ?? ''} submit={submitConnect}
+        />
+      ) : (
       <Panel title="Connect an ad account">
         <form data-nka="connect" className="grid gap-3 sm:grid-cols-[180px_1fr]" onSubmit={(e) => {
           e.preventDefault();
-          void run('connect', () => growthApi.connect({ platform: form.platform, externalId: form.externalId.trim(), ...(form.token.trim() ? { token: form.token.trim() } : {}) }), 'Connected — pulling the last 90 days')
-            .then(() => setForm((f) => ({ ...f, externalId: '', token: '' })));
+          submitConnect();
         }}>
           <label htmlFor="cn-platform" className="text-sm font-semibold text-ink sm:pt-2">Platform</label>
           <select id="cn-platform" value={form.platform} onChange={(e) => setForm({ ...form, platform: e.target.value })} className="rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink">
@@ -283,23 +307,13 @@ export default function GrowthConnectionsPage() {
             <div className="sm:col-start-2">
               <p className="mb-2 text-sm text-muted">Sign in to TikTok for Business and approve CodesApp. You then pick which advertiser accounts to bring in.</p>
               <button type="button" disabled={busy === 'tiktok' || !available.some((p) => p.platform === 'tiktok')}
-                onClick={() => {
-                  setBusy('tiktok');
-                  growthApi.tiktokAuthUrl()
-                    .then((r) => { window.location.href = r.url; })
-                    .catch((e) => { toast.error(err(e, 'Could not start TikTok sign-in')); setBusy(null); });
-                }}
+                onClick={startTiktok}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-gray-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
                 {busy === 'tiktok' ? <Loader2 size={15} className="animate-spin" /> : <Plug size={15} />} Connect with TikTok
               </button>
             </div>
           ) : (<>
-          {form.platform === 'meta' && (
-            <MetaAdsConnect
-              connectedIds={(acc?.accounts ?? []).filter((a) => a.platform === 'meta').map((a) => a.externalId.replace(/^act_/, ''))}
-              onConnected={() => void load()}
-            />
-          )}
+          {form.platform === 'meta' && metaConnectEl}
           <label htmlFor="cn-id" className="text-sm font-semibold text-ink sm:pt-2">Ad account id</label>
           <div>
             <input id="cn-id" required value={form.externalId} onChange={(e) => setForm({ ...form, externalId: e.target.value })} className="w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink" placeholder={form.platform === 'meta' ? '1234567890' : ''} />
@@ -319,6 +333,7 @@ export default function GrowthConnectionsPage() {
           </>)}
         </form>
       </Panel>
+      )}
 
       <div id="data">
         {isNew ? (

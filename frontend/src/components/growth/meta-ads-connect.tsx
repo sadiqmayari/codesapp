@@ -11,6 +11,8 @@ import { facebookAdsLogin } from '@/lib/meta-connect';
 type Cfg = Awaited<ReturnType<typeof growthApi.metaOAuthConfig>>;
 type Pick = { pickId: string; accounts: MetaAdAccountChoice[]; canManage: boolean; missing: string[] };
 
+import { useDesign } from '@/lib/design';
+
 const err = (e: unknown, fb: string) => (e instanceof ApiError ? e.userMessage : e instanceof Error ? e.message : fb);
 
 /**
@@ -28,6 +30,7 @@ export function MetaAdsConnect({ connectedIds, onConnected }: { connectedIds: st
   const [stores, setStores] = useState<Array<{ id: number; label: string }>>([]);
   const [storeId, setStoreId] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
+  const isNew = useDesign() === 'new';
 
   useEffect(() => {
     growthApi.metaOAuthConfig().then(setCfg).catch(() => setCfg(null));
@@ -70,17 +73,7 @@ export function MetaAdsConnect({ connectedIds, onConnected }: { connectedIds: st
 
   const already = new Set(connectedIds);
 
-  return (
-    <div className="sm:col-start-2">
-      <p className="mb-2 text-sm text-muted">
-        Sign in with Facebook and tick the ad accounts CodesApp may use. Spend, campaigns and results sync into Growth, and you can edit and create ads from CodesApp. No token to copy.
-      </p>
-      <button type="button" disabled={busy} onClick={() => void start()}
-        className="inline-flex items-center gap-2 rounded-lg bg-[#1877f2] px-4 py-2 text-sm font-semibold text-white shadow-sm disabled:opacity-50">
-        {busy ? <Loader2 size={15} className="animate-spin" /> : <FacebookF />} Connect with Facebook
-      </button>
-      <p className="mt-3 border-t border-line pt-3 text-xs text-muted">Or connect with an ad account id and a System User token below.</p>
-
+  const modalEl = (
       <Modal open={!!pick} onClose={() => setPick(null)} title="Choose Meta ad accounts"
         footer={
           <div className="flex justify-end gap-2">
@@ -137,6 +130,32 @@ export function MetaAdsConnect({ connectedIds, onConnected }: { connectedIds: st
           </div>
         )}
       </Modal>
+  );
+
+  if (isNew) {
+    return (
+      <div>
+        <p className="nka-sm nka-muted">Sign in with Facebook and tick the ad accounts CodesApp may use. There is no token to copy.</p>
+        <div className="nka-foot">
+          <button type="button" className="nka-btn ink nka-grow" disabled={busy} onClick={() => void start()}>{busy ? 'Opening Facebook…' : 'Connect with Facebook'}</button>
+        </div>
+        {modalEl}
+      </div>
+    );
+  }
+
+  return (
+    <div className="sm:col-start-2">
+      <p className="mb-2 text-sm text-muted">
+        Sign in with Facebook and tick the ad accounts CodesApp may use. Spend, campaigns and results sync into Growth, and you can edit and create ads from CodesApp. No token to copy.
+      </p>
+      <button type="button" disabled={busy} onClick={() => void start()}
+        className="inline-flex items-center gap-2 rounded-lg bg-[#1877f2] px-4 py-2 text-sm font-semibold text-white shadow-sm disabled:opacity-50">
+        {busy ? <Loader2 size={15} className="animate-spin" /> : <FacebookF />} Connect with Facebook
+      </button>
+      <p className="mt-3 border-t border-line pt-3 text-xs text-muted">Or connect with an ad account id and a System User token below.</p>
+
+      {modalEl}
     </div>
   );
 }

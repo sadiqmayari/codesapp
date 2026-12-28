@@ -6,6 +6,7 @@ import { SkuPushModal } from './sku-push-modal';
 import { Download, Link2, Minus, Plus, RefreshCw, Unlink } from 'lucide-react';
 import { useDesign } from '@/lib/design';
 import { Sum } from '@/components/new/stock/stock-parts';
+import { CostCardNew, DetailsNew, LedgerNew, PriceCardNew } from '@/components/new/stock/item-tabs-new';
 import { SideSheet } from '@/components/ui/side-sheet';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -15,7 +16,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { StorePill } from '@/components/store-pill';
 import { useToast } from '@/components/toast';
 import { ApiError } from '@/lib/api';
-import { cn, fmtDate, fmtDateTime } from '@/lib/utils';
+import { cn, fmtDate, fmtDateTime, fmtTime } from '@/lib/utils';
 import { BATCH_SOURCE_LABEL, getItemBatches, getItemSuppliers, recostPreview, saveItemSupplier, type ItemBatches, type ItemSupplierTerm } from '@/lib/inventory-v3';
 import { listSuppliers } from '@/lib/inventory-ops';
 import {
@@ -601,6 +602,58 @@ function PricingTab({ item, onChanged }: { item: ItemDetail; onChanged: (d?: Ite
   }, [from, item.id]);
   const margin = (price: number | null) =>
     price && item.avgCost != null ? `${Math.round(((price - item.avgCost) / price) * 100)}% margin` : null;
+  const isNew = useDesign() === 'new';
+  const saveCost = async () => {
+    const v = parseMoney(cost);
+    if (v === 'invalid') return toast.error('Enter a cost like 1250 or 1250.50');
+    setSaving(true);
+    try {
+      const d = await updateItem(item.id, { avg_cost: v, ...(from ? { cost_effective_from: from } : {}) });
+      toast.success(from && preview?.parcels ? `Cost saved — ${preview.parcels} parcels re-costed` : 'Cost saved');
+      setFrom('');
+      onChanged(d);
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.userMessage : 'Could not save cost');
+    } finally {
+      setSaving(false);
+    }
+  };
+  const previewText =
+    from && preview
+      ? (preview.parcels
+          ? `${preview.parcels} parcels (${preview.units} units) since ${from} were costed by date and will take the new cost.`
+          : `No parcels since ${from} are costed by date.`) +
+        (preview.fromBatches ? ` ${preview.fromBatches} parcels came from batches and keep their batch cost.` : '')
+      : null;
+
+  if (isNew) {
+    return (
+      <div className="nkx-price">
+        {item.listings.map((l) => (
+          <ListingPrice key={l.id} listing={l} margin={margin} onSaved={() => onChanged()} />
+        ))}
+        <CostCardNew
+          cost={cost}
+          onCost={setCost}
+          from={from}
+          onFrom={setFrom}
+          maxDay={new Date().toISOString().slice(0, 10)}
+          previewText={previewText}
+          pushLines={item.listings.map((l) => ({ key: l.id, store: l.storeLabel, status: l.costPushStatus, error: l.costPushError }))}
+          dirty={cost !== (item.avgCost != null ? String(item.avgCost) : '') || !!from}
+          saving={saving}
+          onSave={() => void saveCost()}
+          history={item.costHistory.map((c, i) => ({
+            key: `${c.at}-${i}`,
+            from: c.oldCost == null ? 'no cost' : money(c.oldCost),
+            to: money(c.newCost),
+            how: c.source === 'po' ? `received ${c.ref ?? ''}`.trim() : c.source === 'count' ? `counted ${c.ref ?? ''}`.trim() : c.source === 'import' ? 'file import' : 'set by hand',
+            when: fmtDate(c.at),
+          }))}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-5">
@@ -622,24 +675,7 @@ function PricingTab({ item, onChanged }: { item: ItemDetail; onChanged: (d?: Ite
             From
             <input type="date" className={cn(inputCls, 'w-40')} value={from} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setFrom(e.target.value)} aria-label="Cost applies from" />
           </label>
-          <Button
-            loading={saving}
-            onClick={async () => {
-              const v = parseMoney(cost);
-              if (v === 'invalid') return toast.error('Enter a cost like 1250 or 1250.50');
-              setSaving(true);
-              try {
-                const d = await updateItem(item.id, { avg_cost: v, ...(from ? { cost_effective_from: from } : {}) });
-                toast.success(from && preview?.parcels ? `Cost saved — ${preview.parcels} parcels re-costed` : 'Cost saved');
-                setFrom('');
-                onChanged(d);
-              } catch (e) {
-                toast.error(e instanceof ApiError ? e.userMessage : 'Could not save cost');
-              } finally {
-                setSaving(false);
-              }
-            }}
-          >
+          <Button loading={saving} onClick={() => void saveCost()}>
             Save cost
           </Button>
         </div>
@@ -676,6 +712,7 @@ function ListingPrice({
   onSaved: () => void;
 }) {
   const toast = useToast();
+  const isNew = useDesign() === 'new';
   const [price, setPrice] = useState(listing.price != null ? String(listing.price) : '');
   const [cmp, setCmp] = useState(listing.compareAtPrice != null ? String(listing.compareAtPrice) : '');
   const [saving, setSaving] = useState(false);
@@ -697,6 +734,24 @@ function ListingPrice({
       setSaving(false);
     }
   };
+  if (isNew) {
+    return (
+      <PriceCardNew
+        id={listing.id}
+        store={listing.storeLabel}
+        price={price}
+        onPrice={setPrice}
+        compareAt={cmp}
+        onCompareAt={setCmp}
+        margin={margin(Number(price) || null)}
+        pushStatus={listing.pricePushStatus}
+        pushError={listing.pricePushError}
+        dirty={dirty}
+        saving={saving}
+        onSave={() => void save()}
+      />
+    );
+  }
   return (
     <div className="flex flex-col gap-2 rounded-xl border border-line p-3">
       <div className="flex items-center justify-between gap-2">
@@ -863,19 +918,68 @@ function LedgerTab({ itemId, version }: { itemId: number; version: number }) {
   const [rows, setRows] = useState<Movement[] | null>(null);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
+  // New design only: one kind of change at a time, and pages add up ("Load more").
+  const isNew = useDesign() === 'new';
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [ended, setEnded] = useState(false);
   useEffect(() => {
     let live = true;
-    listMovements({ itemId, page, limit: 25 })
+    setBusy(true);
+    listMovements({ itemId, page, limit: 25, ...(isNew && reason ? { reason } : {}) })
       .then((r) => {
         if (!live) return;
-        setRows(r.rows);
+        if (isNew && page > 1) {
+          setRows((prev) => {
+            const have = new Set((prev ?? []).map((m) => m.id));
+            return [...(prev ?? []), ...r.rows.filter((m) => !have.has(m.id))];
+          });
+          if (!r.rows.length) setEnded(true);
+        } else {
+          setRows(r.rows);
+        }
         setTotal(r.total);
       })
-      .catch(() => live && setRows([]));
+      .catch(() => live && setRows((prev) => (isNew && page > 1 ? prev ?? [] : [])))
+      .finally(() => live && setBusy(false));
     return () => {
       live = false;
     };
-  }, [itemId, page, version]);
+  }, [itemId, page, version, isNew, reason]);
+  if (isNew) {
+    return (
+      <LedgerNew
+        lines={
+          rows &&
+          rows.map((m) => ({
+            id: m.id,
+            day: fmtDate(m.at),
+            time: fmtTime(m.at),
+            delta: m.delta,
+            after: m.after,
+            what: MOVEMENT_REASON_LABEL[m.reason] ?? m.reason,
+            ref: m.ref ? <RefLink ref_={m.ref} /> : null,
+            where: m.location,
+            by: m.by,
+            note: m.note,
+          }))
+        }
+        total={total}
+        reason={reason}
+        onReason={(r) => {
+          if (r === reason) return;
+          setRows(null);
+          setEnded(false);
+          setPage(1);
+          setReason(r);
+        }}
+        canMore={!ended && !!rows && rows.length < total}
+        loadingMore={busy}
+        onMore={() => setPage((p) => p + 1)}
+        onExport={() => void downloadLedgerCsv({ itemId })}
+      />
+    );
+  }
   if (!rows) return <SkeletonRows rows={5} />;
   if (!rows.length) return <EmptyState compact title="No stock movements yet" description="Sales, returns, receiving and adjustments will show here." />;
   return (
@@ -943,6 +1047,7 @@ function DetailsTab({ item, onChanged }: { item: ItemDetail; onChanged: (d?: Ite
     }),
     [item],
   );
+  const isNew = useDesign() === 'new';
   const [f, setF] = useState(seed);
   useEffect(() => setF(seed), [seed]);
   const [saving, setSaving] = useState(false);
@@ -985,6 +1090,10 @@ function DetailsTab({ item, onChanged }: { item: ItemDetail; onChanged: (d?: Ite
       {hint && <span className="text-xs text-muted">{hint}</span>}
     </div>
   );
+
+  if (isNew) {
+    return <DetailsNew f={f} set={set} sku={item.sku} barcode={item.barcode} dirty={dirty} saving={saving} onSave={() => void save()} onDiscard={() => setF(seed)} />;
+  }
 
   return (
     <div className="flex flex-col gap-4">

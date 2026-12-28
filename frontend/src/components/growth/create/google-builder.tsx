@@ -8,6 +8,8 @@ import { cn } from '@/lib/utils';
 import { ApiError } from '@/lib/api';
 import { money, ratio } from '@/lib/format-number';
 import { useToast } from '@/components/toast';
+import { useDesign } from '@/lib/design';
+import { WizardShell } from '@/components/new/ads/wizard-new';
 import { useGrowth } from '@/components/growth/growth-filters';
 import { growthManageApi, type CreateAssets, type DraftBid, type GoogleCreateDraft } from '@/lib/growth-manage';
 import { Card, Field, Segmented, inputCls } from './meta-builder';
@@ -52,7 +54,8 @@ const LANGS: Array<[string, string]> = [['en', 'English'], ['ur', 'Urdu'], ['ar'
 type Slot = 'landscapeImages' | 'squareImages' | 'logoImages';
 
 /** Google Ads campaign builder: Search / Performance Max / YouTube video — created PAUSED. */
-export function GoogleBuilder({ accounts, store }: BuilderProps) {
+/** State, checks and requests of this builder. The legacy layout and the new-design steps both use it. */
+export function useGoogleBuilder({ accounts, store }: BuilderProps) {
   const router = useRouter();
   const toast = useToast();
   const { mode } = useGrowth();
@@ -142,49 +145,6 @@ export function GoogleBuilder({ accounts, store }: BuilderProps) {
     }
   };
 
-  const listEditor = (key: 'headlines' | 'longHeadlines' | 'descriptions', label: string, max: number, maxCount: number) => {
-    const list = (d[key] as string[] | undefined) ?? [];
-    return (
-      <Field label={`${label} (${list.filter((x) => x.trim()).length})`} hint={`Up to ${max} characters each.`}>
-        <div className="space-y-2">
-          {list.map((v, i) => (
-            <div key={i} className="flex items-center gap-2">
-              <input className={inputCls} value={v} maxLength={max + 20} onChange={(e) => set(key, list.map((x, j) => (j === i ? e.target.value : x)))} />
-              <span className={cn('w-10 shrink-0 text-right text-xs tabular-nums', v.length > max ? 'font-bold text-red-600' : 'text-muted')}>{v.length}/{max}</span>
-              {list.length > 1 && (
-                <button type="button" aria-label="Remove" onClick={() => set(key, list.filter((_, j) => j !== i))} className="rounded p-1 text-muted hover:text-ink"><X size={14} /></button>
-              )}
-            </div>
-          ))}
-          {list.length < maxCount && (
-            <button type="button" onClick={() => set(key, [...list, ''])} className="inline-flex items-center gap-1 text-xs font-bold text-violet-700 dark:text-violet-300"><Plus size={13} /> Add</button>
-          )}
-        </div>
-      </Field>
-    );
-  };
-
-  const imageSlot = (slot: Slot, label: string, ratioCls: string) => (
-    <div>
-      <div className="mb-1.5 text-xs font-bold uppercase tracking-wide text-muted">{label}</div>
-      <div className="flex flex-wrap gap-2">
-        {(d[slot] ?? []).map((a) => (
-          <div key={a} className={cn('relative overflow-hidden rounded-lg border border-line bg-sunken', ratioCls)}>
-            {previews[a]
-              // eslint-disable-next-line @next/next/no-img-element -- local blob preview
-              ? <img src={previews[a]} alt="" className="h-full w-full object-cover" />
-              : <span className="grid h-full w-full place-items-center text-[10px] text-muted">uploaded</span>}
-            <button type="button" aria-label="Remove image" onClick={() => set(slot, (d[slot] ?? []).filter((x) => x !== a))} className="absolute right-1 top-1 rounded bg-black/60 p-0.5 text-white"><X size={12} /></button>
-          </div>
-        ))}
-        <button type="button" onClick={() => pickFile(slot)} disabled={!!uploading}
-          className={cn('grid place-items-center rounded-lg border border-dashed border-line text-muted hover:bg-sunken', ratioCls)}>
-          {uploading === slot ? <Loader2 size={16} className="animate-spin" /> : <ImagePlus size={18} />}
-        </button>
-      </div>
-    </div>
-  );
-
   const clean = (xs?: string[]) => (xs ?? []).map((x) => x.trim()).filter(Boolean);
   const checks: Array<[boolean, string]> = [
     [!!d.name.trim(), 'Campaign name'],
@@ -230,6 +190,58 @@ export function GoogleBuilder({ accounts, store }: BuilderProps) {
     }
   };
 
+
+  return { router, toast, mode, accountId, setAccountId, assets, setAssets, assetsErr, setAssetsErr, d, setD, previews, setPreviews, uploading, setUploading, saved, setSaved, creating, setCreating, cityQ, setCityQ, cityHits, setCityHits, kw, setKw, hydrated, fileRef, slotRef, set, cur, fmt, b, pickFile, onFile, clean, checks, ready, create, accounts, store };
+}
+
+export function GoogleBuilder(props: BuilderProps) {
+  const vm = useGoogleBuilder(props);
+  const { router, toast, mode, accountId, setAccountId, assets, setAssets, assetsErr, setAssetsErr, d, setD, previews, setPreviews, uploading, setUploading, saved, setSaved, creating, setCreating, cityQ, setCityQ, cityHits, setCityHits, kw, setKw, hydrated, fileRef, slotRef, set, cur, fmt, b, pickFile, onFile, clean, checks, ready, create, accounts, store } = vm;
+  const [wstep, setWstep] = useState(0);
+  const isNew = useDesign() === 'new';
+  const listEditor = (key: 'headlines' | 'longHeadlines' | 'descriptions', label: string, max: number, maxCount: number) => {
+    const list = (d[key] as string[] | undefined) ?? [];
+    return (
+      <Field label={`${label} (${list.filter((x) => x.trim()).length})`} hint={`Up to ${max} characters each.`}>
+        <div className="space-y-2">
+          {list.map((v, i) => (
+            <div key={i} className="flex items-center gap-2">
+              <input className={inputCls} value={v} maxLength={max + 20} onChange={(e) => set(key, list.map((x, j) => (j === i ? e.target.value : x)))} />
+              <span className={cn('w-10 shrink-0 text-right text-xs tabular-nums', v.length > max ? 'font-bold text-red-600' : 'text-muted')}>{v.length}/{max}</span>
+              {list.length > 1 && (
+                <button type="button" aria-label="Remove" onClick={() => set(key, list.filter((_, j) => j !== i))} className="rounded p-1 text-muted hover:text-ink"><X size={14} /></button>
+              )}
+            </div>
+          ))}
+          {list.length < maxCount && (
+            <button type="button" onClick={() => set(key, [...list, ''])} className="inline-flex items-center gap-1 text-xs font-bold text-violet-700 dark:text-violet-300"><Plus size={13} /> Add</button>
+          )}
+        </div>
+      </Field>
+    );
+  };
+
+  const imageSlot = (slot: Slot, label: string, ratioCls: string) => (
+    <div>
+      <div className="mb-1.5 text-xs font-bold uppercase tracking-wide text-muted">{label}</div>
+      <div className="flex flex-wrap gap-2">
+        {(d[slot] ?? []).map((a) => (
+          <div key={a} className={cn('relative overflow-hidden rounded-lg border border-line bg-sunken', ratioCls)}>
+            {previews[a]
+              // eslint-disable-next-line @next/next/no-img-element -- local blob preview
+              ? <img src={previews[a]} alt="" className="h-full w-full object-cover" />
+              : <span className="grid h-full w-full place-items-center text-[10px] text-muted">uploaded</span>}
+            <button type="button" aria-label="Remove image" onClick={() => set(slot, (d[slot] ?? []).filter((x) => x !== a))} className="absolute right-1 top-1 rounded bg-black/60 p-0.5 text-white"><X size={12} /></button>
+          </div>
+        ))}
+        <button type="button" onClick={() => pickFile(slot)} disabled={!!uploading}
+          className={cn('grid place-items-center rounded-lg border border-dashed border-line text-muted hover:bg-sunken', ratioCls)}>
+          {uploading === slot ? <Loader2 size={16} className="animate-spin" /> : <ImagePlus size={18} />}
+        </button>
+      </div>
+    </div>
+  );
+
   const strategies: Array<[DraftBid, string, string]> = [
     ['LOWEST_COST_WITHOUT_CAP', d.bidFamily === 'value' ? 'Maximize conversion value' : 'Maximize conversions', 'Google spends the budget to get the most sales (value) or orders.'],
     ['COST_CAP', 'Target CPA', 'Most conversions while keeping cost per conversion near a target.'],
@@ -238,37 +250,7 @@ export function GoogleBuilder({ accounts, store }: BuilderProps) {
   const ytVideos = assets?.youtubeVideos ?? [];
   const firstVideo = d.youtubeVideoIds?.[0];
 
-  return (
-    <div data-nka="builder">
-      <input ref={fileRef} type="file" className="hidden" onChange={(e) => { void onFile(e.target.files?.[0]); e.target.value = ''; }} />
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <Link href="/growth/campaigns" aria-label="Back to campaigns" className="rounded-lg border border-line p-2 text-muted hover:bg-sunken hover:text-ink"><ArrowLeft size={16} /></Link>
-          <div>
-            <h2 className="flex items-center gap-2 text-lg font-extrabold text-ink"><GoogleG /> Create Google Ads campaign</h2>
-            <p className="text-xs text-muted">Created <b className="text-ink">paused</b>. Draft {saved === 'saving' ? 'saving…' : saved === 'saved' ? 'saved' : 'not saved yet'}.</p>
-          </div>
-        </div>
-        {accounts.length > 1 && (
-          <select aria-label="Google Ads account" value={accountId ?? ''} onChange={(e) => setAccountId(Number(e.target.value))} className="rounded-lg border border-line bg-surface px-3 py-2 text-sm font-semibold text-ink">
-            {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-          </select>
-        )}
-      </div>
-      {assetsErr && <div className="mb-4 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">{assetsErr}</div>}
-
-      <div className="mb-4 grid gap-3 sm:grid-cols-3">
-        {TYPES.map(([t, l, h]) => (
-          <button key={t} type="button" onClick={() => set('type', t)} aria-pressed={d.type === t}
-            className={cn('min-h-[84px] rounded-xl border p-4 text-left transition', d.type === t ? 'border-blue-500 bg-blue-50/60 ring-1 ring-blue-400 dark:bg-blue-950/30' : 'border-line bg-surface hover:bg-sunken')}>
-            <div className="text-sm font-extrabold text-ink">{l}</div>
-            <div className="mt-1 text-xs text-muted">{h}</div>
-          </button>
-        ))}
-      </div>
-
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
-        <div className="space-y-5">
+  const card1El = (
           <Card title="Budget & bidding">
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Campaign name"><input className={inputCls} value={d.name} onChange={(e) => set('name', e.target.value)} maxLength={255} /></Field>
@@ -321,7 +303,8 @@ export function GoogleBuilder({ accounts, store }: BuilderProps) {
               <Field label="End" hint="Optional."><input type="date" className={inputCls} value={d.endTime?.slice(0, 10) ?? ''} onChange={(e) => set('endTime', e.target.value ? `${e.target.value}T23:59:00Z` : null)} /></Field>
             </div>
           </Card>
-
+  );
+  const card2El = (
           <Card title="Locations & languages">
             <Field label="Countries">
               <div className="flex flex-wrap gap-2">
@@ -377,7 +360,8 @@ export function GoogleBuilder({ accounts, store }: BuilderProps) {
               </div>
             </Field>
           </Card>
-
+  );
+  const card3El = (
           <Card title={d.type === 'search' ? 'Ad + keywords' : d.type === 'pmax' ? 'Asset group' : 'Video ad'}>
             <Field label="Final URL" hint="UTMs and Google auto-tagging are added so orders attribute to this campaign from day one.">
               <input className={inputCls} placeholder="https://yourstore.com/collections/…" value={d.url} onChange={(e) => set('url', e.target.value)} />
@@ -440,8 +424,19 @@ export function GoogleBuilder({ accounts, store }: BuilderProps) {
               </Field>
             )}
           </Card>
-        </div>
-
+  );
+  const typeEl = (
+      <div className="mb-4 grid gap-3 sm:grid-cols-3">
+        {TYPES.map(([t, l, h]) => (
+          <button key={t} type="button" onClick={() => set('type', t)} aria-pressed={d.type === t}
+            className={cn('min-h-[84px] rounded-xl border p-4 text-left transition', d.type === t ? 'border-blue-500 bg-blue-50/60 ring-1 ring-blue-400 dark:bg-blue-950/30' : 'border-line bg-surface hover:bg-sunken')}>
+            <div className="text-sm font-extrabold text-ink">{l}</div>
+            <div className="mt-1 text-xs text-muted">{h}</div>
+          </button>
+        ))}
+      </div>
+  );
+  const asideEl = (
         <aside className="space-y-4 xl:sticky xl:top-4 xl:self-start">
           <section className="rounded-2xl border border-line bg-surface p-4 shadow-sm">
             <div className="text-xs font-bold uppercase tracking-wide text-muted">Preview</div>
@@ -491,6 +486,56 @@ export function GoogleBuilder({ accounts, store }: BuilderProps) {
             <p className="mt-2 text-xs text-muted">Nothing spends until you turn it on from Campaigns.</p>
           </section>
         </aside>
+  );
+  const fileEl = (
+      <input ref={fileRef} type="file" className="hidden" onChange={(e) => { void onFile(e.target.files?.[0]); e.target.value = ''; }} />
+  );
+
+  if (isNew) {
+    return (
+      <WizardShell
+        platform="Google" saved={saved} error={assetsErr} accounts={accounts} accountId={accountId} setAccountId={setAccountId}
+        steps={[{ label: 'Kind' }, { label: 'Budget' }, { label: 'Where' }, { label: 'Ad' }, { label: 'Check' }]}
+        step={wstep} setStep={setWstep} forms={[typeEl, card1El, card2El, card3El]} side={asideEl}
+        checks={checks.map(([ok, label]) => ({ ok, label }))}
+        canCreate={ready && !creating && !!accountId} createLabel={creating ? 'Creating…' : 'Create it, paused'} onCreate={() => void create()}
+      >
+        {fileEl}
+      </WizardShell>
+    );
+  }
+
+  return (
+    <div data-nka="builder">
+        {fileEl}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <Link href="/growth/campaigns" aria-label="Back to campaigns" className="rounded-lg border border-line p-2 text-muted hover:bg-sunken hover:text-ink"><ArrowLeft size={16} /></Link>
+          <div>
+            <h2 className="flex items-center gap-2 text-lg font-extrabold text-ink"><GoogleG /> Create Google Ads campaign</h2>
+            <p className="text-xs text-muted">Created <b className="text-ink">paused</b>. Draft {saved === 'saving' ? 'saving…' : saved === 'saved' ? 'saved' : 'not saved yet'}.</p>
+          </div>
+        </div>
+        {accounts.length > 1 && (
+          <select aria-label="Google Ads account" value={accountId ?? ''} onChange={(e) => setAccountId(Number(e.target.value))} className="rounded-lg border border-line bg-surface px-3 py-2 text-sm font-semibold text-ink">
+            {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+          </select>
+        )}
+      </div>
+      {assetsErr && <div className="mb-4 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">{assetsErr}</div>}
+
+        {typeEl}
+
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="space-y-5">
+          {card1El}
+
+          {card2El}
+
+          {card3El}
+        </div>
+
+        {asideEl}
       </div>
     </div>
   );

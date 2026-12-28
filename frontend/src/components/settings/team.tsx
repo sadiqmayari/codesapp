@@ -141,6 +141,7 @@ export function TeamSection() {
                   <button
                     type="button"
                     onClick={() => setForm({ mode: 'edit', id: m.id })}
+                    data-nks-person=""
                     className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-sunken"
                     aria-label={`Open ${m.name}`}
                   >
@@ -160,7 +161,7 @@ export function TeamSection() {
                         {shift ? ` · ${shift}` : ''}
                       </span>
                     </span>
-                    <span className="hidden flex-wrap justify-end gap-1 sm:flex">
+                    <span data-nks-person-tags="" className="hidden flex-wrap justify-end gap-1 sm:flex">
                       <Badge tone={m.role === 'owner' ? 'brand' : m.access.settings.viewOnly ? 'violet' : 'neutral'}>{m.access.templateName}</Badge>
                       {m.access.added.length > 0 && <Badge tone="violet">+{m.access.added.length} extra</Badge>}
                       {m.access.removed.length > 0 && <Badge tone="danger">−{m.access.removed.length}</Badge>}

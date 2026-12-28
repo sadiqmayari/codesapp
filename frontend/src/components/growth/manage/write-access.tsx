@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react';
 import { CheckCircle2, Lock, XCircle } from 'lucide-react';
 import { growthManageApi, type AccessRow } from '@/lib/growth-manage';
 import { Panel } from '@/components/growth/ui';
+import { useDesign } from '@/lib/design';
+import { WriteAccessNew } from '@/components/new/ads/connect-more-new';
 
 /** Connections → can CodesApp change ads on each account, and what is missing. */
 export function WriteAccessPanel() {
@@ -11,7 +13,9 @@ export function WriteAccessPanel() {
   useEffect(() => {
     growthManageApi.access().then(setRows).catch(() => setRows([]));
   }, []);
+  const isNew = useDesign() === 'new';
   if (!rows?.length) return null;
+  if (isNew) return <WriteAccessNew rows={rows} />;
   return (
     <Panel title="Manage ads from CodesApp" hint="Pausing, budgets, bidding and creating ads need write access on the token.">
       <ul className="divide-y divide-line">

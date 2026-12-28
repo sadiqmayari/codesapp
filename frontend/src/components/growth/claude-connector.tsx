@@ -6,6 +6,8 @@ import { cn, fmtDateTime } from '@/lib/utils';
 import { ApiError, apiFetch } from '@/lib/api';
 import { useToast } from '@/components/toast';
 import { ConfirmDialog } from '@/components/ui/modal';
+import { useDesign } from '@/lib/design';
+import { ClaudeNew } from '@/components/new/ads/connect-more-new';
 import { SkeletonRows } from '@/components/ui/skeleton';
 import { Panel } from '@/components/growth/ui';
 
@@ -51,6 +53,7 @@ export function ClaudeConnector() {
   const [fresh, setFresh] = useState<{ token: string; scope: string } | null>(null);
   const [revoke, setRevoke] = useState<McpToken | null>(null);
   const [origin, setOrigin] = useState('');
+  const isNew = useDesign() === 'new';
 
   const load = useCallback(() => {
     apiFetch<McpToken[]>('/mcp/tokens').then(setRows).catch(() => setRows([]));
@@ -94,6 +97,28 @@ export function ClaudeConnector() {
     null,
     2,
   );
+
+  const dialogEl = (
+      <ConfirmDialog
+        open={!!revoke}
+        title="Revoke this token?"
+        message={`"${revoke?.name ?? ''}" loses access to CodesApp at once.`}
+        confirmLabel="Revoke"
+        danger
+        onConfirm={doRevoke}
+        onCancel={() => setRevoke(null)}
+      />
+  );
+
+  if (isNew) {
+    return (
+      <ClaudeNew
+        rows={rows} name={name} setName={setName} scope={scope} setScope={setScope} expires={expires} setExpires={setExpires}
+        busy={busy} create={() => void create()} fresh={fresh} doneFresh={() => setFresh(null)} url={url} desktop={desktop}
+        askRevoke={setRevoke} dialog={dialogEl}
+      />
+    );
+  }
 
   return (
     <Panel
@@ -180,15 +205,7 @@ export function ClaudeConnector() {
         )}
       </div>
 
-      <ConfirmDialog
-        open={!!revoke}
-        title="Revoke this token?"
-        message={`"${revoke?.name ?? ''}" loses access to CodesApp at once.`}
-        confirmLabel="Revoke"
-        danger
-        onConfirm={doRevoke}
-        onCancel={() => setRevoke(null)}
-      />
+      {dialogEl}
     </Panel>
   );
 }

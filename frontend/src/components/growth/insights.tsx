@@ -13,6 +13,7 @@ import { useGrowth } from './growth-filters';
 import { EChart, useChartTheme } from './echart';
 import { askChartOption } from './chart-options';
 import { useGrowthData } from './ui';
+import { useDesign } from '@/lib/design';
 
 let catalogPromise: Promise<Catalog> | null = null;
 
@@ -164,6 +165,7 @@ export function AskPanel() {
   const [busy, setBusy] = useState(false);
   const body = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const isNew = useDesign() === 'new';
 
   useEffect(() => {
     if (!askOpen) return;
@@ -196,6 +198,59 @@ export function AskPanel() {
       setBusy(false);
     }
   };
+
+  if (isNew) {
+    return (
+      <>
+        {askOpen && <div className="nka-askv-back animate-fade-in" onClick={() => setAskOpen(false)} aria-hidden />}
+        <aside aria-label="Ask Growth" aria-hidden={!askOpen} data-nka="askview" className={cn('nka-askv', askOpen && 'open')}>
+          <header className="nka-sheet-h">
+            <div className="nka-row nka-between">
+              <div className="nka-grow">
+                <h2 className="nka-sheet-t">Ask</h2>
+                <div className="nka-sm nka-muted">Answers come from your own orders, ads and deliveries · {query.from} to {query.to}</div>
+              </div>
+              <button type="button" className="nka-ib" aria-label="Close" onClick={() => setAskOpen(false)}><X size={20} /></button>
+            </div>
+          </header>
+          <div ref={body} className="nka-askv-b">
+            {turns.length === 0 && (
+              <>
+                <p className="nka-say">Ask anything about spend, what comes back per rupee, profit, returns or customers.</p>
+                <div className="nka-lbl" style={{ marginTop: 14 }}>Try one of these</div>
+                <ul className="nka-list">
+                  {SUGGESTIONS.map((sg) => (
+                    <li key={sg}><button type="button" className="nka-pick" onClick={() => ask(sg)}>{sg}</button></li>
+                  ))}
+                </ul>
+              </>
+            )}
+            {turns.map((t, i) => t.role === 'user' ? (
+              <div key={i} className="nka-q">{t.text}</div>
+            ) : (
+              <section key={i} className="nka-ai nka-ans">
+                <div className="nka-ans-t">{t.text}</div>
+                {t.chart && theme && (
+                  <div style={{ marginTop: 10 }}>
+                    {t.chart.title && <div className="nka-lbl">{t.chart.title}</div>}
+                    <EChart option={askChartOption(t.chart, theme, mode)} height={190} ariaLabel={t.chart.title} />
+                  </div>
+                )}
+                {t.table && t.table.rows.length > 0 && <ExploreTable data={t.table} mode={mode} />}
+                {t.proposal && <ProposalCard proposal={t.proposal} currency={t.table?.currency ?? baseCurrency} mode={mode} />}
+              </section>
+            ))}
+            {busy && <div className="nka-ai nka-ans" aria-live="polite">Working it out…</div>}
+          </div>
+          <form className="nka-askv-f" onSubmit={(e) => { e.preventDefault(); void ask(input); }}>
+            <input ref={inputRef} id="ask-growth-input" value={input} onChange={(e) => setInput(e.target.value)} maxLength={1000} aria-label="Your question"
+              placeholder="Which ads bring buyers who keep the parcel?" />
+            <button type="submit" className="nka-btn ink" disabled={busy || !input.trim()}>Ask</button>
+          </form>
+        </aside>
+      </>
+    );
+  }
 
   return (
     <>

@@ -349,7 +349,7 @@ export function CityCourierGrid() {
       }
     >
       <div className="flex flex-col gap-3.5 px-5 py-4">
-        <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+        <div data-nks-tiles="" className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
           {tiles.map((t) => (
             <button
               key={t.label}
@@ -425,8 +425,8 @@ export function CityCourierGrid() {
         </div>
       </div>
 
-      <div className="overflow-x-auto border-t border-line">
-        <table className="w-full text-sm">
+      <div data-nks-citygrid="" className="overflow-x-auto border-t border-line">
+        <table data-keep-table="" className="w-full text-sm">
           <thead>
             <tr className="border-b border-line text-left text-xs font-bold text-muted">
               <th className="w-10 px-4 py-2.5">
@@ -443,6 +443,7 @@ export function CityCourierGrid() {
                   }
                   className="accent-brand-600"
                 />
+                <span data-nks-pickall="" className="hidden">Pick all on this page</span>
               </th>
               <th className="px-2 py-2.5">City</th>
               <th className="px-2 py-2.5 text-right">Orders · 90d</th>
@@ -468,7 +469,7 @@ export function CityCourierGrid() {
             ) : (
               pageRows.map((r) => (
                 <tr key={r.key} className="border-b border-line last:border-b-0">
-                  <td className="px-4 py-2">
+                  <td data-cg="pick" className="px-4 py-2">
                     <input
                       type="checkbox"
                       aria-label={`Select ${r.city}`}
@@ -484,7 +485,7 @@ export function CityCourierGrid() {
                       className="accent-brand-600"
                     />
                   </td>
-                  <td className="px-2 py-2">
+                  <td data-cg="city" className="px-2 py-2">
                     <div className="font-semibold capitalize text-ink">{r.city}</div>
                     <div className="text-xs text-muted">{r.value ? money(r.value) : '—'}</div>
                     {!r.anyServes ? (
@@ -505,14 +506,14 @@ export function CityCourierGrid() {
                       </button>
                     ) : null}
                   </td>
-                  <td className="px-2 py-2 text-right tabular-nums text-ink">{r.orders.toLocaleString()}</td>
+                  <td data-cg="orders" className="px-2 py-2 text-right tabular-nums text-ink">{r.orders.toLocaleString()}</td>
                   {columns.map((c) => {
                     const served = r.serves.has(c);
                     const p = r.perf.get(c);
                     const isDef = r.defaultCourier === c;
                     if (!served) {
                       return (
-                        <td key={c} className="px-1.5 py-1.5">
+                        <td key={c} data-cg="c" data-label={COURIER_LABELS[c]} className="px-1.5 py-1.5">
                           <span
                             title={`${COURIER_LABELS[c]} doesn’t deliver to ${r.city}`}
                             className="flex h-[58px] min-w-[84px] flex-col items-center justify-center rounded-xl border border-line text-[11px] text-muted [background:repeating-linear-gradient(135deg,rgb(var(--sunken))_0_6px,transparent_6px_12px)]"
@@ -527,7 +528,7 @@ export function CityCourierGrid() {
                     const tone = rateTone(p);
                     const few = tone === 'few';
                     return (
-                      <td key={c} className="px-1.5 py-1.5">
+                      <td key={c} data-cg="c" data-label={COURIER_LABELS[c]} className="px-1.5 py-1.5">
                         <button
                           type="button"
                           onClick={() => setOne(r, c)}

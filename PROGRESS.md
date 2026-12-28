@@ -4,6 +4,10 @@
 
 ---
 
+## 2026-12-28 — New design, fifth pass
+- Rebuilt the screens that were only restyled: Ask Growth, single-campaign sheet, the three new-ad builders as step-by-step wizards (state moved into shared hooks used by both designs), Connections leftovers, stock item sheet Pricing / Ledger / Details, Settings shared parts + courier grid cards on phones.
+- Checked: tsc, lint, build, 93 new-design photos + 14 legacy before/after pairs (only clock times differ).
+
 ## 2026-12-28 — New design, fourth pass
 - New-design views for the last skinned screens: Competitors (7 pages), Growth rules / playbooks / activity / connections, Ask Growth answers, Growth Lab memory / competitors / brand / settings tabs, bots + webhooks forms and delivery log, content dialogs + post composer. Inspector and ad builders restyled by hooks.
 - Checked: tsc, lint, build, 83 mock photos (phone, laptop, dark, legacy unchanged). Legacy design untouched.
