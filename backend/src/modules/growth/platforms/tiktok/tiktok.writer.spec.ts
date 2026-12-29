@@ -1,5 +1,5 @@
-import { tiktokBid, tiktokOps, ttTime, validateTikTokDraft, withTikTokUtm } from './tiktok.writer';
-import { ttBid, ttGoal, ttIso } from './tiktok.adapter';
+import { freshSchedule, tiktokAdgroupBody, tiktokBid, tiktokCampaignBody, tiktokOps, tiktokSmartAdBody, ttTime, validateTikTokDraft, withTikTokUtm } from './tiktok.writer';
+import { ttBid, ttDaily, ttError, ttGoal, ttIso } from './tiktok.adapter';
 import { TikTokCreateDraft } from '../ad-writer.types';
 
 describe('tiktok bidding', () => {
@@ -44,13 +44,44 @@ describe('tiktok create', () => {
   const d: TikTokCreateDraft = {
     platform: 'tiktok', objective: 'WEB_CONVERSIONS', name: 'Dhamaka', cbo: false, budgetType: 'daily', budget: 5000,
     bidStrategy: 'LOWEST_COST_WITHOUT_CAP', pixelId: 'px', locationIds: ['1168579'], ageGroups: [], gender: 'GENDER_UNLIMITED',
-    identityId: 'id1', identityType: 'CUSTOMIZED_USER', videoId: 'v1', adText: 'Sale', cta: 'SHOP_NOW', url: 'https://shop.example',
+    identityId: 'id1', identityType: 'TT_USER', videoId: 'v1', adText: 'Sale', cta: 'SHOP_NOW', url: 'https://shop.example',
   };
   it('validates', () => {
     expect(validateTikTokDraft(d)).toEqual([]);
     expect(validateTikTokDraft({ ...d, pixelId: null })).toContain('Choose the TikTok pixel.');
-    expect(validateTikTokDraft({ ...d, identityId: null, displayName: '' })).toContain('Pick an identity or enter a display name.');
+    expect(validateTikTokDraft({ ...d, identityId: null })).toContain('Pick the TikTok account the ad runs from.');
+    expect(validateTikTokDraft({ ...d, identityType: 'CUSTOMIZED_USER' })).toContain('Pick the TikTok account the ad runs from.');
     expect(validateTikTokDraft({ ...d, adText: 'x'.repeat(101) })).toContain('TikTok ad text can be at most 100 characters.');
+  });
+  it('Sales uses Smart+ shapes, all switched off', () => {
+    expect(tiktokCampaignBody(d, 'adv')).toMatchObject({ sales_destination: 'WEBSITE', budget_optimize_on: false, budget_mode: 'BUDGET_MODE_INFINITE', operation_status: 'DISABLE', request_id: expect.stringMatching(/^\d{17}$/) });
+    expect(tiktokCampaignBody({ ...d, cbo: true }, 'adv')).toMatchObject({ budget_optimize_on: true, budget_mode: 'BUDGET_MODE_DYNAMIC_DAILY_BUDGET', budget: 5000 });
+    const g = tiktokAdgroupBody(d, 'adv', 'c1', '2026-12-29T10:00:00Z');
+    expect(g).toMatchObject({ budget_mode: 'BUDGET_MODE_DYNAMIC_DAILY_BUDGET', schedule_type: 'SCHEDULE_FROM_NOW', optimization_goal: 'CONVERT', pixel_id: 'px', targeting_optimization_mode: 'AUTOMATIC', targeting_spec: { location_ids: ['1168579'] }, operation_status: 'DISABLE' });
+    expect(tiktokAdgroupBody({ ...d, gender: 'GENDER_FEMALE' }, 'adv', 'c1', '2026-12-29T10:00:00Z')).toMatchObject({ targeting_optimization_mode: 'MANUAL', targeting_spec: { gender: 'GENDER_FEMALE' } });
+    expect(tiktokSmartAdBody({ ...d, identityType: 'BC_AUTH_TT', identityBcId: 'bc' }, 'adv', 'g1', 'img', 'cta')).toMatchObject({
+      operation_status: 'DISABLE',
+      creative_list: [{ creative_info: { video_info: { video_id: 'v1' }, image_info: [{ web_uri: 'img' }], identity_authorized_bc_id: 'bc' } }],
+      ad_configuration: { call_to_action_id: 'cta' },
+    });
+  });
+  it('Traffic keeps the classic shape', () => {
+    const g = tiktokAdgroupBody({ ...d, objective: 'TRAFFIC' }, 'adv', 'c1', '2026-12-29T10:00:00Z');
+    expect(g).toMatchObject({ optimization_goal: 'CLICK', billing_event: 'CPC', location_ids: ['1168579'], pacing: 'PACING_MODE_SMOOTH' });
+    expect(g).not.toHaveProperty('targeting_spec');
+    expect(tiktokCampaignBody({ ...d, objective: 'TRAFFIC' }, 'adv')).not.toHaveProperty('request_id');
+  });
+  it('a copy never starts in the past', () => {
+    const now = Date.UTC(2026, 11, 29, 10);
+    expect(freshSchedule({ schedule_type: 'SCHEDULE_FROM_NOW', schedule_start_time: '2026-07-22 00:00:00' }, now)).toEqual({ schedule_start_time: '2026-12-29 10:10:00' });
+    expect(freshSchedule({ schedule_type: 'SCHEDULE_START_END', schedule_start_time: '2027-01-05 00:00:00', schedule_end_time: '2027-02-01 00:00:00' }, now)).toEqual({});
+    expect(freshSchedule({ schedule_type: 'SCHEDULE_START_END', schedule_start_time: '2026-07-01 00:00:00', schedule_end_time: '2026-08-01 00:00:00' }, now)).toMatchObject({ schedule_type: 'SCHEDULE_FROM_NOW', schedule_end_time: undefined });
+  });
+  it('40001 is a missing permission, not a dead token; dynamic daily is a daily budget', () => {
+    expect(ttError(40001, 'no')).toMatchObject({ kind: 'permission' });
+    expect(ttError(40105)).toMatchObject({ kind: 'token' });
+    expect(ttDaily('BUDGET_MODE_DYNAMIC_DAILY_BUDGET')).toBe(true);
+    expect(ttDaily('BUDGET_MODE_TOTAL')).toBe(false);
   });
   it('adds UTMs with TikTok macros', () => {
     expect(withTikTokUtm('https://shop.example/p')).toContain('utm_campaign=__CAMPAIGN_ID__');

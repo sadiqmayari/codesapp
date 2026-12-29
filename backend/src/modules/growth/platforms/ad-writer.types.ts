@@ -49,9 +49,11 @@ export interface AdAssets {
   /** Google: videos of the tenant's connected YouTube channels (filled by AdCreateService). */
   youtubeVideos?: Array<{ id: string; title: string | null; thumb: string | null }>;
   /** TikTok: identities the ad can run under. */
-  identities?: Array<{ id: string; type: string; name: string | null; avatar: string | null }>;
+  identities?: Array<{ id: string; type: string; name: string | null; avatar: string | null; bcId?: string | null }>;
   /** TikTok: recent ad videos in the library. */
   videos?: Array<{ id: string; name: string | null; cover: string | null; durationS: number | null }>;
+  /** Lists the platform refused to give, in plain words (shown in the builder). */
+  warnings?: string[];
 }
 
 export type Objective = 'OUTCOME_SALES' | 'OUTCOME_ENGAGEMENT' | 'OUTCOME_TRAFFIC' | 'OUTCOME_LEADS' | 'OUTCOME_AWARENESS';
@@ -140,17 +142,17 @@ export interface TikTokCreateDraft {
   /** TikTok optimization_event, e.g. SHOPPING (complete payment). */
   conversionEvent?: string | null;
   locationIds: string[];
-  excludeLocationIds?: string[];
   ageGroups: string[];
   gender: 'GENDER_UNLIMITED' | 'GENDER_MALE' | 'GENDER_FEMALE';
   startTime?: string | null;
   endTime?: string | null;
   identityId?: string | null;
   identityType?: string | null;
-  /** Used to create a custom identity when no identity is picked. */
-  displayName?: string | null;
+  /** Business Center id, needed when identityType is BC_AUTH_TT. */
+  identityBcId?: string | null;
   videoId: string;
   adText: string;
+  /** Traffic / video views only: Sales ads use TikTok's automatic button text. */
   cta: string;
   url: string;
 }

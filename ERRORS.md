@@ -5,6 +5,11 @@
 
 ---
 
+## [TikTok ads] Creating a TikTok ad was impossible; copies failed (2026-12-29)
+- Symptom: the builder showed no pixel, no TikTok account and no videos, with no reason; "Make a paused copy" failed with "Start time can't be earlier than the current time."; every TikTok budget was blank in Campaigns.
+- Cause: (1) the CodesApp TikTok app was approved without Creative management and Pixel management, and code 40001 (no permission) was logged as "token rejected" and hidden from the page; (2) the copy reused the old start time; (3) only BUDGET_MODE_DAY was read, TikTok's default is BUDGET_MODE_DYNAMIC_DAILY_BUDGET; (4) ads were created switched on inside a switched-off campaign; (5) TikTok dropped custom identities and never had city exclusion, both offered in the builder; (6) from 2027-01-01 TikTok refuses new Sales campaigns on the classic endpoints.
+- Fix: see CLAUDE.md "TikTok create". The scopes must be added on business-api.tiktok.com and the account connected again.
+
 ## [PayFast] A payout listed twice in the summary broke the whole day's split (2026-12-29)
 - Symptom: 21 Dec showed two "not matched" lots (cards 17, wallets/bank 7 = Rs 26,891) although every payment was in the file.
 - Cause: PayFast's summary repeated two lines (1 x 3,499 and 6 x 23,392). The split needs every summary row to have payments, so the copies made the day fall back to a plain card / other grouping. Totals were right.

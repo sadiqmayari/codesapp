@@ -118,8 +118,10 @@ export interface CreateAssets {
   /** Google: videos of the connected YouTube channels. */
   youtubeVideos?: Array<{ id: string; title: string | null; thumb: string | null }>;
   /** TikTok: identities + library videos. */
-  identities?: Array<{ id: string; type: string; name: string | null; avatar: string | null }>;
+  identities?: Array<{ id: string; type: string; name: string | null; avatar: string | null; bcId?: string | null }>;
   videos?: Array<{ id: string; name: string | null; cover: string | null; durationS: number | null }>;
+  /** Lists the platform refused to give, in plain words. */
+  warnings?: string[];
 }
 
 export type DraftBid = 'LOWEST_COST_WITHOUT_CAP' | 'COST_CAP' | 'LOWEST_COST_WITH_MIN_ROAS';
@@ -163,14 +165,13 @@ export interface TikTokCreateDraft {
   pixelId?: string | null;
   conversionEvent?: string | null;
   locationIds: string[];
-  excludeLocationIds?: string[];
   ageGroups: string[];
   gender: 'GENDER_UNLIMITED' | 'GENDER_MALE' | 'GENDER_FEMALE';
   startTime?: string | null;
   endTime?: string | null;
   identityId?: string | null;
   identityType?: string | null;
-  displayName?: string | null;
+  identityBcId?: string | null;
   videoId: string;
   adText: string;
   cta: string;

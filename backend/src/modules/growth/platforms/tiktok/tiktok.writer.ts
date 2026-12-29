@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import * as https from 'https';
 import { createHash, randomBytes } from 'crypto';
-import { AdPlatformAuthError, AdPlatformRateLimitError } from '../ad-platform.types';
+import { AdPlatformAuthError } from '../ad-platform.types';
 import {
   AdAssets,
   AdPlatformWriter,
@@ -12,11 +12,9 @@ import {
   TikTokCreateDraft,
 } from '../ad-writer.types';
 import { httpJson } from '../http';
+import { ttError } from './tiktok.adapter';
 
 const BASE = 'https://business-api.tiktok.com/open_api/v1.3';
-const TOKEN_CODES = new Set([40001, 40104, 40105, 40102]);
-const RATE_CODES = new Set([40100, 50002]);
-const PK_LOCATION = '1168579';
 
 interface TtResp<T> {
   code?: number;
@@ -39,6 +37,14 @@ export function ttTime(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) throw new Error(`Bad date ${iso}`);
   return d.toISOString().slice(0, 19).replace('T', ' ');
+}
+
+interface TtIdentity {
+  identity_id?: string;
+  identity_type?: string;
+  identity_authorized_bc_id?: string;
+  display_name?: string;
+  profile_image?: string;
 }
 
 export type TikTokCall = { path: string; body: Record<string, unknown> };
@@ -86,6 +92,113 @@ export function tiktokOps(level: EntityLevel, id: string, advertiserId: string, 
   return calls;
 }
 
+/** From this day TikTok refuses new Sales campaigns on the old campaign/ad group/ad endpoints. */
+const LEGACY_SALES_END = Date.UTC(2027, 0, 1);
+
+/** Idempotency id for the Smart+ endpoints: a 64-bit integer as a string. */
+export function ttRequestId(now = Date.now()): string {
+  return `${now}${String(Math.floor(Math.random() * 10_000)).padStart(4, '0')}`;
+}
+
+const budgetMode = (d: TikTokCreateDraft) =>
+  d.budgetType === 'lifetime' ? 'BUDGET_MODE_TOTAL' : d.objective === 'VIDEO_VIEWS' ? 'BUDGET_MODE_DAY' : 'BUDGET_MODE_DYNAMIC_DAILY_BUDGET';
+
+/** Campaign body, switched off. Sales goes to /smart_plus/campaign/create/, the rest to /campaign/create/. */
+export function tiktokCampaignBody(d: TikTokCreateDraft, adv: string): Record<string, unknown> {
+  const sales = d.objective === 'WEB_CONVERSIONS';
+  return {
+    advertiser_id: adv,
+    ...(sales ? { request_id: ttRequestId(), sales_destination: 'WEBSITE' } : {}),
+    campaign_name: d.name.trim().slice(0, 512),
+    objective_type: d.objective,
+    ...(d.cbo
+      ? { budget_optimize_on: true, budget_mode: budgetMode(d), budget: d.budget }
+      : { ...(sales ? { budget_optimize_on: false } : {}), budget_mode: 'BUDGET_MODE_INFINITE' }),
+    operation_status: 'DISABLE',
+  };
+}
+
+/** Ad group body, switched off (same Sales / other split as the campaign). */
+export function tiktokAdgroupBody(d: TikTokCreateDraft, adv: string, campaignId: string, startIso: string): Record<string, unknown> {
+  const sales = d.objective === 'WEB_CONVERSIONS';
+  const minRoas = d.bidStrategy === 'LOWEST_COST_WITH_MIN_ROAS';
+  const base = {
+    advertiser_id: adv,
+    campaign_id: campaignId,
+    adgroup_name: `${d.name.trim().slice(0, 480)} — ad group`,
+    promotion_type: 'WEBSITE',
+    ...(d.cbo ? {} : { budget_mode: budgetMode(d), budget: d.budget }),
+    schedule_type: d.endTime ? 'SCHEDULE_START_END' : 'SCHEDULE_FROM_NOW',
+    schedule_start_time: ttTime(startIso),
+    ...(d.endTime ? { schedule_end_time: ttTime(d.endTime) } : {}),
+    ...tiktokBid(d.bidStrategy, d.bidAmount, d.roasFloor),
+    operation_status: 'DISABLE',
+  };
+  if (sales) {
+    const narrowed = d.ageGroups.length > 0 || d.gender !== 'GENDER_UNLIMITED';
+    return {
+      ...base,
+      request_id: ttRequestId(),
+      optimization_goal: minRoas ? 'VALUE' : 'CONVERT',
+      pixel_id: d.pixelId,
+      optimization_event: d.conversionEvent || 'SHOPPING',
+      billing_event: 'OCPM',
+      // Age / gender are only obeyed with custom targeting; otherwise TikTok finds the audience (18+).
+      targeting_optimization_mode: narrowed ? 'MANUAL' : 'AUTOMATIC',
+      targeting_spec: {
+        location_ids: d.locationIds,
+        ...(narrowed ? { ...(d.ageGroups.length ? { age_groups: d.ageGroups } : {}), gender: d.gender } : {}),
+      },
+    };
+  }
+  return {
+    ...base,
+    placement_type: 'PLACEMENT_TYPE_AUTOMATIC',
+    location_ids: d.locationIds,
+    ...(d.ageGroups.length ? { age_groups: d.ageGroups } : {}),
+    gender: d.gender ?? 'GENDER_UNLIMITED',
+    pacing: 'PACING_MODE_SMOOTH',
+    ...(d.objective === 'TRAFFIC' ? { optimization_goal: 'CLICK', billing_event: 'CPC' } : { optimization_goal: 'ENGAGED_VIEW', billing_event: 'CPV' }),
+  };
+}
+
+/** Sales ad body for /smart_plus/ad/create/, switched off. */
+export function tiktokSmartAdBody(d: TikTokCreateDraft, adv: string, adgroupId: string, coverId: string, ctaPortfolioId: string): Record<string, unknown> {
+  return {
+    advertiser_id: adv,
+    adgroup_id: adgroupId,
+    ad_name: d.name.trim().slice(0, 512),
+    operation_status: 'DISABLE',
+    creative_list: [
+      {
+        creative_info: {
+          ad_format: 'SINGLE_VIDEO',
+          video_info: { video_id: d.videoId },
+          image_info: [{ web_uri: coverId }],
+          identity_type: d.identityType,
+          identity_id: d.identityId,
+          ...(d.identityType === 'BC_AUTH_TT' ? { identity_authorized_bc_id: d.identityBcId } : {}),
+        },
+      },
+    ],
+    ad_text_list: [{ ad_text: d.adText.trim().slice(0, 100) }],
+    landing_page_url_list: [{ landing_page_url: withTikTokUtm(d.url) }],
+    ad_configuration: { call_to_action_id: ctaPortfolioId },
+  };
+}
+
+/** A copied ad group can't start in the past; an ended schedule becomes open-ended (pure). */
+export function freshSchedule(g: Record<string, unknown>, now = Date.now()): Record<string, unknown> {
+  const at = (v: unknown) => (typeof v === 'string' ? new Date(`${v.replace(' ', 'T')}Z`).getTime() : NaN);
+  const out: Record<string, unknown> = {};
+  if (!(at(g.schedule_start_time) > now)) out.schedule_start_time = ttTime(new Date(now + 10 * 60_000).toISOString());
+  if (g.schedule_type === 'SCHEDULE_START_END' && !(at(g.schedule_end_time) > now + 3_600_000)) {
+    out.schedule_type = 'SCHEDULE_FROM_NOW';
+    out.schedule_end_time = undefined;
+  }
+  return out;
+}
+
 /** Landing URL + UTMs with TikTok macros (ttclid is added by TikTok). */
 export function withTikTokUtm(url: string): string {
   try {
@@ -112,7 +225,8 @@ export function validateTikTokDraft(d: TikTokCreateDraft): string[] {
   if (!d.adText?.trim()) e.push('Write the ad text.');
   if ((d.adText ?? '').length > 100) e.push('TikTok ad text can be at most 100 characters.');
   if (!d.locationIds?.length) e.push('Pick at least one location.');
-  if (!d.identityId && !d.displayName?.trim()) e.push('Pick an identity or enter a display name.');
+  if (!d.identityId || !d.identityType || d.identityType === 'CUSTOMIZED_USER') e.push('Pick the TikTok account the ad runs from.');
+  if (d.identityType === 'BC_AUTH_TT' && !d.identityBcId) e.push('Pick the TikTok account again (its Business Center is missing).');
   if (d.objective === 'WEB_CONVERSIONS' && !d.pixelId) e.push('Choose the TikTok pixel.');
   if (d.bidStrategy === 'COST_CAP' && !(Number(d.bidAmount) > 0)) e.push('Enter the cost cap.');
   if (d.bidStrategy === 'LOWEST_COST_WITH_MIN_ROAS' && !(Number(d.roasFloor) > 0)) e.push('Enter the minimum ROAS.');
@@ -128,11 +242,7 @@ export class TikTokWriter implements AdPlatformWriter {
 
   private check<T>(res: { status: number; body: TtResp<T> }): T {
     const code = res.body.code ?? (res.status >= 400 ? res.status : 0);
-    if (code !== 0) {
-      if (RATE_CODES.has(code)) throw new AdPlatformRateLimitError('TikTok is rate-limiting; try again in a few minutes.', 10 * 60_000);
-      if (TOKEN_CODES.has(code)) throw new AdPlatformAuthError('TikTok rejected the access token. Reconnect the account.', 'token', code);
-      throw new AdPlatformAuthError(res.body.message ?? `TikTok API error ${code}`, 'other', code);
-    }
+    if (code !== 0) throw ttError(code, res.body.message);
     return res.body.data as T;
   }
 
@@ -175,20 +285,49 @@ export class TikTokWriter implements AdPlatformWriter {
     } catch (e) {
       throw new AdPlatformAuthError((e as Error).message, 'other');
     }
-    for (const c of calls) await this.post(token, c.path, c.body);
+    for (const c of calls) {
+      try {
+        await this.post(token, c.path, c.body);
+      } catch (e) {
+        // Upgraded Smart+ campaigns / ad groups have twin endpoints with the same body.
+        const twin = /^\/(campaign|adgroup)\/(status|budget)\/update\/$/.test(c.path);
+        if (!twin || !(e instanceof AdPlatformAuthError) || e.kind !== 'other') throw e;
+        await this.post(token, `/smart_plus${c.path}`, c.body).catch(() => {
+          throw e;
+        });
+      }
+    }
   }
 
-  /** TikTok has no copy API: rebuild an ad group (or a campaign with its ad groups) with the same ads, DISABLED. */
+  /** Copy = rebuild; if it stops half-way, the message names the switched-off part left in TikTok. */
   async copy(token: string, level: EntityLevel, id: string, externalId?: string): Promise<string> {
+    const made: { campaign?: string; adgroup?: string } = {};
+    try {
+      return await this.rebuild(token, level, id, made, externalId);
+    } catch (e) {
+      const left = made.campaign ? `campaign ${made.campaign}` : made.adgroup ? `ad group ${made.adgroup}` : null;
+      if (!left) throw e;
+      throw new AdPlatformAuthError(`${(e as Error).message} The unfinished copy (${left}) is switched off in TikTok; delete it there.`, 'other');
+    }
+  }
+
+  /** TikTok has no open copy API: rebuild an ad group (or a campaign with its ad groups) with the same ads, all DISABLED. */
+  private async rebuild(token: string, level: EntityLevel, id: string, left: { campaign?: string; adgroup?: string }, externalId?: string): Promise<string> {
     const adv = this.adv(externalId);
     if (level === 'ad') throw new AdPlatformAuthError('Duplicate the ad group instead — single TikTok ads can\'t be copied.', 'other');
     const filter = (k: string, ids: string[]) => `filtering=${encodeURIComponent(JSON.stringify({ [k]: ids }))}`;
     const list = <T>(path: string) => this.get<{ list?: T[] }>(token, path).then((d) => d?.list ?? []);
+    const refuseSales = (objective: unknown) => {
+      if (objective === 'WEB_CONVERSIONS' && Date.now() >= LEGACY_SALES_END) {
+        throw new AdPlatformAuthError('Since 1 January 2027 TikTok no longer lets apps copy Sales campaigns this way. Copy it in TikTok Ads Manager, or create a new ad here.', 'other');
+      }
+    };
     let campaignId: string;
     if (level === 'campaign') {
       const [c] = await list<Record<string, unknown>>(`/campaign/get/?advertiser_id=${adv}&${filter('campaign_ids', [id])}`);
       if (!c) throw new AdPlatformAuthError('Campaign not found on TikTok.', 'other');
       if (/SMART|UPGRADED/i.test(String(c.campaign_type ?? c.objective_type ?? ''))) throw new AdPlatformAuthError('Smart+ campaigns can\'t be copied from CodesApp.', 'other');
+      refuseSales(c.objective_type);
       const made = await this.post<{ campaign_id?: string }>(token, '/campaign/create/', {
         advertiser_id: adv,
         campaign_name: `${String(c.campaign_name ?? 'Campaign')} — copy`.slice(0, 512),
@@ -200,10 +339,15 @@ export class TikTokWriter implements AdPlatformWriter {
       });
       if (!made.campaign_id) throw new AdPlatformAuthError('TikTok did not return the new campaign id.', 'other');
       campaignId = String(made.campaign_id);
+      left.campaign = campaignId;
     }
     const groupFilter = level === 'campaign' ? filter('campaign_ids', [id]) : filter('adgroup_ids', [id]);
     const groups = await list<Record<string, unknown>>(`/adgroup/get/?advertiser_id=${adv}&${groupFilter}`);
     if (!groups.length) throw new AdPlatformAuthError('Ad group not found on TikTok.', 'other');
+    if (level === 'adset') {
+      const [c] = await list<Record<string, unknown>>(`/campaign/get/?advertiser_id=${adv}&${filter('campaign_ids', [String(groups[0].campaign_id)])}`);
+      refuseSales(c?.objective_type);
+    }
     let firstGroup: string | null = null;
     const skip = new Set(['adgroup_id', 'create_time', 'modify_time', 'secondary_status', 'is_new_structure', 'is_smart_performance_campaign', 'statistic_type', 'actions', 'adgroup_app_profile_page_state', 'operation_status', 'campaign_name']);
     for (const g of groups) {
@@ -212,22 +356,18 @@ export class TikTokWriter implements AdPlatformWriter {
       if (level === 'campaign') body.campaign_id = campaignId!;
       body.adgroup_name = `${String(g.adgroup_name ?? 'Ad group')}${level === 'adset' ? ' — copy' : ''}`.slice(0, 512);
       body.operation_status = 'DISABLE';
-      // A schedule that already ended can't be reused: run from now, keep the length.
-      if (body.schedule_type === 'SCHEDULE_START_END' && typeof g.schedule_end_time === 'string' && new Date(`${g.schedule_end_time}Z`).getTime() < Date.now() + 3_600_000) {
-        body.schedule_type = 'SCHEDULE_FROM_NOW';
-        delete body.schedule_end_time;
-        body.schedule_start_time = ttTime(new Date(Date.now() + 10 * 60_000).toISOString());
-      }
+      Object.assign(body, freshSchedule(g)); // undefined keys drop out of the JSON
       const made = await this.post<{ adgroup_id?: string }>(token, '/adgroup/create/', body);
       const gid = made.adgroup_id ? String(made.adgroup_id) : null;
       if (!gid) throw new AdPlatformAuthError('TikTok did not return the new ad group id.', 'other');
       firstGroup ??= gid;
+      left.adgroup ??= gid;
       const ads = await list<Record<string, unknown>>(`/ad/get/?advertiser_id=${adv}&${filter('adgroup_ids', [String(g.adgroup_id)])}`);
       const creatives = ads
         .filter((a) => a.operation_status !== 'DELETE')
         .map((a) => {
-          const keep = ['ad_name', 'identity_type', 'identity_id', 'identity_authorized_bc_id', 'ad_format', 'video_id', 'image_ids', 'ad_text', 'call_to_action', 'landing_page_url', 'display_name', 'avatar_icon_web_uri', 'tiktok_item_id', 'deeplink'];
-          const c: Record<string, unknown> = {};
+          const keep = ['ad_name', 'identity_type', 'identity_id', 'identity_authorized_bc_id', 'ad_format', 'video_id', 'image_ids', 'ad_text', 'call_to_action', 'landing_page_url', 'display_name', 'avatar_icon_web_uri', 'tiktok_item_id', 'deeplink', 'call_to_action_id', 'music_id'];
+          const c: Record<string, unknown> = { operation_status: 'DISABLE' };
           for (const k of keep) if (a[k] != null && a[k] !== '') c[k] = a[k];
           return c;
         })
@@ -239,22 +379,26 @@ export class TikTokWriter implements AdPlatformWriter {
 
   async listAssets(token: string, externalId: string): Promise<AdAssets> {
     const adv = this.adv(externalId);
-    const safe = async <T>(p: Promise<T>, fb: T) => p.catch((e) => {
-      this.logger.warn(`tiktok assets: ${(e as Error).message}`);
+    const warnings: string[] = [];
+    const safe = async <T>(what: string, p: Promise<T>, fb: T) => p.catch((e) => {
+      this.logger.warn(`tiktok ${what} (${(e as { code?: number }).code ?? '?'}): ${(e as Error).message}`);
+      warnings.push(`Could not load ${what}: ${(e as Error).message}`);
       return fb;
     });
     const [px, ids, vids] = await Promise.all([
-      safe(this.get<{ pixels?: Array<{ pixel_id?: string | number; pixel_name?: string }> }>(token, `/pixel/list/?advertiser_id=${adv}&page_size=20`), {}),
-      safe(this.get<{ identity_list?: Array<{ identity_id?: string; identity_type?: string; display_name?: string; profile_image?: string }> }>(token, `/identity/get/?advertiser_id=${adv}&page_size=50`), {}),
-      safe(this.get<{ list?: Array<{ video_id?: string; file_name?: string; video_cover_url?: string; poster_url?: string; duration?: number }> }>(token, `/file/video/ad/search/?advertiser_id=${adv}&page_size=30`), {}),
+      safe('pixels', this.get<{ pixels?: Array<{ pixel_id?: string | number; pixel_name?: string }> }>(token, `/pixel/list/?advertiser_id=${adv}&page_size=20`), {}),
+      safe('TikTok accounts', this.get<{ identity_list?: TtIdentity[] }>(token, `/identity/get/?advertiser_id=${adv}&page_size=50`), {}),
+      safe('videos', this.get<{ list?: Array<{ video_id?: string; file_name?: string; video_cover_url?: string; poster_url?: string; duration?: number }> }>(token, `/file/video/ad/search/?advertiser_id=${adv}&page_size=30`), {}),
     ]);
     return {
       pages: [],
       instagram: [],
       pixels: ((px as { pixels?: Array<{ pixel_id?: string | number; pixel_name?: string }> }).pixels ?? []).map((p) => ({ id: String(p.pixel_id), name: p.pixel_name ?? String(p.pixel_id) })),
-      identities: ((ids as { identity_list?: Array<{ identity_id?: string; identity_type?: string; display_name?: string; profile_image?: string }> }).identity_list ?? [])
-        .filter((i) => i.identity_id)
-        .map((i) => ({ id: String(i.identity_id), type: i.identity_type ?? 'CUSTOMIZED_USER', name: i.display_name ?? null, avatar: i.profile_image ?? null })),
+      // TikTok no longer accepts custom identities (made-up name + picture) for ads shown on TikTok.
+      identities: ((ids as { identity_list?: TtIdentity[] }).identity_list ?? [])
+        .filter((i) => i.identity_id && i.identity_type && i.identity_type !== 'CUSTOMIZED_USER')
+        .map((i) => ({ id: String(i.identity_id), type: i.identity_type as string, name: i.display_name ?? null, avatar: i.profile_image ?? null, bcId: i.identity_authorized_bc_id ?? null })),
+      warnings,
       videos: ((vids as { list?: Array<{ video_id?: string; file_name?: string; video_cover_url?: string; poster_url?: string; duration?: number }> }).list ?? [])
         .filter((v) => v.video_id)
         .map((v) => ({ id: String(v.video_id), name: v.file_name ?? null, cover: v.video_cover_url ?? v.poster_url ?? null, durationS: v.duration != null ? Math.round(v.duration) : null })),
@@ -331,86 +475,82 @@ export class TikTokWriter implements AdPlatformWriter {
     return validateTikTokDraft(d as TikTokCreateDraft);
   }
 
+  /** TikTok's automatic button text ("dynamic CTA"), required for ads from a real TikTok account. */
+  private async ctaPortfolio(token: string, adv: string): Promise<string> {
+    const rec = await this.get<{ recommend_assets?: Array<{ asset_ids?: string[]; asset_content?: string }> }>(
+      token,
+      `/creative/cta/recommend/?advertiser_id=${adv}&new_version=true&objective_type=WEB_CONVERSIONS&promotion_type=WEBSITE`,
+    );
+    const content = (rec?.recommend_assets ?? []).filter((a) => a.asset_content && a.asset_ids?.length).map((a) => ({ asset_content: a.asset_content, asset_ids: a.asset_ids }));
+    if (!content.length) throw new AdPlatformAuthError('TikTok returned no button texts for this ad.', 'other');
+    const made = await this.post<{ creative_portfolio_id?: string }>(token, '/creative/portfolio/create/', { advertiser_id: adv, creative_portfolio_type: 'CTA', portfolio_content: content });
+    if (!made?.creative_portfolio_id) throw new AdPlatformAuthError('TikTok did not return the button text id.', 'other');
+    return String(made.creative_portfolio_id);
+  }
+
+  /** A video ad needs a cover image: TikTok's own poster of the video. */
+  private async coverOf(token: string, adv: string, videoId: string): Promise<string> {
+    const info = await this.get<{ list?: Array<{ video_cover_url?: string; poster_url?: string }> }>(token, `/file/video/ad/info/?advertiser_id=${adv}&video_ids=${encodeURIComponent(JSON.stringify([videoId]))}`);
+    const url = info?.list?.[0]?.video_cover_url ?? info?.list?.[0]?.poster_url;
+    if (!url) throw new AdPlatformAuthError('TikTok is still processing the video. Try again in a minute.', 'other');
+    const img = await this.post<{ image_id?: string }>(token, '/file/image/ad/upload/', { advertiser_id: adv, upload_type: 'UPLOAD_BY_URL', image_url: url, file_name: `cover-${videoId}-${Date.now()}` });
+    if (!img?.image_id) throw new AdPlatformAuthError('TikTok did not return the cover image id.', 'other');
+    return img.image_id;
+  }
+
+  /**
+   * Sales = Upgraded Smart+ endpoints (the only ones TikTok accepts for Sales from
+   * 1 January 2027); Traffic and Video views = the classic ones. Cover and button
+   * text are prepared FIRST, so a refusal there leaves nothing behind in TikTok.
+   */
   async createAll(token: string, externalId: string, draft: AnyCreateDraft, _currency: string | null, onStep: (ids: CreatedIds) => void) {
     const d = draft as TikTokCreateDraft;
     const adv = this.adv(externalId);
+    const sales = d.objective === 'WEB_CONVERSIONS';
+    const pre = sales ? '/smart_plus' : '';
     const ids: CreatedIds = {};
-    const budgetMode = d.budgetType === 'lifetime' ? 'BUDGET_MODE_TOTAL' : 'BUDGET_MODE_DAY';
-    const camp = await this.post<{ campaign_id?: string }>(token, '/campaign/create/', {
-      advertiser_id: adv,
-      campaign_name: d.name.trim().slice(0, 512),
-      objective_type: d.objective,
-      ...(d.cbo ? { budget_optimize_on: true, budget_mode: budgetMode, budget: d.budget } : { budget_mode: 'BUDGET_MODE_INFINITE' }),
-      operation_status: 'DISABLE',
-    });
+    const cover = await this.coverOf(token, adv, d.videoId);
+    const cta = sales ? await this.ctaPortfolio(token, adv) : null;
+    const camp = await this.post<{ campaign_id?: string }>(token, `${pre}/campaign/create/`, tiktokCampaignBody(d, adv));
     if (!camp.campaign_id) throw new AdPlatformAuthError('TikTok did not return the campaign id.', 'other');
-    ids.campaignId = String(camp.campaign_id);
+    const campaignId = String(camp.campaign_id);
+    ids.campaignId = campaignId;
     onStep({ ...ids });
-    let identityId = d.identityId ?? null;
-    let identityType = d.identityType ?? 'CUSTOMIZED_USER';
-    if (!identityId) {
-      const made = await this.post<{ identity_id?: string }>(token, '/identity/create/', { advertiser_id: adv, display_name: (d.displayName ?? d.name).trim().slice(0, 40) });
-      identityId = made.identity_id ? String(made.identity_id) : null;
-      identityType = 'CUSTOMIZED_USER';
-      if (!identityId) throw new AdPlatformAuthError('TikTok did not create the identity.', 'other');
-    }
-    const optimization =
-      d.objective === 'WEB_CONVERSIONS'
-        ? { optimization_goal: d.bidStrategy === 'LOWEST_COST_WITH_MIN_ROAS' ? 'VALUE' : 'CONVERT', pixel_id: d.pixelId, optimization_event: d.conversionEvent || 'SHOPPING', billing_event: 'OCPM' }
-        : d.objective === 'TRAFFIC'
-          ? { optimization_goal: 'CLICK', billing_event: 'CPC' }
-          : { optimization_goal: 'ENGAGED_VIEW', billing_event: 'CPV' };
     const start = d.startTime && new Date(d.startTime).getTime() > Date.now() + 5 * 60_000 ? d.startTime : new Date(Date.now() + 10 * 60_000).toISOString();
-    const group = await this.post<{ adgroup_id?: string }>(token, '/adgroup/create/', {
-      advertiser_id: adv,
-      campaign_id: ids.campaignId,
-      adgroup_name: `${d.name.trim().slice(0, 480)} — ad group`,
-      promotion_type: 'WEBSITE',
-      placement_type: 'PLACEMENT_TYPE_AUTOMATIC',
-      location_ids: d.locationIds.length ? d.locationIds : [PK_LOCATION],
-      ...(d.excludeLocationIds?.length ? { excluded_location_ids: d.excludeLocationIds } : {}),
-      ...(d.ageGroups?.length ? { age_groups: d.ageGroups } : {}),
-      gender: d.gender ?? 'GENDER_UNLIMITED',
-      ...(d.cbo ? {} : { budget_mode: budgetMode, budget: d.budget }),
-      schedule_type: d.endTime ? 'SCHEDULE_START_END' : 'SCHEDULE_FROM_NOW',
-      schedule_start_time: ttTime(start),
-      ...(d.endTime ? { schedule_end_time: ttTime(d.endTime) } : {}),
-      pacing: 'PACING_MODE_SMOOTH',
-      ...optimization,
-      ...tiktokBid(d.bidStrategy, d.bidAmount, d.roasFloor),
-      operation_status: 'DISABLE',
-    });
+    const group = await this.post<{ adgroup_id?: string }>(token, `${pre}/adgroup/create/`, tiktokAdgroupBody(d, adv, campaignId, start));
     if (!group.adgroup_id) throw new AdPlatformAuthError('TikTok did not return the ad group id.', 'other');
-    ids.adsetId = String(group.adgroup_id);
+    const adsetId = String(group.adgroup_id);
+    ids.adsetId = adsetId;
     onStep({ ...ids });
-    // SINGLE_VIDEO needs a cover image: TikTok's own poster of the uploaded video.
-    const info = await this.get<{ list?: Array<{ video_cover_url?: string; poster_url?: string }> }>(token, `/file/video/ad/info/?advertiser_id=${adv}&video_ids=${encodeURIComponent(JSON.stringify([d.videoId]))}`);
-    const cover = info?.list?.[0]?.video_cover_url ?? info?.list?.[0]?.poster_url;
-    let imageIds: string[] = [];
-    if (cover) {
-      const img = await this.post<{ image_id?: string }>(token, '/file/image/ad/upload/', { advertiser_id: adv, upload_type: 'UPLOAD_BY_URL', image_url: cover }).catch(() => ({ image_id: undefined }));
-      if (img.image_id) imageIds = [img.image_id];
+    let adId = '';
+    if (sales) {
+      const ad = await this.post<{ smart_plus_ad_id?: string }>(token, '/smart_plus/ad/create/', tiktokSmartAdBody(d, adv, adsetId, cover, cta as string));
+      adId = ad?.smart_plus_ad_id ? String(ad.smart_plus_ad_id) : '';
+    } else {
+      const ad = await this.post<{ ad_ids?: string[] }>(token, '/ad/create/', {
+        advertiser_id: adv,
+        adgroup_id: adsetId,
+        creatives: [
+          {
+            ad_name: d.name.trim().slice(0, 512),
+            operation_status: 'DISABLE',
+            identity_type: d.identityType,
+            identity_id: d.identityId,
+            ...(d.identityType === 'BC_AUTH_TT' ? { identity_authorized_bc_id: d.identityBcId } : {}),
+            ad_format: 'SINGLE_VIDEO',
+            video_id: d.videoId,
+            image_ids: [cover],
+            ad_text: d.adText.trim().slice(0, 100),
+            call_to_action: d.cta || 'SHOP_NOW',
+            landing_page_url: withTikTokUtm(d.url),
+          },
+        ],
+      });
+      adId = ad?.ad_ids?.[0] ? String(ad.ad_ids[0]) : '';
     }
-    const ad = await this.post<{ ad_ids?: string[] }>(token, '/ad/create/', {
-      advertiser_id: adv,
-      adgroup_id: ids.adsetId,
-      creatives: [
-        {
-          ad_name: d.name.trim().slice(0, 512),
-          identity_type: identityType,
-          identity_id: identityId,
-          ad_format: 'SINGLE_VIDEO',
-          video_id: d.videoId,
-          ...(imageIds.length ? { image_ids: imageIds } : {}),
-          ad_text: d.adText.trim().slice(0, 100),
-          call_to_action: d.cta || 'SHOP_NOW',
-          landing_page_url: withTikTokUtm(d.url),
-        },
-      ],
-    });
-    ids.adId = ad.ad_ids?.[0] ? String(ad.ad_ids[0]) : '';
+    ids.adId = adId;
     ids.creativeId = d.videoId;
     onStep({ ...ids });
-    return { campaignId: ids.campaignId, adsetId: ids.adsetId, creativeId: ids.creativeId ?? '', adId: ids.adId ?? '' };
+    return { campaignId, adsetId, creativeId: d.videoId, adId };
   }
 }

@@ -13,8 +13,25 @@ import { httpJson } from '../http';
 import { campaignResiduals } from '../insight-merge';
 
 const BASE = 'https://business-api.tiktok.com/open_api/v1.3';
-const TOKEN_CODES = new Set([40001, 40104, 40105, 40102]);
+const TOKEN_CODES = new Set([40104, 40105, 40102]);
 const RATE_CODES = new Set([40100, 50002]);
+
+/**
+ * TikTok return code → our error. 40001 = "No permission": the token is fine but
+ * the CodesApp TikTok app (or the person who connected) lacks that permission, so
+ * it must never read as a dead token.
+ */
+export function ttError(code: number, message?: string): Error {
+  if (RATE_CODES.has(code)) return new AdPlatformRateLimitError('TikTok is rate-limiting; try again in a few minutes.', 10 * 60_000);
+  if (TOKEN_CODES.has(code)) return new AdPlatformAuthError('TikTok rejected the access token. Reconnect the account.', 'token', code);
+  if (code === 40001) {
+    return new AdPlatformAuthError(`TikTok says CodesApp has no permission for this${message ? ` (${message.slice(0, 200)})` : ''}. Allow it on the TikTok app, then connect the account again.`, 'permission', code);
+  }
+  return new AdPlatformAuthError(message ?? `TikTok API error ${code}`, 'other', code);
+}
+
+/** Daily budgets come in two modes; the newer "dynamic daily" is TikTok's default. */
+export const ttDaily = (mode?: string | null) => mode === 'BUDGET_MODE_DAY' || mode === 'BUDGET_MODE_DYNAMIC_DAILY_BUDGET';
 
 interface TtResp<T> {
   code?: number;
@@ -113,11 +130,7 @@ export class TikTokAdsAdapter implements AdPlatformAdapter {
   private async call<T>(path: string, token: string): Promise<T> {
     const res = await httpJson<TtResp<T>>('GET', `${BASE}${path}`, { 'Access-Token': token });
     const code = res.body.code ?? (res.status >= 400 ? res.status : 0);
-    if (code !== 0) {
-      if (RATE_CODES.has(code)) throw new AdPlatformRateLimitError('TikTok is rate-limiting; retrying later.', 10 * 60_000);
-      if (TOKEN_CODES.has(code)) throw new AdPlatformAuthError('TikTok rejected the access token. Reconnect the account.', 'token', code);
-      throw new AdPlatformAuthError(res.body.message ?? `TikTok API error ${code}`, 'other', code);
-    }
+    if (code !== 0) throw ttError(code, res.body.message);
     return res.body.data as T;
   }
 
@@ -153,7 +166,7 @@ export class TikTokAdsAdapter implements AdPlatformAdapter {
       out.push({ level: 'campaign', externalId: String(c.campaign_id), parentExternalId: null, campaignId: String(c.campaign_id),
         name: c.campaign_name ?? null, status: ttStatus(c.operation_status), configuredStatus: ttStatus(c.operation_status),
         objective: c.campaign_type && c.campaign_type !== 'REGULAR_CAMPAIGN' ? `${c.objective_type ?? ''} ${c.campaign_type}`.trim() : c.objective_type ?? null,
-        dailyBudget: owns && c.budget_mode === 'BUDGET_MODE_DAY' ? c.budget ?? null : null,
+        dailyBudget: owns && ttDaily(c.budget_mode) ? c.budget ?? null : null,
         lifetimeBudget: owns && c.budget_mode === 'BUDGET_MODE_TOTAL' ? c.budget ?? null : null,
         creativeThumbUrl: null, destinationUrl: null });
     }
@@ -168,7 +181,7 @@ export class TikTokAdsAdapter implements AdPlatformAdapter {
       out.push({ level: 'adset', externalId: String(g.adgroup_id), parentExternalId: g.campaign_id ? String(g.campaign_id) : null,
         campaignId: g.campaign_id ? String(g.campaign_id) : null, name: g.adgroup_name ?? null, status: ttStatus(g.operation_status), configuredStatus: ttStatus(g.operation_status),
         objective: null,
-        dailyBudget: hasBudget && g.budget_mode === 'BUDGET_MODE_DAY' ? g.budget ?? null : null,
+        dailyBudget: hasBudget && ttDaily(g.budget_mode) ? g.budget ?? null : null,
         lifetimeBudget: hasBudget && g.budget_mode === 'BUDGET_MODE_TOTAL' ? g.budget ?? null : null,
         ...bid,
         optimizationGoal: ttGoal(g.optimization_goal), conversionEvent: g.optimization_event ?? null,

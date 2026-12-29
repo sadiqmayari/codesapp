@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, Check, CheckCircle2, Circle, Loader2, MapPinOff, Music2, Upload, X } from 'lucide-react';
+import { ArrowLeft, Check, CheckCircle2, Circle, Loader2, Music2, Upload, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { ApiError } from '@/lib/api';
 import { money, ratio } from '@/lib/format-number';
@@ -30,14 +30,13 @@ const EMPTY: TikTokCreateDraft = {
   pixelId: null,
   conversionEvent: 'SHOPPING',
   locationIds: [PK],
-  excludeLocationIds: [],
   ageGroups: [],
   gender: 'GENDER_UNLIMITED',
   startTime: null,
   endTime: null,
   identityId: null,
   identityType: null,
-  displayName: '',
+  identityBcId: null,
   videoId: '',
   adText: '',
   cta: 'SHOP_NOW',
@@ -92,9 +91,7 @@ export function useTikTokBuilder({ accounts, store }: BuilderProps) {
           ...x,
           pixelId: x.pixelId || a.pixels[0]?.id || null,
           identityId: x.identityId && a.identities?.some((i) => i.id === x.identityId) ? x.identityId : a.identities?.[0]?.id ?? null,
-          identityType: x.identityId ? x.identityType : a.identities?.[0]?.type ?? null,
         }));
-        setLocNames((n) => ({ ...n, ...Object.fromEntries(a.riskyCities.map((c) => [c.key, c.name])) }));
       })
       .catch((e) => setAssetsErr(e instanceof ApiError ? e.userMessage : 'Could not load the advertiser.'));
   }, [accountId]);
@@ -147,7 +144,7 @@ export function useTikTokBuilder({ accounts, store }: BuilderProps) {
     [d.bidStrategy !== 'LOWEST_COST_WITH_MIN_ROAS' || Number(d.roasFloor) > 0, 'Minimum ROAS'],
     [!web || !!d.pixelId, 'Pixel'],
     [d.locationIds.length > 0, 'Location'],
-    [!!d.identityId || !!d.displayName?.trim(), 'Identity'],
+    [!!d.identityId, 'TikTok account'],
     [!!d.videoId, 'Video'],
     [!!d.adText.trim() && d.adText.length <= 100, 'Ad text (≤ 100)'],
     [isUrl(d.url), 'Landing page'],
@@ -159,7 +156,7 @@ export function useTikTokBuilder({ accounts, store }: BuilderProps) {
     setCreating(true);
     try {
       const ident = assets?.identities?.find((i) => i.id === d.identityId);
-      const r = await growthManageApi.create(accountId, { ...d, identityType: ident?.type ?? d.identityType ?? null });
+      const r = await growthManageApi.create(accountId, { ...d, identityType: ident?.type ?? null, identityBcId: ident?.bcId ?? null });
       await store.save('tiktok', null).catch(() => undefined);
       toast.success('TikTok campaign created (disabled). Turn it on from Campaigns when ready.');
       router.push(`/growth/campaigns?created=${r.campaignId ?? ''}`);
@@ -185,6 +182,7 @@ export function TikTokBuilder(props: BuilderProps) {
     ...(web ? [['LOWEST_COST_WITH_MIN_ROAS', 'Minimum ROAS', 'Optimise for value with a return floor.'] as [DraftBid, string, string]] : []),
   ];
   const library = assets?.videos ?? [];
+  const problem = assetsErr ?? (assets?.warnings?.length ? assets.warnings.join(' ') : null);
   const pickedLib = library.find((v) => v.id === d.videoId);
   const identity = assets?.identities?.find((i) => i.id === d.identityId);
 
@@ -260,22 +258,7 @@ export function TikTokBuilder(props: BuilderProps) {
                     {locNames[id] ?? id}<button type="button" aria-label="Remove location" onClick={() => set('locationIds', d.locationIds.filter((x) => x !== id))}><X size={12} /></button>
                   </span>
                 ))}
-                {(d.excludeLocationIds ?? []).map((id) => (
-                  <span key={id} className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700 dark:bg-red-950/40 dark:text-red-300">
-                    <MapPinOff size={12} /> {locNames[id] ?? id}<button type="button" aria-label="Remove exclusion" onClick={() => set('excludeLocationIds', (d.excludeLocationIds ?? []).filter((x) => x !== id))}><X size={12} /></button>
-                  </span>
-                ))}
               </div>
-              {(assets?.riskyCities ?? []).filter((c) => !(d.excludeLocationIds ?? []).includes(c.key)).length > 0 && (
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {(assets?.riskyCities ?? []).filter((c) => !(d.excludeLocationIds ?? []).includes(c.key)).map((c) => (
-                    <button key={c.key} type="button" onClick={() => set('excludeLocationIds', [...(d.excludeLocationIds ?? []), c.key])}
-                      className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200">
-                      <MapPinOff size={12} /> Exclude {c.name} · {Math.round(c.rate * 100)}% return
-                    </button>
-                  ))}
-                </div>
-              )}
               <input className={cn(inputCls, 'mt-2')} placeholder="Search a city or region" value={locQ} onChange={(e) => setLocQ(e.target.value)} />
               {locHits.length > 0 && (
                 <ul className="mt-1 max-h-48 overflow-y-auto rounded-lg border border-line">
@@ -283,8 +266,7 @@ export function TikTokBuilder(props: BuilderProps) {
                     <li key={h.key} className="flex items-center justify-between gap-2 px-3 py-1.5 text-sm">
                       <span>{h.name} <span className="text-xs text-muted">{h.region}</span></span>
                       <span className="flex gap-1">
-                        <button type="button" className="rounded border border-line px-2 py-0.5 text-xs font-semibold" onClick={() => { setLocNames((n) => ({ ...n, [h.key]: h.name })); set('locationIds', Array.from(new Set([...d.locationIds, h.key]))); setLocQ(''); }}>Target</button>
-                        <button type="button" className="rounded border border-line px-2 py-0.5 text-xs font-semibold text-red-600" onClick={() => { setLocNames((n) => ({ ...n, [h.key]: h.name })); set('excludeLocationIds', Array.from(new Set([...(d.excludeLocationIds ?? []), h.key]))); setLocQ(''); }}>Exclude</button>
+                        <button type="button" className="rounded border border-line px-2 py-0.5 text-xs font-semibold" onClick={() => { setLocNames((n) => ({ ...n, [h.key]: h.name })); set('locationIds', Array.from(new Set([...d.locationIds.filter((x) => x !== PK), h.key]))); setLocQ(''); }}>Target</button>
                       </span>
                     </li>
                   ))}
@@ -313,13 +295,13 @@ export function TikTokBuilder(props: BuilderProps) {
   );
   const card3El = (
           <Card title="Ad">
-            <Field label="Identity" hint={assets?.identities?.length ? 'The name and picture shown on the ad.' : 'No identity yet: enter a display name and CodesApp creates one.'}>
+            <Field label="TikTok account" hint="The ad runs from this account. TikTok no longer accepts a made-up name and picture.">
               {assets?.identities?.length ? (
                 <select className={inputCls} value={d.identityId ?? ''} onChange={(e) => set('identityId', e.target.value || null)}>
-                  {assets.identities.map((i) => <option key={i.id} value={i.id}>{i.name ?? i.id} · {i.type === 'CUSTOMIZED_USER' ? 'custom' : 'TikTok account'}</option>)}
+                  {assets.identities.map((i) => <option key={i.id} value={i.id}>{i.name ?? i.id}</option>)}
                 </select>
               ) : (
-                <input className={inputCls} maxLength={40} placeholder="Your brand name" value={d.displayName ?? ''} onChange={(e) => set('displayName', e.target.value)} />
+                <p className="rounded-lg bg-sunken px-3 py-2 text-sm text-muted">{assets ? 'No TikTok account is linked to this advertiser. Link one in TikTok Ads Manager → Tools → Identity, then reload.' : 'Loading…'}</p>
               )}
             </Field>
             <Field label="Video" hint="Vertical 9:16 works best. Pick from your TikTok library or upload.">
@@ -348,11 +330,13 @@ export function TikTokBuilder(props: BuilderProps) {
             </Field>
             <div className="grid gap-4 sm:grid-cols-[1fr_200px]">
               <Field label="Landing page" hint="UTMs with TikTok macros are added automatically."><input className={inputCls} placeholder="https://yourstore.com/products/…" value={d.url} onChange={(e) => set('url', e.target.value)} /></Field>
-              <Field label="Call to action">
+              {web ? (
+                <Field label="Button text" hint="For Sales ads TikTok picks the best button text itself."><input className={inputCls} value="Automatic" disabled readOnly /></Field>
+              ) : <Field label="Call to action">
                 <select className={inputCls} value={d.cta} onChange={(e) => set('cta', e.target.value)}>
                   {CTAS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
                 </select>
-              </Field>
+              </Field>}
             </div>
           </Card>
   );
@@ -370,7 +354,7 @@ export function TikTokBuilder(props: BuilderProps) {
                 <span className="grid h-full w-full place-items-center text-xs text-white/60">Your 9:16 video</span>
               )}
               <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent p-3 text-white">
-                <div className="text-xs font-bold">{identity?.name ?? (d.displayName || 'Your brand')} · Sponsored</div>
+                <div className="text-xs font-bold">{identity?.name ?? 'Your brand'} · Sponsored</div>
                 <div className="mt-1 line-clamp-3 text-xs">{d.adText || 'Your ad text shows here.'}</div>
                 <div className="mt-2 rounded bg-[#FE2C55] py-1 text-center text-xs font-bold">{CTAS.find(([k]) => k === d.cta)?.[1] ?? 'Shop now'}</div>
               </div>
@@ -405,7 +389,7 @@ export function TikTokBuilder(props: BuilderProps) {
   if (isNew) {
     return (
       <WizardShell
-        platform="TikTok" saved={saved} error={assetsErr} accounts={accounts} accountId={accountId} setAccountId={setAccountId}
+        platform="TikTok" saved={saved} error={problem} accounts={accounts} accountId={accountId} setAccountId={setAccountId}
         steps={[{ label: 'Campaign' }, { label: 'Ad group' }, { label: 'Ad' }, { label: 'Check' }]}
         step={wstep} setStep={setWstep} forms={[card1El, card2El, card3El]} side={asideEl}
         checks={checks.map(([ok, label]) => ({ ok, label }))}
@@ -433,7 +417,7 @@ export function TikTokBuilder(props: BuilderProps) {
           </select>
         )}
       </div>
-      {assetsErr && <div className="mb-4 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">{assetsErr}</div>}
+      {problem && <div className="mb-4 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700 dark:bg-red-950/40 dark:text-red-300">{problem}</div>}
 
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="space-y-5">
