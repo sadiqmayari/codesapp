@@ -17,11 +17,15 @@ import {
   ManageEntityDto,
   ManageLogDto,
   ManageUndoDto,
+  PostsQueryDto,
+  RunPostsDto,
+  SkipPostDto,
   SaveDraftDto,
   SetTargetDto,
   TargetQueryDto,
 } from './dtos/ad-manage.dto';
 import { GrowthTargetService } from './services/growth-target.service';
+import { GrowthPostsService } from './services/growth-posts.service';
 import {
   AskGrowthDto,
   ExploreDto,
@@ -84,6 +88,7 @@ export class GrowthController {
     private readonly explorer: GrowthExploreService,
     private readonly rules: GrowthRulesService,
     private readonly playbooks: GrowthPlaybooksService,
+    private readonly posts: GrowthPostsService,
   ) {}
 
   // ── Monthly net sales target + coach ───────────────────────────────────────
@@ -436,6 +441,33 @@ export class GrowthController {
   @RequireModule('growth_publish')
   manageUndo(@CurrentUser() u: U, @Body() dto: ManageUndoDto) {
     return this.manage.undo({ companyId: u.companyId, userId: u.userId }, dto);
+  }
+
+  // ── Posts: run existing Instagram posts as ads (created PAUSED) ────────────
+  @Get('posts')
+  listPosts(@CurrentUser() u: U, @Query() q: PostsQueryDto) {
+    return this.posts.list(u.companyId, q.accountId);
+  }
+
+  @Get('posts/options')
+  postOptions(@CurrentUser() u: U, @Query() q: CreateAccountDto) {
+    return this.posts.options(u.companyId, q.accountId);
+  }
+
+  @Post('posts/sync')
+  syncPosts(@CurrentUser() u: U, @Body() dto: CreateAccountDto) {
+    return this.posts.request(u.companyId, dto.accountId);
+  }
+
+  @Post('posts/run')
+  @RequireModule('growth_publish')
+  runPosts(@CurrentUser() u: U, @Body() dto: RunPostsDto) {
+    return this.posts.run({ companyId: u.companyId, userId: u.userId }, dto);
+  }
+
+  @Patch('posts/:id')
+  skipPost(@CurrentUser() u: U, @Param('id', ParseIntPipe) id: number, @Body() dto: SkipPostDto) {
+    return this.posts.skip(u.companyId, id, dto.skip);
   }
 
   // ── Create (everything is created PAUSED) ──────────────────────────────────

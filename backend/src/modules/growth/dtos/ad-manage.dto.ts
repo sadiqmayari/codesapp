@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, MaxLength, Min } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, ValidateNested } from 'class-validator';
 
 /** A change list: [{kind:'patch',level,entityId,patch}] | [{kind:'scale',campaignId,pct}]. Shape is checked in AdManageService. */
 export class ManageChangesDto {
@@ -62,6 +62,104 @@ export class CitySearchDto extends CreateAccountDto {
 export class CreateCampaignDto extends CreateAccountDto {
   @IsObject()
   draft!: Record<string, unknown>;
+}
+
+export class PostRunItemDto {
+  @IsInt()
+  postId!: number;
+
+  @IsString()
+  @MaxLength(2000)
+  url!: string;
+}
+
+export class PostRunCityDto {
+  @IsString()
+  @MaxLength(40)
+  key!: string;
+
+  @IsString()
+  @MaxLength(120)
+  name!: string;
+}
+
+/** Run existing Instagram posts as ads (rules: posts/post-run.ts runProblems). */
+export class RunPostsDto extends CreateAccountDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(10)
+  @ValidateNested({ each: true })
+  @Type(() => PostRunItemDto)
+  items!: PostRunItemDto[];
+
+  @IsIn(['campaign', 'adset', 'existing'])
+  mode!: 'campaign' | 'adset' | 'existing';
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  name?: string;
+
+  @IsOptional()
+  @IsIn(['sales', 'traffic'])
+  goal?: 'sales' | 'traffic';
+
+  @IsOptional()
+  @Matches(/^\d{1,40}$/)
+  pixelId?: string | null;
+
+  @IsOptional()
+  @Matches(/^\d{1,40}$/)
+  campaignId?: string;
+
+  @IsOptional()
+  @Matches(/^\d{1,40}$/)
+  adsetId?: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  budget?: number | null;
+
+  @IsOptional()
+  @Matches(/^\d{1,40}$/)
+  audienceId?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  audienceName?: string | null;
+
+  @IsOptional()
+  @Matches(/^\d{1,40}$/)
+  excludeAudienceId?: string | null;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(25)
+  @ValidateNested({ each: true })
+  @Type(() => PostRunCityDto)
+  excludeCities?: PostRunCityDto[];
+
+  @IsString()
+  @MaxLength(32)
+  cta!: string;
+
+  @IsOptional()
+  @IsBoolean()
+  watch?: boolean;
+}
+
+export class SkipPostDto {
+  @IsBoolean()
+  skip!: boolean;
+}
+
+export class PostsQueryDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  accountId?: number;
 }
 
 export class SaveDraftDto {

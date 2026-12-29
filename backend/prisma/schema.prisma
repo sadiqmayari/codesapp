@@ -3348,6 +3348,9 @@ model AdAccount {
   // per delivered order to this dataset (pixel) id so Meta learns real buyers.
   capi_enabled      Boolean   @default(false)
   capi_dataset_id   String?   @db.VarChar(64)
+  // Growth > Posts: last read of the linked Instagram account's posts.
+  posts_synced_at   DateTime?
+  posts_error       String?   @db.VarChar(500)
   connected_at      DateTime  @default(now())
   last_attempt_at   DateTime?
   last_success_at   DateTime?
@@ -3396,6 +3399,9 @@ model AdEntity {
   end_time           DateTime?
   // Google Ads video ads: the YouTube video the ad plays (links ads ↔ youtube_videos).
   youtube_video_id   String?   @db.VarChar(16)
+  // Meta: the Instagram post this ad shows (Growth > Posts) + why Meta rejected it.
+  ig_media_id        String?   @db.VarChar(64)
+  review_note        String?   @db.VarChar(500)
   updated_at         DateTime  @default(now())
 
   @@unique([account_id, level, external_id])
@@ -3548,6 +3554,35 @@ model GrowthAttribution {
 
 // Every change CodesApp makes on an ad platform (one publish = one batch_id).
 // Undo re-applies `before`; created / duplicated objects are paused, never deleted.
+/// Growth > Posts: the tenant's own Instagram posts (read per ad account).
+model GrowthPost {
+  id          Int       @id @default(autoincrement())
+  company_id  Int
+  account_id  Int
+  page_id     String    @db.VarChar(64)
+  ig_user_id  String    @db.VarChar(64)
+  ig_username String?   @db.VarChar(128)
+  external_id String    @db.VarChar(64)
+  kind        String    @db.VarChar(12) // reel | video | photo | carousel
+  caption     String?   @db.Text
+  permalink   String?   @db.VarChar(500)
+  // Instagram's own picture link: it expires, so every read refreshes it.
+  thumb_url   String?   @db.Text
+  posted_at   DateTime
+  likes       Int?
+  comments    Int?
+  saves       Int?
+  shares      Int?
+  reach       Int?
+  boostable   Boolean?
+  skipped_at  DateTime?
+  synced_at   DateTime  @default(now())
+
+  @@unique([company_id, account_id, external_id])
+  @@index([account_id, posted_at])
+  @@map("growth_posts")
+}
+
 model AdChangeLog {
   id          Int       @id @default(autoincrement())
   company_id  Int

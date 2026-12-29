@@ -16,6 +16,7 @@ import './design-new-marketing.css';
 import './design-new-stock.css';
 import './design-new-competitors.css';
 import './design-new-tracking.css';
+import './growth-posts.css';
 import { AuthProvider } from '@/context/auth-context';
 import { ToastProvider } from '@/components/toast';
 import { THEME_BOOT_SCRIPT } from '@/lib/theme';

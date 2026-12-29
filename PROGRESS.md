@@ -4,6 +4,11 @@
 
 ---
 
+## 2026-12-29 — Growth → Posts: run existing Instagram posts as ads
+- New tab beside Campaigns: the shop's own posts, strongest first, next to the running campaigns. Put a post (tap or drag) into a new campaign, a new ad set of a running campaign, or an existing ad set. One ad, on Instagram and Facebook together, from the post itself.
+- Made switched off, logged in Activity with Undo; turning on asks first and can turn off the weakest ad there. Optional rule warns when an ad loses money.
+- Next: first live test on Meta (which post numbers the token may read, one ad made from a post).
+
 ## 2026-12-29 — Campaigns: one ad account at a time
 - New design: platform tabs and one card per ad account above the table; pick a card to see only that account. "All" shows a block per account with a subtotal, or one ranked list.
 - Create campaign opens on the picked platform and account. Edit rights are checked per account. With a store picked, other stores' campaigns no longer appear.

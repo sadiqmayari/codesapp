@@ -283,6 +283,27 @@ export class MetaAdapter implements AdPlatformAdapter {
     return rows;
   }
 
+  // ── reads used by Growth > Posts ───────────────────────────────────────────
+  /** One GET with retries; Meta errors become AdPlatform* errors. */
+  async graphGet<T>(path: string, token: string): Promise<T> {
+    const body = await this.withRetry(() => this.get<T & { error?: MetaError }>(path, token));
+    if (body.error) this.throwMeta(body.error);
+    return body;
+  }
+
+  /** A paged edge, newest first, up to `max` rows. */
+  async graphList<T>(path: string, token: string, max: number): Promise<T[]> {
+    const out: T[] = [];
+    let url: string | null = `https://graph.facebook.com/${this.version}${path}`;
+    while (url && out.length < max) {
+      const body: Paged<T> = await this.withRetry(() => this.getUrl<Paged<T>>(url as string, token));
+      if (body.error) this.throwMeta(body.error);
+      out.push(...(body.data ?? []));
+      url = body.data?.length ? body.paging?.next ?? null : null;
+    }
+    return out.slice(0, max);
+  }
+
   // ── transport ──────────────────────────────────────────────────────────────
   private async pages<T>(path: string, token: string): Promise<T[]> {
     const out: T[] = [];

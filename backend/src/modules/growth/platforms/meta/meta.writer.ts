@@ -13,6 +13,25 @@ import {
   EntityPatch,
   toMinor,
 } from '../ad-writer.types';
+import { adName, creativeBody, RunPost, URL_TAGS } from '../../posts/post-run';
+
+/** Existing Instagram posts → ads (Growth > Posts). */
+export interface PostRunPlan {
+  posts: RunPost[];
+  cta: string;
+  /** New campaign; absent = use `campaignId`. */
+  campaign?: Record<string, unknown>;
+  campaignId?: string;
+  /** New ad set; absent = use `adsetId`. */
+  adset?: (campaignId: string) => Record<string, unknown>;
+  adsetId?: string;
+}
+export interface PostRunIds {
+  campaignId?: string;
+  adsetId?: string;
+  ads: Array<{ postId: number; adId: string }>;
+  failed: Array<{ postId: number; error: string }>;
+}
 
 const TIMEOUT_MS = 120_000;
 const THROTTLE = new Set([4, 17, 32, 613, 80000, 80001, 80002, 80003, 80004, 80005, 80006, 80008, 80014]);
@@ -289,7 +308,7 @@ export class MetaWriter implements AdPlatformWriter {
       name: `${d.name.slice(0, 380)} · creative`,
       object_story_spec: story,
       // IDs, not names: copies share names ("Dhamaka existing" ×2) and a name can't say which one was clicked.
-      url_tags: 'utm_source=meta&utm_medium=paid&utm_campaign={{campaign.id}}&utm_term={{adset.id}}&utm_content={{ad.id}}&utm_id={{campaign.id}}',
+      url_tags: URL_TAGS,
     });
     ids.creativeId = creative.id;
     onStep({ ...ids });
@@ -304,6 +323,56 @@ export class MetaWriter implements AdPlatformWriter {
     ids.adId = ad.id;
     onStep({ ...ids });
     return ids as Required<CreatedIds>;
+  }
+
+  /**
+   * Run existing posts as ads, all PAUSED. The creatives are made FIRST: a post
+   * Meta refuses (licensed music, not eligible…) is found before any campaign
+   * or ad set exists. A refused post never stops the others.
+   */
+  async createFromPosts(token: string, externalId: string, plan: PostRunPlan, onStep: (ids: PostRunIds) => void): Promise<PostRunIds> {
+    const acct = this.act(externalId);
+    const ids: PostRunIds = { campaignId: plan.campaignId, adsetId: plan.adsetId, ads: [], failed: [] };
+    const skip = (postId: number, err: unknown) => {
+      // A dead token or a rate limit stops everything; anything else is about this post.
+      if (err instanceof AdPlatformRateLimitError || (err instanceof AdPlatformAuthError && err.kind !== 'other')) throw err;
+      ids.failed.push({ postId, error: (err as Error).message });
+    };
+    const ready: Array<{ post: RunPost; creativeId: string }> = [];
+    for (const post of plan.posts) {
+      try {
+        const c = await this.call<{ id: string }>('POST', `/${acct}/adcreatives`, token, creativeBody(post, plan.cta));
+        ready.push({ post, creativeId: c.id });
+      } catch (err) {
+        skip(post.id, err);
+      }
+    }
+    if (!ready.length) throw new AdPlatformAuthError(ids.failed[0]?.error ?? 'Meta did not accept the post.', 'other');
+
+    if (plan.campaign) {
+      ids.campaignId = (await this.call<{ id: string }>('POST', `/${acct}/campaigns`, token, plan.campaign)).id;
+      onStep(ids);
+    }
+    if (plan.adset) {
+      ids.adsetId = (await this.call<{ id: string }>('POST', `/${acct}/adsets`, token, plan.adset(ids.campaignId!))).id;
+      onStep(ids);
+    }
+    for (const r of ready) {
+      try {
+        const ad = await this.call<{ id: string }>('POST', `/${acct}/ads`, token, {
+          name: adName(r.post),
+          adset_id: ids.adsetId,
+          creative: { creative_id: r.creativeId },
+          status: 'PAUSED',
+        });
+        ids.ads.push({ postId: r.post.id, adId: ad.id });
+        onStep(ids);
+      } catch (err) {
+        skip(r.post.id, err);
+      }
+    }
+    if (!ids.ads.length) throw new AdPlatformAuthError(ids.failed[0]?.error ?? 'Meta did not create the ad.', 'other');
+    return ids;
   }
 
   // ── transport ──────────────────────────────────────────────────────────────
