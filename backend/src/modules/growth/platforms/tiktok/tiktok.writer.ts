@@ -127,6 +127,9 @@ export function tiktokAdgroupBody(d: TikTokCreateDraft, adv: string, campaignId:
     campaign_id: campaignId,
     adgroup_name: `${d.name.trim().slice(0, 480)} — ad group`,
     promotion_type: 'WEBSITE',
+    // Automatic placement is refused where only TikTok itself is available (Pakistan, live-tested).
+    placement_type: 'PLACEMENT_TYPE_NORMAL',
+    placements: ['PLACEMENT_TIKTOK'],
     ...(d.cbo ? {} : { budget_mode: budgetMode(d), budget: d.budget }),
     schedule_type: d.endTime ? 'SCHEDULE_START_END' : 'SCHEDULE_FROM_NOW',
     schedule_start_time: ttTime(startIso),
@@ -153,7 +156,6 @@ export function tiktokAdgroupBody(d: TikTokCreateDraft, adv: string, campaignId:
   }
   return {
     ...base,
-    placement_type: 'PLACEMENT_TYPE_AUTOMATIC',
     location_ids: d.locationIds,
     ...(d.ageGroups.length ? { age_groups: d.ageGroups } : {}),
     gender: d.gender ?? 'GENDER_UNLIMITED',

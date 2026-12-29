@@ -57,7 +57,7 @@ describe('tiktok create', () => {
     expect(tiktokCampaignBody(d, 'adv')).toMatchObject({ sales_destination: 'WEBSITE', budget_optimize_on: false, budget_mode: 'BUDGET_MODE_INFINITE', operation_status: 'DISABLE', request_id: expect.stringMatching(/^\d{17}$/) });
     expect(tiktokCampaignBody({ ...d, cbo: true }, 'adv')).toMatchObject({ budget_optimize_on: true, budget_mode: 'BUDGET_MODE_DYNAMIC_DAILY_BUDGET', budget: 5000 });
     const g = tiktokAdgroupBody(d, 'adv', 'c1', '2026-12-29T10:00:00Z');
-    expect(g).toMatchObject({ budget_mode: 'BUDGET_MODE_DYNAMIC_DAILY_BUDGET', schedule_type: 'SCHEDULE_FROM_NOW', optimization_goal: 'CONVERT', pixel_id: 'px', targeting_optimization_mode: 'AUTOMATIC', targeting_spec: { location_ids: ['1168579'] }, operation_status: 'DISABLE' });
+    expect(g).toMatchObject({ budget_mode: 'BUDGET_MODE_DYNAMIC_DAILY_BUDGET', schedule_type: 'SCHEDULE_FROM_NOW', optimization_goal: 'CONVERT', pixel_id: 'px', targeting_optimization_mode: 'AUTOMATIC', targeting_spec: { location_ids: ['1168579'] }, placement_type: 'PLACEMENT_TYPE_NORMAL', placements: ['PLACEMENT_TIKTOK'], operation_status: 'DISABLE' });
     expect(tiktokAdgroupBody({ ...d, gender: 'GENDER_FEMALE' }, 'adv', 'c1', '2026-12-29T10:00:00Z')).toMatchObject({ targeting_optimization_mode: 'MANUAL', targeting_spec: { gender: 'GENDER_FEMALE' } });
     expect(tiktokSmartAdBody({ ...d, identityType: 'BC_AUTH_TT', identityBcId: 'bc' }, 'adv', 'g1', 'img', 'cta')).toMatchObject({
       operation_status: 'DISABLE',
