@@ -4,9 +4,10 @@ import { Fragment, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { count, fullMoney, money, ratio, type NumberMode } from '@/lib/format-number';
-import type { CampaignNode } from '@/lib/growth';
+import type { CampaignAccount, CampaignNode } from '@/lib/growth';
 import { useStaged } from '@/components/growth/manage/staged';
 import { BudgetCell, StatusSwitch } from '@/components/growth/manage/budget-cell';
+import { AccountLine, GroupHead, type AccountGroup } from './campaign-accounts';
 import { EvenBar, evenWord } from './even-bar';
 
 const LEVEL: Record<CampaignNode['level'], string> = { campaign: 'Campaign', adset: 'Ad set', ad: 'Ad' };
@@ -29,22 +30,29 @@ export function CampaignList({
   sortOptions,
   sortId,
   onSort,
+  groups,
+  accountOf,
 }: {
   rows: CampaignNode[];
   total: CampaignNode | null;
   be: number | null;
   cur: string | null;
   mode: NumberMode;
-  canEdit: (platform: string) => boolean;
+  canEdit: (n: CampaignNode) => boolean;
   onInspect: (n: CampaignNode) => void;
   roasOf: (n: CampaignNode) => number | null;
   roasLabel: string;
   sortOptions: Array<[string, string]>;
   sortId: string;
   onSort: (id: string) => void;
+  /** One block per ad account (heading + its campaigns); null = one plain list. */
+  groups?: AccountGroup[] | null;
+  /** Account line under each campaign when several accounts are listed together. */
+  accountOf?: (n: CampaignNode) => CampaignAccount | null;
 }) {
   const { pendingFor, scaleFor } = useStaged();
   const [open, setOpen] = useState<Record<string, boolean>>({});
+  const [shut, setShut] = useState<Record<string, boolean>>({});
 
   const item = (n: CampaignNode, depth: number): React.ReactNode => {
     const key = `${n.level}:${n.id}`;
@@ -57,7 +65,7 @@ export function CampaignList({
       <Fragment key={key}>
         <div className={cn('nka-item', depth === 1 && 'kid', depth >= 2 && 'kid2', staged && 'staged')}>
           <div className="nka-row">
-            {n.matched && <span className="nka-sw"><StatusSwitch n={n} canEdit={canEdit(n.platform)} /></span>}
+            {n.matched && <span className="nka-sw"><StatusSwitch n={n} canEdit={canEdit(n)} /></span>}
             {n.thumb && (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={n.thumb} alt="" loading="lazy" className="h-11 w-11 shrink-0 rounded-md object-cover" />
@@ -74,6 +82,7 @@ export function CampaignList({
                 {staged && <span className="nka-tag">Not live yet</span>}
                 {!n.matched && n.level === 'campaign' && <span title="Order links name a campaign that is not in the connected ad account">From order links only</span>}
               </div>
+              {n.level === 'campaign' && accountOf && <AccountLine account={accountOf(n)} />}
             </div>
             <div style={{ textAlign: 'right', flex: 'none' }}>
               <div className="roas" title={roasLabel}>{ratio(r)}</div>
@@ -100,7 +109,7 @@ export function CampaignList({
             <span>Orders <b>{count(n.orders, mode)}</b></span>
             {n.cpa != null && <span>Per order <b title={fullMoney(n.cpa, cur)}>{money(n.cpa, cur, mode)}</b></span>}
             {n.matched && n.level !== 'ad' && (
-              <span className="nka-row" style={{ gap: 6 }}>Budget <BudgetCell n={n} canEdit={canEdit(n.platform)} /></span>
+              <span className="nka-row" style={{ gap: 6 }}>Budget <BudgetCell n={n} canEdit={canEdit(n)} /></span>
             )}
           </div>
         </div>
@@ -117,7 +126,12 @@ export function CampaignList({
         </select>
         {be != null && <span className="nka-sm nka-muted">You break even at <b className="nk-code">{be.toFixed(2)}</b></span>}
       </div>
-      <div className="nka-list">{rows.map((n) => item(n, 0))}</div>
+      {groups ? groups.map((g) => (
+        <section key={g.key}>
+          <GroupHead group={g} open={!shut[g.key]} onToggle={() => setShut((s) => ({ ...s, [g.key]: !s[g.key] }))} cur={cur} mode={mode} be={be} roas={roasOf(g.total)} roasLabel={roasLabel} />
+          {!shut[g.key] && <div className="nka-list">{g.rows.map((n) => item(n, 0))}</div>}
+        </section>
+      )) : <div className="nka-list">{rows.map((n) => item(n, 0))}</div>}
       {total && (
         <div className="nka-total">
           <div className="nka-row nka-between nka-base">

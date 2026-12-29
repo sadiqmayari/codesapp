@@ -19,6 +19,14 @@ export interface DraftStore {
 export interface BuilderProps {
   accounts: Array<{ id: number; name: string | null }>;
   store: DraftStore;
+  /** Account chosen on the Campaigns page; wins over the one in the saved draft. */
+  preferAccountId?: number | null;
+}
+
+/** Which account a builder opens on: chosen on Campaigns → saved draft → first. */
+export function startAccount(accounts: Array<{ id: number }>, prefer: number | null | undefined, saved: number | undefined): number | null {
+  const has = (id: number | null | undefined) => id != null && accounts.some((a) => a.id === id);
+  return has(prefer) ? prefer! : has(saved) ? saved! : accounts[0]?.id ?? null;
 }
 
 type Payload = Partial<Record<BuilderPlatform, unknown>> & { platform?: BuilderPlatform };

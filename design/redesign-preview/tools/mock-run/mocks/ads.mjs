@@ -198,7 +198,7 @@ function node(level, id, name, o = {}) {
   const platformPurchases = Math.round(platformValue / 4300);
   const r = rnd(id.length * 97 + Math.round(spend));
   return {
-    level, id, platform: o.platform ?? 'meta', name,
+    level, id, accountId: o.accountId !== undefined ? o.accountId : o.platform === 'tiktok' ? 2 : 1, platform: o.platform ?? 'meta', name,
     status: o.status ?? 'ACTIVE', objective: level === 'campaign' ? (o.objective ?? 'OUTCOME_SALES') : null,
     dailyBudget: o.dailyBudget ?? null, configuredStatus: o.configuredStatus ?? o.status ?? 'ACTIVE',
     budgetOwner: o.budgetOwner ?? 'campaign', budgetType: o.dailyBudget != null ? 'daily' : null, lifetimeBudget: null,
@@ -303,7 +303,9 @@ function adsTree() {
       status: 'PAUSED', configuredStatus: 'PAUSED', spend: 38_700, roas: 1.92, dailyBudget: 2_500,
       children: [],
     }),
-    node('campaign', 'name:insta_story_link', 'insta_story_link', { matched: false, status: null, configuredStatus: null, spend: 0, roas: null, orders: 23, bidStrategy: null }),
+    node('campaign', '481220008', 'Brand search', { accountId: 3, platform: 'google', spend: 42_100, roas: 5.12, dailyBudget: 1_500 }),
+    node('campaign', '120299400001', 'Gulf launch | Sales', { accountId: 4, spend: 58_400, roas: 1.21, dailyBudget: 2_000 }),
+    node('campaign', 'name:insta_story_link', 'insta_story_link', { accountId: null, matched: false, status: null, configuredStatus: null, spend: 0, roas: null, orders: 23, bidStrategy: null }),
   ];
 }
 
@@ -939,7 +941,7 @@ export default function ads(u, ctx = {}) {
     case '/growth/catalog': return CATALOG;
     case '/growth/status': return { store: 'mariadb', clickhouse: { enabled: false, healthy: false, mirroredCompanies: 0 }, dataVersion: 412, facts: { orders: 18_420, lastBuiltAt: iso(0, -1) }, touchpoints: 51_880 };
     case '/growth/overview': return overview(u);
-    case '/growth/campaigns': return { model: u.searchParams.get('model') || 'lnd', win: Number(u.searchParams.get('win')) || 7, currency: CUR, rows: adsTree() };
+    case '/growth/campaigns': return { model: u.searchParams.get('model') || 'lnd', win: Number(u.searchParams.get('win')) || 7, currency: CUR, rows: adsTree(), accounts: u.searchParams.get('oneacc') ? [] : [{ id: 1, platform: 'meta', name: 'Meher Lane Ads', currency: 'PKR', storeId: 1 }, { id: 4, platform: 'meta', name: 'Meher Lane Gulf', currency: 'USD', storeId: null }, { id: 2, platform: 'tiktok', name: 'Meher Lane TikTok', currency: 'PKR', storeId: null }, { id: 3, platform: 'google', name: 'Meher Lane Google Ads', currency: 'PKR', storeId: null }] };
     case '/growth/creatives': return { model: u.searchParams.get('model') || 'lnd', currency: CUR, rows: creatives() };
     case '/growth/opportunities': return OPPORTUNITIES;
     case '/growth/brief': return BRIEF;

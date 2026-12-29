@@ -108,6 +108,8 @@ export interface Overview {
 export interface CampaignNode {
   level: 'campaign' | 'adset' | 'ad';
   id: string;
+  /** Ad account it belongs to; null = known only from order links. */
+  accountId?: number | null;
   platform: string;
   name: string;
   status: string | null;
@@ -161,6 +163,15 @@ export interface Campaigns {
   win: number;
   currency: string | null;
   rows: CampaignNode[];
+  accounts?: CampaignAccount[];
+}
+
+export interface CampaignAccount {
+  id: number;
+  platform: string;
+  name: string;
+  currency: string | null;
+  storeId: number | null;
 }
 
 export interface Creative extends CampaignNode {

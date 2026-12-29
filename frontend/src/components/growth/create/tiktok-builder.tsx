@@ -13,7 +13,7 @@ import { WizardShell } from '@/components/new/ads/wizard-new';
 import { useGrowth } from '@/components/growth/growth-filters';
 import { growthManageApi, type CreateAssets, type DraftBid, type TikTokCreateDraft } from '@/lib/growth-manage';
 import { Card, Field, Segmented, inputCls } from './meta-builder';
-import { isUrl, type BuilderProps } from './shared';
+import { isUrl, type BuilderProps, startAccount } from './shared';
 
 const PK = '1168579';
 
@@ -49,11 +49,11 @@ const EVENTS: Array<[string, string]> = [['SHOPPING', 'Complete payment'], ['ON_
 
 /** TikTok campaign builder: campaign → ad group → video ad, all created DISABLED (paused). */
 /** State, checks and requests of this builder. The legacy layout and the new-design steps both use it. */
-export function useTikTokBuilder({ accounts, store }: BuilderProps) {
+export function useTikTokBuilder({ accounts, store, preferAccountId }: BuilderProps) {
   const router = useRouter();
   const toast = useToast();
   const { mode } = useGrowth();
-  const [accountId, setAccountId] = useState<number | null>(null);
+  const [accountId, setAccount] = useState<number | null>(null);
   const [assets, setAssets] = useState<CreateAssets | null>(null);
   const [assetsErr, setAssetsErr] = useState<string | null>(null);
   const [d, setD] = useState<TikTokCreateDraft>(EMPTY);
@@ -67,12 +67,19 @@ export function useTikTokBuilder({ accounts, store }: BuilderProps) {
   const hydrated = useRef(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
+  const switchAccount = useCallback((id: number) => {
+    setAccount(id);
+    setLocalVideo(null);
+    setD((x) => ({ ...x, videoId: '' }));
+  }, []);
   const set = useCallback(<K extends keyof TikTokCreateDraft>(k: K, v: TikTokCreateDraft[K]) => setD((x) => ({ ...x, [k]: v })), []);
 
   useEffect(() => {
     const s = store.get('tiktok') as { accountId?: number; draft?: Partial<TikTokCreateDraft>; names?: Record<string, string> } | undefined;
-    setAccountId(s?.accountId && accounts.some((a) => a.id === s.accountId) ? s.accountId : accounts[0]?.id ?? null);
-    if (s?.draft) setD({ ...EMPTY, ...s.draft, platform: 'tiktok' });
+    const start = startAccount(accounts, preferAccountId, s?.accountId);
+    setAccount(start);
+    // A video belongs to one advertiser: opening on another account starts without it.
+    if (s?.draft) setD({ ...EMPTY, ...s.draft, ...(s.accountId !== start ? { videoId: '' } : {}), platform: 'tiktok' });
     if (s?.names) setLocNames((n) => ({ ...n, ...s.names }));
     hydrated.current = true;
     // hydrate once per mount
@@ -89,7 +96,7 @@ export function useTikTokBuilder({ accounts, store }: BuilderProps) {
         setAssets(a);
         setD((x) => ({
           ...x,
-          pixelId: x.pixelId || a.pixels[0]?.id || null,
+          pixelId: a.pixels.some((p) => p.id === x.pixelId) ? x.pixelId : a.pixels[0]?.id ?? null,
           identityId: x.identityId && a.identities?.some((i) => i.id === x.identityId) ? x.identityId : a.identities?.[0]?.id ?? null,
         }));
       })
@@ -170,7 +177,7 @@ export function useTikTokBuilder({ accounts, store }: BuilderProps) {
   };
 
 
-  return { router, toast, mode, accountId, setAccountId, assets, setAssets, assetsErr, setAssetsErr, d, setD, localVideo, setLocalVideo, uploading, setUploading, saved, setSaved, creating, setCreating, locQ, setLocQ, locHits, setLocHits, locNames, setLocNames, hydrated, fileRef, set, cur, fmt, b, web, onFile, checks, ready, create, accounts, store };
+  return { router, toast, mode, accountId, setAccountId: switchAccount, assets, setAssets, assetsErr, setAssetsErr, d, setD, localVideo, setLocalVideo, uploading, setUploading, saved, setSaved, creating, setCreating, locQ, setLocQ, locHits, setLocHits, locNames, setLocNames, hydrated, fileRef, set, cur, fmt, b, web, onFile, checks, ready, create, accounts, store };
 }
 
 export function TikTokBuilder(props: BuilderProps) {

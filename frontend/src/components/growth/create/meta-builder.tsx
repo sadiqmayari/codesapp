@@ -18,7 +18,7 @@ import {
   BID_HINT, BID_LABEL, EVENT_LABEL, GOAL_LABEL, growthManageApi, WINDOW_LABEL,
   type AttributionWindow, type BidStrategy, type CreateAssets, type CreateDraft, type OptimizationGoal,
 } from '@/lib/growth-manage';
-import type { BuilderProps } from './shared';
+import { type BuilderProps, startAccount } from './shared';
 
 type Section = 'campaign' | 'adset' | 'ad';
 
@@ -96,7 +96,7 @@ export function Card({ title, sub, children }: { title: string; sub?: string; ch
 
 /** Meta campaign builder (campaign → ad set → creative → ad, all PAUSED). */
 /** State, checks and requests of this builder. The legacy layout and the new-design steps both use it. */
-export function useMetaBuilder({ accounts: list, store }: BuilderProps) {
+export function useMetaBuilder({ accounts: list, store, preferAccountId }: BuilderProps) {
   const router = useRouter();
   const toast = useToast();
   const { mode } = useGrowth();
@@ -123,7 +123,7 @@ export function useMetaBuilder({ accounts: list, store }: BuilderProps) {
   useEffect(() => {
     const saved = store.get('meta') as { accountId?: number; draft?: Partial<CreateDraft> } | undefined;
     const fromDraft = saved?.accountId;
-    setAccountId(fromDraft && list.some((a) => a.id === fromDraft) ? fromDraft : list[0]?.id ?? null);
+    setAccountId(startAccount(list, preferAccountId, fromDraft));
     if (saved?.draft) setD({ ...EMPTY, ...saved.draft });
     hydrated.current = true;
     // hydrate once per mount
@@ -144,7 +144,7 @@ export function useMetaBuilder({ accounts: list, store }: BuilderProps) {
           ...x,
           pageId,
           instagramId: x.instagramId && a.instagram.some((i) => i.id === x.instagramId) ? x.instagramId : a.pages.find((p) => p.id === pageId)?.instagramId ?? null,
-          pixelId: x.pixelId || a.pixels[0]?.id || null,
+          pixelId: a.pixels.some((p) => p.id === x.pixelId) ? x.pixelId : a.pixels[0]?.id ?? null,
           whatsappNumber: x.whatsappNumber || a.whatsappNumbers[0]?.number || null,
           };
         });

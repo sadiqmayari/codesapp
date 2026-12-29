@@ -177,6 +177,29 @@ html[data-design='new'] .nka-open:hover { background: var(--nf-inset); color: va
 html[data-design='new'] .nka-sw { flex: none; width: 44px; height: 44px; display: grid; place-items: center; }
 html[data-design='new'] .nka-total { padding: 14px 4px 4px; }
 
+/* ------------------------------------------- campaigns: platforms + accounts */
+html[data-design='new'] .nka-accs { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+html[data-design='new'] .nka-acc { display: flex; flex-direction: column; gap: 8px; text-align: left; min-width: 0; padding: 12px 14px; border-radius: 10px; background: var(--nf-paper); color: var(--nf-ink); box-shadow: 0 1px 0 rgb(var(--nf-shade) / 0.05), 0 1px 3px rgb(var(--nf-shade) / 0.08); }
+html[data-design='new'] .nka-acc[aria-pressed='true'] { box-shadow: inset 0 0 0 2px var(--nf-ink); }
+html[data-design='new'] .nka-acc .who b { display: block; font-size: 15.5px; font-weight: 700; line-height: 1.25; }
+html[data-design='new'] .nka-acc .who small { display: block; font-size: 13px; color: var(--nf-muted); }
+html[data-design='new'] .nka-acc .nums { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: 13px; color: var(--nf-muted); white-space: nowrap; }
+html[data-design='new'] .nka-acc .nums b { font: 800 21px/1 var(--nf-code); font-variant-numeric: tabular-nums; color: var(--nf-ink); }
+html[data-design='new'] .nka-acc .nums b.nka-go { color: var(--nk-go-text); }
+html[data-design='new'] .nka-acc .nums b.nka-stop { color: var(--nk-stop-text); }
+@media (max-width: 639px) {
+  html[data-design='new'] .nka-accs { display: flex; overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity; margin: 0 -12px; padding: 2px 12px; }
+  html[data-design='new'] .nka-accs::-webkit-scrollbar { display: none; }
+  html[data-design='new'] .nka-acc { flex: 0 0 76%; scroll-snap-align: center; }
+}
+html[data-design='new'] .nka-accline { display: flex; align-items: center; gap: 6px; margin-top: 3px; font-size: 13px; color: var(--nf-muted); min-width: 0; }
+html[data-design='new'] .nka-ghead { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; text-align: left; min-width: 0; color: var(--nf-ink); }
+html[data-design='new'] .nka-ghead b { font-size: 16px; font-weight: 800; }
+html[data-design='new'] .nka-ghead small { display: block; font-size: 13px; font-weight: 500; color: var(--nf-muted); }
+html[data-design='new'] .nka-ghead .roas { font: 800 20px/1 var(--nf-code); font-variant-numeric: tabular-nums; }
+html[data-design='new'] section > .nka-ghead { margin-top: 10px; padding: 0 8px; border-radius: 8px; background: var(--nf-inset); }
+html[data-design='new'] tr[data-nka='acc-row'] { background: var(--nf-inset); border-bottom: 1px solid var(--nf-line); }
+
 /* ----------------------------------------------------- creatives: the wall */
 html[data-design='new'] .nka-wall { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 @media (min-width: 640px) { html[data-design='new'] .nka-wall { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

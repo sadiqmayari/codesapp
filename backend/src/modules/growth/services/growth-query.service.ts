@@ -12,6 +12,8 @@ import { addDays, dayList, div, isoWeek, n } from '../growth.util';
 interface Node {
   level: 'campaign' | 'adset' | 'ad';
   id: string;
+  /** Our ad_accounts.id; null = known only from order links. */
+  accountId: number | null;
   platform: string;
   name: string;
   status: string | null;
@@ -470,9 +472,9 @@ export class GrowthQueryService {
       const base: Params = { co: ['Int32', companyId], from: ['Date', q.from], to: ['Date', q.to] };
       const scope = await this.accountScope(companyId, q.storeId);
       const sparkFrom = addDays(q.to, -13);
-      const [ins, spark, attr, entities] = await Promise.all([
+      const [ins, spark, attr, entities, accountRows] = await Promise.all([
         this.q(companyId,
-          `SELECT platform, campaign_id, adset_id, ad_id, SUM(spend_base) spend, SUM(impressions) impr, SUM(reach) reach,
+          `SELECT platform, campaign_id, adset_id, ad_id, MAX(account_id) acc, SUM(spend_base) spend, SUM(impressions) impr, SUM(reach) reach,
                   SUM(clicks) clicks, SUM(link_clicks) lc, SUM(video_3s) v3, SUM(thruplay) tp, SUM(purchases) pu,
                   SUM(purchase_value_base) pv, SUM(messaging_started) msg
              FROM {ins} WHERE company_id = :co AND date >= :from AND date <= :to${scope}
@@ -494,9 +496,18 @@ export class GrowthQueryService {
           select: { level: true, external_id: true, name: true, status: true, objective: true, daily_budget: true,
             creative_thumb_url: true, platform: true, parent_external_id: true, campaign_id: true,
             configured_status: true, budget_owner: true, budget_type: true, lifetime_budget: true, bid_strategy: true,
-            bid_amount: true, roas_floor: true, optimization_goal: true, start_time: true, end_time: true },
+            bid_amount: true, roas_floor: true, optimization_goal: true, start_time: true, end_time: true, account_id: true },
+        }),
+        this.prisma.adAccount.findMany({
+          where: { company_id: companyId, status: 'active' },
+          select: { id: true, platform: true, name: true, external_id: true, currency: true, store_id: true },
+          orderBy: { id: 'asc' },
         }),
       ]);
+      // With a store picked: that store's accounts + accounts not tied to a store (same rule as accountScope).
+      const anyMapped = accountRows.some((a) => a.store_id != null);
+      const accounts = accountRows.filter((a) => !q.storeId || !anyMapped || a.store_id == null || a.store_id === q.storeId);
+      const inScope = new Set(accounts.map((a) => a.id));
       const ent = new Map(entities.map((e) => [`${e.level}:${e.external_id}`, e]));
       // Meta keeps effective_status ACTIVE on objects whose end date has passed
       // (Ads Manager shows them as "Completed"). Derive that here so ended
@@ -507,7 +518,7 @@ export class GrowthQueryService {
       const newNode = (level: 'campaign' | 'adset' | 'ad', id: string, platform: string): Node => {
         const e = ent.get(`${level}:${id}`);
         return {
-          level, id, platform,
+          level, id, platform, accountId: e?.account_id ?? null,
           name: e?.name ?? (id.startsWith('name:') ? id.slice(5) : id.startsWith('c:') ? id.slice(2) : id),
           status: statusOf(level, id, e?.status), objective: e?.objective ?? null,
           dailyBudget: e?.daily_budget != null ? Number(e.daily_budget) : null,
@@ -554,6 +565,7 @@ export class GrowthQueryService {
       };
       for (const r of ins) {
         for (const node of nodeFor(String(r.platform), String(r.campaign_id), r.adset_id ? String(r.adset_id) : null, String(r.ad_id))) {
+          node.accountId ??= n(r.acc) || null;
           node.spend += n(r.spend);
           node.impressions += n(r.impr);
           node.reach += n(r.reach);
@@ -588,7 +600,7 @@ export class GrowthQueryService {
       const recent = Date.now() - 30 * 86_400_000;
       const byKey = (lvl: string, id: string) => ent.get(`${lvl}:${id}`);
       for (const e of entities) {
-        if (e.platform == null) continue;
+        if (e.platform == null || !inScope.has(e.account_id)) continue;
         const fresh = e.start_time != null && e.start_time.getTime() >= recent;
         if (e.configured_status !== 'ACTIVE' && !fresh) continue;
         if (ended.has(`${e.level}:${e.external_id}`)) continue;
@@ -624,8 +636,13 @@ export class GrowthQueryService {
         spark: x.level === 'campaign' ? sparkDays.map((d) => sparkMap.get(x.id)?.get(d) ?? 0) : [],
         children: x.children.sort((a, b) => b.spend - a.spend || b.net - a.net).map(finish),
       });
-      const rows = [...camps.values()].sort((a, b) => b.spend - a.spend || b.net - a.net).map(finish);
-      return { model, win, rows, currency: await this.accounts.baseCurrency(companyId) };
+      const rows = [...camps.values()]
+        .filter((c) => !q.storeId || c.accountId == null || inScope.has(c.accountId))
+        .sort((a, b) => b.spend - a.spend || b.net - a.net).map(finish);
+      return {
+        model, win, rows, currency: await this.accounts.baseCurrency(companyId),
+        accounts: accounts.map((a) => ({ id: a.id, platform: a.platform, name: a.name ?? a.external_id, currency: a.currency, storeId: a.store_id })),
+      };
     });
   }
 

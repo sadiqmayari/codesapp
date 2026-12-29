@@ -13,7 +13,7 @@ import { WizardShell } from '@/components/new/ads/wizard-new';
 import { useGrowth } from '@/components/growth/growth-filters';
 import { growthManageApi, type CreateAssets, type DraftBid, type GoogleCreateDraft } from '@/lib/growth-manage';
 import { Card, Field, Segmented, inputCls } from './meta-builder';
-import { isUrl, type BuilderProps } from './shared';
+import { isUrl, type BuilderProps, startAccount } from './shared';
 import { GoogleG } from '@/components/growth/google-g';
 
 const EMPTY: GoogleCreateDraft = {
@@ -55,7 +55,7 @@ type Slot = 'landscapeImages' | 'squareImages' | 'logoImages';
 
 /** Google Ads campaign builder: Search / Performance Max / YouTube video — created PAUSED. */
 /** State, checks and requests of this builder. The legacy layout and the new-design steps both use it. */
-export function useGoogleBuilder({ accounts, store }: BuilderProps) {
+export function useGoogleBuilder({ accounts, store, preferAccountId }: BuilderProps) {
   const router = useRouter();
   const toast = useToast();
   const { mode } = useGrowth();
@@ -78,7 +78,7 @@ export function useGoogleBuilder({ accounts, store }: BuilderProps) {
 
   useEffect(() => {
     const s = store.get('google') as { accountId?: number; draft?: Partial<GoogleCreateDraft> } | undefined;
-    setAccountId(s?.accountId && accounts.some((a) => a.id === s.accountId) ? s.accountId : accounts[0]?.id ?? null);
+    setAccountId(startAccount(accounts, preferAccountId, s?.accountId));
     if (s?.draft) setD({ ...EMPTY, ...s.draft, platform: 'google' });
     hydrated.current = true;
     // hydrate once per mount

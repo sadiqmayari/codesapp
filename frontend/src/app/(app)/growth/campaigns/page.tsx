@@ -20,6 +20,7 @@ import { BudgetCell, StatusSwitch } from '@/components/growth/manage/budget-cell
 import { Inspector } from '@/components/growth/manage/inspector';
 import { useDesign } from '@/lib/design';
 import { CampaignList } from '@/components/new/ads/campaign-list';
+import { AccountCards, AccountLine, GroupHead, groupByAccount, loadScope, saveScope, scopeRows, type CampaignScope } from '@/components/new/ads/campaign-accounts';
 
 type ColId =
   | 'spend' | 'trend' | 'platformRoas' | 'firstRoas' | 'lastRoas' | 'roas' | 'expRoas' | 'net' | 'expected' | 'delivered'
@@ -190,7 +191,8 @@ function CampaignsView() {
   useEffect(() => {
     growthManageApi.access().then(setAccess).catch(() => setAccess([]));
   }, []);
-  const canEdit = (platform: string) => !!access?.some((a) => a.platform === platform && a.canManage);
+  // Rights are per ad account; a campaign without a known account falls back to its platform.
+  const canEdit = (n: CampaignNode) => !!access?.some((a) => a.canManage && (n.accountId != null ? a.accountId === n.accountId : a.platform === n.platform));
   const anyEditable = !!access?.some((a) => a.canManage);
   const { filters, mode } = useGrowth();
   const theme = useChartTheme();
@@ -203,12 +205,16 @@ function CampaignsView() {
   const [sort, setSort] = useState<{ id: ColId; dir: 1 | -1 }>({ id: 'spend', dir: -1 });
   const [platform, setPlatform] = useState<string>('all');
   const [onlyActive, setOnlyActive] = useState(false);
+  const [scope, setScope] = useState<CampaignScope>({ platform: 'all', accountId: null, grouped: true });
+  const [shut, setShut] = useState<Record<string, boolean>>({});
+  const shownCreated = useRef(false);
 
   useEffect(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(COLS_KEY) ?? 'null') as ColId[] | null;
       if (Array.isArray(saved) && saved.length) setCols(saved.filter((c) => COLS.some((x) => x.id === c)));
       setOnlyActive(localStorage.getItem(ACTIVE_KEY) === '1');
+      setScope(loadScope());
     } catch {
       /* ignore */
     }
@@ -236,13 +242,43 @@ function CampaignsView() {
   const visible = COLS.filter((c) => cols.includes(c.id));
   const modelCol: ColId = filters.model === 'first' ? 'firstRoas' : filters.model === 'last' ? 'lastRoas' : 'roas';
 
+  const accounts = useMemo(() => data?.accounts ?? [], [data]);
+  const changeScope = (next: CampaignScope) => {
+    setScope(next);
+    saveScope(next);
+  };
+  // Coming back from "Create": open the account the new campaign is in, paused ones included.
+  useEffect(() => {
+    if (!isNew || !data || shownCreated.current) return;
+    const id = new URLSearchParams(window.location.search).get('created');
+    const row = id ? data.rows.find((x) => x.id === id) : null;
+    if (!row) return;
+    shownCreated.current = true;
+    setOnlyActive(false);
+    setScope((x) => ({ ...x, platform: row.platform, accountId: row.accountId ?? null }));
+  }, [data, isNew]);
+  // A remembered account that was disconnected (or is hidden by the store filter) falls back to All.
+  const live = useMemo<CampaignScope>(() => {
+    const acc = accounts.find((a) => a.id === scope.accountId);
+    if (acc) return { ...scope, platform: acc.platform };
+    return { ...scope, accountId: null, platform: accounts.some((a) => a.platform === scope.platform) ? scope.platform : 'all' };
+  }, [accounts, scope]);
+  const oneAccount = accounts.find((a) => a.id === live.accountId) ?? null;
+
   const rows = useMemo(() => {
-    const byPlatform = (data?.rows ?? []).filter((r) => platform === 'all' || r.platform === platform);
+    const byPlatform = isNew ? scopeRows(data?.rows ?? [], live) : (data?.rows ?? []).filter((r) => platform === 'all' || r.platform === platform);
     const list = onlyActive ? activeOnly(byPlatform) : byPlatform;
     const col = COLS.find((c) => c.id === sort.id)!;
     return [...list].sort((a, b) => ((col.get(a) ?? -Infinity) - (col.get(b) ?? -Infinity)) * sort.dir);
-  }, [data, platform, sort, onlyActive]);
+  }, [data, platform, sort, onlyActive, isNew, live]);
   const total = useMemo(() => (rows.length ? totalOf(rows) : null), [rows]);
+  const mixed = isNew && !live.accountId && new Set(rows.map((x) => x.accountId ?? 0)).size > 1;
+  const groups = useMemo(() => (mixed && live.grouped ? groupByAccount(rows, accounts, totalOf) : null), [mixed, live.grouped, rows, accounts]);
+  // Inside account blocks the heading already names the account.
+  const accountOf = mixed && !groups ? (n: CampaignNode) => accounts.find((a) => a.id === n.accountId) ?? null : undefined;
+  const roasOf = (n: CampaignNode) => COLS.find((c) => c.id === modelCol)!.get(n);
+  const roasLabel = `Net sales ÷ spend (${MODEL_LABEL[filters.model]})`;
+  const newHref = !isNew || live.platform === 'all' ? '/growth/campaigns/new' : `/growth/campaigns/new?platform=${live.platform}${live.accountId ? `&account=${live.accountId}` : ''}`;
 
   const names = useMemo(() => {
     const m = new Map<string, string>();
@@ -264,10 +300,10 @@ function CampaignsView() {
   };
 
   const exportCsv = () => {
-    const header = ['Level', 'Name', 'Platform', 'Status', ...COLS.filter((c) => c.kind !== 'spark').map((c) => c.label)];
+    const header = ['Level', 'Name', 'Platform', 'Ad account', 'Status', ...COLS.filter((c) => c.kind !== 'spark').map((c) => c.label)];
     const lines = [header];
     const walk = (n: CampaignNode) => {
-      lines.push([n.level, n.name, n.platform, n.status ?? '', ...COLS.filter((c) => c.kind !== 'spark').map((c) => {
+      lines.push([n.level, n.name, n.platform, accounts.find((a) => a.id === n.accountId)?.name ?? '', n.status ?? '', ...COLS.filter((c) => c.kind !== 'spark').map((c) => {
         const v = c.get(n);
         return v == null ? '' : c.kind === 'money' || c.kind === 'count' ? String(Math.round(v)) : v.toFixed(2);
       })]);
@@ -296,7 +332,7 @@ function CampaignsView() {
         <tr className={cn('border-b border-line', depth === 0 ? 'hover:bg-sunken/70' : 'bg-sunken/40')}>
           <td className={cn('sticky left-0 z-[1] max-w-[360px] bg-inherit py-2 pr-3', isStaged && 'shadow-[inset_3px_0_0_0_rgb(139_92_246)]')} style={{ paddingLeft: 12 + depth * 22 }}>
             <div className="flex items-center gap-2">
-              <span className="w-8 shrink-0">{n.matched && <StatusSwitch n={n} canEdit={canEdit(n.platform)} />}</span>
+              <span className="w-8 shrink-0">{n.matched && <StatusSwitch n={n} canEdit={canEdit(n)} />}</span>
               {n.children.length > 0 ? (
                 <button type="button" aria-label={isOpen ? 'Collapse' : 'Expand'} onClick={() => setOpen((o) => ({ ...o, [key]: !isOpen }))}
                   className="grid h-5 w-5 shrink-0 place-items-center rounded border border-line text-muted hover:text-ink">
@@ -319,10 +355,11 @@ function CampaignsView() {
                   {statusPill(n.status)}
                   {!n.matched && n.level === 'campaign' && <span title="Order UTMs name a campaign that isn't in the connected ad account">UTM only</span>}
                 </div>
+                {n.level === 'campaign' && accountOf && <AccountLine account={accountOf(n)} />}
               </div>
             </div>
           </td>
-          <td className="whitespace-nowrap px-3 py-2 text-right">{n.matched ? <BudgetCell n={n} canEdit={canEdit(n.platform)} /> : <span className="text-muted">—</span>}</td>
+          <td className="whitespace-nowrap px-3 py-2 text-right">{n.matched ? <BudgetCell n={n} canEdit={canEdit(n)} /> : <span className="text-muted">—</span>}</td>
           <td className="whitespace-nowrap px-3 py-2 text-xs text-muted">{bidLabel(n, pendingFor(n.level, n.id)?.bidStrategy)}</td>
           {visible.map((c) => (
             <td key={c.id} className={cn('whitespace-nowrap px-3 py-2 text-right tabular-nums', c.id === modelCol && 'bg-brand-50/60 font-semibold dark:bg-brand-900/20',
@@ -346,10 +383,13 @@ function CampaignsView() {
           <span>Read-only. To pause, change budgets or create ads from CodesApp, give the ad account token the <b className="text-ink">ads_management</b> permission. See <Link href="/growth/connections" className="font-semibold text-ink underline">Connections</Link>.</span>
         </div>
       )}
+      {isNew && data && (
+        <AccountCards rows={data.rows} accounts={accounts} scope={live} onScope={changeScope} cur={cur} mode={mode} be={be} totalOf={totalOf} roasOf={roasOf} roasLabel={roasLabel} />
+      )}
       {anyEditable && <SuggestedActions names={names} />}
-      {inspect && <Inspector node={inspect} breakEven={be} canEdit={canEdit(inspect.platform)} onClose={() => setInspect(null)} />}
+      {inspect && <Inspector node={inspect} breakEven={be} canEdit={canEdit(inspect)} onClose={() => setInspect(null)} />}
       <Panel
-        title={isNew ? 'Campaigns, ad sets and ads' : 'Campaigns → ad sets → ads'}
+        title={isNew ? (oneAccount ? oneAccount.name : 'Campaigns, ad sets and ads') : 'Campaigns → ad sets → ads'}
         hint={<>Highlighted column follows the attribution model ({MODEL_LABEL[filters.model]}). Model ROAS = net sales ÷ spend{be != null ? `; break-even is ${be.toFixed(2)}×` : ''}.</>}
         action={
           <div className="flex flex-wrap items-center gap-2">
@@ -361,7 +401,13 @@ function CampaignsView() {
                 </button>
               ))}
             </div>
-            {platforms.length > 1 && (
+            {mixed && (
+              <button type="button" aria-pressed={live.grouped} onClick={() => changeScope({ ...live, grouped: !live.grouped })}
+                className={cn('rounded-lg border border-line px-2.5 py-1.5 text-xs font-semibold', live.grouped ? 'bg-ink text-surface' : 'bg-surface text-ink')}>
+                By account
+              </button>
+            )}
+            {!isNew && platforms.length > 1 && (
               <select aria-label="Platform" value={platform} onChange={(e) => setPlatform(e.target.value)} className="rounded-lg border border-line bg-surface px-2 py-1.5 text-xs font-semibold text-ink">
                 <option value="all">All platforms</option>
                 {platforms.map((p) => <option key={p} value={p}>{p}</option>)}
@@ -391,7 +437,7 @@ function CampaignsView() {
               <History size={14} /> Activity
             </Link>
             {anyEditable && (
-              <Link href="/growth/campaigns/new" className="inline-flex items-center gap-1.5 rounded-lg bg-ink px-2.5 py-1.5 text-xs font-bold text-surface">
+              <Link href={newHref} className="inline-flex items-center gap-1.5 rounded-lg bg-ink px-2.5 py-1.5 text-xs font-bold text-surface">
                 <Plus size={14} /> Create campaign
               </Link>
             )}
@@ -406,6 +452,8 @@ function CampaignsView() {
         ) : !rows.length ? (
           onlyActive && (data?.rows ?? []).length ? (
             <EmptyState icon={Megaphone} title="No active campaigns in this period" description="Switch to All to see paused and finished campaigns." compact />
+          ) : isNew && (data?.rows ?? []).length ? (
+            <EmptyState icon={Megaphone} title={`No campaigns in ${oneAccount?.name ?? 'this platform'} for this period`} description="Pick a longer period, or choose another ad account above." compact />
           ) : (
             <EmptyState icon={Megaphone} title="No campaign data for this period" description="Connect an ad account, or widen the period. Orders with UTM campaigns also appear here." compact />
           )
@@ -421,8 +469,10 @@ function CampaignsView() {
                 mode={mode}
                 canEdit={canEdit}
                 onInspect={setInspect}
-                roasOf={(n) => COLS.find((c) => c.id === modelCol)!.get(n)}
-                roasLabel={`Net sales ÷ spend (${MODEL_LABEL[filters.model]})`}
+                roasOf={roasOf}
+                roasLabel={roasLabel}
+                groups={groups}
+                accountOf={accountOf}
                 sortOptions={COLS.filter((c) => c.kind !== 'spark').map((c) => [c.id, c.label])}
                 sortId={sort.id}
                 onSort={(id) => setSort({ id: id as ColId, dir: -1 })}
@@ -448,13 +498,29 @@ function CampaignsView() {
                   <th className="px-3 py-2 text-right font-bold">Signal</th>
                 </tr>
               </thead>
-              <tbody>{rows.map((n) => renderRow(n, 0))}</tbody>
+              {groups ? groups.map((g) => (
+                <tbody key={g.key}>
+                  <tr data-nka="acc-row">
+                    <td className="sticky left-0 z-[1] bg-inherit py-0 pl-2 pr-3">
+                      <GroupHead bare group={g} open={!shut[g.key]} onToggle={() => setShut((x) => ({ ...x, [g.key]: !x[g.key] }))} cur={cur} mode={mode} be={be} roas={roasOf(g.total)} roasLabel={roasLabel} />
+                    </td>
+                    <td /><td />
+                    {visible.map((c) => (
+                      <td key={c.id} className="whitespace-nowrap px-3 py-2 text-right font-bold tabular-nums" title={c.kind === 'money' ? fullMoney(c.get(g.total), cur) : undefined}>
+                        {c.kind === 'spark' ? <MiniSpark values={g.total.spark} /> : fmt(c, g.total)}
+                      </td>
+                    ))}
+                    <td />
+                  </tr>
+                  {!shut[g.key] && g.rows.map((n) => renderRow(n, 0))}
+                </tbody>
+              )) : <tbody>{rows.map((n) => renderRow(n, 0))}</tbody>}
               {total && (
                 <tfoot className="sticky bottom-0 z-[2] bg-surface">
                   <tr className="border-t-2 border-line font-bold text-ink">
                     <td className="sticky left-0 z-[3] bg-surface py-2.5 pl-3 pr-3">
                       <div>Total · {rows.length} campaign{rows.length === 1 ? '' : 's'}</div>
-                      <div className="text-[11px] font-normal text-muted" title="Reach is summed across campaigns, so frequency is approximate (Meta de-duplicates people across campaigns)">{onlyActive ? 'Active only' : 'All statuses'}{platform !== 'all' ? ` · ${platform}` : ''}</div>
+                      <div className="text-[11px] font-normal text-muted" title="Reach is summed across campaigns, so frequency is approximate (Meta de-duplicates people across campaigns)">{onlyActive ? 'Active only' : 'All statuses'}{!isNew && platform !== 'all' ? ` · ${platform}` : ''}{oneAccount ? ` · ${oneAccount.name}` : ''}</div>
                     </td>
                     <td className="px-3 py-2.5" />
                     <td className="px-3 py-2.5" />

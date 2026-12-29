@@ -19,6 +19,7 @@ export default function NewCampaignPage() {
   const [byPlatform, setByPlatform] = useState<Record<BuilderPlatform, Array<{ id: number; name: string | null }>>>({ meta: [], google: [], tiktok: [] });
   const [initial, setInitial] = useState<Record<string, unknown> | null>(null);
   const [platform, setPlatform] = useState<BuilderPlatform>('meta');
+  const [prefer, setPrefer] = useState<number | null>(null);
 
   useEffect(() => {
     Promise.all([growthApi.accounts(), growthManageApi.access(), growthManageApi.getDraft().catch(() => null)])
@@ -34,7 +35,11 @@ export default function NewCampaignPage() {
         setInitial(payload);
         const last = normalisePayload(payload).platform;
         const first = (['meta', 'google', 'tiktok'] as const).find((p) => out[p].length);
-        setPlatform(last && out[last].length ? last : first ?? 'meta');
+        // ?platform=&account= = what was picked on the Campaigns page.
+        const sp = new URLSearchParams(window.location.search);
+        const asked = (['meta', 'google', 'tiktok'] as const).find((p) => p === sp.get('platform') && out[p].length);
+        setPrefer(Number(sp.get('account')) || null);
+        setPlatform(asked ?? (last && out[last].length ? last : first ?? 'meta'));
       })
       .finally(() => setLoaded(true));
   }, []);
@@ -65,18 +70,19 @@ export default function NewCampaignPage() {
           ))}
         </div>
       )}
-      <Builders platform={platform} initial={initial} byPlatform={byPlatform} />
+      <Builders platform={platform} initial={initial} byPlatform={byPlatform} prefer={prefer} />
     </div>
   );
 }
 
-function Builders({ platform, initial, byPlatform }: {
+function Builders({ platform, initial, byPlatform, prefer }: {
+  prefer: number | null;
   platform: BuilderPlatform;
   initial: Record<string, unknown> | null;
   byPlatform: Record<BuilderPlatform, Array<{ id: number; name: string | null }>>;
 }) {
   const store = useDraftStore(initial, platform);
-  if (platform === 'google') return <GoogleBuilder key="google" accounts={byPlatform.google} store={store} />;
-  if (platform === 'tiktok') return <TikTokBuilder key="tiktok" accounts={byPlatform.tiktok} store={store} />;
-  return <MetaBuilder key="meta" accounts={byPlatform.meta} store={store} />;
+  if (platform === 'google') return <GoogleBuilder key="google" accounts={byPlatform.google} store={store} preferAccountId={prefer} />;
+  if (platform === 'tiktok') return <TikTokBuilder key="tiktok" accounts={byPlatform.tiktok} store={store} preferAccountId={prefer} />;
+  return <MetaBuilder key="meta" accounts={byPlatform.meta} store={store} preferAccountId={prefer} />;
 }

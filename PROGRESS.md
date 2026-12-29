@@ -4,6 +4,11 @@
 
 ---
 
+## 2026-12-29 — Campaigns: one ad account at a time
+- New design: platform tabs and one card per ad account above the table; pick a card to see only that account. "All" shows a block per account with a subtotal, or one ranked list.
+- Create campaign opens on the picked platform and account. Edit rights are checked per account. With a store picked, other stores' campaigns no longer appear.
+- The builders no longer keep a pixel (Meta, TikTok) or video (TikTok) from another ad account.
+
 ## 2026-12-29 — TikTok ads: first live test and fixes
 - Tested on Sois: campaign create works (switched off), city search works. Blocked: pixel, TikTok account and video lists (app scopes missing), so a full ad could not be created yet.
 - Sales ads now use TikTok's Upgraded Smart+ endpoints; everything is created switched off; copies get a fresh start time; daily budgets show; the builder says why a list is empty; made-up identities and city exclusion removed.
