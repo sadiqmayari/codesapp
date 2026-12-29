@@ -98,13 +98,13 @@ function CommentCard({
       open={confirm !== null}
       danger
       busy={busy === 'delete'}
-      title={confirm === 'reply' ? 'Delete your reply?' : 'Delete this comment?'}
+      title={confirm === 'reply' ? 'Delete your reply?' : `Delete ${c.author_name ?? 'this person'}'s comment?`}
       message={
         confirm === 'reply'
           ? `Your reply is removed from the post on ${pname}. This can't be undone.`
-          : `${c.author_name ?? 'This person'}'s comment is removed from the post on ${pname} for everyone. This can't be undone. To keep it but stop others seeing it, use Hide.`
+          : `${c.author_name ?? 'This person'}'s own comment is removed from the post on ${pname} for everyone, together with every reply under it (yours too). This can't be undone. To only remove your reply, use the bin next to "You replied". To keep the comment but stop others seeing it, use Hide.`
       }
-      confirmLabel="Delete"
+      confirmLabel={confirm === 'reply' ? 'Delete my reply' : 'Delete their comment'}
       onConfirm={() => void runDelete()}
       onCancel={() => setConfirm(null)}
     />
@@ -207,7 +207,7 @@ function CommentCard({
             <Button size="sm" variant="ghost" loading={busy === 'hide'} onClick={() => void act('hide', () => commentsApi.hide(c.id), yt ? 'Comment held for review on YouTube' : `Comment hidden on ${pname}`)}><EyeOff size={14} /> Hide</Button>
           )}
           {canDelete && meta && (
-            <Button size="sm" variant="ghost" className="text-red-600" onClick={() => setConfirm('comment')} title={`Delete this comment on ${pname}`}><Trash2 size={14} /> Delete</Button>
+            <Button size="sm" variant="ghost" className="text-red-600" onClick={() => setConfirm('comment')} title={`Delete this comment on ${pname}`}><Trash2 size={14} /> Delete their comment</Button>
           )}
         </div>
       )}

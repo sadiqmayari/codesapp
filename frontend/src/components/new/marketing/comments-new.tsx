@@ -147,8 +147,8 @@ export function CommentRowNew({
             {c.status === 'hidden' ? 'Show again' : 'Hide'}
           </button>
           {canDelete && (
-            <button type="button" className="nkg-btn quiet" onClick={onDeleteComment}>
-              Delete
+            <button type="button" className="nkg-btn quiet" onClick={onDeleteComment} title="Removes this person's comment, and every reply under it, from the post">
+              Delete their comment
             </button>
           )}
         </div>
