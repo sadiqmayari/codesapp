@@ -23,6 +23,7 @@ import {
   type PayfastSummary,
 } from '@/lib/payfast';
 import { PayfastUnmatchedMatcher } from '@/components/orders/payfast-unmatched-matcher';
+import { PayfastRepeatedPayouts } from '@/components/orders/payfast-repeated-payouts';
 
 type Step = 'pick' | 'preview' | 'applying' | 'done';
 
@@ -281,6 +282,8 @@ export function PayfastSettlementModal({
               ))}
             </dl>
           </div>
+
+          <PayfastRepeatedPayouts rows={summary.repeatedPayouts} money={money} />
 
           {summary.unmatchedSamples.length > 0 && (
             <details className="rounded-lg border border-amber-200 bg-amber-50/40 px-3 py-2 text-xs" open>

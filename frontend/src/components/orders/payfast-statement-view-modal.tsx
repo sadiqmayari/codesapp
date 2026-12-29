@@ -13,6 +13,7 @@ import {
   type PayfastPreview,
 } from '@/lib/payfast';
 import { PayfastUnmatchedMatcher } from '@/components/orders/payfast-unmatched-matcher';
+import { PayfastRepeatedPayouts } from '@/components/orders/payfast-repeated-payouts';
 
 /**
  * The on-screen consolidated PayFast statement: grand totals, then each payout
@@ -206,6 +207,8 @@ export function PayfastStatementViewModal({
               );
             })}
           </div>
+
+          <PayfastRepeatedPayouts rows={data.summary?.repeatedPayouts} money={money} />
 
           {(data.summary?.unmatchedSamples?.length ?? 0) > 0 && (
             <details className="rounded-lg border border-amber-200 bg-amber-50/40 px-3 py-2 text-xs" open>

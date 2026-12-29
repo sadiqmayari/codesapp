@@ -4,6 +4,9 @@
 
 ---
 
+## 2026-12-29 — PayFast: payouts listed twice in the summary
+- The importer ignores an exact repeat of a payout line when the payments are in the transaction file once, keeps the exact split for that day and shows an amber note. Split moved to `payfast-batches.ts` with unit tests.
+
 ## 2026-12-28 — New design, twelfth pass (rest of the public pages, phone bars, missed Orders views)
 - Rebuilt for everybody: privacy, terms, data deletion, partner sign-in / apply / portal, creator (PR) form, app-connection page (`components/outside/pages.css`). Words of the legal texts and all form logic unchanged.
 - Rebuilt for the new design: Orders → Courier performance, Replacements, Needs review. They had been missed because the Orders page branches per view and these three had no branch.

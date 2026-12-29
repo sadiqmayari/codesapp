@@ -76,6 +76,14 @@ export interface PayfastSummary {
   grandReceived: number;
   grandAdjustments?: number;
   refundTxns?: number;
+  /** Payouts PayFast listed twice in the summary file; the extra copy is ignored. */
+  repeatedPayouts?: Array<{
+    settlementDate: string | null;
+    bank: string;
+    count: number;
+    gross: number;
+    net: number | null;
+  }>;
   progress?: {
     processed: number;
     total: number;

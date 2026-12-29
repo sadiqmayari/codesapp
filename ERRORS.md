@@ -5,6 +5,11 @@
 
 ---
 
+## [PayFast] A payout listed twice in the summary broke the whole day's split (2026-12-29)
+- Symptom: 21 Dec showed two "not matched" lots (cards 17, wallets/bank 7 = Rs 26,891) although every payment was in the file.
+- Cause: PayFast's summary repeated two lines (1 x 3,499 and 6 x 23,392). The split needs every summary row to have payments, so the copies made the day fall back to a plain card / other grouping. Totals were right.
+- Fix: exact copies are ignored only when the payments don't cover them, and the preview + statement name them.
+
 ## [Tracking page] WooCommerce orders had no tracking page link (2026-12-29)
 - Symptom: "Open tracking page" missing on every Woo order; `tracking_page_url` was sent as "-" in delivery-update templates.
 - Cause: new workspaces never got a `companies.public_slug`; the public page only understood Shopify order ids; the link's secret was only created when a WhatsApp confirmation went out.

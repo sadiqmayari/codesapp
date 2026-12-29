@@ -130,6 +130,8 @@ export interface PayfastReconcileSummary {
   /** Refunds / deductions taken off payouts (summary file). */
   grandAdjustments?: number;
   refundTxns?: number;
+  /** Payouts PayFast listed twice in the summary file; the extra copy is ignored. */
+  repeatedPayouts?: PayfastSummaryRow[];
   /** Present after apply. */
   progress?: {
     processed: number;
