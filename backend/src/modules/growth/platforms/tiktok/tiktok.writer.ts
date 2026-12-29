@@ -216,6 +216,16 @@ export function withTikTokUtm(url: string): string {
   }
 }
 
+/** Smallest daily ad group budget TikTok accepts, where we know it (live-tested for PKR). */
+const MIN_DAILY: Record<string, number> = { PKR: 1000 };
+
+/** Budget below TikTok's minimum → a plain sentence, else null (pure). */
+export function tiktokBudgetProblem(d: Pick<TikTokCreateDraft, 'cbo' | 'budgetType' | 'budget'>, currency: string | null | undefined): string | null {
+  const min = MIN_DAILY[(currency ?? '').toUpperCase()];
+  if (!min || d.cbo || d.budgetType !== 'daily' || d.budget >= min) return null;
+  return `TikTok needs a daily budget of at least ${min} ${(currency ?? '').toUpperCase()}.`;
+}
+
 export function validateTikTokDraft(d: TikTokCreateDraft): string[] {
   const e: string[] = [];
   if (!d.name?.trim()) e.push('Name the campaign.');
@@ -505,9 +515,11 @@ export class TikTokWriter implements AdPlatformWriter {
    * 1 January 2027); Traffic and Video views = the classic ones. Cover and button
    * text are prepared FIRST, so a refusal there leaves nothing behind in TikTok.
    */
-  async createAll(token: string, externalId: string, draft: AnyCreateDraft, _currency: string | null, onStep: (ids: CreatedIds) => void) {
+  async createAll(token: string, externalId: string, draft: AnyCreateDraft, currency: string | null, onStep: (ids: CreatedIds) => void) {
     const d = draft as TikTokCreateDraft;
     const adv = this.adv(externalId);
+    const low = tiktokBudgetProblem(d, currency);
+    if (low) throw new AdPlatformAuthError(low, 'other');
     const sales = d.objective === 'WEB_CONVERSIONS';
     const pre = sales ? '/smart_plus' : '';
     const ids: CreatedIds = {};
@@ -519,7 +531,12 @@ export class TikTokWriter implements AdPlatformWriter {
     ids.campaignId = campaignId;
     onStep({ ...ids });
     const start = d.startTime && new Date(d.startTime).getTime() > Date.now() + 5 * 60_000 ? d.startTime : new Date(Date.now() + 10 * 60_000).toISOString();
-    const group = await this.post<{ adgroup_id?: string }>(token, `${pre}/adgroup/create/`, tiktokAdgroupBody(d, adv, campaignId, start));
+    const group = await this.post<{ adgroup_id?: string }>(token, `${pre}/adgroup/create/`, tiktokAdgroupBody(d, adv, campaignId, start)).catch(async (e) => {
+      // Refused ad group: remove the empty campaign this same call made a moment ago, so tries don't pile up.
+      const removed = await this.post(token, `${pre}/campaign/status/update/`, { advertiser_id: adv, campaign_ids: [campaignId], operation_status: 'DELETE' }).then(() => true, () => false);
+      if (removed) onStep({});
+      throw e;
+    });
     if (!group.adgroup_id) throw new AdPlatformAuthError('TikTok did not return the ad group id.', 'other');
     const adsetId = String(group.adgroup_id);
     ids.adsetId = adsetId;

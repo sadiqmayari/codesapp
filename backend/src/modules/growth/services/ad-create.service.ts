@@ -254,6 +254,8 @@ export class AdCreateService {
         data: { result: 'ok', entity_id: ids.campaignId ?? 'new', after: { ...ids, paused: true } as Prisma.InputJsonValue },
       });
       void this.sync.refreshEntities(acc.id);
+      // TikTok lists a new ad group / ad only after a minute or so: read once more.
+      if (acc.platform === 'tiktok') setTimeout(() => void this.sync.refreshEntities(acc.id), 2 * 60_000).unref();
       this.version.bump(actor.companyId, 'spend');
       return { ok: true, ...ids, logId: log.id };
     } catch (err) {

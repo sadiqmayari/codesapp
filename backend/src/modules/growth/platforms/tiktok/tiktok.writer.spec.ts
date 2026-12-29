@@ -1,4 +1,4 @@
-import { freshSchedule, tiktokAdgroupBody, tiktokBid, tiktokCampaignBody, tiktokOps, tiktokSmartAdBody, ttTime, validateTikTokDraft, withTikTokUtm } from './tiktok.writer';
+import { freshSchedule, tiktokAdgroupBody, tiktokBid, tiktokBudgetProblem, tiktokCampaignBody, tiktokOps, tiktokSmartAdBody, ttTime, validateTikTokDraft, withTikTokUtm } from './tiktok.writer';
 import { ttBid, ttDaily, ttError, ttGoal, ttIso } from './tiktok.adapter';
 import { TikTokCreateDraft } from '../ad-writer.types';
 
@@ -70,6 +70,12 @@ describe('tiktok create', () => {
     expect(g).toMatchObject({ optimization_goal: 'CLICK', billing_event: 'CPC', location_ids: ['1168579'], pacing: 'PACING_MODE_SMOOTH' });
     expect(g).not.toHaveProperty('targeting_spec');
     expect(tiktokCampaignBody({ ...d, objective: 'TRAFFIC' }, 'adv')).not.toHaveProperty('request_id');
+  });
+  it('knows the smallest daily budget for PKR', () => {
+    expect(tiktokBudgetProblem({ ...d, budget: 500 }, 'PKR')).toMatch(/at least 1000 PKR/);
+    expect(tiktokBudgetProblem({ ...d, budget: 1000 }, 'PKR')).toBeNull();
+    expect(tiktokBudgetProblem({ ...d, budget: 500, cbo: true }, 'PKR')).toBeNull();
+    expect(tiktokBudgetProblem({ ...d, budget: 5 }, 'USD')).toBeNull();
   });
   it('a copy never starts in the past', () => {
     const now = Date.UTC(2026, 11, 29, 10);

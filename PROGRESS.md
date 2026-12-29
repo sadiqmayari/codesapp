@@ -7,7 +7,8 @@
 ## 2026-12-29 — TikTok ads: first live test and fixes
 - Tested on Sois: campaign create works (switched off), city search works. Blocked: pixel, TikTok account and video lists (app scopes missing), so a full ad could not be created yet.
 - Sales ads now use TikTok's Upgraded Smart+ endpoints; everything is created switched off; copies get a fresh start time; daily budgets show; the builder says why a list is empty; made-up identities and city exclusion removed.
-- Next: add Creative management + Pixel management to the TikTok app, reconnect Sois, create one ad end to end.
+- Later the same day: both permissions approved, SoisLife-Ad V1 reconnected, and the first full ad ("TEST CodesApp", switched off) was created from CodesApp. Ads go to the TikTok placement only; budgets under Rs 1,000 a day are caught in the page; a refused try no longer leaves an empty campaign.
+- Next: test turning on / budget edits, video upload, and reconnect the other two TikTok accounts.
 
 ## 2026-12-29 — PayFast: payouts listed twice in the summary
 - The importer ignores an exact repeat of a payout line when the payments are in the transaction file once, keeps the exact split for that day and shows an amber note. Split moved to `payfast-batches.ts` with unit tests.

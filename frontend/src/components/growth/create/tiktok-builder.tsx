@@ -136,9 +136,11 @@ export function useTikTokBuilder({ accounts, store }: BuilderProps) {
     }
   };
 
+  // TikTok refuses a smaller daily ad group budget (twin of tiktokBudgetProblem on the server).
+  const tooLow = cur === 'PKR' && !d.cbo && d.budgetType === 'daily' && d.budget > 0 && d.budget < 1000;
   const checks: Array<[boolean, string]> = [
     [!!d.name.trim(), 'Campaign name'],
-    [d.budget > 0, 'Budget'],
+    [d.budget > 0 && !tooLow, tooLow ? 'Budget (at least Rs 1,000 a day)' : 'Budget'],
     [d.budgetType === 'daily' || !!d.endTime, 'End date (lifetime budget)'],
     [d.bidStrategy !== 'COST_CAP' || Number(d.bidAmount) > 0, 'Cost cap'],
     [d.bidStrategy !== 'LOWEST_COST_WITH_MIN_ROAS' || Number(d.roasFloor) > 0, 'Minimum ROAS'],
