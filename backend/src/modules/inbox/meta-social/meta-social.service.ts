@@ -1277,6 +1277,23 @@ export class MetaSocialService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  /** Facebook only: change the text of a comment the Page wrote. Instagram has no edit API. */
+  async editComment(
+    companyId: number,
+    c: { account_id: number | null },
+    commentId: string,
+    text: string,
+  ): Promise<void> {
+    const page = await this.pageForComment(companyId, c.account_id);
+    await this.graph('POST', commentId, this.pageToken(page), { body: { message: text } });
+  }
+
+  /** Delete a comment on Facebook / Instagram (a customer's comment or our own reply). */
+  async deleteComment(companyId: number, c: { account_id: number | null }, commentId: string): Promise<void> {
+    const page = await this.pageForComment(companyId, c.account_id);
+    await this.graph('DELETE', commentId, this.pageToken(page));
+  }
+
   /**
    * Private reply: a DM to the commenter (one per comment, within 7 days).
    * Opens / attaches the chat in the inbox and stores the message.

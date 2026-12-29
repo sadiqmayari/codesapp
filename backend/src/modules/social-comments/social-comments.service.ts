@@ -274,7 +274,7 @@ export class SocialCommentsService implements OnModuleInit, OnModuleDestroy {
         take: limit,
         select: {
           id: true, platform: true, source: true, ad_id: true, ad_name: true, post_id: true, author_name: true, text: true, status: true,
-          parent_external_id: true, commented_at: true, reply_text: true, replied_at: true,
+          parent_external_id: true, commented_at: true, reply_text: true, replied_at: true, reply_external_id: true,
         },
       }),
       this.prisma.socialComment.count({ where }),
@@ -328,14 +328,15 @@ export class SocialCommentsService implements OnModuleInit, OnModuleDestroy {
     if (!body) throw new BadRequestException('Write a reply first.');
     const mc = await this.loadMeta(companyId, id);
     if (mc) {
+      let replyId: string | null = null;
       try {
-        await this.metaSocial.replyToComment(companyId, mc, body);
+        replyId = await this.metaSocial.replyToComment(companyId, mc, body);
       } catch (e) {
         throw new BadRequestException(`${this.metaName(mc.platform)} refused the reply: ${(e as Error).message}`);
       }
       const row = await this.prisma.socialComment.update({
         where: { id: mc.id },
-        data: { reply_text: body, replied_at: new Date(), replied_by_user_id: userId },
+        data: { reply_text: body, replied_at: new Date(), replied_by_user_id: userId, reply_external_id: replyId },
       });
       await this.audit(companyId, userId, 'comment.replied', mc.id, { platform: mc.platform });
       this.safeEmit(companyId, 'comments.updated', { id: mc.id });
@@ -367,6 +368,82 @@ export class SocialCommentsService implements OnModuleInit, OnModuleDestroy {
     await this.audit(companyId, userId, 'comment.replied', c.id, { platform: c.platform });
     this.safeEmit(companyId, 'comments.updated', { id: c.id });
     return row;
+  }
+
+  /**
+   * Facebook / Instagram: change the reply CodesApp posted. Facebook edits it in
+   * place; Instagram has no edit API, so the new text is posted as a fresh reply
+   * and the old one is deleted.
+   */
+  async editReply(companyId: number, userId: number, id: number, text: string) {
+    const body = text.trim();
+    if (!body) throw new BadRequestException('Write a reply first.');
+    const mc = await this.loadMeta(companyId, id);
+    if (!mc) throw new BadRequestException('Replies can be edited on Facebook and Instagram comments only.');
+    if (!mc.reply_external_id) {
+      throw new BadRequestException('This reply was not posted from CodesApp, so it can only be changed on Facebook or Instagram itself.');
+    }
+    const name = this.metaName(mc.platform);
+    let replyId = mc.reply_external_id;
+    try {
+      if (mc.platform === 'instagram') {
+        const fresh = await this.metaSocial.replyToComment(companyId, mc, body);
+        if (!fresh) throw new Error('no reply id returned');
+        try {
+          await this.metaSocial.deleteComment(companyId, mc, mc.reply_external_id);
+        } catch (e) {
+          this.log.warn(`instagram edit: old reply ${mc.reply_external_id} not deleted: ${(e as Error).message}`);
+        }
+        replyId = fresh;
+      } else {
+        await this.metaSocial.editComment(companyId, mc, mc.reply_external_id, body);
+      }
+    } catch (e) {
+      throw new BadRequestException(`${name} refused the change: ${(e as Error).message}`);
+    }
+    const row = await this.prisma.socialComment.update({
+      where: { id: mc.id },
+      data: { reply_text: body, reply_external_id: replyId, replied_at: new Date(), replied_by_user_id: userId },
+    });
+    await this.audit(companyId, userId, 'comment.reply_edited', mc.id, { platform: mc.platform });
+    this.safeEmit(companyId, 'comments.updated', { id: mc.id });
+    return row;
+  }
+
+  /** Facebook / Instagram: delete the reply CodesApp posted. */
+  async deleteReply(companyId: number, userId: number, id: number) {
+    const mc = await this.loadMeta(companyId, id);
+    if (!mc) throw new BadRequestException('Replies can be deleted on Facebook and Instagram comments only.');
+    if (!mc.reply_external_id) {
+      throw new BadRequestException('This reply was not posted from CodesApp, so it can only be deleted on Facebook or Instagram itself.');
+    }
+    try {
+      await this.metaSocial.deleteComment(companyId, mc, mc.reply_external_id);
+    } catch (e) {
+      throw new BadRequestException(`${this.metaName(mc.platform)} refused to delete the reply: ${(e as Error).message}`);
+    }
+    const row = await this.prisma.socialComment.update({
+      where: { id: mc.id },
+      data: { reply_text: null, reply_external_id: null, replied_at: null, replied_by_user_id: null },
+    });
+    await this.audit(companyId, userId, 'comment.reply_deleted', mc.id, { platform: mc.platform });
+    this.safeEmit(companyId, 'comments.updated', { id: mc.id });
+    return row;
+  }
+
+  /** Facebook / Instagram: delete a customer's comment from the post. */
+  async deleteComment(companyId: number, userId: number, id: number) {
+    const mc = await this.loadMeta(companyId, id);
+    if (!mc) throw new BadRequestException('Comments can be deleted on Facebook and Instagram only. Hide it instead.');
+    try {
+      await this.metaSocial.deleteComment(companyId, mc, mc.external_id);
+    } catch (e) {
+      throw new BadRequestException(`${this.metaName(mc.platform)} refused to delete the comment: ${(e as Error).message}`);
+    }
+    await this.prisma.socialComment.delete({ where: { id: mc.id } });
+    await this.audit(companyId, userId, 'comment.deleted', mc.id, { platform: mc.platform, author: mc.author_name, text: mc.text.slice(0, 200) });
+    this.safeEmit(companyId, 'comments.updated', { id: mc.id, deleted: true });
+    return { ok: true, id: mc.id };
   }
 
   async setHidden(companyId: number, userId: number, id: number, hidden: boolean) {

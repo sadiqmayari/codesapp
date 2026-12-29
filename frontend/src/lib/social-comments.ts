@@ -14,6 +14,8 @@ export interface SocialComment {
   commented_at: string;
   reply_text: string | null;
   replied_at: string | null;
+  /** Set when CodesApp posted the reply (Facebook / Instagram): it can be edited or deleted. */
+  reply_external_id?: string | null;
 }
 
 export interface CommentList {
@@ -56,6 +58,9 @@ export const commentsApi = {
   reply: (id: number, text: string) => apiFetch<SocialComment>(`/social-comments/${id}/reply`, { method: 'POST', body: { text } }),
   privateReply: (id: number, text: string) =>
     apiFetch<{ conversationId: number }>(`/social-comments/${id}/private-reply`, { method: 'POST', body: { text } }),
+  editReply: (id: number, text: string) => apiFetch<SocialComment>(`/social-comments/${id}/reply`, { method: 'PATCH', body: { text } }),
+  deleteReply: (id: number) => apiFetch<SocialComment>(`/social-comments/${id}/reply`, { method: 'DELETE' }),
+  remove: (id: number) => apiFetch<{ ok: boolean; id: number }>(`/social-comments/${id}`, { method: 'DELETE' }),
   hide: (id: number) => apiFetch<SocialComment>(`/social-comments/${id}/hide`, { method: 'POST' }),
   unhide: (id: number) => apiFetch<SocialComment>(`/social-comments/${id}/unhide`, { method: 'POST' }),
   refresh: () => apiFetch<{ accounts: number; created: number; errors: string[] }>('/social-comments/refresh', { method: 'POST' }),

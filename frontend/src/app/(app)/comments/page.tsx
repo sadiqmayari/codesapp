@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Eye, EyeOff, MessageCircle, MessageSquareText, RefreshCw, Reply } from 'lucide-react';
+import { Eye, EyeOff, MessageCircle, MessageSquareText, Pencil, RefreshCw, Reply, Trash2 } from 'lucide-react';
+import { ConfirmDialog } from '@/components/ui/modal';
 import { useRouter } from 'next/navigation';
 import { ApiError, isAbortError } from '@/lib/api';
 import { fmtDateTime } from '@/lib/utils';
@@ -22,10 +23,23 @@ import { CommentRowNew, CommentsNew } from '@/components/new/marketing/comments-
 
 const err = (e: unknown, fb: string) => (e instanceof ApiError ? e.userMessage : fb);
 
-function CommentCard({ c, onChanged }: { c: SocialComment; onChanged: (row: SocialComment) => void }) {
+type CommentOpen = false | 'public' | 'private' | 'edit';
+
+function CommentCard({
+  c,
+  onChanged,
+  onRemoved,
+  canDelete,
+}: {
+  c: SocialComment;
+  onChanged: (row: SocialComment) => void;
+  onRemoved: (id: number) => void;
+  canDelete: boolean;
+}) {
   const toast = useToast();
   const router = useRouter();
-  const [open, setOpen] = useState<false | 'public' | 'private'>(false);
+  const [open, setOpenRaw] = useState<CommentOpen>(false);
+  const [confirm, setConfirm] = useState<null | 'reply' | 'comment'>(null);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const isNew = useDesign() === 'new';
@@ -38,7 +52,7 @@ function CommentCard({ c, onChanged }: { c: SocialComment; onChanged: (row: Soci
       toast.success(ok);
       if (key === 'reply') {
         setText('');
-        setOpen(false);
+        setOpenRaw(false);
       }
     } catch (e) {
       toast.error(err(e, 'That did not work'));
@@ -50,6 +64,51 @@ function CommentCard({ c, onChanged }: { c: SocialComment; onChanged: (row: Soci
   const pname = PLATFORM_NAME[c.platform] ?? c.platform;
   const yt = c.platform === 'youtube';
   const meta = c.platform === 'facebook' || c.platform === 'instagram';
+  const ownReply = meta && !!c.reply_external_id;
+  const setOpen = (v: CommentOpen) => {
+    setOpenRaw(v);
+    setText(v === 'edit' ? c.reply_text ?? '' : '');
+  };
+  const submit = () =>
+    open === 'edit'
+      ? void act('reply', () => commentsApi.editReply(c.id, text), `Reply changed on ${pname}`)
+      : void act('reply', () => commentsApi.reply(c.id, text), `Reply posted on ${pname}`);
+  const runDelete = async () => {
+    const what = confirm;
+    setBusy('delete');
+    try {
+      if (what === 'reply') {
+        const row = await commentsApi.deleteReply(c.id);
+        onChanged({ ...c, ...row });
+        toast.success(`Your reply was deleted on ${pname}`);
+      } else {
+        await commentsApi.remove(c.id);
+        onRemoved(c.id);
+        toast.success(`Comment deleted on ${pname}`);
+      }
+      setConfirm(null);
+    } catch (e) {
+      toast.error(err(e, 'Could not delete it'));
+    } finally {
+      setBusy(null);
+    }
+  };
+  const confirmDialog = (
+    <ConfirmDialog
+      open={confirm !== null}
+      danger
+      busy={busy === 'delete'}
+      title={confirm === 'reply' ? 'Delete your reply?' : 'Delete this comment?'}
+      message={
+        confirm === 'reply'
+          ? `Your reply is removed from the post on ${pname}. This can't be undone.`
+          : `${c.author_name ?? 'This person'}'s comment is removed from the post on ${pname} for everyone. This can't be undone. To keep it but stop others seeing it, use Hide.`
+      }
+      confirmLabel="Delete"
+      onConfirm={() => void runDelete()}
+      onCancel={() => setConfirm(null)}
+    />
+  );
 
   const sendPrivate = async () => {
     setBusy('reply');
@@ -58,7 +117,7 @@ function CommentCard({ c, onChanged }: { c: SocialComment; onChanged: (row: Soci
       onChanged({ ...c, replied_at: c.replied_at ?? new Date().toISOString(), reply_text: c.reply_text ?? `(private) ${text}` });
       toast.success(`Sent as a ${c.platform === 'instagram' ? 'Instagram' : 'Messenger'} message`);
       setText('');
-      setOpen(false);
+      setOpenRaw(false);
       router.push(`/inbox/${r.conversationId}`);
     } catch (e) {
       toast.error(err(e, 'Could not send the private reply'));
@@ -68,6 +127,8 @@ function CommentCard({ c, onChanged }: { c: SocialComment; onChanged: (row: Soci
   };
   if (isNew)
     return (
+      <>
+      {confirmDialog}
       <CommentRowNew
         c={c}
         open={open}
@@ -75,14 +136,20 @@ function CommentCard({ c, onChanged }: { c: SocialComment; onChanged: (row: Soci
         text={text}
         onText={setText}
         busy={busy}
-        onReply={() => void act('reply', () => commentsApi.reply(c.id, text), `Reply posted on ${pname}`)}
+        onReply={submit}
+        ownReply={ownReply}
+        canDelete={canDelete && meta}
+        onDeleteReply={() => setConfirm('reply')}
+        onDeleteComment={() => setConfirm('comment')}
         onPrivate={() => void sendPrivate()}
         onHide={() => void act('hide', () => commentsApi.hide(c.id), yt ? 'Comment held for review on YouTube' : `Comment hidden on ${pname}`)}
         onUnhide={() => void act('hide', () => commentsApi.unhide(c.id), 'Comment visible again')}
       />
+      </>
     );
   return (
     <Card className="p-4">
+      {confirmDialog}
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
         <span className={`rounded-md px-2 py-0.5 text-xs font-bold ${PLATFORM_CHIP[c.platform] ?? 'bg-gray-900 text-white'}`}>{pname}</span>
         <Badge tone={c.source === 'ad' ? 'warn' : 'neutral'}>{c.source === 'ad' ? 'Ad' : 'Organic'}</Badge>
@@ -100,18 +167,27 @@ function CommentCard({ c, onChanged }: { c: SocialComment; onChanged: (row: Soci
         <p className="mt-2 rounded-lg bg-sunken px-3 py-2 text-sm text-ink">
           <span className="font-semibold">You replied:</span> {c.reply_text}
           {c.replied_at && <span className="ml-2 text-xs text-muted">{fmtDateTime(c.replied_at)}</span>}
+          {ownReply && !open && (
+            <span className="ml-2 inline-flex gap-1 align-middle">
+              <button type="button" className="rounded p-1 text-muted hover:bg-surface hover:text-ink" title="Edit your reply" aria-label="Edit your reply" onClick={() => setOpen('edit')}><Pencil size={13} /></button>
+              <button type="button" className="rounded p-1 text-muted hover:bg-surface hover:text-red-600" title="Delete your reply" aria-label="Delete your reply" onClick={() => setConfirm('reply')}><Trash2 size={13} /></button>
+            </span>
+          )}
         </p>
       )}
       {open && (
         <div className="mt-3 space-y-2">
           <textarea value={text} onChange={(e) => setText(e.target.value)} maxLength={500} rows={2} autoFocus
             className="w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink"
-            placeholder={open === 'private' ? `Private message to ${c.author_name ?? 'this person'}…` : 'Write a public reply…'} />
+            placeholder={open === 'private' ? `Private message to ${c.author_name ?? 'this person'}…` : open === 'edit' ? 'Change your reply…' : 'Write a public reply…'} />
+          {open === 'edit' && c.platform === 'instagram' && (
+            <p className="text-xs text-muted">Instagram can&apos;t edit a comment, so CodesApp posts the new text as your reply and deletes the old one.</p>
+          )}
           <div className="flex gap-2">
             {open === 'private' ? (
               <Button size="sm" loading={busy === 'reply'} disabled={!text.trim()} onClick={() => void sendPrivate()}>Send privately</Button>
             ) : (
-              <Button size="sm" loading={busy === 'reply'} disabled={!text.trim()} onClick={() => void act('reply', () => commentsApi.reply(c.id, text), `Reply posted on ${pname}`)}>Post reply</Button>
+              <Button size="sm" loading={busy === 'reply'} disabled={!text.trim()} onClick={submit}>{open === 'edit' ? 'Save reply' : 'Post reply'}</Button>
             )}
             <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
           </div>
@@ -129,6 +205,9 @@ function CommentCard({ c, onChanged }: { c: SocialComment; onChanged: (row: Soci
             <Button size="sm" variant="ghost" loading={busy === 'hide'} onClick={() => void act('hide', () => commentsApi.unhide(c.id), 'Comment visible again')}><Eye size={14} /> Unhide</Button>
           ) : (
             <Button size="sm" variant="ghost" loading={busy === 'hide'} onClick={() => void act('hide', () => commentsApi.hide(c.id), yt ? 'Comment held for review on YouTube' : `Comment hidden on ${pname}`)}><EyeOff size={14} /> Hide</Button>
+          )}
+          {canDelete && meta && (
+            <Button size="sm" variant="ghost" className="text-red-600" onClick={() => setConfirm('comment')} title={`Delete this comment on ${pname}`}><Trash2 size={14} /> Delete</Button>
           )}
         </div>
       )}
@@ -192,6 +271,8 @@ export default function CommentsPage() {
 
   const patch = (row: SocialComment) =>
     setData((d) => (d ? { ...d, rows: d.rows.map((x) => (x.id === row.id ? row : x)) } : d));
+  const dropRow = (id: number) =>
+    setData((d) => (d ? { ...d, rows: d.rows.filter((x) => x.id !== id), total: Math.max(0, d.total - 1) } : d));
 
   const pages = data ? Math.max(1, Math.ceil(data.total / data.limit)) : 1;
   const platformOptions = (
@@ -223,7 +304,7 @@ export default function CommentsPage() {
         page={page}
         pages={pages}
         onPage={setPage}
-        renderRow={(c) => <CommentCard key={c.id} c={c} onChanged={patch} />}
+        renderRow={(c) => <CommentCard key={c.id} c={c} onChanged={patch} onRemoved={dropRow} canDelete={canManage} />}
       />
     );
 
@@ -276,7 +357,7 @@ export default function CommentsPage() {
         )
       ) : (
         <div className="space-y-3">
-          {data?.rows.map((c) => <CommentCard key={c.id} c={c} onChanged={patch} />)}
+          {data?.rows.map((c) => <CommentCard key={c.id} c={c} onChanged={patch} onRemoved={dropRow} canDelete={canManage} />)}
           {pages > 1 && (
             <div className="flex items-center justify-center gap-3 pt-2 text-sm">
               <Button size="sm" variant="ghost" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Previous</Button>

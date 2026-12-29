@@ -28,10 +28,14 @@ export function CommentRowNew({
   onPrivate,
   onHide,
   onUnhide,
+  ownReply = false,
+  canDelete = false,
+  onDeleteReply,
+  onDeleteComment,
 }: {
   c: SocialComment;
-  open: false | 'public' | 'private';
-  onOpen: (v: false | 'public' | 'private') => void;
+  open: false | 'public' | 'private' | 'edit';
+  onOpen: (v: false | 'public' | 'private' | 'edit') => void;
   text: string;
   onText: (v: string) => void;
   busy: string | null;
@@ -39,6 +43,10 @@ export function CommentRowNew({
   onPrivate: () => void;
   onHide: () => void;
   onUnhide: () => void;
+  ownReply?: boolean;
+  canDelete?: boolean;
+  onDeleteReply?: () => void;
+  onDeleteComment?: () => void;
 }) {
   const pname = PLATFORM_NAME[c.platform] ?? c.platform;
   const yt = c.platform === 'youtube';
@@ -71,6 +79,16 @@ export function CommentRowNew({
         <div className="nkg-re">
           <small>You said{c.replied_at ? ` · ${fmtDateTime(c.replied_at)}` : ''}</small>
           {c.reply_text}
+          {ownReply && !open && (
+            <div className="nkg-row nkg-wrap" style={{ marginTop: 6 }}>
+              <button type="button" className="nkg-btn quiet" onClick={() => onOpen('edit')}>
+                Change
+              </button>
+              <button type="button" className="nkg-btn quiet" onClick={onDeleteReply}>
+                Delete my answer
+              </button>
+            </div>
+          )}
         </div>
       )}
       {open ? (
@@ -85,10 +103,15 @@ export function CommentRowNew({
             placeholder={
               open === 'private'
                 ? `Private message to ${c.author_name ?? 'this person'}`
-                : 'Your answer, everyone can see it'
+                : open === 'edit'
+                  ? 'Your new answer'
+                  : 'Your answer, everyone can see it'
             }
             aria-label={open === 'private' ? 'Private message' : 'Public answer'}
           />
+          {open === 'edit' && c.platform === 'instagram' && (
+            <small>Instagram can&apos;t change a comment, so the new answer is posted and the old one deleted.</small>
+          )}
           <div className="nkg-row nkg-wrap">
             <button
               type="button"
@@ -97,7 +120,7 @@ export function CommentRowNew({
               onClick={open === 'private' ? onPrivate : onReply}
             >
               {busy === 'reply' && <Loader2 size={16} className="animate-spin" />}
-              {open === 'private' ? 'Send in private' : `Answer on ${pname}`}
+              {open === 'private' ? 'Send in private' : open === 'edit' ? 'Save answer' : `Answer on ${pname}`}
             </button>
             <button type="button" className="nkg-btn quiet" onClick={() => onOpen(false)}>
               Close
@@ -123,6 +146,11 @@ export function CommentRowNew({
             {busy === 'hide' && <Loader2 size={16} className="animate-spin" />}
             {c.status === 'hidden' ? 'Show again' : 'Hide'}
           </button>
+          {canDelete && (
+            <button type="button" className="nkg-btn quiet" onClick={onDeleteComment}>
+              Delete
+            </button>
+          )}
         </div>
       )}
     </section>

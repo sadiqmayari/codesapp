@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseIntPipe, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Patch, Param, ParseIntPipe, Post, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { Type } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
@@ -62,5 +62,24 @@ export class SocialCommentsController {
   @Post(':id/unhide')
   unhide(@CurrentUser() u: U, @Param('id', ParseIntPipe) id: number) {
     return this.comments.setHidden(u.companyId, u.userId, id, false);
+  }
+
+  /** Facebook / Instagram: change the reply CodesApp posted. */
+  @Patch(':id/reply')
+  editReply(@CurrentUser() u: U, @Param('id', ParseIntPipe) id: number, @Body() dto: ReplyDto) {
+    return this.comments.editReply(u.companyId, u.userId, id, dto.text);
+  }
+
+  /** Facebook / Instagram: delete the reply CodesApp posted. */
+  @Delete(':id/reply')
+  deleteReply(@CurrentUser() u: U, @Param('id', ParseIntPipe) id: number) {
+    return this.comments.deleteReply(u.companyId, u.userId, id);
+  }
+
+  /** Facebook / Instagram: delete the customer's comment (owner / admin). */
+  @Delete(':id')
+  @Roles(...PRIVILEGED)
+  remove(@CurrentUser() u: U, @Param('id', ParseIntPipe) id: number) {
+    return this.comments.deleteComment(u.companyId, u.userId, id);
   }
 }

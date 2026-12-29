@@ -3853,6 +3853,7 @@ model SocialComment {
   status             String    @default("visible") @db.VarChar(16) // visible | hidden
   commented_at       DateTime
   reply_text         String?   @db.Text
+  reply_external_id  String?   @db.VarChar(64) // our own reply on Facebook / Instagram (edit / delete)
   replied_by_user_id Int?
   replied_at         DateTime?
   raw                Json?
