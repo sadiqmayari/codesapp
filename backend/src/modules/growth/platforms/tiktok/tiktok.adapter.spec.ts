@@ -1,4 +1,4 @@
-import { ttInsightRow, ttStatus, ttWindows } from './tiktok.adapter';
+import { ttError, ttInsightRow, ttStatus, ttWindows } from './tiktok.adapter';
 
 describe('tiktok adapter helpers', () => {
   it('maps operation_status to the Growth vocabulary', () => {
@@ -31,5 +31,15 @@ describe('ttInsightRow', () => {
 
   it('skips a row without a day', () => {
     expect(ttInsightRow({ dimensions: { ad_id: '9' }, metrics: {} }, true)).toBeNull();
+  });
+});
+
+describe('missing permission', () => {
+  it('an old connection is told to connect again, never that its sign-in is dead', () => {
+    const e = ttError(40001, 'advertiser does not grant you /identity/get/:GET permission') as Error & { kind: string };
+    expect(e.message).toContain('press Connect with TikTok');
+    expect(e.message).not.toContain('/identity/get/');
+    expect(e.kind).toBe('permission');
+    expect((ttError(40001, 'app has no scope') as Error).message).toContain('app has no scope');
   });
 });

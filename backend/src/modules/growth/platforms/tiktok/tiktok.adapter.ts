@@ -25,6 +25,10 @@ export function ttError(code: number, message?: string): Error {
   if (RATE_CODES.has(code)) return new AdPlatformRateLimitError('TikTok is rate-limiting; try again in a few minutes.', 10 * 60_000);
   if (TOKEN_CODES.has(code)) return new AdPlatformAuthError('TikTok rejected the access token. Reconnect the account.', 'token', code);
   if (code === 40001) {
+    // Connected before CodesApp got its newer permissions: only signing in again helps.
+    if (/advertiser does not grant/i.test(message ?? '')) {
+      return new AdPlatformAuthError('This TikTok ad account was connected with older permissions. Open Connections, press Connect with TikTok and allow everything TikTok lists.', 'permission', code);
+    }
     return new AdPlatformAuthError(`TikTok says CodesApp has no permission for this${message ? ` (${message.slice(0, 200)})` : ''}. Allow it on the TikTok app, then connect the account again.`, 'permission', code);
   }
   return new AdPlatformAuthError(message ?? `TikTok API error ${code}`, 'other', code);
