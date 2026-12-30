@@ -4969,3 +4969,45 @@ model CiSuggestion {
   @@index([company_id, status], map: "ci_suggestions_status_idx")
   @@map("ci_suggestions")
 }
+
+/// Sending API: one signing key of a tenant's own system. The secret is AES-GCM
+/// encrypted and never returned. The key decides workspace, number and templates.
+model ApiKey {
+  id                 Int       @id @default(autoincrement())
+  company_id         Int
+  name               String    @db.VarChar(80)
+  secret_encrypted   String    @db.Text
+  /// null = the workspace's primary number.
+  whatsapp_number_id Int?
+  /// Template ids this key may send.
+  template_ids       Json
+  /// ISO-2 list; null = the workspace's own country.
+  countries          Json?
+  enabled            Boolean   @default(true)
+  last_used_at       DateTime? @db.DateTime(3)
+  created_by_user_id Int?
+  created_at         DateTime  @default(now()) @db.DateTime(3)
+
+  @@index([company_id])
+  @@map("api_keys")
+}
+
+/// Sending API log, 30 days. Never holds a code or a full phone number.
+model ApiSend {
+  id              Int      @id @default(autoincrement())
+  company_id      Int
+  api_key_id      Int
+  phone_masked    String   @db.VarChar(20)
+  template_name   String   @db.VarChar(190)
+  is_code         Boolean  @default(false)
+  is_test         Boolean  @default(false)
+  meta_message_id String?  @db.VarChar(190)
+  status          String   @db.VarChar(16)
+  error           String?  @db.VarChar(300)
+  created_at      DateTime @default(now()) @db.DateTime(3)
+
+  @@index([company_id, id])
+  @@index([meta_message_id])
+  @@index([created_at])
+  @@map("api_sends")
+}

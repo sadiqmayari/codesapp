@@ -1852,6 +1852,8 @@ export class SuperAdminService {
       this.prisma.webhookLog.deleteMany({ where: { company_id: id } }),
       this.prisma.webhookEndpoint.deleteMany({ where: { company_id: id } }),
       this.prisma.invoice.deleteMany({ where: { company_id: id } }),
+      this.prisma.apiKey.deleteMany({ where: { company_id: id } }),
+      this.prisma.apiSend.deleteMany({ where: { company_id: id } }),
       this.prisma.auditLog.deleteMany({ where: { company_id: id } }),
       this.prisma.usageMetering.deleteMany({ where: { company_id: id } }),
       this.prisma.shopifyIntegration.deleteMany({ where: { company_id: id } }),

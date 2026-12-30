@@ -1959,6 +1959,7 @@ export class InboxService implements OnModuleInit {
       userId?: number;
       clientId?: string;
       sentByAi?: boolean;
+      timeoutMs?: number;
     },
   ): Promise<{ messages?: Array<{ id: string }> }> {
     try {
@@ -1967,6 +1968,7 @@ export class InboxService implements OnModuleInit {
         sendNumber.phoneNumberId,
         payload,
         sendNumber.whatsappNumberId,
+        row.timeoutMs ? { timeoutMs: row.timeoutMs } : undefined,
       );
     } catch (err) {
       const metaErr = err instanceof MetaApiError ? err : null;
@@ -2018,7 +2020,12 @@ export class InboxService implements OnModuleInit {
     conversationId: number,
     dto: SendMessageDto,
     userId?: number,
-    opts?: { sentByAi?: boolean },
+    // sender / timeoutMs: Sending API only (the key's own number, the caller's wait).
+    opts?: {
+      sentByAi?: boolean;
+      sender?: { phoneNumberId: string; whatsappNumberId: number | null };
+      timeoutMs?: number;
+    },
   ) {
     // Hard backstop: a suspended/inactive tenant sends NOTHING outbound, no
     // matter the caller (AI worker, bot, broadcast, agent). TenantGuard already
@@ -2068,9 +2075,10 @@ export class InboxService implements OnModuleInit {
     // this chat (falls back to the company's primary / legacy number).
     const [, sendNumber, contact] = await Promise.all([
       this.metaClient.assertOnboarded(companyId),
-      this.metaClient.resolveSendNumber(companyId, {
-        whatsappNumberId: convo.last_whatsapp_number_id ?? undefined,
-      }),
+      opts?.sender ??
+        this.metaClient.resolveSendNumber(companyId, {
+          whatsappNumberId: convo.last_whatsapp_number_id ?? undefined,
+        }),
       this.prisma.contact.findUnique({
         where: { id: convo.contact_id },
         select: { phone: true, status: true },
@@ -2180,7 +2188,7 @@ export class InboxService implements OnModuleInit {
       conversationId,
       sendNumber,
       payload,
-      { messageType, textContent, contextMessageId, userId, clientId: dto.clientId, sentByAi: opts?.sentByAi },
+      { messageType, textContent, contextMessageId, userId, clientId: dto.clientId, sentByAi: opts?.sentByAi, timeoutMs: opts?.timeoutMs },
     );
     const tAfter = Date.now();
     const metaMessageId = response.messages?.[0]?.id ?? null;

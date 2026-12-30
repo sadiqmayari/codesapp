@@ -31,6 +31,7 @@ import {
 import { KnowledgeSection } from '@/components/settings/knowledge';
 import { IntegrationsSection } from '@/components/settings/integrations';
 import { InventorySection } from '@/components/settings/inventory';
+import { SendApiSection } from '@/components/settings/send-api';
 import { TicketsSection } from '@/components/settings/tickets';
 
 /**
@@ -103,6 +104,8 @@ export default function SettingsSectionPage() {
       return <InventorySection />;
     case 'tickets':
       return <TicketsSection />;
+    case 'sending-api':
+      return <SendApiSection />;
     case 'integrations':
       return <IntegrationsSection />;
     default:

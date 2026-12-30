@@ -11,7 +11,7 @@ const OUT = process.argv[2];
 let role = 'owner', design = 'new', out = false; // out: signed out (refresh answers 401)
 const next = spawn(process.execPath, [`${FE}/node_modules/next/dist/bin/next`, 'start', '-p', '3457'], { cwd: FE, stdio: 'ignore' });
 const mods = new Proxy({}, { get: () => true });
-const modules = Object.fromEntries(['growth','growth_lab','competitor_intel','inventory','content','pr','leaderboard','tickets','social_comments','pack','pnl','social_publish','attendance','payroll','couriers','calls','meta_inbox','commissions'].map((k) => [k, true]));
+const modules = Object.fromEntries(['growth','growth_lab','competitor_intel','inventory','content','pr','leaderboard','tickets','social_comments','pack','pnl','social_publish','attendance','payroll','couriers','calls','meta_inbox','commissions','send_api'].map((k) => [k, true]));
 const me = () => ({ id: 1, name: 'Hina Malik', email: 'hina@example.com', role, access: null,
   company: { id: 1, name: 'Meher Lane', logo_url: null, activation_status: 'active', timezone: 'Asia/Karachi', design, contentEnabled: true, prEnabled: true, inventoryEnabled: true, modules } });
 const json = (res, data) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ success: true, data, message: 'ok', meta: { total: 3 } })); };

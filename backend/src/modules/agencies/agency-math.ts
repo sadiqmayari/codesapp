@@ -76,6 +76,7 @@ const WRITE_BLOCKED_PREFIXES = [
   '/api/settings/shopify', // store credentials
   '/api/settings/meta-social', // Facebook/Instagram token
   '/api/settings/invoice-import',
+  '/api/settings/api-keys', // Sending API secrets
   '/api/settings/agency', // the client's own switch for agency access
   '/api/onboarding', // WhatsApp token wizard
   '/api/auth', // owner's password / profile / 2FA / company settings

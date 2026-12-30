@@ -1,3 +1,4 @@
+import { nextSendStatus } from '../send-api/send-api-rules';
 import { TicketHooksService } from '../../common/services/ticket-hooks.service';
 import {
   Inject,
@@ -986,6 +987,24 @@ export class MetaWebhookService implements OnModuleInit {
     }
   }
 
+  /** Delivery status of a Sending API code → its send log. False = not one of ours. */
+  private async updateApiSend(companyId: number, st: MetaStatusUpdate): Promise<boolean> {
+    const row = await this.prisma.apiSend.findFirst({
+      where: { meta_message_id: st.id, company_id: companyId },
+      select: { id: true, status: true },
+    });
+    if (!row) return false;
+    const status = nextSendStatus(row.status, st.status);
+    if (status) {
+      const e = status === 'failed' ? st.errors?.[0] : undefined;
+      await this.prisma.apiSend.update({
+        where: { id: row.id },
+        data: { status, ...(e ? { error: `(${e.code}) ${e.title}`.slice(0, 300) } : {}) },
+      });
+    }
+    return true;
+  }
+
   private async handleStatus(
     companyId: number,
     st: MetaStatusUpdate,
@@ -995,6 +1014,8 @@ export class MetaWebhookService implements OnModuleInit {
       where: { meta_message_id: st.id, company_id: companyId },
     });
     if (!message) {
+      // A one-time code sent with the Sending API has no message row on purpose.
+      if (await this.updateApiSend(companyId, st)) return;
       // The row may not be written yet: a send persists its wamid only after
       // Meta answers (and a media send only after the worker's upload), so a
       // fast callback can beat it. Re-queue with a delay instead of sleeping

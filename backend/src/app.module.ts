@@ -50,6 +50,7 @@ import { PrModule } from './modules/pr/pr.module';
 import { InventoryModule } from './modules/inventory/inventory.module';
 import { GrowthModule } from './modules/growth/growth.module';
 import { McpModule } from './modules/mcp/mcp.module';
+import { SendApiModule } from './modules/send-api/send-api.module';
 import { AppController } from './app.controller';
 
 @Module({
@@ -108,6 +109,7 @@ import { AppController } from './app.controller';
     InventoryModule,
     GrowthModule,
     McpModule,
+    SendApiModule,
   ],
   controllers: [AppController],
 })

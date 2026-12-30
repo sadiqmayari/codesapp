@@ -4,6 +4,11 @@
 
 ---
 
+## 2026-12-30 — Sending API
+- Any tenant's own website or app can send WhatsApp templates and one-time codes from its workspace's number, with its own key. First user: the Yummy Gummy quiz (`/api/public/otp`).
+- Settings → Sending API: keys, test send, last messages, developer guide. Granted per workspace in super-admin, off by default.
+- Not live-verified yet: a real code through Meta (waits for the `yg_quiz_code` template).
+
 ## 2026-12-30 — Turning ads on, and dollar budgets
 - First ad from the library turned on for real (Meta, $5 a day).
 - Fixed: the "Turn on" bar and the Campaigns table did not show newly made ads.

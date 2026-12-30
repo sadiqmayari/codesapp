@@ -125,7 +125,8 @@ export type ModuleGrantKey =
   | 'social_publish'
   | 'growth_lab'
   | 'competitor_intel'
-  | 'pnl';
+  | 'pnl'
+  | 'send_api';
 
 export type ModuleKey = ModuleGrantKey | 'content' | 'pr' | 'inventory';
 
@@ -158,6 +159,7 @@ export const MODULE_REGISTRY: ModuleDef[] = [
   { key: 'commissions', group: 'Team', label: 'Commissions', description: 'Commission plans, statements, earnings in payslips' },
   { key: 'leaderboard', group: 'Team', label: 'Leaderboard', description: 'Points, badges, contests, targets' },
   { key: 'pnl', group: 'Finance', label: 'Profit & loss', description: 'Monthly P&L, cash view, expenses, recurring bills, tax on ad spend' },
+  { key: 'send_api', group: 'Communication', label: 'Sending API', description: 'The tenant\'s own website or app sends WhatsApp templates and one-time codes from its number' },
   { key: 'calls', group: 'Communication', label: 'WhatsApp calling', description: 'Softphone, call logs, per-agent routing' },
 ];
 

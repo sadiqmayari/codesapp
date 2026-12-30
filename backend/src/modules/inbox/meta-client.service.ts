@@ -131,6 +131,13 @@ export type MetaSendPayload =
   | MetaTemplatePayload
   | MetaReactionPayload;
 
+export interface MetaSendOptions {
+  /** Hard limit for the whole call (default: 20 s without any data). */
+  timeoutMs?: number;
+  /** A one-time code: cut out of Meta's error text before it is logged. */
+  redact?: string;
+}
+
 export interface MetaSendResponse {
   messaging_product: string;
   contacts?: { input: string; wa_id: string }[];
@@ -590,6 +597,7 @@ export class MetaClientService {
     phoneNumberId: string,
     payload: MetaSendPayload,
     whatsappNumberId?: number | null,
+    opts?: MetaSendOptions,
   ): Promise<MetaSendResponse> {
     const token = await this.getAccessToken(companyId, whatsappNumberId);
     if (!token) {
@@ -599,6 +607,7 @@ export class MetaClientService {
       `/${this.graphVersion}/${phoneNumberId}/messages`,
       payload,
       token,
+      opts,
     );
   }
 
@@ -826,10 +835,10 @@ export class MetaClientService {
     return map[mime] ?? map[(mime || '').split(';')[0].trim().toLowerCase()] ?? 'bin';
   }
 
-  private postJson<T>(p: string, body: unknown, token: string): Promise<T> {
+  private postJson<T>(p: string, body: unknown, token: string, opts?: MetaSendOptions): Promise<T> {
     return this.request<T>('POST', p, token, JSON.stringify(body), {
       'content-type': 'application/json',
-    });
+    }, opts);
   }
 
   private getJson<T>(p: string, token: string): Promise<T> {
@@ -842,6 +851,7 @@ export class MetaClientService {
     token: string,
     body?: string,
     extraHeaders: Record<string, string> = {},
+    opts?: MetaSendOptions,
   ): Promise<T> {
     return new Promise((resolve, reject) => {
       const req = https.request(
@@ -849,6 +859,7 @@ export class MetaClientService {
           agent: META_AGENT,
           host: this.graphHost,
           method,
+          ...(opts?.timeoutMs ? { signal: AbortSignal.timeout(opts.timeoutMs) } : {}),
           path: p,
           headers: {
             authorization: `Bearer ${token}`,
@@ -860,7 +871,9 @@ export class MetaClientService {
           const chunks: Buffer[] = [];
           res.on('data', (c: Buffer) => chunks.push(c));
           res.on('end', () => {
-            const raw = Buffer.concat(chunks).toString('utf8');
+            const full = Buffer.concat(chunks).toString('utf8');
+            const ok = !!res.statusCode && res.statusCode >= 200 && res.statusCode < 300;
+            const raw = !ok && opts?.redact ? full.split(opts.redact).join('******') : full;
             if (res.statusCode && res.statusCode >= 200 && res.statusCode < 300) {
               try {
                 resolve(JSON.parse(raw) as T);

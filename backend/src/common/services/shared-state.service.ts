@@ -68,6 +68,39 @@ export class SharedStateService implements OnModuleDestroy {
     }
   }
 
+  /** Atomic "first one wins": true only for the caller that created the key. */
+  async setIfAbsent(key: string, ttlSeconds: number): Promise<boolean> {
+    if (this.redis) {
+      try {
+        return (await this.redis.set(`ss:${key}`, '1', 'EX', Math.max(1, Math.round(ttlSeconds)), 'NX')) === 'OK';
+      } catch {
+        /* fall through to memory */
+      }
+    }
+    const hit = this.mem.get(key);
+    if (hit && hit.exp > Date.now()) return false;
+    this.mem.set(key, { v: '1', exp: Date.now() + ttlSeconds * 1000 });
+    return true;
+  }
+
+  /** Atomic counter; the TTL starts with the first hit. Returns the new count. */
+  async increment(key: string, ttlSeconds: number): Promise<number> {
+    if (this.redis) {
+      try {
+        const n = await this.redis.incr(`ss:${key}`);
+        if (n === 1) await this.redis.expire(`ss:${key}`, Math.max(1, Math.round(ttlSeconds)));
+        return n;
+      } catch {
+        /* fall through to memory */
+      }
+    }
+    const hit = this.mem.get(key);
+    const live = hit && hit.exp > Date.now() ? hit : null;
+    const n = (live ? Number(live.v) : 0) + 1;
+    this.mem.set(key, { v: String(n), exp: live ? live.exp : Date.now() + ttlSeconds * 1000 });
+    return n;
+  }
+
   onModuleDestroy() {
     this.redis?.disconnect();
   }

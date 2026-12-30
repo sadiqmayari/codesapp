@@ -2,6 +2,7 @@ import type { Access as Access2 } from '@/lib/access';
 import type { LucideIcon } from 'lucide-react';
 import {
   Boxes,
+  KeyRound,
   User,
   Lock,
   Bell,
@@ -70,7 +71,8 @@ export type SettingsSectionId =
   | 'knowledge'
   | 'inventory'
   | 'tickets'
-  | 'integrations';
+  | 'integrations'
+  | 'sending-api';
 
 type Access = 'all' | 'manage' | 'kb' | 'hr' | 'routing';
 
@@ -79,6 +81,8 @@ export interface SettingsNavItem {
   label: string;
   icon: LucideIcon;
   access: Access;
+  /** Hidden unless the workspace has this module. */
+  module?: string;
   /** Extra words for settings search. */
   keywords: string;
   /** External shortcut — navigates away from Settings. */
@@ -146,6 +150,7 @@ export const SETTINGS_NAV: SettingsNavGroup[] = [
     label: 'Connect',
     items: [
       { id: 'integrations', label: 'Integrations', icon: Plug, access: 'manage', keywords: 'meta ads google drive outbound webhooks growth' },
+      { id: 'sending-api', label: 'Sending API', icon: KeyRound, access: 'manage', module: 'send_api', keywords: 'api key secret developer otp one-time code website app send template endpoint' },
     ],
   },
 ];
@@ -162,7 +167,8 @@ export interface SettingsViewer {
   company?: { modules?: Record<string, boolean> | null } | null;
 }
 
-export function canAccess(item: Pick<SettingsNavItem, 'access'>, viewer: SettingsViewer | null | undefined): boolean {
+export function canAccess(item: Pick<SettingsNavItem, 'access' | 'module'>, viewer: SettingsViewer | null | undefined): boolean {
+  if (item.module && viewer?.company?.modules?.[item.module] !== true) return false;
   const role = viewer?.role;
   if (item.access === 'all') return true;
   if (canManageSettings(role)) return true;
