@@ -1,7 +1,7 @@
 import { toMinor } from '../platforms/ad-writer.types';
 
 /**
- * Growth > Posts: run EXISTING Instagram posts as ads. Pure: checks the request
+ * Growth > Creatives: run EXISTING Instagram or Facebook posts as ads. Pure: checks the request
  * and builds the exact Meta request bodies. Everything is created PAUSED.
  */
 export type RunMode = 'campaign' | 'adset' | 'existing';
@@ -170,6 +170,8 @@ export function siblingAdsetBody(
 
 export interface RunPost {
   id: number;
+  /** Default 'instagram'. */
+  source?: string;
   mediaId: string;
   pageId: string;
   igUserId: string;
@@ -193,18 +195,18 @@ export const watchSpec = (adIds: string[]) => ({
 });
 
 /** The ad's name: first line of the caption. */
-export function adName(p: Pick<RunPost, 'caption' | 'mediaId'>): string {
+export function adName(p: Pick<RunPost, 'caption' | 'mediaId' | 'source'>): string {
   const line = (p.caption ?? '').split('\n').map((x) => x.trim()).find(Boolean);
-  return (line ? [...line].slice(0, 80).join('') : `Instagram post ${p.mediaId}`).trim();
+  return (line ? [...line].slice(0, 80).join('') : `${p.source === 'facebook' ? 'Facebook' : 'Instagram'} post ${p.mediaId}`).trim();
 }
 
 /** The post itself is the ad: no new picture, text or video is uploaded. */
 export function creativeBody(p: RunPost, cta: string): Record<string, unknown> {
   return {
     name: `${adName(p)} (post)`,
-    object_id: p.pageId,
-    instagram_user_id: p.igUserId,
-    source_instagram_media_id: p.mediaId,
+    ...(p.source === 'facebook'
+      ? { object_story_id: p.mediaId, ...(p.igUserId ? { instagram_user_id: p.igUserId } : {}) }
+      : { object_id: p.pageId, instagram_user_id: p.igUserId, source_instagram_media_id: p.mediaId }),
     call_to_action: { type: cta, value: { link: p.url.trim() } },
     url_tags: URL_TAGS,
   };

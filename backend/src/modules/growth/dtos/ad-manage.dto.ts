@@ -150,9 +150,37 @@ export class RunPostsDto extends CreateAccountDto {
   watch?: boolean;
 }
 
-export class SkipPostDto {
+/** One post: set aside, or give it a label (null = read it from the caption again). */
+export class UpdatePostDto {
+  @IsOptional()
   @IsBoolean()
-  skip!: boolean;
+  skip?: boolean;
+
+  @IsOptional()
+  @Matches(/^[a-z0-9-]{1,24}$/)
+  category?: string | null;
+
+  @IsOptional()
+  @Matches(/^[a-z0-9-]{1,24}$/)
+  type?: string | null;
+}
+
+/** Cleaned by posts/library.ts resolveLists. */
+export class CreativeListsDto {
+  @IsArray()
+  @ArrayMaxSize(30)
+  @IsObject({ each: true })
+  categories!: Array<Record<string, unknown>>;
+
+  @IsArray()
+  @ArrayMaxSize(30)
+  @IsObject({ each: true })
+  types!: Array<Record<string, unknown>>;
+}
+
+export class AdsetPlacesDto extends CreateAccountDto {
+  @Matches(/^\d{1,40}$/)
+  adsetId!: string;
 }
 
 export class PostsQueryDto {

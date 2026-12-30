@@ -97,6 +97,14 @@ describe('running a post', () => {
     expect(c).toMatchObject({ object_id: '222', instagram_user_id: '333', source_instagram_media_id: '111', name: 'Hello (post)', call_to_action: { type: 'SHOP_NOW', value: { link: 'https://a.pk' } } });
     expect(c).not.toHaveProperty('object_story_spec');
   });
+  it('a Facebook post runs as itself, on Instagram too when the Page has an account', () => {
+    const p = { id: 1, source: 'facebook', mediaId: '222_9', pageId: '222', igUserId: '333', caption: null, url: 'https://a.pk' };
+    const c = creativeBody(p, 'SHOP_NOW');
+    expect(c).toMatchObject({ object_story_id: '222_9', instagram_user_id: '333', name: 'Facebook post 222_9 (post)' });
+    expect(c).not.toHaveProperty('source_instagram_media_id');
+    expect(creativeBody({ ...p, igUserId: '' }, 'SHOP_NOW')).not.toHaveProperty('instagram_user_id');
+    expect(matchPost({ effective: '8', story: '222_9' }, new Set(['222_9']), new Map())).toBe('222_9');
+  });
   it('the watch rule is a valid Growth rule for just these ads', () => {
     const r = normalizeRule(watchSpec(['11', '12']));
     expect(r.filters).toEqual([expect.objectContaining({ dim: 'ad', values: ['11', '12'] })]);

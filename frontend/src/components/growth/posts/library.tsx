@@ -1,0 +1,344 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Check, ImageIcon, Play, RefreshCw } from 'lucide-react';
+import Link from 'next/link';
+import { ApiError } from '@/lib/api';
+import { cn } from '@/lib/utils';
+import { fullMoney } from '@/lib/format-number';
+import { growthManageApi, type AccessRow, type Change } from '@/lib/growth-manage';
+import { APP_NAME, daysSince, isVideo, postsApi, titleOf, TRACK_LABEL, type GrowthPost, type PostCampaign, type PostsPage, type RunPostsResult, type Track } from '@/lib/growth-posts';
+import { useLatestRequest } from '@/lib/use-list-query';
+import { useGrowth } from '@/components/growth/growth-filters';
+import { useToast } from '@/components/toast';
+import { BrandMark } from '@/components/icons/brand-logo';
+import { Button } from '@/components/ui/button';
+import { EmptyState } from '@/components/ui/empty-state';
+import { Modal } from '@/components/ui/modal';
+import { SearchInput } from '@/components/ui/search-input';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Coverage, NO_CATEGORY } from './coverage';
+import { CreativesSwitch } from './creatives-switch';
+import { ListsDialog } from './lists-dialog';
+import { Player } from './player';
+import { PostDialog } from './post-dialog';
+import { RunDialog } from './run-dialog';
+import { Thumb } from './thumb';
+import { WherePanel, type Place } from './where-panel';
+
+type Tab = Track | 'all';
+type Sort = 'wait' | 'best' | 'new';
+const TABS: Array<[Tab, string]> = [['none', TRACK_LABEL.none], ['live', TRACK_LABEL.live], ['pending', TRACK_LABEL.pending], ['error', TRACK_LABEL.error], ['ended', TRACK_LABEL.ended], ['all', 'All']];
+/** "No ad needed" posts are only under All. */
+const inTab = (p: GrowthPost, t: Tab) => t === 'all' || (p.track === t && !(t === 'none' && p.skipped));
+const EMPTY: Record<Tab, string> = { none: 'Every post here has an ad', live: 'No ad is live on these posts', pending: 'Nothing is pending', error: 'Meta has rejected nothing', ended: 'No ad has ended', all: 'No posts here' };
+const MAX_PICK = 10;
+const PAGE = 40;
+const LATE_DAYS = 3;
+const ACCOUNT_KEY = 'ca_growth_posts_account';
+const PERIOD_KEY = 'ca_growth_library_days';
+const PERIODS: Array<[number, string]> = [[30, 'Last 30 days'], [90, 'Last 90 days'], [365, 'Last 12 months'], [0, 'All posts']];
+const saved = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
+const keep = (key: string, v: string) => { try { localStorage.setItem(key, v); } catch { /* private window */ } };
+
+/** Growth > Creatives > Library: every post, which ones have no ad yet, and making the ad. */
+export function CreativesLibrary() {
+  const { version } = useGrowth();
+  const toast = useToast();
+  const run = useLatestRequest();
+  const [data, setData] = useState<PostsPage | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [access, setAccess] = useState<AccessRow[] | null>(null);
+  const [accountId, setAccountId] = useState<number | null>(() => Number(saved(ACCOUNT_KEY)) || null);
+  const [period, setPeriod] = useState(() => { const v = saved(PERIOD_KEY); return v != null && PERIODS.some(([d]) => String(d) === v) ? Number(v) : 90; });
+  const [source, setSource] = useState<'all' | GrowthPost['source']>('all');
+  const [category, setCategory] = useState<string | null>(null);
+  const [type, setType] = useState('');
+  const [tab, setTab] = useState<Tab>('none');
+  const [sort, setSort] = useState<Sort>('wait');
+  const [q, setQ] = useState('');
+  const [many, setMany] = useState(PAGE);
+  const [playing, setPlaying] = useState<number | null>(null);
+  const [editLists, setEditLists] = useState(false);
+  const [picked, setPicked] = useState<number[]>([]);
+  const [sheet, setSheet] = useState(false);
+  const [view, setView] = useState<{ id: number; play: boolean } | null>(null);
+  const [place, setPlace] = useState<{ at: Place; posts: number[] } | null>(null);
+  const [turnOn, setTurnOn] = useState<PostCampaign | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const askedAt = useRef<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const d = await run((signal) => postsApi.list(accountId, signal));
+      if (!d) return;
+      setData(d);
+      setError(null);
+      setPicked((v) => v.filter((id) => d.posts.some((p) => p.id === id)));
+      if ((d.account?.syncedAt ?? null) !== askedAt.current) setChecking(false);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.userMessage : 'Could not load your posts.');
+    }
+  }, [accountId, run]);
+  useEffect(() => { void load(); }, [load, version]);
+  useEffect(() => { growthManageApi.access().then(setAccess).catch(() => setAccess([])); }, []);
+
+  // The socket tells us when the read is done; this is only the safety net.
+  const first = !!data?.account && !data.account.syncedAt;
+  useEffect(() => {
+    if (!first && !checking) return;
+    let n = 0;
+    const t = setInterval(() => {
+      if (++n > 24) { clearInterval(t); setChecking(false); return; }
+      void load();
+    }, 7000);
+    return () => clearInterval(t);
+  }, [first, checking, load]);
+
+  const posts = useMemo(() => data?.posts ?? [], [data]);
+  const byId = useMemo(() => new Map(posts.map((p) => [p.id, p])), [posts]);
+  const lists = data?.lists ?? NO_LISTS;
+  // A category deleted meanwhile must not leave an empty page behind.
+  const cat = category === NO_CATEGORY ? (lists.categories.length ? category : null) : lists.categories.some((c) => c.id === category) ? category : null;
+  const kind = lists.types.some((t) => t.id === type) ? type : '';
+  const inPeriod = useMemo(() => posts.filter((p) => !period || daysSince(p.postedAt) < period), [posts, period]);
+  const counted = useMemo(() => inPeriod.filter((p) => !p.skipped && (source === 'all' || p.source === source)), [inPeriod, source]);
+  const base = useMemo(() => {
+    const word = q.trim().toLowerCase();
+    return inPeriod.filter((p) => (source === 'all' || p.source === source)
+      && (cat == null || (cat === NO_CATEGORY ? !p.category.id : p.category.id === cat))
+      && (!kind || p.type.id === kind)
+      && (!word || (p.caption ?? '').toLowerCase().includes(word)));
+  }, [inPeriod, source, cat, kind, q]);
+  const shown = useMemo(() => {
+    const at = (p: GrowthPost) => Date.parse(p.postedAt);
+    return base.filter((p) => inTab(p, tab)).sort((a, b) =>
+      sort === 'wait' ? at(a) - at(b) : sort === 'new' ? at(b) - at(a) : (b.best?.times ?? 0) - (a.best?.times ?? 0) || at(b) - at(a));
+  }, [base, tab, sort]);
+  useEffect(() => { setMany(PAGE); setPlaying(null); }, [tab, sort, source, cat, kind, q, period, accountId]);
+  const acc = data?.account ?? null;
+  const cur = acc?.currency ?? null;
+  const right = access?.find((a) => a.accountId === acc?.id);
+  const canRun = !!right?.canManage;
+  const pick = (id: number) => setPicked((v) => {
+    if (v.includes(id)) return v.filter((x) => x !== id);
+    if (v.length >= MAX_PICK) { toast.info(`At most ${MAX_PICK} posts at once.`); return v; }
+    return [...v, id];
+  });
+  const check = async () => {
+    if (!acc) return;
+    askedAt.current = acc.syncedAt;
+    setChecking(true);
+    try {
+      const r = await postsApi.sync(acc.id);
+      if (!r.started) { setChecking(false); toast.info('Checked a moment ago.'); }
+    } catch (e) {
+      setChecking(false);
+      toast.error(e instanceof ApiError ? e.userMessage : 'Could not check for new posts.');
+    }
+  };
+  const undo = (t: { logId?: number; batchId?: string }, done: string) => async () => {
+    try {
+      const r = await growthManageApi.undo(t);
+      if (r.ok) toast.success(done); else toast.error(r.results.find((x) => !x.ok)?.error ?? 'Could not undo.');
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.userMessage : 'Could not undo.');
+    }
+    void load();
+  };
+  const made = (r: RunPostsResult) => {
+    setPlace(null);
+    setPicked([]);
+    toast.success(`${r.ads.length > 1 ? `${r.ads.length} ads` : 'Ad'} made, switched off. Turn ${r.ads.length > 1 ? 'them' : 'it'} on at the top of this page.`);
+    for (const f of r.failed) toast.error(`“${titleOf(byId.get(f.postId) ?? { caption: null, kind: 'photo' }).slice(0, 40)}”: ${f.error}`);
+    void load();
+  };
+  const skip = async (p: GrowthPost) => {
+    setBusy(true);
+    try {
+      await postsApi.update(p.id, { skip: !p.skipped });
+      setView(null);
+      toast.success(p.skipped ? 'Back in the list' : 'Left out of the count', p.skipped ? undefined : { action: { label: 'Undo', onClick: () => void postsApi.update(p.id, { skip: false }).then(load) } });
+      await load();
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.userMessage : 'Could not save.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const relabel = async (p: GrowthPost, d: { category?: string; type?: string }) => {
+    try {
+      await postsApi.update(p.id, d);
+      await load();
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.userMessage : 'Could not save the label.');
+    }
+  };
+
+  if (error && !data) return <><CreativesSwitch on="library" /><EmptyState icon={ImageIcon} title="Your posts did not load" description={error} action={<Button onClick={() => void load()}>Try again</Button>} /></>;
+  if (!data) return <div className="gp"><div><CreativesSwitch on="library" /><Skeleton className="my-5 h-72 w-full rounded-2xl" /><div className="gp-wall">{[0, 1, 2, 3, 4].map((i) => <Skeleton key={i} className="gp-card !bg-line" />)}</div></div></div>;
+  if (!acc) return <><CreativesSwitch on="library" /><EmptyState icon={ImageIcon} title="Connect a Meta ad account first" description="Your Instagram and Facebook posts, and the ads on them, come from it." action={<Link href="/growth/connections" className="font-bold underline">Open Connections</Link>} /></>;
+
+  const viewed = view ? byId.get(view.id) : undefined;
+  const chosen = picked.map((id) => byId.get(id)).filter((p): p is GrowthPost => !!p);
+  const name = (list: Array<{ id: string; name: string }>, id: string | null) => list.find((x) => x.id === id)?.name;
+  const ready = data.campaigns.map((c) => ({ c, n: c.sets.reduce((t, s) => t + s.ads.filter((a) => !a.on).length, 0) })).filter((r) => r.n > 0);
+  const apps: Array<'all' | GrowthPost['source']> = ['all', 'instagram', 'facebook'];
+  return (
+    <div className={cn('gp', chosen.length > 0 && 'picking')}>
+      <div className="min-w-0">
+        <div className="gp-top">
+          <CreativesSwitch on="library" />
+          <span className="flex flex-wrap gap-2">
+            {data.accounts.length > 1 && (
+              <select aria-label="Ad account" className="gp-select" value={acc.id}
+                onChange={(e) => { const id = Number(e.target.value); keep(ACCOUNT_KEY, String(id)); setPicked([]); setData(null); setAccountId(id); }}>
+                {data.accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+              </select>
+            )}
+            <select aria-label="Period" className="gp-select" value={period} onChange={(e) => { keep(PERIOD_KEY, e.target.value); setPeriod(Number(e.target.value)); }}>
+              {PERIODS.map(([d, l]) => <option key={d} value={d}>{l}</option>)}
+            </select>
+            <Button variant="secondary" className="!h-[46px]" onClick={check} disabled={checking || first}><RefreshCw size={16} className={cn((checking || first) && 'animate-spin')} aria-hidden />{checking || first ? 'Reading' : 'Check for new posts'}</Button>
+          </span>
+        </div>
+        {acc.error && <p className="gp-stop mb-4"><b>Some posts could not be read.</b> {acc.error} <Link href="/growth/connections" className="font-bold underline">Connections</Link></p>}
+        {access && !canRun && <p className="gp-note mb-4">You can look, but not make ads on this account yet. {right?.reason ?? ''} <Link href="/growth/connections" className="font-bold underline">Connections</Link></p>}
+        {canRun && ready.map(({ c, n }) => (
+          <div key={c.id} className="gp-ready"><span><b>{n} new {n > 1 ? 'ads are' : 'ad is'} switched off</b> in {c.name ?? 'a campaign'}</span><Button onClick={() => setTurnOn(c)}>Turn on</Button></div>
+        ))}
+
+        {first && !posts.length ? (
+          <EmptyState icon={RefreshCw} title="Reading your posts" description="The first time takes a minute or two. They appear here by themselves." />
+        ) : !posts.length ? (
+          !acc.error && <EmptyState icon={ImageIcon} title="No posts on these accounts yet" description="Post something, then press Check for new posts." />
+        ) : (
+          <>
+            <Coverage posts={counted} categories={lists.categories} picked={cat} onPick={setCategory} onEdit={() => setEditLists(true)} fromStore={data.fromStore} />
+            <div className="gp-src" role="group" aria-label="App">
+              {apps.map((a) => (
+                <button key={a} type="button" aria-pressed={source === a} onClick={() => setSource(a)}>
+                  {a !== 'all' && <BrandMark brand={a} size="xs" />}{a === 'all' ? 'Everything' : APP_NAME[a]}<small>{inPeriod.filter((p) => a === 'all' || p.source === a).length}</small>
+                </button>
+              ))}
+            </div>
+            <div className="gp-bar">
+              <div className="gp-tabs" role="group" aria-label="Ad status">
+                {TABS.map(([k, l]) => <button key={k} type="button" aria-pressed={tab === k} onClick={() => { setTab(k); setSort(k === 'none' ? 'wait' : k === 'all' ? 'new' : 'best'); }}>{l} <small>{base.filter((p) => inTab(p, k)).length}</small></button>)}
+              </div>
+              <div className="gp-filters">
+                {lists.types.length > 0 && <select aria-label="Product type" className="gp-select" value={kind} onChange={(e) => setType(e.target.value)}><option value="">All product types</option>{lists.types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>}
+                <select aria-label="Order" className="gp-select" value={sort} onChange={(e) => setSort(e.target.value as Sort)}><option value="wait">Oldest first</option><option value="best">Strongest first</option><option value="new">Newest first</option></select>
+                <SearchInput value={q} onChange={setQ} placeholder="Search captions" className="gp-find" />
+              </div>
+            </div>
+
+            {shown.length ? (
+              <div className="gp-wall">
+                {shown.slice(0, many).map((p) => {
+                  const sel = picked.includes(p.id);
+                  const ok = canRun && p.boostable !== false;
+                  const days = daysSince(p.postedAt);
+                  const waits = p.track === 'none' && !p.skipped;
+                  const labels = [name(lists.categories, p.category.id), name(lists.types, p.type.id)].filter(Boolean).join(', ');
+                  const on = playing === p.id;
+                  return (
+                    <div key={p.id} className={cn('gp-card', sel && 'sel', waits && days >= LATE_DAYS && 'late', on && 'on')}>
+                      <Thumb src={p.thumb} />
+                      {!on && (
+                        <button type="button" data-no-press className="gp-pick" onClick={() => setView({ id: p.id, play: false })}>
+                          {p.skipped ? <span className="gp-badge ended">No ad needed</span>
+                            : waits ? <span className="gp-num gp-lift">{days}<small>{days === 1 ? 'day' : 'days'} waiting</small></span>
+                              : <span className={cn('gp-badge', p.track)}>{p.track === 'pending' && p.state === 'off' ? 'Ad made, off' : TRACK_LABEL[p.track]}{p.roas != null ? `, ${p.roas}× back` : ''}</span>}
+                          <b>{titleOf(p)}</b>
+                          <span className="gp-line">{p.boostable === false ? 'Can’t run as an ad' : waits && (p.best?.times ?? 0) >= 1.5 ? `${p.best!.times}× your usual ${p.best!.metric}` : labels || <span className="capitalize">{p.kind}</span>}</span>
+                        </button>
+                      )}
+                      {ok && !on && <button type="button" className="gp-tick" aria-pressed={sel} aria-label={`Pick ${titleOf(p)}`} onClick={() => pick(p.id)}><i><Check size={19} strokeWidth={3.5} aria-hidden /></i></button>}
+                      {!on && <span className="gp-app"><BrandMark brand={p.source} size="sm" /></span>}
+                      {isVideo(p) && (on
+                        ? <Player small auto load={() => postsApi.play(p.id)} poster={p.thumb} permalink={p.permalink} label={titleOf(p)} onStop={() => setPlaying(null)} onNoFile={() => { setPlaying(null); setView({ id: p.id, play: true }); }} />
+                        : <button type="button" className="gp-play" aria-label={`Play ${titleOf(p)}`} onClick={() => setPlaying(p.id)}><Play size={26} fill="currentColor" aria-hidden /></button>)}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <EmptyState icon={Check} title={base.length ? EMPTY[tab] : 'No posts match'} description={base.length ? undefined : 'Change the category, app, period or search.'}
+                action={<Button variant="secondary" onClick={() => { setTab('all'); setSort('new'); if (!base.length) { setCategory(null); setType(''); setSource('all'); setQ(''); } }}>See all posts</Button>} />
+            )}
+            {shown.length > many && <div className="mt-5 text-center"><Button variant="secondary" onClick={() => setMany((n) => n + PAGE)}>Show more ({shown.length - many} left)</Button></div>}
+            <p className="gp-mut gp-sm mt-5">A post shared to both Instagram and Facebook is counted once. “Usual” is the middle one of your last 30 posts on that app. Posts marked “No ad needed” are left out of the count.</p>
+          </>
+        )}
+      </div>
+
+      {chosen.length > 0 && (
+        <WherePanel accountId={acc.id} posts={chosen} campaigns={data.campaigns} currency={cur} bestSetId={data.bestSetId ?? null} open={sheet}
+          onClose={() => setSheet(false)} onClear={() => { setPicked([]); setSheet(false); }} onNext={(at) => { setSheet(false); setPlace({ at, posts: picked }); }} />
+      )}
+      {chosen.length > 0 && !place && !sheet && (
+        <div className="gp-tray animate-rise" role="status">
+          <span className="flex pl-0">{chosen.slice(0, 4).map((p) => <Thumb key={p.id} src={p.thumb} />)}</span>
+          <b className="whitespace-nowrap">{chosen.length} picked</b>
+          <button type="button" onClick={() => setPicked([])}>Clear</button>
+          <button type="button" className="where" onClick={() => setSheet(true)}>Choose where</button>
+        </div>
+      )}
+      {viewed && !editLists && <PostDialog key={viewed.id} post={viewed} lists={lists} currency={data.currency ?? cur} canRun={canRun} busy={busy} autoPlay={!!view?.play} onClose={() => setView(null)} onSkip={() => void skip(viewed)}
+        onLabel={(d) => relabel(viewed, d)} onEditLists={() => setEditLists(true)} onRun={() => { setView(null); setPicked([viewed.id]); setSheet(true); }} />}
+      {editLists && <ListsDialog lists={lists} fromStore={data.fromStore} onClose={() => setEditLists(false)} onSaved={() => { setEditLists(false); void load(); }} />}
+      {place && <RunDialog accountId={acc.id} username={acc.username} currency={cur} posts={place.posts.map((id) => byId.get(id)).filter((p): p is GrowthPost => !!p)} campaigns={data.campaigns} place={place.at} onClose={() => setPlace(null)} onDone={made} />}
+      {turnOn && <TurnOnDialog campaign={turnOn} currency={cur} onClose={() => setTurnOn(null)}
+        onDone={(batchId) => { setTurnOn(null); toast.success('Sent to Meta. It checks new ads before they start.', { action: { label: 'Undo', onClick: () => void undo({ batchId }, 'Switched off again')() } }); void load(); }} />}
+    </div>
+  );
+}
+
+const NO_LISTS = { categories: [], types: [] };
+
+/** Turns on what was made (ads, then ad sets, then the campaign) and can swap out a weak ad. */
+function TurnOnDialog({ campaign, currency, onClose, onDone }: { campaign: PostCampaign; currency: string | null; onClose: () => void; onDone: (batchId: string) => void }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const [swap, setSwap] = useState(false);
+  const sets = campaign.sets.filter((s) => s.ads.some((a) => !a.on));
+  const news = sets.flatMap((s) => s.ads.filter((a) => !a.on));
+  const weak = sets.flatMap((s) => (s.on ? s.ads.filter((a) => a.on && a.roas != null && a.state === 'live') : [])).sort((a, b) => a.roas! - b.roas!)[0];
+  const budget = campaign.sharedBudget ? campaign.dailyBudget : sets.reduce((t, s) => t + (s.dailyBudget ?? 0), 0);
+  const adds = !campaign.on || sets.some((s) => !s.on && !campaign.sharedBudget);
+  const go = async () => {
+    setBusy(true);
+    const on = (level: 'campaign' | 'adset' | 'ad', entityId: string): Change => ({ kind: 'patch', level, entityId, patch: { status: 'ACTIVE' } });
+    const changes: Change[] = [
+      ...news.map((a) => on('ad', a.id)),
+      ...sets.filter((s) => !s.on).map((s) => on('adset', s.id)),
+      ...(campaign.on ? [] : [on('campaign', campaign.id)]),
+      ...(swap && weak ? [{ kind: 'patch', level: 'ad', entityId: weak.id, patch: { status: 'PAUSED' } } as Change] : []),
+    ];
+    try {
+      const r = await growthManageApi.publish(changes);
+      const bad = r.results.find((x) => !x.ok);
+      if (bad) toast.error(`${bad.entityName ?? 'One change'}: ${bad.error ?? 'Meta refused it.'}`);
+      if (r.results.some((x) => x.ok)) onDone(r.batchId);
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.userMessage : 'Could not turn it on.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal open onClose={() => !busy && onClose()} title={`Turn on ${news.length} new ${news.length > 1 ? 'ads' : 'ad'}?`}
+      footer={<><Button variant="secondary" disabled={busy} onClick={onClose}>Not yet</Button><Button loading={busy} onClick={go}>Turn on, start spending</Button></>}>
+      <div className="space-y-3 text-[15px] text-ink">
+        <p>In <b>{campaign.name}</b>. Meta checks new ads first. Once approved, they start spending{adds && budget ? <>, up to <b>{fullMoney(budget, currency)} a day</b></> : ' from the budget already set there'}.</p>
+        <ul className="space-y-1.5">{news.map((a) => <li key={a.id} className="flex items-center gap-2.5"><Thumb src={a.thumb} className="h-10 w-10 shrink-0 rounded-lg object-cover" /><span className="gp-cut font-semibold">{a.name}</span></li>)}</ul>
+        {weak && (
+          <label className="gp-check"><input type="checkbox" checked={swap} onChange={(e) => setSwap(e.target.checked)} /><span><b>Turn off the weakest ad there</b><span className="gp-mut gp-sm">“{(weak.name ?? 'Ad').slice(0, 60)}”, {weak.roas}× back</span></span></label>
+        )}
+      </div>
+    </Modal>
+  );
+}

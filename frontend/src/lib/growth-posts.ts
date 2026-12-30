@@ -1,6 +1,6 @@
 import { apiFetch } from '@/lib/api';
 
-/** Growth > Posts: the tenant's Instagram posts, run as ads on Instagram + Facebook. */
+/** Growth > Creatives library: the tenant's Instagram + Facebook posts, run as ads on both. */
 export type PostMetric = 'saves' | 'shares' | 'reach' | 'comments' | 'likes';
 export type AdState = 'live' | 'review' | 'rejected' | 'off' | 'ended';
 export type RunMode = 'campaign' | 'adset' | 'existing';
@@ -16,8 +16,39 @@ export interface PostAd {
   orders: number;
 }
 
+/** The tracker's five states (backend posts/library.ts trackOf). */
+export type Track = 'none' | 'live' | 'pending' | 'error' | 'ended';
+export interface LabelItem {
+  id: string;
+  name: string;
+  words: string[];
+}
+export interface CreativeLists {
+  categories: LabelItem[];
+  types: LabelItem[];
+}
+export interface PostLabel {
+  id: string | null;
+  /** 'caption' = only suggested. */
+  by: 'person' | 'caption' | null;
+}
+/** One of the three is set: a video file, the app's own player, or Meta's preview of the ad. */
+export interface Playable {
+  url: string | null;
+  embed: string | null;
+  preview: string | null;
+}
+
 export interface GrowthPost {
   id: number;
+  source: 'instagram' | 'facebook';
+  /** The same post is on the Facebook Page too (counted once). */
+  alsoOnFacebook: boolean;
+  /** An ad on it can show on Instagram. */
+  instagram: boolean;
+  track: Track;
+  category: PostLabel;
+  type: PostLabel;
   kind: 'reel' | 'video' | 'photo' | 'carousel';
   caption: string | null;
   permalink: string | null;
@@ -79,6 +110,9 @@ export interface PostsPage {
   bestSetId?: string | null;
   posts: GrowthPost[];
   campaigns: PostCampaign[];
+  lists: CreativeLists;
+  /** Inventory categories, to start an empty list. */
+  fromStore: string[];
 }
 
 export interface PostOptions {
@@ -120,7 +154,11 @@ export const postsApi = {
   options: (accountId: number) => apiFetch<PostOptions>('/growth/posts/options', { params: { accountId } }),
   sync: (accountId: number) => apiFetch<{ started: boolean }>('/growth/posts/sync', { method: 'POST', body: { accountId } }),
   run: (body: RunPostsInput) => apiFetch<RunPostsResult>('/growth/posts/run', { method: 'POST', body }),
-  skip: (id: number, skip: boolean) => apiFetch<{ ok: true }>(`/growth/posts/${id}`, { method: 'PATCH', body: { skip } }),
+  update: (id: number, body: { skip?: boolean; category?: string; type?: string }) => apiFetch<{ ok: true }>(`/growth/posts/${id}`, { method: 'PATCH', body }),
+  saveLists: (body: { categories: Array<{ id?: string; name: string; words: string[] }>; types: Array<{ id?: string; name: string; words: string[] }> }) => apiFetch<CreativeLists>('/growth/posts/lists', { method: 'PUT', body }),
+  play: (id: number) => apiFetch<Playable>(`/growth/posts/${id}/play`),
+  playAd: (adId: string) => apiFetch<Playable>(`/growth/ads/${encodeURIComponent(adId)}/play`),
+  places: (accountId: number, adsetId: string) => apiFetch<{ facebook: boolean; instagram: boolean }>('/growth/posts/places', { params: { accountId, adsetId } }),
 };
 
 export const CTA_LABEL: Record<string, string> = { SHOP_NOW: 'Shop now', ORDER_NOW: 'Order now', LEARN_MORE: 'Learn more', GET_OFFER: 'Get offer' };
@@ -131,5 +169,10 @@ export const titleOf = (p: Pick<GrowthPost, 'caption' | 'kind'>) =>
 
 export const isWebLink = (v: string) => /^https?:\/\/[^\s/]+\.[^\s]+$/i.test(v.trim());
 
-/** Better than (or equal to) usual, and nothing runs on it yet. */
-export const worthRunning = (p: GrowthPost) => p.state === 'none' && !p.skipped && p.boostable !== false && (!p.best || p.best.times >= 1);
+export const TRACK_LABEL: Record<Track, string> = { live: 'Live', none: 'No ad yet', pending: 'Pending', error: 'Error', ended: 'Ended' };
+export const APP_NAME = { instagram: 'Instagram', facebook: 'Facebook' } as const;
+/** What a person picks for "no label". */
+export const NO_LABEL = 'none';
+export const isVideo = (p: Pick<GrowthPost, 'kind'>) => p.kind === 'reel' || p.kind === 'video';
+/** Whole days since it was posted. */
+export const daysSince = (iso: string) => Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 86_400_000));

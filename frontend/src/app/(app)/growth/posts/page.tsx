@@ -1,5 +1,6 @@
-import { PostsWorkspace } from '@/components/growth/posts/posts-page';
+import { redirect } from 'next/navigation';
 
+/** Posts moved into Creatives > Library. */
 export default function GrowthPostsPage() {
-  return <PostsWorkspace />;
+  redirect('/growth/creatives');
 }

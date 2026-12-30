@@ -1,51 +1,89 @@
 'use client';
 
+import { useState } from 'react';
 import { ExternalLink } from 'lucide-react';
 import { fmtDate } from '@/lib/utils';
 import { fullMoney } from '@/lib/format-number';
 import { Button } from '@/components/ui/button';
-import { STATE_LABEL, titleOf, type GrowthPost, type PostMetric } from '@/lib/growth-posts';
+import { BrandMark } from '@/components/icons/brand-logo';
+import { APP_NAME, isVideo, NO_LABEL, postsApi, STATE_LABEL, titleOf, type CreativeLists, type GrowthPost, type LabelItem, type PostLabel, type PostMetric } from '@/lib/growth-posts';
 import { Overlay } from './overlay';
+import { Player } from './player';
 import { Thumb } from './thumb';
+import { MetaMarks } from './where-panel';
 
 const M: Array<[PostMetric, string]> = [['saves', 'Saves'], ['shares', 'Shares'], ['reach', 'Reach'], ['comments', 'Comments'], ['likes', 'Likes']];
 
-/** One post: how it did against usual, the ads on it, and why Meta refused one. */
-export function PostDialog({ post, currency, canRun, busy, onClose, onRun, onSkip }: {
+/** One post: play it, its labels, how it did against usual, the ads on it, and why Meta refused one. */
+export function PostDialog({ post, lists, currency, canRun, busy, autoPlay, onClose, onRun, onSkip, onLabel, onEditLists }: {
   post: GrowthPost;
+  lists: CreativeLists;
   currency: string | null;
   canRun: boolean;
   busy: boolean;
+  autoPlay: boolean;
   onClose: () => void;
   onRun: () => void;
   onSkip: () => void;
+  onLabel: (d: { category?: string; type?: string }) => Promise<void>;
+  onEditLists: () => void;
 }) {
   const rows = M.filter(([k]) => post.numbers[k] != null);
   const known = rows.some(([k]) => post.lift[k] != null);
   const note = post.ads.find((a) => a.state === 'rejected');
+  const [saving, setSaving] = useState(false);
+  const label = (id: string, title: string, l: PostLabel, items: LabelItem[], set: (v: string) => { category?: string; type?: string }) => (
+    <div>
+      <label htmlFor={id}>{title}</label>
+      <select id={id} disabled={saving} value={l.id ?? NO_LABEL} onChange={async (e) => { setSaving(true); try { await onLabel(set(e.target.value)); } finally { setSaving(false); } }}>
+        <option value={NO_LABEL}>None</option>
+        {items.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+      </select>
+    </div>
+  );
+  const guess = post.category.by === 'caption' || post.type.by === 'caption';
+  const state = post.ads.length ? STATE_LABEL[post.state as keyof typeof STATE_LABEL] : null;
   return (
     <Overlay label="Post" className="gp-post" onClose={onClose}>
-      <Thumb src={post.thumb} />
+      <div className="gp-view">
+        {isVideo(post) ? <Player load={() => postsApi.play(post.id)} poster={post.thumb} permalink={post.permalink} label={titleOf(post)} auto={autoPlay} /> : <Thumb src={post.thumb} />}
+      </div>
       <div className="gp-info">
         <span className="gp-mut flex flex-wrap items-center gap-x-3">
-          <span className="capitalize">{post.kind}, {fmtDate(post.postedAt)}</span>
-          {post.permalink && <a href={post.permalink} target="_blank" rel="noreferrer" className="inline-flex min-h-[32px] items-center gap-1 font-semibold underline">See it on Instagram <ExternalLink size={14} aria-hidden /></a>}
+          <span>{APP_NAME[post.source]}{post.alsoOnFacebook ? ' and Facebook' : ''} {post.kind}, {fmtDate(post.postedAt)}</span>
+          {post.permalink && <a href={post.permalink} target="_blank" rel="noreferrer" className="inline-flex min-h-[32px] items-center gap-1 font-semibold underline">See it there <ExternalLink size={14} aria-hidden /></a>}
         </span>
         <h2>{titleOf(post)}</h2>
         {note && <p className="gp-stop"><b>Meta rejected the ad on this post.</b> {note.note ?? 'The reason is in Ads Manager, on the ad itself.'}</p>}
-        {post.boostable === false && <p className="gp-stop">Instagram does not allow this post as an ad. Licensed music is the usual reason.</p>}
+        {post.boostable === false && <p className="gp-stop">Meta does not allow this post as an ad. Licensed music is the usual reason.</p>}
+
+        <div className="gp-labels">
+          {lists.categories.length > 0 && label('gp-cat', 'Category', post.category, lists.categories, (category) => ({ category }))}
+          {lists.types.length > 0 && label('gp-type', 'Product type', post.type, lists.types, (type) => ({ type }))}
+          <p className="gp-mut gp-sm">{guess ? 'Suggested from the caption. Change it if it is wrong. ' : ''}<button type="button" className="font-bold underline" onClick={onEditLists}>{lists.categories.length || lists.types.length ? 'Edit your lists' : 'Add categories and product types'}</button></p>
+        </div>
+
         {rows.length > 0 && (
           <div>
-            <p className="gp-mut gp-sm">{known ? 'Against your usual post (the line)' : 'Not enough posts yet to say what is usual'}</p>
-            {rows.map(([k, label]) => (
+            <b>{known ? 'Against your usual post' : 'Not enough posts yet to say what is usual'}</b>
+            {rows.map(([k, l]) => (
               <div key={k} className="gp-meter">
-                <span>{label}</span>
+                <span>{l}</span>
                 <i>{post.lift[k] != null && <b style={{ width: `${Math.min(100, post.lift[k]! * 25)}%` }} />}</i>
                 <span><span className="gp-num text-lg">{post.numbers[k]!.toLocaleString('en-US')}</span>{post.lift[k] != null && <span className="gp-mut gp-sm"> {post.lift[k]}×</span>}</span>
               </div>
             ))}
           </div>
         )}
+
+        <div>
+          <b>Where it runs</b>
+          <div className="gp-runs">
+            <div><MetaMarks /><span>Facebook and Instagram<small>{state ?? 'No ad yet'}{post.roas != null ? `, ${post.roas}× back` : ''}</small></span></div>
+            <div><BrandMark brand="tiktok" size="sm" /><span>TikTok<small>Coming soon</small></span></div>
+            <div><BrandMark brand="youtube" size="sm" /><span>YouTube<small>Coming soon</small></span></div>
+          </div>
+        </div>
         {post.ads.length > 0 && (
           <div>
             <b>Ads on this post</b>
@@ -60,8 +98,8 @@ export function PostDialog({ post, currency, canRun, busy, onClose, onRun, onSki
           </div>
         )}
         <div className="gp-foot pt-2">
-          {canRun && post.boostable !== false && <Button onClick={onRun}>{post.ads.length ? 'Run it somewhere else too' : 'Run as ad'}</Button>}
-          {!post.ads.length && <Button variant="secondary" loading={busy} onClick={onSkip}>{post.skipped ? 'Bring it back' : 'No ad needed'}</Button>}
+          {canRun && post.boostable !== false && <Button onClick={onRun}>{post.ads.length ? 'Make another ad' : 'Make an ad'}</Button>}
+          {!post.ads.length && <Button variant="secondary" loading={busy} onClick={onSkip}>{post.skipped ? 'Put it back' : 'No ad needed'}</Button>}
           <Button variant="ghost" onClick={onClose}>Close</Button>
         </div>
       </div>

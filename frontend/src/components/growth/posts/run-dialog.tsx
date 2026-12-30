@@ -7,7 +7,7 @@ import { fullMoney } from '@/lib/format-number';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { CTA_LABEL, isWebLink, postsApi, titleOf, type GrowthPost, type PostCampaign, type PostOptions, type RunMode, type RunPostsInput, type RunPostsResult } from '@/lib/growth-posts';
-import type { Place } from './campaigns-side';
+import type { Place } from './where-panel';
 import { Overlay } from './overlay';
 import { Thumb } from './thumb';
 
@@ -32,12 +32,12 @@ export function RunDialog({ accountId, username, currency, posts, campaigns, pla
   const [mode, setMode] = useState<RunMode>(place.mode);
   const [campaignId, setCampaignId] = useState(place.campaignId ?? withSets[0]?.id ?? '');
   const [adsetId, setAdsetId] = useState(place.adsetId ?? '');
-  const [name, setName] = useState(posts.length === 1 ? titleOf(posts[0]).slice(0, 60) : 'Instagram posts');
+  const [name, setName] = useState(posts.length === 1 ? titleOf(posts[0]).slice(0, 60) : `${posts.length} posts`);
   const [goal, setGoal] = useState<'sales' | 'traffic'>('sales');
   const [pixelId, setPixelId] = useState('');
   const [audienceId, setAudienceId] = useState('');
   const [excludeId, setExcludeId] = useState('');
-  const [budget, setBudget] = useState('');
+  const [budget, setBudget] = useState(place.budget ?? '');
   const [cta, setCta] = useState('SHOP_NOW');
   const [links, setLinks] = useState<Record<number, string>>({});
   const [skipCities, setSkipCities] = useState(true);
@@ -192,7 +192,7 @@ export function RunDialog({ accountId, username, currency, posts, campaigns, pla
           {optsErr && <p className="gp-stop">{optsErr} <button type="button" className="!min-h-0 !w-auto font-bold underline" onClick={() => setAsk((n) => n + 1)}>Try again</button></p>}
           {error && <p className="gp-stop" role="alert">{error}</p>}
           {tried && problem && <p className="gp-stop" role="alert">{problem}</p>}
-          <span className="gp-mut gp-sm">Shows on Instagram and Facebook. Made switched off, so nothing is spent yet.</span>
+          <span className="gp-mut gp-sm">{mode === 'existing' ? 'Shows where this ad set shows.' : posts.every((p) => !p.instagram) ? 'Shows on Facebook only.' : 'Shows on Instagram and Facebook.'} Made switched off, so nothing is spent yet.</span>
           <Button loading={busy} onClick={go}>{busy ? 'Making it at Meta…' : many ? `Make ${posts.length} ads` : 'Make the ad'}</Button>
           <Button variant="ghost" disabled={busy} onClick={onClose}>Cancel</Button>
         </div>

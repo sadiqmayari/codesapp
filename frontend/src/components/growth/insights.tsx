@@ -116,7 +116,7 @@ export function OpportunityList({ limit }: { limit?: number }) {
     <ul className="divide-y divide-line">
       {rows.map((o) => {
         const Icon = KIND_ICON[o.kind];
-        const href = o.kind === 'setup' || o.kind === 'capi' ? '/growth/connections' : o.kind === 'fatigue' ? '/growth/creatives' : o.kind === 'data' ? '/growth/connections' : '/growth/campaigns';
+        const href = o.kind === 'setup' || o.kind === 'capi' ? '/growth/connections' : o.kind === 'fatigue' ? '/growth/creatives/results' : o.kind === 'data' ? '/growth/connections' : '/growth/campaigns';
         return (
           <li key={o.id} className="grid grid-cols-[4px_1fr_auto] items-center gap-3 py-2.5">
             <span className={cn('h-full min-h-[36px] rounded-full', STRIPE[o.severity])} />

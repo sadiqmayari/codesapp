@@ -71,16 +71,16 @@ export function postState(ads: AdState[]): AdState | 'none' {
   return RANK.find((s) => ads.includes(s)) ?? 'none';
 }
 
-/** Which of the tenant's posts an ad shows: the post it was made from, else the one Meta shows, else by link. */
+/** Which of the tenant's posts an ad shows: the post it was made from, else the one Meta shows, else by link, else the Facebook post. */
 export function matchPost(
-  cr: { source?: string | null; effective?: string | null; permalink?: string | null },
+  cr: { source?: string | null; effective?: string | null; permalink?: string | null; story?: string | null },
   ids: Set<string>,
   byLink: Map<string, string>,
 ): string | null {
   if (cr.source && ids.has(cr.source)) return cr.source;
   if (cr.effective && ids.has(cr.effective)) return cr.effective;
   const code = shortcode(cr.permalink);
-  return (code && byLink.get(code)) || null;
+  return (code && byLink.get(code)) || (cr.story && ids.has(cr.story) ? cr.story : null);
 }
 
 /** instagram.com/p/<code>/ and /reel/<code>/ are the same post. */

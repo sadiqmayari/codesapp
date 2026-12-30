@@ -19,7 +19,9 @@ import {
   ManageUndoDto,
   PostsQueryDto,
   RunPostsDto,
-  SkipPostDto,
+  UpdatePostDto,
+  CreativeListsDto,
+  AdsetPlacesDto,
   SaveDraftDto,
   SetTargetDto,
   TargetQueryDto,
@@ -443,7 +445,7 @@ export class GrowthController {
     return this.manage.undo({ companyId: u.companyId, userId: u.userId }, dto);
   }
 
-  // ── Posts: run existing Instagram posts as ads (created PAUSED) ────────────
+  // ── Creatives library: Instagram + Facebook posts, run as ads (created PAUSED) ──
   @Get('posts')
   listPosts(@CurrentUser() u: U, @Query() q: PostsQueryDto) {
     return this.posts.list(u.companyId, q.accountId);
@@ -465,9 +467,29 @@ export class GrowthController {
     return this.posts.run({ companyId: u.companyId, userId: u.userId }, dto);
   }
 
+  @Get('posts/places')
+  adsetPlaces(@CurrentUser() u: U, @Query() q: AdsetPlacesDto) {
+    return this.posts.places(u.companyId, q.accountId, q.adsetId);
+  }
+
+  @Put('posts/lists')
+  creativeLists(@CurrentUser() u: U, @Body() dto: CreativeListsDto) {
+    return this.posts.saveLists(u.companyId, dto);
+  }
+
+  @Get('posts/:id/play')
+  playPost(@CurrentUser() u: U, @Param('id', ParseIntPipe) id: number) {
+    return this.posts.play(u.companyId, id);
+  }
+
+  @Get('ads/:adId/play')
+  playAd(@CurrentUser() u: U, @Param('adId') adId: string) {
+    return this.posts.playAd(u.companyId, adId);
+  }
+
   @Patch('posts/:id')
-  skipPost(@CurrentUser() u: U, @Param('id', ParseIntPipe) id: number, @Body() dto: SkipPostDto) {
-    return this.posts.skip(u.companyId, id, dto.skip);
+  updatePost(@CurrentUser() u: U, @Param('id', ParseIntPipe) id: number, @Body() dto: UpdatePostDto) {
+    return this.posts.update(u.companyId, id, dto);
   }
 
   // ── Create (everything is created PAUSED) ──────────────────────────────────

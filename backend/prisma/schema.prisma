@@ -441,6 +441,8 @@ model Company {
   pnl_settings                      Json?
   // Smart segments settings: {enabled, autoTags, overrides, computed}.
   segment_settings                  Json?
+  // Growth > Creatives: the tenant's own categories + product types (growth/posts/library.ts)
+  creative_lists                    Json?
   // Tenant toggle for proactive Shopify->WhatsApp notifications. Effective also
   // requires the plan's proactive_notifications (and no super-admin force-off).
   // Default false (opt-in).
@@ -3575,6 +3577,13 @@ model GrowthPost {
   shares      Int?
   reach       Int?
   boostable   Boolean?
+  // instagram | facebook (a Facebook row keeps the Page's Instagram id in ig_user_id)
+  source      String    @default("instagram") @db.VarChar(12)
+  // Facebook posts: Meta lets this one show on Instagram too (null = not said)
+  ig_eligible Boolean?
+  // Picked by a person (ids from companies.creative_lists, 'none' = no label); null = read the caption
+  category     String?  @db.VarChar(24)
+  product_type String?  @db.VarChar(24)
   skipped_at  DateTime?
   synced_at   DateTime  @default(now())
 

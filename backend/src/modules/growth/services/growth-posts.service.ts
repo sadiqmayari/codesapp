@@ -10,6 +10,7 @@ import { AdPlatformAuthError, AdPlatformRateLimitError } from '../platforms/ad-p
 import { MetaAdapter } from '../platforms/meta/meta.adapter';
 import { MetaWriter, PostRunIds } from '../platforms/meta/meta.writer';
 import { adStateOf, AdState, bestLift, isWebsiteSet, kindOf, liftOf, matchPost, PostNumbers, postState, shortcode, usualOf } from '../posts/post-math';
+import { CreativeLists, embedUrl, facebookKind, labelOf, NO_LABEL, previewSrc, resolveLists, trackOf, twinsOf } from '../posts/library';
 import { adName, audienceLabel, campaignBody, firstAdsetBody, RunInput, runProblems, siblingAdsetBody, SiblingAdset, watchSpec } from '../posts/post-run';
 import { AdAccountsService } from './ad-accounts.service';
 import { AdCreateService } from './ad-create.service';
@@ -48,6 +49,42 @@ const BASE_FIELDS = 'id,caption,media_type,media_product_type,permalink,media_ur
 /** Richest first: an older API version or a narrower token falls back a step. */
 const FIELD_SETS = [`${BASE_FIELDS},saved_count,shares_count,boost_eligibility_info`, `${BASE_FIELDS},boost_eligibility_info`, BASE_FIELDS];
 
+interface FbPost {
+  id: string;
+  message?: string;
+  created_time?: string;
+  permalink_url?: string;
+  full_picture?: string;
+  is_eligible_for_promotion?: boolean;
+  is_instagram_eligible?: boolean;
+  shares?: { count?: number };
+  reactions?: { summary?: { total_count?: number } };
+  comments?: { summary?: { total_count?: number } };
+  attachments?: { data?: Array<{ media_type?: string; type?: string }> };
+}
+const FB_BASE = 'id,message,created_time,permalink_url,full_picture,attachments{media_type,type}';
+const FB_COUNTS = 'shares,reactions.summary(total_count).limit(0),comments.summary(total_count).limit(0)';
+const FB_FIELD_SETS = [`${FB_BASE},${FB_COUNTS},is_eligible_for_promotion,is_instagram_eligible`, `${FB_BASE},${FB_COUNTS},is_eligible_for_promotion`, `${FB_BASE},${FB_COUNTS}`, FB_BASE];
+/** A new profile or cover picture is not content. */
+const NOT_CONTENT = /^(profile_media|cover_photo)$/;
+
+interface Row {
+  id: string;
+  source: 'instagram' | 'facebook';
+  kind: string;
+  caption: string | null;
+  permalink: string | null;
+  thumb: string | null;
+  postedAt: Date;
+  likes: number | null;
+  comments: number | null;
+  saves: number | null;
+  shares: number | null;
+  reach: number | null;
+  boostable: boolean | null;
+  igEligible: boolean | null;
+}
+
 interface Stat {
   spend: number;
   net: number;
@@ -55,10 +92,11 @@ interface Stat {
 }
 
 /**
- * Growth > Posts: the tenant's own Instagram posts, which of them already run
- * as ads, and running one (or several) as an ad on Instagram and Facebook
- * together. The post itself is the ad — nothing is uploaded again. Works on the
- * same accounts, campaigns, change log and undo as the rest of Growth.
+ * Growth > Creatives library: the tenant's own Instagram and Facebook posts,
+ * which of them already run as ads, and running one (or several) as an ad on
+ * both apps together. The post itself is the ad — nothing is uploaded again, and
+ * videos play straight from Meta. Works on the same accounts, campaigns, change
+ * log and undo as the rest of Growth.
  */
 @Injectable()
 export class GrowthPostsService implements OnModuleInit {
@@ -115,9 +153,10 @@ export class GrowthPostsService implements OnModuleInit {
     let error: string | null = null;
     try {
       const token = await this.token(acc);
-      const n = await this.readPosts(acc, token);
+      const read = await this.readPosts(acc, token);
       await this.readAds(acc, token);
-      this.logger.log(`account ${acc.id}: ${n} posts`);
+      error = read.notes.join(' ').slice(0, 500) || null;
+      this.logger.log(`account ${acc.id}: ${read.total} posts${error ? ` (${error})` : ''}`);
     } catch (e) {
       error = (e as Error).message.slice(0, 500);
       this.logger.warn(`posts (account ${acc.id}): ${error}`);
@@ -126,32 +165,106 @@ export class GrowthPostsService implements OnModuleInit {
     this.version.bump(acc.company_id, 'posts');
   }
 
-  private async readPosts(acc: AdAccount, token: string): Promise<number> {
+  /** Every Page of the ad account: its Instagram posts and its own. One app failing never hides the other. */
+  private async readPosts(acc: AdAccount, token: string): Promise<{ total: number; notes: string[] }> {
     const assets = await this.writer.listAssets(token, acc.external_id);
-    const linked = assets.pages.filter((p) => p.instagramId);
-    if (!linked.length) {
-      throw new BadRequestException('No Instagram account is linked to the Facebook Pages of this ad account. Link it in Meta Business settings, then check again.');
-    }
+    if (!assets.pages.length) throw new BadRequestException('No Facebook Page is linked to this ad account. Link one in Meta Business settings, then check again.');
+    const notes = new Set<string>();
     let total = 0;
-    let lastError: Error | null = null;
-    for (const page of linked) {
-      const igId = page.instagramId!;
+    const attempt = async (app: 'Instagram' | 'Facebook', needs: string, read: () => Promise<number>) => {
       try {
-        const media = await this.readMedia(acc.company_id, igId, token);
-        await this.savePosts(acc, page.id, igId, assets.instagram.find((i) => i.id === igId)?.username ?? null, media);
-        total += media.length;
+        total += await read();
       } catch (e) {
         if (e instanceof AdPlatformRateLimitError) throw e;
-        lastError = e as Error;
+        const denied = e instanceof AdPlatformAuthError && e.kind === 'permission';
+        notes.add(denied ? `${app} posts can’t be read: the connection needs ${needs}.` : `${app}: ${(e as Error).message}`);
+      }
+    };
+    for (const page of assets.pages) {
+      const igId = page.instagramId;
+      if (igId) {
+        await attempt('Instagram', 'instagram_basic and pages_read_engagement, and the Instagram account assigned to it', async () => {
+          const media = await this.readMedia(acc.company_id, igId, token);
+          const rows = media.map((m): Row => ({
+            id: m.id,
+            source: 'instagram',
+            kind: kindOf(m.media_type, m.media_product_type),
+            caption: m.caption ?? null,
+            permalink: m.permalink ?? null,
+            thumb: m.thumbnail_url ?? (m.media_type === 'VIDEO' ? null : m.media_url ?? null),
+            postedAt: new Date(m.timestamp ?? NaN),
+            likes: m.like_count ?? null,
+            comments: m.comments_count ?? null,
+            saves: m.saved_count ?? null,
+            shares: m.shares_count ?? null,
+            reach: (m as IgMedia & { reach?: number }).reach ?? null,
+            boostable: m.boost_eligibility_info?.eligible_to_boost ?? null,
+            igEligible: null,
+          }));
+          return this.savePosts(acc, page.id, igId, assets.instagram.find((i) => i.id === igId)?.username ?? null, 'instagram', rows);
+        });
+      }
+      await attempt('Facebook', 'pages_read_engagement, and the Page assigned to it', async () => {
+        const posts = await this.readPagePosts(acc.company_id, page.id, token);
+        const rows = posts
+          .filter((p) => p.full_picture && !NOT_CONTENT.test(p.attachments?.data?.[0]?.type ?? ''))
+          .map((p): Row => ({
+            id: p.id,
+            source: 'facebook',
+            kind: facebookKind(p.attachments?.data?.[0]?.media_type, p.permalink_url),
+            caption: p.message ?? null,
+            permalink: p.permalink_url ?? null,
+            thumb: p.full_picture ?? null,
+            postedAt: new Date(p.created_time ?? NaN),
+            likes: p.reactions?.summary?.total_count ?? null,
+            comments: p.comments?.summary?.total_count ?? null,
+            saves: null,
+            // Facebook leaves the field out when nobody shared it.
+            shares: p.reactions ? p.shares?.count ?? 0 : null,
+            reach: null,
+            boostable: p.is_eligible_for_promotion ?? null,
+            igEligible: p.is_instagram_eligible ?? null,
+          }));
+        return this.savePosts(acc, page.id, igId ?? '', page.name, 'facebook', rows);
+      });
+    }
+    return { total, notes: [...notes] };
+  }
+
+  /** Tokens that may read a Page, best first: the inbox connection's, the one Meta gives for it, the ad token. */
+  private async pageTokens(companyId: number, pageId: string, adToken: string): Promise<string[]> {
+    const out: string[] = [];
+    const page = await this.prisma.metaPage.findFirst({ where: { company_id: companyId, page_id: pageId }, select: { page_token_encrypted: true } });
+    if (page) {
+      try {
+        out.push(this.encryption.decrypt(page.page_token_encrypted));
+      } catch {
+        /* unreadable: the others are left */
       }
     }
-    if (!total && lastError) {
-      const denied = lastError instanceof AdPlatformAuthError && lastError.kind === 'permission';
-      throw denied
-        ? new BadRequestException('The token can’t read Instagram posts. It needs instagram_basic and pages_read_engagement, and the Instagram account must be assigned to it.')
-        : lastError;
+    const own = await this.meta.graphGet<{ access_token?: string }>(`/${pageId}?fields=access_token`, adToken).catch((e) => {
+      if (e instanceof AdPlatformRateLimitError) throw e;
+      return null;
+    });
+    if (own?.access_token) out.push(own.access_token);
+    return [...new Set([...out, adToken])];
+  }
+
+  private async readPagePosts(companyId: number, pageId: string, adToken: string): Promise<FbPost[]> {
+    let last: unknown;
+    for (const token of await this.pageTokens(companyId, pageId, adToken)) {
+      for (const fields of FB_FIELD_SETS) {
+        try {
+          return await this.meta.graphList<FbPost>(`/${pageId}/published_posts?fields=${encodeURIComponent(fields)}&limit=50`, token, MAX_POSTS_READ);
+        } catch (e) {
+          if (e instanceof AdPlatformRateLimitError) throw e;
+          last = e;
+          // The token itself is refused: fewer fields won't help.
+          if (e instanceof AdPlatformAuthError && e.kind === 'token') break;
+        }
+      }
     }
-    return total;
+    throw last;
   }
 
   /** The ad token first; the Page's own token (Facebook & Instagram inbox) as a second key. */
@@ -197,27 +310,29 @@ export class GrowthPostsService implements OnModuleInit {
     }
   }
 
-  private async savePosts(acc: AdAccount, pageId: string, igId: string, username: string | null, media: IgMedia[]) {
+  private async savePosts(acc: AdAccount, pageId: string, igId: string, username: string | null, source: Row['source'], read: Row[]): Promise<number> {
     const now = new Date();
-    const rows = media.filter((m) => m.id && m.timestamp && !Number.isNaN(Date.parse(m.timestamp)));
+    const rows = read.filter((m) => m.id && !Number.isNaN(m.postedAt.getTime()));
     for (const part of chunk(rows, 50)) {
       await this.prisma.$transaction(
         part.map((m) => {
           const data = {
+            source,
             page_id: pageId,
             ig_user_id: igId,
             ig_username: username?.slice(0, 128) ?? null,
-            kind: kindOf(m.media_type, m.media_product_type),
-            caption: m.caption ?? null,
+            kind: m.kind,
+            caption: m.caption,
             permalink: m.permalink?.slice(0, 500) ?? null,
-            thumb_url: m.thumbnail_url ?? (m.media_type === 'VIDEO' ? null : m.media_url ?? null),
-            posted_at: new Date(m.timestamp!),
-            likes: m.like_count ?? null,
-            comments: m.comments_count ?? null,
-            saves: m.saved_count ?? null,
-            shares: m.shares_count ?? null,
-            reach: (m as IgMedia & { reach?: number }).reach ?? null,
-            boostable: m.boost_eligibility_info?.eligible_to_boost ?? null,
+            thumb_url: m.thumb,
+            posted_at: m.postedAt,
+            likes: m.likes,
+            comments: m.comments,
+            saves: m.saves,
+            shares: m.shares,
+            reach: m.reach,
+            boostable: m.boostable,
+            ig_eligible: m.igEligible,
             synced_at: now,
           };
           return this.prisma.growthPost.upsert({
@@ -228,13 +343,14 @@ export class GrowthPostsService implements OnModuleInit {
         }),
       );
     }
-    // Posts deleted on Instagram: inside the span we just read, but not returned.
+    // Deleted on the app: inside the span we just read, but not returned.
     if (rows.length) {
-      const oldest = new Date(Math.min(...rows.map((m) => Date.parse(m.timestamp!))));
+      const oldest = new Date(Math.min(...rows.map((m) => m.postedAt.getTime())));
       await this.prisma.growthPost.deleteMany({
-        where: { company_id: acc.company_id, account_id: acc.id, ig_user_id: igId, posted_at: { gte: oldest }, synced_at: { lt: now } },
+        where: { company_id: acc.company_id, account_id: acc.id, source, page_id: pageId, posted_at: { gte: oldest }, synced_at: { lt: now } },
       });
     }
+    return rows.length;
   }
 
   /** Which post each ad shows, and why Meta rejected the rejected ones. */
@@ -244,9 +360,9 @@ export class GrowthPostsService implements OnModuleInit {
     const ids = new Set(posts.map((p) => p.external_id));
     const byLink = new Map(posts.map((p) => [shortcode(p.permalink) ?? '', p.external_id]));
     byLink.delete('');
-    type AdRow = { id: string; creative?: { effective_instagram_media_id?: string; source_instagram_media_id?: string; instagram_permalink_url?: string } };
+    type AdRow = { id: string; creative?: { effective_instagram_media_id?: string; source_instagram_media_id?: string; instagram_permalink_url?: string; object_story_id?: string; effective_object_story_id?: string } };
     const ads = await this.meta.graphList<AdRow>(
-      `/${act}/ads?fields=${encodeURIComponent('id,creative{effective_instagram_media_id,source_instagram_media_id,instagram_permalink_url}')}&limit=200`,
+      `/${act}/ads?fields=${encodeURIComponent('id,creative{effective_instagram_media_id,source_instagram_media_id,instagram_permalink_url,object_story_id,effective_object_story_id}')}&limit=200`,
       token,
       MAX_ADS_READ,
     );
@@ -267,7 +383,7 @@ export class GrowthPostsService implements OnModuleInit {
       const e = known.get(ad.id);
       if (!e) continue; // arrives with the next hierarchy read
       const c = ad.creative;
-      const post = matchPost({ source: c?.source_instagram_media_id, effective: c?.effective_instagram_media_id, permalink: c?.instagram_permalink_url }, ids, byLink);
+      const post = matchPost({ source: c?.source_instagram_media_id, effective: c?.effective_instagram_media_id, permalink: c?.instagram_permalink_url, story: c?.object_story_id ?? c?.effective_object_story_id }, ids, byLink);
       const note = notes.get(ad.id) ?? null;
       if (e.ig_media_id !== post || e.review_note !== note) {
         updates.push(this.prisma.adEntity.update({ where: { id: e.id }, data: { ig_media_id: post, review_note: note } }));
@@ -281,13 +397,14 @@ export class GrowthPostsService implements OnModuleInit {
     const all = await this.prisma.adAccount.findMany({ where: { company_id: companyId, platform: 'meta', status: 'active' }, orderBy: { id: 'asc' } });
     const accounts = all.map((a) => ({ id: a.id, name: a.name ?? a.external_id }));
     const acc = all.find((a) => a.id === accountId) ?? all[0];
-    if (!acc) return { accounts, account: null, posts: [], campaigns: [] };
+    const lists = await this.lists(companyId);
+    if (!acc) return { accounts, account: null, posts: [], campaigns: [], lists, fromStore: [] };
     if (!acc.posts_synced_at || Date.now() - acc.posts_synced_at.getTime() > STALE_MS) await this.enqueue(acc.id).catch(() => undefined);
 
     const to = new Date().toISOString().slice(0, 10);
     const range = { from: addDays(to, -29), to, compare: 'none' as const, model: 'last' as const, win: 28 as const };
-    const [posts, entities, made, tree, tired] = await Promise.all([
-      this.prisma.growthPost.findMany({ where: { company_id: companyId, account_id: acc.id }, orderBy: { posted_at: 'desc' }, take: 300 }),
+    const [stored, entities, made, tree, tired] = await Promise.all([
+      this.prisma.growthPost.findMany({ where: { company_id: companyId, account_id: acc.id }, orderBy: { posted_at: 'desc' }, take: 600 }),
       this.prisma.adEntity.findMany({ where: { company_id: companyId, account_id: acc.id } }),
       this.prisma.adChangeLog.findMany({
         where: { company_id: companyId, account_id: acc.id, action: { in: ['create', 'duplicate'] }, undone_at: null, created_at: { gte: new Date(Date.now() - FRESH_DAYS * 86_400_000) } },
@@ -296,6 +413,12 @@ export class GrowthPostsService implements OnModuleInit {
       this.query.campaigns(companyId, range).catch(() => null),
       this.query.creatives(companyId, range).catch(() => null),
     ]);
+
+    // A Facebook copy of an Instagram post is the same post: its ads count for the Instagram one.
+    const plain = (src: string) => stored.filter((p) => p.source === src).map((p) => ({ id: p.external_id, caption: p.caption, postedAt: p.posted_at }));
+    const twins = twinsOf(plain('facebook'), plain('instagram'));
+    const posts = stored.filter((p) => !twins.has(p.external_id));
+    const postOf = (mediaId: string | null) => (mediaId ? twins.get(mediaId) ?? mediaId : null);
 
     // Numbers per campaign / ad set / ad: the same figures the Campaigns page shows.
     const stats = new Map<string, Stat>();
@@ -343,7 +466,7 @@ export class GrowthPostsService implements OnModuleInit {
                 state: stateOf(a),
                 roas: roas(a.external_id),
                 spend: stats.get(a.external_id)?.spend ?? 0,
-                postId: (a.ig_media_id && postIdOf.get(a.ig_media_id)) || null,
+                postId: (a.ig_media_id && postIdOf.get(postOf(a.ig_media_id)!)) || null,
               }))
               .sort((x, y) => y.spend - x.spend);
             return {
@@ -383,27 +506,40 @@ export class GrowthPostsService implements OnModuleInit {
       .filter((s) => s.website && s.on && !s.tired && s.orders >= 5 && s.roas != null)
       .sort((x, y) => y.roas! - x.roas!)[0];
 
-    const usual = usualOf(posts.map((p) => ({ ...this.numbers(p), postedAt: p.posted_at })));
+    // Each app against itself: Facebook and Instagram counts are not alike.
+    const usualFor = (src: string) => usualOf(posts.filter((p) => p.source === src).map((p) => ({ ...this.numbers(p), postedAt: p.posted_at })));
+    const usual: Record<string, PostNumbers> = { instagram: usualFor('instagram'), facebook: usualFor('facebook') };
     const adsByPost = new Map<string, Array<(typeof entities)[number]>>();
     for (const e of entities) {
       if (e.level !== 'ad' || !e.ig_media_id || /DELETED|ARCHIVED/i.test(e.status ?? '')) continue;
-      (adsByPost.get(e.ig_media_id) ?? adsByPost.set(e.ig_media_id, []).get(e.ig_media_id)!).push(e);
+      const key = postOf(e.ig_media_id)!;
+      (adsByPost.get(key) ?? adsByPost.set(key, []).get(key)!).push(e);
     }
+    const adIds = [...adsByPost.values()].flat().map((e) => e.external_id);
+    const spent = new Set(
+      adIds.length
+        ? (await this.prisma.adInsightDaily.groupBy({ by: ['ad_id'], where: { account_id: acc.id, ad_id: { in: adIds }, spend: { gt: 0 } } })).map((r) => r.ad_id)
+        : [],
+    );
+    const fromStore = lists.categories.length ? [] : await this.storeCategories(companyId);
+    const copied = new Set(twins.values());
     return {
       accounts,
       account: {
         id: acc.id,
         name: acc.name ?? acc.external_id,
         currency: acc.currency,
-        username: posts[0]?.ig_username ?? null,
+        username: posts.find((p) => p.source === 'instagram')?.ig_username ?? posts[0]?.ig_username ?? null,
         syncedAt: acc.posts_synced_at,
         error: acc.posts_error,
       },
       currency: tree?.currency ?? acc.currency,
       bestSetId: best?.id ?? null,
+      lists,
+      fromStore,
       posts: posts.map((p) => {
         const n = this.numbers(p);
-        const lift = liftOf(n, usual);
+        const lift = liftOf(n, usual[p.source] ?? usual.instagram);
         const ads = (adsByPost.get(p.external_id) ?? []).map((a) => {
           const set = byId.get(`adset:${a.parent_external_id}`);
           const camp = byId.get(`campaign:${a.campaign_id}`);
@@ -417,8 +553,15 @@ export class GrowthPostsService implements OnModuleInit {
           };
         });
         const spend = ads.reduce((t, a) => t + a.spend, 0);
+        const state = postState(ads.map((a) => a.state));
         return {
           id: p.id,
+          source: p.source,
+          alsoOnFacebook: p.source === 'instagram' && copied.has(p.external_id),
+          instagram: p.source === 'instagram' || (!!p.ig_user_id && p.ig_eligible !== false),
+          track: trackOf(state, ads.some((a) => spent.has(a.id)), (Date.now() - p.posted_at.getTime()) / 86_400_000),
+          category: labelOf(p.category, p.caption, lists.categories),
+          type: labelOf(p.product_type, p.caption, lists.types),
           kind: p.kind,
           caption: p.caption,
           permalink: p.permalink,
@@ -429,7 +572,7 @@ export class GrowthPostsService implements OnModuleInit {
           best: bestLift(n, lift),
           boostable: p.boostable,
           skipped: !!p.skipped_at,
-          state: postState(ads.map((a) => a.state)),
+          state,
           ads,
           spend,
           roas: spend > 0 ? Math.round((ads.reduce((t, a) => t + a.net, 0) / spend) * 10) / 10 : null,
@@ -480,10 +623,108 @@ export class GrowthPostsService implements OnModuleInit {
     };
   }
 
-  async skip(companyId: number, id: number, skip: boolean) {
-    const r = await this.prisma.growthPost.updateMany({ where: { id, company_id: companyId }, data: { skipped_at: skip ? new Date() : null } });
+  private async lists(companyId: number): Promise<CreativeLists> {
+    const c = await this.prisma.company.findUnique({ where: { id: companyId }, select: { creative_lists: true } });
+    return resolveLists(c?.creative_lists);
+  }
+
+  /** Category names already used in Inventory: a start for an empty list. */
+  private async storeCategories(companyId: number): Promise<string[]> {
+    const rows = await this.prisma.inventoryItem.groupBy({
+      by: ['category'],
+      where: { company_id: companyId, category: { not: null } },
+      _count: { _all: true },
+      orderBy: { _count: { category: 'desc' } },
+      take: 12,
+    });
+    return rows.map((r) => r.category?.trim() ?? '').filter(Boolean);
+  }
+
+  async saveLists(companyId: number, input: unknown) {
+    const lists = resolveLists(input);
+    await this.prisma.company.update({ where: { id: companyId }, data: { creative_lists: lists as unknown as Prisma.InputJsonValue } });
+    this.version.bump(companyId, 'posts');
+    return lists;
+  }
+
+  async update(companyId: number, id: number, d: { skip?: boolean; category?: string | null; type?: string | null }) {
+    const data: Prisma.GrowthPostUpdateManyMutationInput = {};
+    if (d.skip !== undefined) data.skipped_at = d.skip ? new Date() : null;
+    if (d.category !== undefined || d.type !== undefined) {
+      const lists = await this.lists(companyId);
+      const ok = (v: string | null | undefined, list: CreativeLists['types']) => v == null || v === NO_LABEL || list.some((x) => x.id === v);
+      if (!ok(d.category, lists.categories) || !ok(d.type, lists.types)) throw new BadRequestException('That label is no longer in your list. Refresh and pick again.');
+      if (d.category !== undefined) data.category = d.category;
+      if (d.type !== undefined) data.product_type = d.type;
+    }
+    if (!Object.keys(data).length) throw new BadRequestException('Nothing to change.');
+    const r = await this.prisma.growthPost.updateMany({ where: { id, company_id: companyId }, data });
     if (!r.count) throw new NotFoundException('Post not found');
     return { ok: true };
+  }
+
+  // ── playing (the browser plays Meta's own link; nothing passes through us) ──
+  /** A fresh link each time: Meta's video links expire. `embed` = the app's own player, when it gives no file. */
+  async play(companyId: number, id: number) {
+    const p = await this.prisma.growthPost.findFirst({ where: { id, company_id: companyId } });
+    if (!p) throw new NotFoundException('Post not found');
+    const acc = await this.account(companyId, p.account_id);
+    const adToken = await this.token(acc);
+    const tokens = await this.pageTokens(companyId, p.page_id, adToken).catch(() => [adToken]);
+    let url: string | null = null;
+    for (const token of p.source === 'instagram' ? [...tokens].reverse() : tokens) {
+      try {
+        url = p.source === 'instagram' ? await this.instagramVideo(p.external_id, token) : await this.facebookVideo(p.external_id, token);
+        break;
+      } catch (e) {
+        if (e instanceof AdPlatformRateLimitError) break;
+        this.logger.debug(`play ${p.id}: ${(e as Error).message}`);
+      }
+    }
+    return { url: url && /^https:\/\//.test(url) ? url : null, embed: embedUrl(p.source, p.permalink), preview: null as string | null };
+  }
+
+  /** Left out by Instagram when the video uses licensed music. */
+  private async instagramVideo(mediaId: string, token: string): Promise<string | null> {
+    type M = { media_type?: string; media_url?: string; children?: { data?: Array<{ media_type?: string; media_url?: string }> } };
+    const m = await this.meta.graphGet<M>(`/${mediaId}?fields=${encodeURIComponent('media_type,media_url,children{media_type,media_url}')}`, token);
+    if (m.media_type === 'VIDEO') return m.media_url ?? null;
+    return m.children?.data?.find((c) => c.media_type === 'VIDEO')?.media_url ?? null;
+  }
+
+  private async facebookVideo(postId: string, token: string): Promise<string | null> {
+    type A = { media_type?: string; target?: { id?: string }; subattachments?: { data?: A[] } };
+    const r = await this.meta.graphGet<{ attachments?: { data?: A[] } }>(`/${postId}?fields=${encodeURIComponent('attachments{media_type,target,subattachments{media_type,target}}')}`, token);
+    const all = (r.attachments?.data ?? []).flatMap((a) => [a, ...(a.subattachments?.data ?? [])]);
+    const id = all.find((a) => /video/i.test(a.media_type ?? '') && a.target?.id)?.target?.id;
+    if (!id) return null;
+    return (await this.meta.graphGet<{ source?: string }>(`/${id}?fields=source`, token)).source ?? null;
+  }
+
+  /** An ad: the post it shows when we know it, else Meta's own preview of the ad. */
+  async playAd(companyId: number, adId: string) {
+    const ad = await this.prisma.adEntity.findFirst({ where: { company_id: companyId, level: 'ad', external_id: adId, platform: 'meta' } });
+    if (!ad) throw new NotFoundException('This ad can’t be played here.');
+    const post = ad.ig_media_id
+      ? await this.prisma.growthPost.findFirst({ where: { company_id: companyId, account_id: ad.account_id, external_id: ad.ig_media_id }, select: { id: true, kind: true } })
+      : null;
+    if (post && (post.kind === 'reel' || post.kind === 'video')) {
+      const r = await this.play(companyId, post.id);
+      if (r.url || r.embed) return r;
+    }
+    const token = await this.token(await this.account(companyId, ad.account_id));
+    const r = await this.meta.graphGet<{ data?: Array<{ body?: string }> }>(`/${adId}/previews?ad_format=MOBILE_FEED_STANDARD`, token);
+    return { url: null, embed: null, preview: previewSrc(r.data?.[0]?.body) };
+  }
+
+  /** Which apps an ad set shows on (Meta leaves it out when it is "everywhere"). */
+  async places(companyId: number, accountId: number, adsetId: string) {
+    const acc = await this.account(companyId, accountId);
+    const known = await this.prisma.adEntity.count({ where: { account_id: acc.id, level: 'adset', external_id: adsetId } });
+    if (!known) throw new NotFoundException('Ad set not found');
+    const r = await this.meta.graphGet<{ targeting?: { publisher_platforms?: string[] } }>(`/${adsetId}?fields=targeting`, await this.token(acc));
+    const on = r.targeting?.publisher_platforms;
+    return { facebook: !on?.length || on.includes('facebook'), instagram: !on?.length || on.includes('instagram') };
   }
 
   // ── running a post ────────────────────────────────────────────────────────
@@ -495,7 +736,7 @@ export class GrowthPostsService implements OnModuleInit {
     const token = await this.token(acc);
     const rows = await this.prisma.growthPost.findMany({ where: { company_id: companyId, account_id: acc.id, id: { in: input.items.map((i) => i.postId) } } });
     if (rows.length !== input.items.length) throw new BadRequestException('One of the posts is no longer there. Refresh and pick again.');
-    if (rows.some((p) => p.boostable === false)) throw new BadRequestException('Instagram does not allow one of these posts as an ad (often because of licensed music).');
+    if (rows.some((p) => p.boostable === false)) throw new BadRequestException('Meta does not allow one of these posts as an ad (often because of licensed music).');
     const own = async (level: 'campaign' | 'adset', id: string) => {
       const e = await this.prisma.adEntity.findFirst({ where: { company_id: companyId, account_id: acc.id, level, external_id: id } });
       if (!e) throw new NotFoundException(`That ${level === 'adset' ? 'ad set' : 'campaign'} was not found. Refresh and try again.`);
@@ -506,7 +747,7 @@ export class GrowthPostsService implements OnModuleInit {
     const byId = new Map(rows.map((p) => [p.id, p]));
     const posts = input.items.map((i) => {
       const p = byId.get(i.postId)!;
-      return { id: p.id, mediaId: p.external_id, pageId: p.page_id, igUserId: p.ig_user_id, caption: p.caption, url: i.url };
+      return { id: p.id, source: p.source, mediaId: p.external_id, pageId: p.page_id, igUserId: p.ig_eligible === false ? '' : p.ig_user_id, caption: p.caption, url: i.url };
     });
     const plan: Parameters<MetaWriter['createFromPosts']>[2] = { posts, cta: input.cta };
     let campaignRow: Awaited<ReturnType<typeof own>> | null = null;
@@ -606,7 +847,7 @@ export class GrowthPostsService implements OnModuleInit {
     acc: AdAccount,
     input: RunInput,
     ids: PostRunIds,
-    posts: Array<{ id: number; mediaId: string; caption: string | null; url: string }>,
+    posts: Array<{ id: number; source: string; mediaId: string; caption: string | null; url: string }>,
     campaign: { external_id: string } | null,
     adset: { campaign_id: string | null } | null,
   ) {
@@ -647,7 +888,7 @@ export class GrowthPostsService implements OnModuleInit {
     try {
       await this.rules.create(actor.companyId, actor.userId ?? 0, {
         name: `Watch: ${label}`.slice(0, 120),
-        text: 'Made with the ad from Growth > Posts.',
+        text: 'Made with the ad from Growth > Creatives.',
         summary: 'Over the last 3 days, an ad returns less than 1.5× what it spends. Suggests pausing it.',
         spec: watchSpec(adIds),
         checkEveryMin: 720,

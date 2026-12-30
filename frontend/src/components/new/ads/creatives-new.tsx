@@ -8,6 +8,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Modal } from '@/components/ui/modal';
 import { useGrowth } from '@/components/growth/growth-filters';
+import { AdPlayer } from '@/components/growth/posts/ad-player';
 import { ErrorNote, useGrowthData } from '@/components/growth/ui';
 
 type SortKey = 'spend' | 'platformRoas' | 'ctr' | 'hookRate' | 'holdRate' | 'cpa';
@@ -91,6 +92,7 @@ export function CreativesNew() {
           <div>
             <p className="nka-sm nka-muted">{open.campaign}</p>
             {open.fatigued && <p className="nka-note wait" style={{ marginTop: 10 }}>This ad is getting tired: fewer people click than a week ago and they see it often.</p>}
+            {open.platform === 'meta' && <div style={{ marginTop: 10 }}><AdPlayer key={open.id} adId={open.id} name={open.name} thumb={open.thumb} /></div>}
             <dl className="nka-dl" style={{ marginTop: 10 }}>
               <dt>Spend</dt>
               <dd title={fullMoney(open.spend, cur)}>{money(open.spend, cur, mode)}</dd>

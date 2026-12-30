@@ -4,6 +4,11 @@
 
 ---
 
+## 2026-12-30 — Growth → Creatives library (step 1: Instagram + Facebook)
+- Creatives now opens on a Library: coverage %, a shelf of post pictures per category (faded = no ad yet), Facebook posts beside Instagram ones, days waiting, the tenant's own categories and product types (suggested from captions). The old Creatives page is "Ad results"; the Posts tab moved in.
+- Videos play inside CodesApp, straight from Meta to the browser.
+- Next: first live test (read posts, play, one ad from an Instagram post and one from a Facebook post), then TikTok, YouTube, Google Drive.
+
 ## 2026-12-29 — Growth → Posts: run existing Instagram posts as ads
 - New tab beside Campaigns: the shop's own posts, strongest first, next to the running campaigns. Put a post (tap or drag) into a new campaign, a new ad set of a running campaign, or an existing ad set. One ad, on Instagram and Facebook together, from the post itself.
 - Made switched off, logged in Activity with Undo; turning on asks first and can turn off the weakest ad there. Optional rule warns when an ad loses money.

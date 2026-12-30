@@ -15,7 +15,6 @@ const TABS: Array<[string, string]> = [
   ['/growth', 'Overview'],
   ['/growth/channels', 'Channels'],
   ['/growth/campaigns', 'Campaigns'],
-  ['/growth/posts', 'Posts'],
   ['/growth/creatives', 'Creatives'],
   ['/growth/youtube', 'YouTube'],
   ['/growth/attribution', 'Attribution'],
@@ -99,7 +98,7 @@ export default function GrowthLayout({ children }: { children: React.ReactNode }
             );
           })}
         </nav>
-        {!pathname.startsWith('/growth/connections') && pathname !== '/growth/activity' && pathname !== '/growth/campaigns/new' && pathname !== '/growth/posts' && <GrowthControlBar showAttribution={!NO_ATTRIBUTION.has(pathname)} />}
+        {!pathname.startsWith('/growth/connections') && pathname !== '/growth/activity' && pathname !== '/growth/campaigns/new' && pathname !== '/growth/creatives' && <GrowthControlBar showAttribution={!NO_ATTRIBUTION.has(pathname)} />}
         <div className="pb-24 pt-4">{children}</div>
       </div>
       <AskPanel />
