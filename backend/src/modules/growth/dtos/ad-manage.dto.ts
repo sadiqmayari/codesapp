@@ -150,6 +150,55 @@ export class RunPostsDto extends CreateAccountDto {
   watch?: boolean;
 }
 
+export class TikTokRunItemDto extends PostRunItemDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  text?: string;
+}
+
+/** Run posts on TikTok (rules: posts/tiktok-posts.ts tiktokRunProblems). */
+export class RunTikTokDto extends CreateAccountDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(10)
+  @ValidateNested({ each: true })
+  @Type(() => TikTokRunItemDto)
+  items!: TikTokRunItemDto[];
+
+  @IsIn(['campaign', 'existing'])
+  mode!: 'campaign' | 'existing';
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  name?: string;
+
+  @IsOptional()
+  @IsIn(['sales', 'traffic'])
+  goal?: 'sales' | 'traffic';
+
+  @IsOptional()
+  @Matches(/^\d{1,40}$/)
+  pixelId?: string | null;
+
+  @IsOptional()
+  @Matches(/^\d{1,40}$/)
+  adsetId?: string;
+
+  @IsOptional()
+  @Matches(/^\d{1,40}$/)
+  locationId?: string | null;
+
+  @IsOptional()
+  @IsNumber()
+  budget?: number | null;
+
+  @IsOptional()
+  @Matches(/^[\w-]{1,80}$/)
+  identityId?: string | null;
+}
+
 /** One post: set aside, or give it a label (null = read it from the caption again). */
 export class UpdatePostDto {
   @IsOptional()
@@ -188,6 +237,11 @@ export class PostsQueryDto {
   @Type(() => Number)
   @IsInt()
   accountId?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  tiktokId?: number;
 }
 
 export class SaveDraftDto {

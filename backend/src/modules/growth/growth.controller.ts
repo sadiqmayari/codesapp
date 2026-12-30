@@ -19,6 +19,7 @@ import {
   ManageUndoDto,
   PostsQueryDto,
   RunPostsDto,
+  RunTikTokDto,
   UpdatePostDto,
   CreativeListsDto,
   AdsetPlacesDto,
@@ -28,6 +29,7 @@ import {
 } from './dtos/ad-manage.dto';
 import { GrowthTargetService } from './services/growth-target.service';
 import { GrowthPostsService } from './services/growth-posts.service';
+import { GrowthTikTokPostsService } from './services/growth-tiktok-posts.service';
 import {
   AskGrowthDto,
   ExploreDto,
@@ -91,6 +93,7 @@ export class GrowthController {
     private readonly rules: GrowthRulesService,
     private readonly playbooks: GrowthPlaybooksService,
     private readonly posts: GrowthPostsService,
+    private readonly tiktokPosts: GrowthTikTokPostsService,
   ) {}
 
   // ── Monthly net sales target + coach ───────────────────────────────────────
@@ -448,7 +451,7 @@ export class GrowthController {
   // ── Creatives library: Instagram + Facebook posts, run as ads (created PAUSED) ──
   @Get('posts')
   listPosts(@CurrentUser() u: U, @Query() q: PostsQueryDto) {
-    return this.posts.list(u.companyId, q.accountId);
+    return this.posts.list(u.companyId, q.accountId, q.tiktokId);
   }
 
   @Get('posts/options')
@@ -465,6 +468,22 @@ export class GrowthController {
   @RequireModule('growth_publish')
   runPosts(@CurrentUser() u: U, @Body() dto: RunPostsDto) {
     return this.posts.run({ companyId: u.companyId, userId: u.userId }, dto);
+  }
+
+  @Get('posts/tiktok/options')
+  tiktokOptions(@CurrentUser() u: U, @Query() q: CreateAccountDto) {
+    return this.tiktokPosts.options(u.companyId, q.accountId);
+  }
+
+  @Post('posts/tiktok/run')
+  @RequireModule('growth_publish')
+  runTikTok(@CurrentUser() u: U, @Body() dto: RunTikTokDto) {
+    return this.tiktokPosts.request({ companyId: u.companyId, userId: u.userId }, dto);
+  }
+
+  @Get('posts/tiktok/run/:logId')
+  tiktokProgress(@CurrentUser() u: U, @Param('logId', ParseIntPipe) logId: number) {
+    return this.tiktokPosts.progress(u.companyId, logId);
   }
 
   @Get('posts/places')

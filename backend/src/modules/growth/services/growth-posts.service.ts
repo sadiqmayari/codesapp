@@ -11,12 +11,14 @@ import { MetaAdapter } from '../platforms/meta/meta.adapter';
 import { MetaWriter, PostRunIds } from '../platforms/meta/meta.writer';
 import { adStateOf, AdState, bestLift, isWebsiteSet, kindOf, liftOf, matchPost, PostNumbers, postState, shortcode, usualOf } from '../posts/post-math';
 import { CreativeLists, embedUrl, facebookKind, labelOf, NO_LABEL, previewSrc, resolveLists, trackOf, twinsOf } from '../posts/library';
+import { isTikTokSales, isTikTokWeb } from '../posts/tiktok-posts';
 import { adName, audienceLabel, campaignBody, firstAdsetBody, RunInput, runProblems, siblingAdsetBody, SiblingAdset, watchSpec } from '../posts/post-run';
 import { AdAccountsService } from './ad-accounts.service';
 import { AdCreateService } from './ad-create.service';
 import { AdSyncService } from './ad-sync.service';
 import { completedEntityKeys, GrowthQueryService } from './growth-query.service';
 import { GrowthRulesService } from './growth-rules.service';
+import { GrowthTikTokPostsService, TIKTOK_RUN_QUEUE } from './growth-tiktok-posts.service';
 import { GrowthVersionService } from './growth-version.service';
 
 const QUEUE = 'growth-posts';
@@ -116,10 +118,21 @@ export class GrowthPostsService implements OnModuleInit {
     private readonly query: GrowthQueryService,
     private readonly rules: GrowthRulesService,
     private readonly version: GrowthVersionService,
+    private readonly tiktok: GrowthTikTokPostsService,
   ) {}
 
   onModuleInit() {
     this.jobs.registerWorker(QUEUE, (p) => this.sync((p as { accountId: number }).accountId), 1, 600);
+    this.jobs.registerWorker(
+      TIKTOK_RUN_QUEUE,
+      async (p) => {
+        const { logId, relist } = p as { logId?: number; relist?: number };
+        if (relist) await this.tiktok.relist(relist);
+        else if (logId) await this.tiktok.process(logId, async (post) => (await this.play(post.company_id, post.id)).url);
+      },
+      1,
+      1_200,
+    );
   }
 
   // ── reading ───────────────────────────────────────────────────────────────
@@ -128,7 +141,8 @@ export class GrowthPostsService implements OnModuleInit {
   }
 
   async request(companyId: number, accountId: number) {
-    const acc = await this.account(companyId, accountId);
+    const acc = await this.prisma.adAccount.findFirst({ where: { id: accountId, company_id: companyId, platform: { in: ['meta', 'tiktok'] }, status: 'active' } });
+    if (!acc) throw new NotFoundException('Ad account not found');
     if (acc.posts_synced_at && Date.now() - acc.posts_synced_at.getTime() < COOLDOWN_MS) return { started: false };
     await this.enqueue(acc.id);
     return { started: true };
@@ -149,12 +163,16 @@ export class GrowthPostsService implements OnModuleInit {
   /** Worker: read posts + which ads use them. Every outcome is stamped, so a failure can't loop. */
   async sync(accountId: number) {
     const acc = await this.prisma.adAccount.findUnique({ where: { id: accountId } });
-    if (!acc || acc.status !== 'active' || acc.platform !== 'meta') return;
+    if (!acc || acc.status !== 'active' || (acc.platform !== 'meta' && acc.platform !== 'tiktok')) return;
     let error: string | null = null;
     try {
-      const token = await this.token(acc);
-      const read = await this.readPosts(acc, token);
-      await this.readAds(acc, token);
+      let read: { total: number; notes: string[] };
+      if (acc.platform === 'tiktok') read = await this.tiktok.sync(acc);
+      else {
+        const token = await this.token(acc);
+        read = await this.readPosts(acc, token);
+        await this.readAds(acc, token);
+      }
       error = read.notes.join(' ').slice(0, 500) || null;
       this.logger.log(`account ${acc.id}: ${read.total} posts${error ? ` (${error})` : ''}`);
     } catch (e) {
@@ -393,25 +411,32 @@ export class GrowthPostsService implements OnModuleInit {
   }
 
   // ── the page ──────────────────────────────────────────────────────────────
-  async list(companyId: number, accountId?: number) {
-    const all = await this.prisma.adAccount.findMany({ where: { company_id: companyId, platform: 'meta', status: 'active' }, orderBy: { id: 'asc' } });
+  /** One Meta and one TikTok ad account at a time; TikTok follows the store of the Meta one unless picked. */
+  async list(companyId: number, accountId?: number, tiktokId?: number) {
+    const live = await this.prisma.adAccount.findMany({ where: { company_id: companyId, platform: { in: ['meta', 'tiktok'] }, status: 'active' }, orderBy: { id: 'asc' } });
+    const all = live.filter((a) => a.platform === 'meta');
+    const ttAll = live.filter((a) => a.platform === 'tiktok');
     const accounts = all.map((a) => ({ id: a.id, name: a.name ?? a.external_id }));
-    const acc = all.find((a) => a.id === accountId) ?? all[0];
+    const acc: AdAccount | undefined = all.find((a) => a.id === accountId) ?? all[0];
+    const tt: AdAccount | undefined = ttAll.find((a) => a.id === tiktokId) ?? ttAll.find((a) => acc?.store_id != null && a.store_id === acc.store_id) ?? ttAll[0];
+    const used = [acc, tt].filter((a): a is AdAccount => !!a);
+    const usedIds = used.map((a) => a.id);
     const lists = await this.lists(companyId);
-    if (!acc) return { accounts, account: null, posts: [], campaigns: [], lists, fromStore: [] };
-    if (!acc.posts_synced_at || Date.now() - acc.posts_synced_at.getTime() > STALE_MS) await this.enqueue(acc.id).catch(() => undefined);
+    if (!used.length) return { accounts, account: null, tiktok: null, posts: [], campaigns: [], lists, fromStore: [] };
+    for (const a of used) if (!a.posts_synced_at || Date.now() - a.posts_synced_at.getTime() > STALE_MS) await this.enqueue(a.id).catch(() => undefined);
 
     const to = new Date().toISOString().slice(0, 10);
     const range = { from: addDays(to, -29), to, compare: 'none' as const, model: 'last' as const, win: 28 as const };
-    const [stored, entities, made, tree, tired] = await Promise.all([
-      this.prisma.growthPost.findMany({ where: { company_id: companyId, account_id: acc.id }, orderBy: { posted_at: 'desc' }, take: 600 }),
-      this.prisma.adEntity.findMany({ where: { company_id: companyId, account_id: acc.id } }),
+    const [stored, entities, made, tree, tired, defaultUrl] = await Promise.all([
+      this.prisma.growthPost.findMany({ where: { company_id: companyId, account_id: { in: usedIds } }, orderBy: { posted_at: 'desc' }, take: 900 }),
+      this.prisma.adEntity.findMany({ where: { company_id: companyId, account_id: { in: usedIds } } }),
       this.prisma.adChangeLog.findMany({
-        where: { company_id: companyId, account_id: acc.id, action: { in: ['create', 'duplicate'] }, undone_at: null, created_at: { gte: new Date(Date.now() - FRESH_DAYS * 86_400_000) } },
-        select: { after: true },
+        where: { company_id: companyId, account_id: { in: usedIds }, action: { in: ['create', 'duplicate'] }, undone_at: null, created_at: { gte: new Date(Date.now() - FRESH_DAYS * 86_400_000) } },
+        select: { id: true, after: true, platform: true, result: true, entity_name: true, created_at: true },
       }),
       this.query.campaigns(companyId, range).catch(() => null),
       this.query.creatives(companyId, range).catch(() => null),
+      this.shopUrl(used),
     ]);
 
     // A Facebook copy of an Instagram post is the same post: its ads count for the Instagram one.
@@ -443,14 +468,14 @@ export class GrowthPostsService implements OnModuleInit {
       for (const id of [a.campaignId, a.adsetId, a.inCampaign, a.inAdset, ...(a.newIds ?? [])]) if (id) fresh.add(id);
     }
     const byId = new Map(entities.map((e) => [`${e.level}:${e.external_id}`, e]));
-    const stateOf = (e: { external_id: string; status: string | null }): AdState => adStateOf(e.status, ended.has(`ad:${e.external_id}`));
+    const stateOf = (e: { external_id: string; status: string | null; ad_state: string | null }): AdState => (e.ad_state as AdState | null) ?? adStateOf(e.status, ended.has(`ad:${e.external_id}`));
     const open = (e: (typeof entities)[number]) =>
       !/DELETED|ARCHIVED/i.test(e.status ?? '') && !ended.has(`${e.level}:${e.external_id}`) && (e.configured_status === 'ACTIVE' || fresh.has(e.external_id));
     const money = (v: unknown) => (v == null ? null : Number(v));
     const kids = (level: string, parent: string) => entities.filter((e) => e.level === level && e.parent_external_id === parent);
     const postIdOf = new Map(posts.map((p) => [p.external_id, p.id]));
 
-    const campaigns = entities
+    const everywhere = entities
       .filter((e) => e.level === 'campaign' && open(e))
       .map((c) => {
         const sets = kids('adset', c.external_id)
@@ -485,6 +510,7 @@ export class GrowthPostsService implements OnModuleInit {
           .sort((x, y) => y.spend - x.spend);
         return {
           id: c.external_id,
+          platform: c.platform,
           name: c.name,
           on: c.configured_status === 'ACTIVE',
           objective: c.objective,
@@ -492,7 +518,8 @@ export class GrowthPostsService implements OnModuleInit {
           dailyBudget: money(c.daily_budget),
           roas: roas(c.external_id),
           spend: stats.get(c.external_id)?.spend ?? 0,
-          canAddSet: sets.some((s) => s.website),
+          canAddSet: c.platform === 'tiktok' ? isTikTokWeb(c.objective) : sets.some((s) => s.website),
+          sales: c.platform === 'tiktok' && isTikTokSales(c.objective),
           isNew: fresh.has(c.external_id) && c.configured_status !== 'ACTIVE',
           sets,
         };
@@ -500,6 +527,7 @@ export class GrowthPostsService implements OnModuleInit {
       .filter((c) => c.sets.length || c.isNew)
       .sort((x, y) => Number(y.isNew) - Number(x.isNew) || y.spend - x.spend);
 
+    const campaigns = everywhere.filter((c) => c.platform === 'meta');
     // Where to start when unsure: the website ad set with the best return on real orders.
     const best = campaigns
       .flatMap((c) => c.sets)
@@ -508,7 +536,7 @@ export class GrowthPostsService implements OnModuleInit {
 
     // Each app against itself: Facebook and Instagram counts are not alike.
     const usualFor = (src: string) => usualOf(posts.filter((p) => p.source === src).map((p) => ({ ...this.numbers(p), postedAt: p.posted_at })));
-    const usual: Record<string, PostNumbers> = { instagram: usualFor('instagram'), facebook: usualFor('facebook') };
+    const usual: Record<string, PostNumbers> = { instagram: usualFor('instagram'), facebook: usualFor('facebook'), tiktok: usualFor('tiktok') };
     const adsByPost = new Map<string, Array<(typeof entities)[number]>>();
     for (const e of entities) {
       if (e.level !== 'ad' || !e.ig_media_id || /DELETED|ARCHIVED/i.test(e.status ?? '')) continue;
@@ -518,14 +546,39 @@ export class GrowthPostsService implements OnModuleInit {
     const adIds = [...adsByPost.values()].flat().map((e) => e.external_id);
     const spent = new Set(
       adIds.length
-        ? (await this.prisma.adInsightDaily.groupBy({ by: ['ad_id'], where: { account_id: acc.id, ad_id: { in: adIds }, spend: { gt: 0 } } })).map((r) => r.ad_id)
+        ? (await this.prisma.adInsightDaily.groupBy({ by: ['ad_id'], where: { account_id: { in: usedIds }, ad_id: { in: adIds }, spend: { gt: 0 } } })).map((r) => r.ad_id)
         : [],
     );
     const fromStore = lists.categories.length ? [] : await this.storeCategories(companyId);
     const copied = new Set(twins.values());
+    // TikTok lists a new ad only after a few minutes: until then our own record of it counts.
+    const making: Array<{ logId: number; name: string | null; posts: number }> = [];
+    const unlisted = new Map<string, { adset: string | null; campaign: string | null }>();
+    for (const m of made) {
+      if (m.platform !== 'tiktok' || Date.now() - m.created_at.getTime() > 86_400_000) continue;
+      const a = (m.after ?? {}) as { posts?: string[]; ads?: Array<{ postId: number }>; adsetId?: string; campaignId?: string; inAdset?: string; inCampaign?: string };
+      if (m.result === 'pending') {
+        if (Date.now() - m.created_at.getTime() < 20 * 60_000) making.push({ logId: m.id, name: m.entity_name, posts: a.posts?.length ?? 0 });
+        continue;
+      }
+      const setId = a.adsetId ?? a.inAdset;
+      for (const x of a.ads ?? []) {
+        const p = posts.find((y) => y.id === x.postId);
+        if (!p || (adsByPost.get(p.external_id) ?? []).some((e) => e.parent_external_id === setId)) continue;
+        unlisted.set(p.external_id, { adset: byId.get(`adset:${setId}`)?.name ?? null, campaign: byId.get(`campaign:${a.campaignId ?? a.inCampaign}`)?.name ?? m.entity_name });
+      }
+    }
     return {
       accounts,
-      account: {
+      tiktok: tt
+        ? {
+            accounts: ttAll.map((a) => ({ id: a.id, name: a.name ?? a.external_id })),
+            account: { id: tt.id, name: tt.name ?? tt.external_id, currency: tt.currency, syncedAt: tt.posts_synced_at, error: tt.posts_error },
+            campaigns: everywhere.filter((c) => c.platform === 'tiktok'),
+            making,
+          }
+        : null,
+      account: acc && {
         id: acc.id,
         name: acc.name ?? acc.external_id,
         currency: acc.currency,
@@ -533,8 +586,9 @@ export class GrowthPostsService implements OnModuleInit {
         syncedAt: acc.posts_synced_at,
         error: acc.posts_error,
       },
-      currency: tree?.currency ?? acc.currency,
+      currency: tree?.currency ?? acc?.currency ?? tt?.currency ?? null,
       bestSetId: best?.id ?? null,
+      defaultUrl,
       lists,
       fromStore,
       posts: posts.map((p) => {
@@ -545,6 +599,7 @@ export class GrowthPostsService implements OnModuleInit {
           const camp = byId.get(`campaign:${a.campaign_id}`);
           return {
             id: a.external_id,
+            platform: a.platform,
             state: stateOf(a),
             note: a.review_note,
             adset: set?.name ?? null,
@@ -552,6 +607,8 @@ export class GrowthPostsService implements OnModuleInit {
             ...(stats.get(a.external_id) ?? { spend: 0, net: 0, orders: 0 }),
           };
         });
+        const soon = unlisted.get(p.external_id);
+        if (soon) ads.push({ id: `new:${p.id}`, platform: 'tiktok', state: 'off', note: null, ...soon, spend: 0, net: 0, orders: 0 });
         const spend = ads.reduce((t, a) => t + a.spend, 0);
         const state = postState(ads.map((a) => a.state));
         return {
@@ -591,7 +648,7 @@ export class GrowthPostsService implements OnModuleInit {
     const acc = await this.account(companyId, accountId);
     const token = await this.token(acc);
     const act = acc.external_id.startsWith('act_') ? acc.external_id : `act_${acc.external_id}`;
-    const [a, audiences, last, store] = await Promise.all([
+    const [a, audiences, defaultUrl] = await Promise.all([
       this.creator.assets(companyId, accountId),
       this.meta
         .graphList<{ id: string; name: string; subtype?: string }>(`/${act}/customaudiences?fields=id,name,subtype&limit=100`, token, 200)
@@ -599,12 +656,26 @@ export class GrowthPostsService implements OnModuleInit {
           this.logger.warn(`audiences (account ${acc.id}): ${e.message}`);
           return [];
         }),
+      this.shopUrl([acc]),
+    ]);
+    return {
+      pixels: a.pixels,
+      riskyCities: a.riskyCities,
+      audiences: audiences.map((x) => ({ id: x.id, name: x.name, lookalike: x.subtype === 'LOOKALIKE' })),
+      defaultUrl,
+    };
+  }
+
+  /** The shop's own site (not one ad's product page), to start the link field. */
+  private async shopUrl(accs: AdAccount[]): Promise<string> {
+    const storeId = accs.find((a) => a.store_id)?.store_id;
+    const [last, store] = await Promise.all([
       this.prisma.adEntity.findFirst({
-        where: { account_id: acc.id, level: 'ad', configured_status: 'ACTIVE', destination_url: { startsWith: 'https://' } },
+        where: { account_id: { in: accs.map((a) => a.id) }, level: 'ad', configured_status: 'ACTIVE', destination_url: { startsWith: 'https://' } },
         orderBy: { id: 'desc' },
         select: { destination_url: true },
       }),
-      this.prisma.shopifyStore.findFirst({ where: { company_id: companyId, ...(acc.store_id ? { id: acc.store_id } : {}) }, orderBy: { id: 'asc' }, select: { shop_domain: true } }),
+      this.prisma.shopifyStore.findFirst({ where: { company_id: accs[0].company_id, ...(storeId ? { id: storeId } : {}) }, orderBy: { id: 'asc' }, select: { shop_domain: true } }),
     ]);
     let url = '';
     try {
@@ -615,12 +686,7 @@ export class GrowthPostsService implements OnModuleInit {
       /* odd link in Meta: fall back to the store */
     }
     if (!url && store?.shop_domain) url = `https://${store.shop_domain.replace(/^https?:\/\//, '').replace(/\/+$/, '')}`;
-    return {
-      pixels: a.pixels,
-      riskyCities: a.riskyCities,
-      audiences: audiences.map((x) => ({ id: x.id, name: x.name, lookalike: x.subtype === 'LOOKALIKE' })),
-      defaultUrl: url,
-    };
+    return url;
   }
 
   private async lists(companyId: number): Promise<CreativeLists> {
@@ -668,6 +734,13 @@ export class GrowthPostsService implements OnModuleInit {
   async play(companyId: number, id: number) {
     const p = await this.prisma.growthPost.findFirst({ where: { id, company_id: companyId } });
     if (!p) throw new NotFoundException('Post not found');
+    if (p.source === 'tiktok') {
+      const url = await this.tiktok.play(p).catch((e: Error) => {
+        this.logger.debug(`play ${p.id}: ${e.message}`);
+        return null;
+      });
+      return { url: url && /^https:\/\//.test(url) ? url : null, embed: `https://www.tiktok.com/player/v1/${encodeURIComponent(p.external_id)}`, preview: null as string | null };
+    }
     const acc = await this.account(companyId, p.account_id);
     const adToken = await this.token(acc);
     const tokens = await this.pageTokens(companyId, p.page_id, adToken).catch(() => [adToken]);

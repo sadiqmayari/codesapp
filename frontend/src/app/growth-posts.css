@@ -94,6 +94,20 @@
 .gp-to:not(.on) header { opacity: 0.65; }
 .gp-to header { display: flex; align-items: center; gap: 11px; line-height: 1.25; }
 .gp-to header > span:last-child > span, .gp-how span > span { display: block; }
+.gp-tohead { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 48px; text-align: left; line-height: 1.25; }
+.gp-tohead > span:nth-child(2) { flex: 1; min-width: 0; }
+.gp-tohead > span:nth-child(2) > span { display: block; }
+.gp-tohead > i { flex: none; width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; border: 2px solid rgb(var(--muted)); color: transparent; }
+.gp-tohead[aria-checked='true'] > i { background: rgb(var(--brand-500)); border-color: rgb(var(--brand-500)); color: #0e1a2b; }
+.gp-tohead:disabled { opacity: 0.65; cursor: default; }
+.gp-how .no img { opacity: 0.4; }
+.gp-each { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 14px; align-items: start; padding-top: 16px; border-top: 1px solid rgb(var(--line)); }
+.gp-each > img, .gp-each > i { width: 64px; height: 84px; border-radius: 10px; object-fit: cover; background: rgb(var(--sunken)); }
+.gp-each b { display: block; }
+.gp-f.gp-each label { display: block; margin: 10px 0 5px; font-size: 15px; font-weight: 700; }
+.gp-f textarea { display: block; width: 100%; padding: 10px 14px; border-radius: 12px; border: 1.5px solid rgb(var(--line)); background: rgb(var(--surface)); color: rgb(var(--ink)); font-size: 16px; font-weight: 600; line-height: 1.35; resize: vertical; }
+.gp-f textarea[aria-invalid='true'] { border-color: #d92d20; }
+.gp-opts button:disabled { opacity: 0.5; cursor: default; }
 .gp-duo { display: inline-flex; flex: none; }
 .gp-duo > * + * { margin-left: -9px; box-shadow: 0 0 0 2px rgb(var(--surface)); }
 .gp-how { display: grid; gap: 8px; margin: 12px 0 2px; }

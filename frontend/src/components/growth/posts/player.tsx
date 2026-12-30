@@ -8,7 +8,7 @@ import type { Playable } from '@/lib/growth-posts';
 import { Thumb } from './thumb';
 
 /**
- * Plays a post or an ad straight from Meta to this browser (nothing is stored or
+ * Plays a post or an ad straight from Meta or TikTok to this browser (nothing is stored or
  * passed through CodesApp). The link is asked for on every press: it expires.
  * No file (licensed music) = the app's own player, or Meta's preview of the ad.
  */
@@ -44,7 +44,7 @@ export function Player({ load, poster, permalink, label, auto, small, onNoFile, 
       const r = await fns.current.load();
       if (!alive.current) return;
       if (!r.url && small) fns.current.onNoFile?.();
-      else if (!r.url && !r.embed && !r.preview) setError('Meta gave no video for this one.');
+      else if (!r.url && !r.embed && !r.preview) setError('There is no video to play for this one.');
       else setGot(r);
     } catch (e) {
       if (alive.current) setError(e instanceof ApiError ? e.userMessage : 'The video did not load.');

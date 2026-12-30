@@ -38,6 +38,8 @@ import { AdManageService } from './services/ad-manage.service';
 import { AdCreateService } from './services/ad-create.service';
 import { GrowthTargetService } from './services/growth-target.service';
 import { GrowthPostsService } from './services/growth-posts.service';
+import { GrowthTikTokPostsService } from './services/growth-tiktok-posts.service';
+import { TikTokPosts } from './platforms/tiktok/tiktok.posts';
 
 /**
  * Growth (formerly "Ad Report"): the parent module for multi-platform ads,
@@ -81,6 +83,8 @@ import { GrowthPostsService } from './services/growth-posts.service';
     AdCreateService,
     GrowthTargetService,
     GrowthPostsService,
+    GrowthTikTokPostsService,
+    TikTokPosts,
   ],
   // Growth Lab (modules/growth-lab) reads numbers and changes ads through these.
   exports: [GrowthExploreService, GrowthRulesService, GrowthPlaybooksService, GrowthQueryService, GrowthOpportunityService, GrowthTargetService, AdManageService, AdCreateService, AdAccountsService],

@@ -252,17 +252,17 @@ export class TikTokWriter implements AdPlatformWriter {
   private readonly logger = new Logger(TikTokWriter.name);
   private readonly regionCache = new Map<string, { at: number; rows: Array<{ id: string; name: string; level: string; parent: string | null }> }>();
 
-  private check<T>(res: { status: number; body: TtResp<T> }): T {
+  check<T>(res: { status: number; body: TtResp<T> }): T {
     const code = res.body.code ?? (res.status >= 400 ? res.status : 0);
     if (code !== 0) throw ttError(code, res.body.message);
     return res.body.data as T;
   }
 
-  private async get<T>(token: string, path: string): Promise<T> {
+  async get<T>(token: string, path: string): Promise<T> {
     return this.check(await httpJson<TtResp<T>>('GET', `${BASE}${path}`, { 'Access-Token': token }));
   }
 
-  private async post<T>(token: string, path: string, body: Record<string, unknown>): Promise<T> {
+  async post<T>(token: string, path: string, body: Record<string, unknown>): Promise<T> {
     return this.check(await httpJson<TtResp<T>>('POST', `${BASE}${path}`, { 'Access-Token': token }, body));
   }
 
@@ -303,12 +303,26 @@ export class TikTokWriter implements AdPlatformWriter {
       } catch (e) {
         // Upgraded Smart+ campaigns / ad groups have twin endpoints with the same body.
         const twin = /^\/(campaign|adgroup)\/(status|budget)\/update\/$/.test(c.path);
-        if (!twin || !(e instanceof AdPlatformAuthError) || e.kind !== 'other') throw e;
+        const refused = e instanceof AdPlatformAuthError && e.kind === 'other';
+        if (refused && c.path === '/ad/status/update/') {
+          if (await this.smartAdStatus(token, this.adv(externalId), id, String(c.body.operation_status))) continue;
+          throw e;
+        }
+        if (!twin || !refused) throw e;
         await this.post(token, `/smart_plus${c.path}`, c.body).catch(() => {
           throw e;
         });
       }
     }
+  }
+
+  /** Smart+ ads have their own switch and their own id (Growth lists them by the id of the video inside). */
+  private async smartAdStatus(token: string, adv: string, id: string, status: string): Promise<boolean> {
+    const own = await this.get<{ list?: Array<{ smart_plus_ad_id?: string }> }>(
+      token,
+      `/ad/get/?advertiser_id=${adv}&filtering=${encodeURIComponent(JSON.stringify({ ad_ids: [id] }))}&fields=${encodeURIComponent(JSON.stringify(['ad_id', 'smart_plus_ad_id']))}`,
+    ).then((d) => d?.list?.[0]?.smart_plus_ad_id, () => undefined);
+    return this.post(token, '/smart_plus/ad/status/update/', { advertiser_id: adv, smart_plus_ad_ids: [String(own ?? id)], operation_status: status }).then(() => true, () => false);
   }
 
   /** Copy = rebuild; if it stops half-way, the message names the switched-off part left in TikTok. */
@@ -488,7 +502,7 @@ export class TikTokWriter implements AdPlatformWriter {
   }
 
   /** TikTok's automatic button text ("dynamic CTA"), required for ads from a real TikTok account. */
-  private async ctaPortfolio(token: string, adv: string): Promise<string> {
+  async ctaPortfolio(token: string, adv: string): Promise<string> {
     const rec = await this.get<{ recommend_assets?: Array<{ asset_ids?: string[]; asset_content?: string }> }>(
       token,
       `/creative/cta/recommend/?advertiser_id=${adv}&new_version=true&objective_type=WEB_CONVERSIONS&promotion_type=WEBSITE`,
@@ -501,7 +515,7 @@ export class TikTokWriter implements AdPlatformWriter {
   }
 
   /** A video ad needs a cover image: TikTok's own poster of the video. */
-  private async coverOf(token: string, adv: string, videoId: string): Promise<string> {
+  async coverOf(token: string, adv: string, videoId: string): Promise<string> {
     const info = await this.get<{ list?: Array<{ video_cover_url?: string; poster_url?: string }> }>(token, `/file/video/ad/info/?advertiser_id=${adv}&video_ids=${encodeURIComponent(JSON.stringify([videoId]))}`);
     const url = info?.list?.[0]?.video_cover_url ?? info?.list?.[0]?.poster_url;
     if (!url) throw new AdPlatformAuthError('TikTok is still processing the video. Try again in a minute.', 'other');

@@ -1,12 +1,12 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Check, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { fullMoney } from '@/lib/format-number';
 import { Button } from '@/components/ui/button';
 import { BrandMark } from '@/components/icons/brand-logo';
-import { postsApi, type GrowthPost, type PostCampaign, type RunMode } from '@/lib/growth-posts';
+import { APP_NAME, isVideo, postsApi, tiktokGroupClosed, type GrowthPost, type PostCampaign, type PostsPage, type RunMode, type TikTokOptions } from '@/lib/growth-posts';
 import { Thumb } from './thumb';
 
 export interface Place {
@@ -15,22 +15,37 @@ export interface Place {
   adsetId?: string;
   budget?: string;
 }
+/** Where the picked posts go, one form after the other. */
+export interface Plan {
+  meta?: { place: Place; posts: number[] };
+  tiktok?: { adsetId: string | null; budget: string; posts: number[]; options: TikTokOptions };
+}
 
 export const MetaMarks = () => <span className="gp-duo"><BrandMark brand="facebook" size="sm" /><BrandMark brand="instagram" size="sm" /></span>;
 
-/** Where the picked posts should run. The form with link, button and people opens after it. */
-export function WherePanel({ accountId, posts, campaigns, currency, bestSetId, open, onClose, onClear, onNext }: {
-  accountId: number;
+type How = { ok: boolean; title: string; note: string };
+
+/** Tick where the picked posts should run. The form with link, button and people opens after it. */
+export function WherePanel({ meta, tiktok, posts, campaigns, bestSetId, open, onClose, onClear, onNext }: {
+  /** null = no account connected, or no right to make ads on it (`why`). */
+  meta: { id: number; currency: string | null } | null;
+  tiktok: { id: number; currency: string | null; campaigns: NonNullable<PostsPage['tiktok']>['campaigns'] } | null;
   posts: GrowthPost[];
   campaigns: PostCampaign[];
-  currency: string | null;
   bestSetId: string | null;
   /** Phones: the sheet is up. */
   open: boolean;
   onClose: () => void;
   onClear: () => void;
-  onNext: (place: Place) => void;
+  onNext: (plan: Plan) => void;
 }) {
+  const own = posts.filter((p) => p.source === 'tiktok');
+  // Until someone ticks: the app each post is already on.
+  const [ticks, setTicks] = useState<{ meta?: boolean; tiktok?: boolean }>({});
+  const onMeta = !!meta && (ticks.meta ?? own.length < posts.length);
+  const onTikTok = !!tiktok && (ticks.tiktok ?? own.length > 0);
+
+  // ── Facebook + Instagram ──
   const [at, setAt] = useState('new');
   const [budget, setBudget] = useState('');
   const [apps, setApps] = useState<{ id: string; facebook: boolean; instagram: boolean } | null>(null);
@@ -40,21 +55,83 @@ export function WherePanel({ accountId, posts, campaigns, currency, bestSetId, o
   const set = kind === 's' ? camp?.sets.find((s) => s.id === id) : undefined;
   const isNew = !camp;
   const ownBudget = isNew || (!set && !camp.sharedBudget);
-
+  const metaId = meta?.id;
   useEffect(() => {
-    if (kind !== 's') return;
+    if (kind !== 's' || !metaId) return;
     let live = true;
-    postsApi.places(accountId, id).then((r) => live && setApps({ id, ...r })).catch(() => undefined);
+    postsApi.places(metaId, id).then((r) => live && setApps({ id, ...r })).catch(() => undefined);
     return () => { live = false; };
-  }, [accountId, kind, id]);
+  }, [metaId, kind, id]);
   const shows = set && apps?.id === set.id ? apps : null;
-  const back = (v: number | null) => (v == null ? '' : `, ${v}× back`);
+  const metaPosts = posts.filter((p) => p.source !== 'tiktok');
+  const stuck = shows && !shows.facebook ? metaPosts.filter((p) => !p.instagram).length : 0;
+  const metaHow = (p: GrowthPost): How => (p.source === 'tiktok'
+    ? { ok: false, title: 'Not possible yet', note: 'TikTok videos can’t go to Facebook and Instagram from here' }
+    : { ok: true, title: 'The original post', note: p.instagram ? 'Its likes and comments stay on it' : 'Meta allows this one on Facebook only' });
   const line = isNew ? 'Shows on Facebook and Instagram.'
-    : !set ? (camp.sharedBudget && camp.dailyBudget != null ? `Shares the ${fullMoney(camp.dailyBudget, currency)} a day this campaign has. Shows on Facebook and Instagram.` : 'Its own budget. Shows on Facebook and Instagram.')
-      : `Joins the ads already there, same people and budget${set.dailyBudget != null ? ` (${fullMoney(set.dailyBudget, currency)} a day)` : ''}.`;
+    : !set ? (camp.sharedBudget && camp.dailyBudget != null ? `Shares the ${fullMoney(camp.dailyBudget, meta?.currency ?? null)} a day this campaign has. Shows on Facebook and Instagram.` : 'Its own budget. Shows on Facebook and Instagram.')
+      : `Joins the ads already there, same people and budget${set.dailyBudget != null ? ` (${fullMoney(set.dailyBudget, meta?.currency ?? null)} a day)` : ''}.`;
   const only = shows && (!shows.facebook || !shows.instagram) ? `This ad set is set to ${shows.instagram ? 'Instagram only, so Facebook is left out' : shows.facebook ? 'Facebook only, so Instagram is left out' : 'neither Facebook nor Instagram'}.` : null;
 
-  const stuck = shows && !shows.facebook ? posts.filter((p) => !p.instagram).length : 0;
+  // ── TikTok ──
+  const [ttAt, setTtAt] = useState('');
+  const [ttBudget, setTtBudget] = useState('');
+  const [opts, setOpts] = useState<TikTokOptions | null>(null);
+  const [optsErr, setOptsErr] = useState<string | null>(null);
+  const ttId = tiktok?.id;
+  useEffect(() => {
+    if (!onTikTok || !ttId || opts) return;
+    let live = true;
+    setOptsErr(null);
+    postsApi.tiktokOptions(ttId).then((o) => live && setOpts(o)).catch(() => live && setOptsErr('TikTok did not answer. Untick and tick it again.'));
+    return () => { live = false; };
+  }, [onTikTok, ttId, opts]);
+  // Only Meta knows whether it gives the video file (licensed music = no file).
+  const [files, setFiles] = useState<Record<number, boolean>>({});
+  const ask = onTikTok ? posts.filter((p) => p.source !== 'tiktok' && isVideo(p) && files[p.id] === undefined).map((p) => p.id).join() : '';
+  useEffect(() => {
+    if (!ask) return;
+    let live = true;
+    for (const n of ask.split(',').map(Number)) {
+      postsApi.play(n).then((r) => !!r.url, () => true).then((has) => live && setFiles((f) => ({ ...f, [n]: has })));
+    }
+    return () => { live = false; };
+  }, [ask]);
+  const ttHow = (p: GrowthPost): How & { wait?: boolean } => (p.source === 'tiktok'
+    ? { ok: true, title: 'The original post', note: 'Its likes and comments stay on it' }
+    : !isVideo(p) ? { ok: false, title: 'Photo', note: 'TikTok ads need a video' }
+      : files[p.id] === undefined ? { ok: true, wait: true, title: 'Checking the video', note: `Asking ${APP_NAME[p.source]} for the file` }
+        : files[p.id] ? { ok: true, title: 'Sent as a new video', note: 'Likes and comments start from zero' }
+          : { ok: false, title: 'No video file', note: `${APP_NAME[p.source]} gives none, usually because of licensed music` });
+  const groups = useMemo(() => (tiktok?.campaigns ?? []).filter((c) => c.canAddSet).map((c) => ({ c, sets: c.sets.filter((s) => !tiktokGroupClosed(c.sales, s.id, opts)) })), [tiktok, opts]);
+  const hidden = (tiktok?.campaigns ?? []).filter((c) => c.canAddSet).reduce((n, c) => n + c.sets.length, 0) - groups.reduce((n, g) => n + g.sets.length, 0);
+  const group = groups.flatMap((g) => g.sets.map((s) => ({ ...s, campaign: g.c }))).find((s) => s.id === ttAt);
+  const min = opts?.minDaily ?? null;
+  const low = !group && Number(ttBudget) > 0 && min != null && Number(ttBudget) < min;
+
+  const goMeta = onMeta ? posts.filter((p) => metaHow(p).ok) : [];
+  const goTt = onTikTok ? posts.filter((p) => ttHow(p).ok) : [];
+  const waiting = onTikTok && (!opts || posts.some((p) => ttHow(p).wait));
+  const ads = goMeta.length + goTt.length;
+  const spend: string[] = [];
+  if (goMeta.length && ownBudget && Number(budget) > 0) spend.push(fullMoney(Number(budget), meta?.currency ?? null));
+  if (goTt.length && !group && Number(ttBudget) > 0) spend.push(fullMoney(Number(ttBudget), tiktok?.currency ?? null));
+  const same = meta?.currency === tiktok?.currency && spend.length === 2;
+  const missing = (goMeta.length > 0 && ownBudget && !(Number(budget) > 0)) || (goTt.length > 0 && !group && !(Number(ttBudget) > 0));
+
+  const list = (how: (p: GrowthPost) => How) => (
+    <div className="gp-how">
+      {posts.map((p) => {
+        const h = how(p);
+        return <div key={p.id} className={h.ok ? undefined : 'no'}><Thumb src={p.thumb} /><span><b>{h.title}</b><span className="gp-mut gp-sm">{h.note}</span></span></div>;
+      })}
+    </div>
+  );
+  const head = (on: boolean, mark: React.ReactNode, name: string, note: string, can: boolean, click: () => void) => (
+    <button type="button" role="checkbox" aria-checked={on} disabled={!can} className="gp-tohead" onClick={click}>
+      {mark}<span><b>{name}</b><span className="gp-mut gp-sm">{note}</span></span>{can && <i aria-hidden><Check size={18} strokeWidth={3.5} /></i>}
+    </button>
+  );
 
   return (
     <aside className={cn('gp-side', open && 'open')} aria-label="Where to run">
@@ -66,40 +143,77 @@ export function WherePanel({ accountId, posts, campaigns, currency, bestSetId, o
         </span>
       </div>
 
-      <section className="gp-to on">
-        <header><MetaMarks /><span><b>Facebook and Instagram</b><span className="gp-mut gp-sm">One ad on both</span></span></header>
-        <div className="gp-how">
-          {posts.map((p) => (
-            <div key={p.id}><Thumb src={p.thumb} /><span><b>The original post</b><span className="gp-mut gp-sm">{p.instagram ? 'Its likes and comments stay on it' : 'Meta allows this one on Facebook only'}</span></span></div>
-          ))}
-        </div>
-        <label htmlFor="gp-at">Campaign</label>
-        <select id="gp-at" value={camp ? at : 'new'} onChange={(e) => setAt(e.target.value)}>
-          <option value="new">New campaign</option>
-          {usable.map((c) => (
-            <optgroup key={c.id} label={`${c.name ?? 'Campaign'}${c.on ? '' : ' (switched off)'}`}>
-              <option value={`c:${c.id}`}>New ad set in {c.name ?? 'this campaign'}</option>
-              {c.sets.filter((s) => s.website).map((s) => <option key={s.id} value={`s:${s.id}`}>{s.name ?? 'Ad set'}{back(s.roas)}{s.id === bestSetId ? ' (best return)' : s.tired ? ' (tired)' : ''}</option>)}
-            </optgroup>
-          ))}
-        </select>
-        <p className="gp-mut gp-sm mt-1.5">{line}</p>
-        {only && <p className="gp-stop mt-2">{only}{stuck > 0 && ` ${stuck === 1 ? 'One picked post' : `${stuck} picked posts`} can only show on Facebook. Choose another place.`}</p>}
-        {ownBudget && (
+      <section className={cn('gp-to', onMeta && 'on')}>
+        {head(onMeta, <MetaMarks />, 'Facebook and Instagram', meta ? 'One ad on both' : 'Not connected, or you can’t make ads on it', !!meta, () => setTicks((t) => ({ ...t, meta: !onMeta })))}
+        {onMeta && list(metaHow)}
+        {onMeta && goMeta.length > 0 && (
           <>
-            <label htmlFor="gp-day">Budget a day{currency ? `, in ${currency}` : ''}</label>
-            <input id="gp-day" type="number" inputMode="decimal" min={1} placeholder="For example 2500" value={budget} onChange={(e) => setBudget(e.target.value)} />
+            <label htmlFor="gp-at">Campaign</label>
+            <select id="gp-at" value={camp ? at : 'new'} onChange={(e) => setAt(e.target.value)}>
+              <option value="new">New campaign</option>
+              {usable.map((c) => (
+                <optgroup key={c.id} label={`${c.name ?? 'Campaign'}${c.on ? '' : ' (switched off)'}`}>
+                  <option value={`c:${c.id}`}>New ad set in {c.name ?? 'this campaign'}</option>
+                  {c.sets.filter((s) => s.website).map((s) => <option key={s.id} value={`s:${s.id}`}>{s.name ?? 'Ad set'}{s.roas == null ? '' : `, ${s.roas}× back`}{s.id === bestSetId ? ' (best return)' : s.tired ? ' (tired)' : ''}</option>)}
+                </optgroup>
+              ))}
+            </select>
+            <p className="gp-mut gp-sm mt-1.5">{line}</p>
+            {only && <p className="gp-stop mt-2">{only}{stuck > 0 && ` ${stuck === 1 ? 'One picked post' : `${stuck} picked posts`} can only show on Facebook. Choose another place.`}</p>}
+            {ownBudget && (
+              <>
+                <label htmlFor="gp-day">Budget a day{meta?.currency ? `, in ${meta.currency}` : ''}</label>
+                <input id="gp-day" type="number" inputMode="decimal" min={1} placeholder="For example 2500" value={budget} onChange={(e) => setBudget(e.target.value)} />
+              </>
+            )}
           </>
         )}
       </section>
-      {([['tiktok', 'TikTok'], ['youtube', 'YouTube']] as const).map(([b, name]) => (
-        <section key={b} className="gp-to"><header><BrandMark brand={b} size="sm" /><span><b>{name}</b><span className="gp-mut gp-sm">Coming soon</span></span></header></section>
-      ))}
+
+      <section className={cn('gp-to', onTikTok && 'on')}>
+        {head(onTikTok, <BrandMark brand="tiktok" size="sm" />, 'TikTok', tiktok ? 'Its own ad and budget' : 'Not connected, or you can’t make ads on it', !!tiktok, () => { setOptsErr(null); setTicks((t) => ({ ...t, tiktok: !onTikTok })); })}
+        {onTikTok && list(ttHow)}
+        {onTikTok && optsErr && <p className="gp-stop mt-2">{optsErr}</p>}
+        {onTikTok && goTt.length > 0 && (
+          <>
+            <label htmlFor="gp-ttat">Campaign</label>
+            <select id="gp-ttat" value={group ? ttAt : ''} onChange={(e) => setTtAt(e.target.value)}>
+              <option value="">New TikTok campaign</option>
+              {groups.filter((g) => g.sets.length).map(({ c, sets }) => (
+                <optgroup key={c.id} label={`${c.name ?? 'Campaign'}${c.on ? '' : ' (switched off)'}`}>
+                  {sets.map((s) => <option key={s.id} value={s.id}>{s.name ?? 'Ad group'}{s.roas == null ? '' : `, ${s.roas}× back`}</option>)}
+                </optgroup>
+              ))}
+            </select>
+            <p className="gp-mut gp-sm mt-1.5">
+              {group ? `Joins the ads already there, same people and budget${group.dailyBudget != null ? ` (${fullMoney(group.dailyBudget, tiktok?.currency ?? null)} a day)` : ''}.` : 'Shows on TikTok, to people in your country.'}
+              {hidden > 0 && ` ${hidden} older ad ${hidden > 1 ? 'groups are' : 'group is'} not listed: from 2027 TikTok takes no new ads there.`}
+            </p>
+            {!group && (
+              <>
+                <label htmlFor="gp-ttday">Budget a day{tiktok?.currency ? `, in ${tiktok.currency}` : ''}</label>
+                <input id="gp-ttday" type="number" inputMode="decimal" min={min ?? 1} placeholder={`For example ${min ? min * 2 : 2000}`} value={ttBudget} onChange={(e) => setTtBudget(e.target.value)} />
+                {low && <p className="gp-stop mt-2">TikTok needs at least {fullMoney(min!, tiktok?.currency ?? null)} a day.</p>}
+              </>
+            )}
+          </>
+        )}
+      </section>
+
+      <section className="gp-to"><header><BrandMark brand="youtube" size="sm" /><span><b>YouTube</b><span className="gp-mut gp-sm">Coming soon</span></span></header></section>
 
       <div className="gp-sum">
-        <div><span>New spend once turned on</span><span>{ownBudget && !(Number(budget) > 0) ? <span className="gp-mut">Set a budget</span> : <><span className="gp-num">{ownBudget ? fullMoney(Number(budget), currency) : fullMoney(0, currency)}</span> <span className="gp-mut gp-sm">a day</span></>}</span></div>
-        <Button className="!h-12 w-full" disabled={stuck > 0} onClick={() => onNext({ mode: isNew ? 'campaign' : set ? 'existing' : 'adset', campaignId: camp?.id, adsetId: set?.id, budget })}>
-          Next: people, link and button
+        <div>
+          <span>New spend once turned on</span>
+          <span>{!ads ? <span className="gp-mut">Tick a place</span> : missing ? <span className="gp-mut">Set a budget</span>
+            : <><span className="gp-num">{same ? fullMoney(Number(budget) + Number(ttBudget), meta?.currency ?? null) : spend.join(' + ') || fullMoney(0, meta?.currency ?? tiktok?.currency ?? null)}</span> <span className="gp-mut gp-sm">a day</span></>}</span>
+        </div>
+        <Button className="!h-12 w-full" disabled={!ads || missing || low || waiting || (goMeta.length > 0 && stuck > 0)}
+          onClick={() => onNext({
+            ...(goMeta.length ? { meta: { place: { mode: isNew ? 'campaign' : set ? 'existing' : 'adset', campaignId: camp?.id, adsetId: set?.id, budget }, posts: goMeta.map((p) => p.id) } } : {}),
+            ...(goTt.length && opts ? { tiktok: { adsetId: group?.id ?? null, budget: ttBudget, posts: goTt.map((p) => p.id), options: opts } } : {}),
+          })}>
+          {waiting && ads > 0 && !optsErr ? 'Asking TikTok…' : 'Next: link, text and button'}
         </Button>
       </div>
     </aside>

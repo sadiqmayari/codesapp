@@ -42,7 +42,13 @@ export function PostDialog({ post, lists, currency, canRun, busy, autoPlay, onCl
     </div>
   );
   const guess = post.category.by === 'caption' || post.type.by === 'caption';
-  const state = post.ads.length ? STATE_LABEL[post.state as keyof typeof STATE_LABEL] : null;
+  const on = (platform: 'meta' | 'tiktok') => {
+    const ads = post.ads.filter((a) => a.platform === platform);
+    if (!ads.length) return platform === 'meta' && post.source === 'tiktok' ? 'Not possible yet' : 'No ad yet';
+    const best = (['live', 'review', 'rejected', 'off', 'ended'] as const).find((s) => ads.some((a) => a.state === s))!;
+    const spend = ads.reduce((t, a) => t + a.spend, 0);
+    return `${STATE_LABEL[best]}${spend > 0 ? `, ${(ads.reduce((t, a) => t + a.net, 0) / spend).toFixed(1)}× back` : ''}`;
+  };
   return (
     <Overlay label="Post" className="gp-post" onClose={onClose}>
       <div className="gp-view">
@@ -54,8 +60,8 @@ export function PostDialog({ post, lists, currency, canRun, busy, autoPlay, onCl
           {post.permalink && <a href={post.permalink} target="_blank" rel="noreferrer" className="inline-flex min-h-[32px] items-center gap-1 font-semibold underline">See it there <ExternalLink size={14} aria-hidden /></a>}
         </span>
         <h2>{titleOf(post)}</h2>
-        {note && <p className="gp-stop"><b>Meta rejected the ad on this post.</b> {note.note ?? 'The reason is in Ads Manager, on the ad itself.'}</p>}
-        {post.boostable === false && <p className="gp-stop">Meta does not allow this post as an ad. Licensed music is the usual reason.</p>}
+        {note && <p className="gp-stop"><b>{note.platform === 'tiktok' ? 'TikTok' : 'Meta'} rejected the ad on this post.</b> {note.note ?? `The reason is in ${note.platform === 'tiktok' ? 'TikTok ' : ''}Ads Manager, on the ad itself.`}</p>}
+        {post.boostable === false && <p className="gp-stop">{post.source === 'tiktok' ? 'This TikTok post is not public, so it can’t run as an ad.' : 'Meta does not allow this post as an ad. Licensed music is the usual reason.'}</p>}
 
         <div className="gp-labels">
           {lists.categories.length > 0 && label('gp-cat', 'Category', post.category, lists.categories, (category) => ({ category }))}
@@ -79,8 +85,8 @@ export function PostDialog({ post, lists, currency, canRun, busy, autoPlay, onCl
         <div>
           <b>Where it runs</b>
           <div className="gp-runs">
-            <div><MetaMarks /><span>Facebook and Instagram<small>{state ?? 'No ad yet'}{post.roas != null ? `, ${post.roas}× back` : ''}</small></span></div>
-            <div><BrandMark brand="tiktok" size="sm" /><span>TikTok<small>Coming soon</small></span></div>
+            <div><MetaMarks /><span>Facebook and Instagram<small>{on('meta')}</small></span></div>
+            <div><BrandMark brand="tiktok" size="sm" /><span>TikTok<small>{on('tiktok')}</small></span></div>
             <div><BrandMark brand="youtube" size="sm" /><span>YouTube<small>Coming soon</small></span></div>
           </div>
         </div>

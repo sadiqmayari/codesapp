@@ -4,6 +4,11 @@
 
 ---
 
+## 2026-12-30 — Creatives library step 2: TikTok
+- The shop's TikTok videos join the library, play inside CodesApp and run as ads as they are. Facebook and Instagram videos can be sent to TikTok as new ads (only as ads, never on the TikTok profile). Tick Facebook + Instagram and TikTok together: each gets its own budget and form.
+- Made in the background, switched off, with Undo.
+- Next: first live test on TikTok, then YouTube.
+
 ## 2026-12-30 — Growth → Creatives library (step 1: Instagram + Facebook)
 - Creatives now opens on a Library: coverage %, a shelf of post pictures per category (faded = no ad yet), Facebook posts beside Instagram ones, days waiting, the tenant's own categories and product types (suggested from captions). The old Creatives page is "Ad results"; the Posts tab moved in.
 - Videos play inside CodesApp, straight from Meta to the browser.
