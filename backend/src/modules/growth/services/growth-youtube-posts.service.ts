@@ -82,17 +82,27 @@ export class GrowthYoutubePostsService {
       warnings.push(`Could not load ${what}: ${e.message}`);
       return fb;
     });
-    const [company, logos, min, assets] = await Promise.all([
+    const [company, stores, all, used, min, assets] = await Promise.all([
       this.prisma.company.findUnique({ where: { id: companyId }, select: { company_name: true, logo_url: true, default_country_code: true } }),
+      this.prisma.shopifyStore.findMany({ where: { company_id: companyId }, select: { id: true, label: true } }),
       safe('your logos', this.google.logos(token, acc.external_id), []),
+      // Only decides what is picked first, so a failure is not worth a warning.
+      this.google.usedLogos(token, acc.external_id).catch((e: Error) => {
+        this.logger.warn(`google logos in use (account ${acc.id}): ${e.message}`);
+        return [] as string[];
+      }),
       safe('Google’s smallest budget', this.google.minDaily(token, acc.external_id, (acc.currency ?? '').toUpperCase()), null),
       this.writer.listAssets(token, acc.external_id),
     ]);
     const iso = countryIsoOf(company?.default_country_code);
+    const logos = [...all.filter((l) => used.includes(l.id)).sort((a, b) => used.indexOf(a.id) - used.indexOf(b.id)), ...all.filter((l) => !used.includes(l.id))];
+    // A workspace with several shops has one logo: never assume it is this account's shop.
+    const store = stores.find((s) => s.id === acc.store_id);
     return {
       logos,
+      logo: logos.find((l) => used.includes(l.id))?.id ?? (company?.logo_url && stores.length < 2 ? SHOP_LOGO : null),
       shopLogo: company?.logo_url ?? null,
-      businessName: noEmoji(company?.company_name ?? '').slice(0, 25),
+      businessName: noEmoji((stores.length > 1 && store?.label) || company?.company_name || '').slice(0, 25),
       /** Google can only aim for orders when it counts them. */
       countsOrders: (assets.conversionActions ?? []).some((c) => c.primary),
       country: GEO_COUNTRY[iso] ? new Intl.DisplayNames(['en'], { type: 'region' }).of(iso) ?? iso : null,

@@ -32,13 +32,14 @@ export function YoutubeDialog({ accountId, currency, posts, campaigns, plan, def
   const [name, setName] = useState(posts.length === 1 ? tiktokText(titleOf(posts[0]), 60) : `${posts.length} videos`);
   const [goal, setGoal] = useState<'sales' | 'traffic'>(o.countsOrders ? 'sales' : 'traffic');
   const [business, setBusiness] = useState(o.businessName);
-  const [logo, setLogo] = useState(o.shopLogo ? 'shop' : o.logos[0]?.id ?? '');
+  const [logo, setLogo] = useState(o.logo ?? '');
   const [form, setForm] = useState<Record<number, { url: string; headline: string; description: string }>>(() =>
     Object.fromEntries(posts.map((p) => [p.id, { url: defaultUrl, headline: youtubeHeadline(p.caption), description: tiktokText(p.caption, TEXT) }])));
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const lock = useRef(false);
+  const logos = [...(o.shopLogo ? [{ id: 'shop', url: o.shopLogo }] : []), ...o.logos];
   const all = posts.map((p) => form[p.id]);
   const set = (id: number, d: Partial<{ url: string; headline: string; description: string }>) => setForm((f) => ({ ...f, [id]: { ...f[id], ...d } }));
 
@@ -47,7 +48,7 @@ export function YoutubeDialog({ accountId, currency, posts, campaigns, plan, def
       : !group && !o.country ? 'Making YouTube ads for your country is not possible from here yet.'
         : !business.trim() ? 'Add the business name.'
           : len(business) > BUSINESS ? `The business name can be at most ${BUSINESS} characters.`
-            : !logo ? 'Google needs a square logo. Add your shop logo in Settings, General, then open this again.'
+            : !logo ? logos.length ? 'Pick the logo of this shop.' : 'Google needs a square logo. Add your shop logo in Settings, General, then open this again.'
               : all.some((f) => !f.headline.trim()) ? 'Write a headline.'
                 : all.some((f) => len(f.headline) > HEAD) ? `A headline can be at most ${HEAD} characters.`
                   : all.some((f) => f.headline.includes('!')) ? 'Google does not allow ! in a headline.'
@@ -80,7 +81,6 @@ export function YoutubeDialog({ accountId, currency, posts, campaigns, plan, def
     }
   };
   const chip = (on: boolean, label: string, click: () => void, disabled = false) => <button type="button" aria-pressed={on} disabled={disabled} onClick={click}>{label}</button>;
-  const logos = [...(o.shopLogo ? [{ id: 'shop', url: o.shopLogo }] : []), ...o.logos];
 
   return (
     <Overlay label="Run on YouTube" className="gp-build" onClose={() => !busy && onClose()}>

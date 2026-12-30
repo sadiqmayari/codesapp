@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils';
 import { fullMoney } from '@/lib/format-number';
 import { Button } from '@/components/ui/button';
 import { BrandMark } from '@/components/icons/brand-logo';
-import { APP_NAME, isVideo, postsApi, tiktokGroupClosed, type GrowthPost, type PostCampaign, type RunMode, type TikTokOptions, type YoutubeOptions } from '@/lib/growth-posts';
+import { APP_NAME, budgetHint, isVideo, postsApi, tiktokGroupClosed, type GrowthPost, type PostCampaign, type RunMode, type TikTokOptions, type YoutubeOptions } from '@/lib/growth-posts';
 import { Thumb } from './thumb';
 
 export interface Place {
@@ -192,7 +192,7 @@ export function WherePanel({ meta, tiktok, youtube, posts, campaigns, bestSetId,
             {ownBudget && (
               <>
                 <label htmlFor="gp-day">Budget a day{meta?.currency ? `, in ${meta.currency}` : ''}</label>
-                <input id="gp-day" type="number" inputMode="decimal" min={1} placeholder="For example 2500" value={budget} onChange={(e) => setBudget(e.target.value)} />
+                <input id="gp-day" type="number" inputMode="decimal" min={1} placeholder={budgetHint(meta?.currency)} value={budget} onChange={(e) => setBudget(e.target.value)} />
               </>
             )}
           </>
@@ -221,7 +221,7 @@ export function WherePanel({ meta, tiktok, youtube, posts, campaigns, bestSetId,
             {!group && (
               <>
                 <label htmlFor="gp-ttday">Budget a day{tiktok?.currency ? `, in ${tiktok.currency}` : ''}</label>
-                <input id="gp-ttday" type="number" inputMode="decimal" min={min ?? 1} placeholder={`For example ${min ? min * 2 : 2000}`} value={ttBudget} onChange={(e) => setTtBudget(e.target.value)} />
+                <input id="gp-ttday" type="number" inputMode="decimal" min={min ?? 1} placeholder={budgetHint(tiktok?.currency, min)} value={ttBudget} onChange={(e) => setTtBudget(e.target.value)} />
                 {low && <p className="gp-stop mt-2">TikTok needs at least {fullMoney(min!, tiktok?.currency ?? null)} a day.</p>}
               </>
             )}
@@ -248,7 +248,7 @@ export function WherePanel({ meta, tiktok, youtube, posts, campaigns, bestSetId,
             {!ytGroup && (
               <>
                 <label htmlFor="gp-ytday">Budget a day{youtube?.currency ? `, in ${youtube.currency}` : ''}</label>
-                <input id="gp-ytday" type="number" inputMode="decimal" min={ytMin ? Math.ceil(ytMin) : 1} placeholder={`For example ${ytMin ? Math.ceil(ytMin / 500) * 500 * 2 : 3000}`} value={ytBudget} onChange={(e) => setYtBudget(e.target.value)} />
+                <input id="gp-ytday" type="number" inputMode="decimal" min={ytMin ? Math.ceil(ytMin) : 1} placeholder={budgetHint(youtube?.currency, ytMin)} value={ytBudget} onChange={(e) => setYtBudget(e.target.value)} />
                 {ytLow && <p className="gp-stop mt-2">Google needs at least {fullMoney(Math.ceil(ytMin!), youtube?.currency ?? null)} a day.</p>}
               </>
             )}

@@ -4,7 +4,7 @@ import { useRef, useState } from 'react';
 import { ApiError } from '@/lib/api';
 import { fullMoney } from '@/lib/format-number';
 import { Button } from '@/components/ui/button';
-import { hasEmoji, isWebLink, postsApi, tiktokText, titleOf, type GrowthPost, type PostCampaign } from '@/lib/growth-posts';
+import { brandPick, hasEmoji, isWebLink, postsApi, tiktokText, titleOf, type GrowthPost, type PostCampaign } from '@/lib/growth-posts';
 import { Overlay } from './overlay';
 import { Thumb } from './thumb';
 import type { Plan } from './where-panel';
@@ -28,8 +28,8 @@ export function TikTokDialog({ accountId, currency, posts, campaigns, plan, defa
   const sent = posts.filter((p) => p.source !== 'tiktok');
   const [name, setName] = useState(posts.length === 1 ? tiktokText(titleOf(posts[0])).slice(0, 60) : `${posts.length} posts`);
   const [goal, setGoal] = useState<'sales' | 'traffic'>(o.pixels.length ? 'sales' : 'traffic');
-  const [pixelId, setPixelId] = useState(o.pixels[0]?.id ?? '');
-  const [identityId, setIdentityId] = useState(o.identities[0]?.id ?? '');
+  const [pixelId, setPixelId] = useState(() => brandPick(o.pixels, [...posts.map((p) => p.username), defaultUrl]));
+  const [identityId, setIdentityId] = useState(() => brandPick(o.identities, [...posts.map((p) => p.username), defaultUrl]));
   const [links, setLinks] = useState<Record<number, string>>({});
   const [texts, setTexts] = useState<Record<number, string>>(() => Object.fromEntries(sent.map((p) => [p.id, tiktokText(p.caption)])));
   const [tried, setTried] = useState(false);
@@ -43,7 +43,7 @@ export function TikTokDialog({ accountId, currency, posts, campaigns, plan, defa
     !group && !name.trim() ? 'Name the campaign.'
       : !group && goal === 'sales' && !pixelId ? 'Pick the TikTok pixel that counts orders.'
         : !group && !o.location ? 'TikTok did not give your country. Close this and try again in a minute.'
-          : sent.length > 0 && !identityId ? 'No TikTok account can make this ad. Link one in TikTok Ads Manager, under Identity.'
+          : sent.length > 0 && !identityId ? (o.identities.length ? 'Pick the TikTok account the ad runs from.' : 'No TikTok account can make this ad. Link one in TikTok Ads Manager, under Identity.')
             : sent.some((p) => !texts[p.id]?.trim()) ? 'Write the ad text.'
               : sent.some((p) => long(texts[p.id] ?? '')) ? `TikTok ad text can be at most ${MAX} characters.`
                 : sent.some((p) => hasEmoji(texts[p.id] ?? '')) ? 'TikTok does not allow emoji in the ad text.'
@@ -85,13 +85,13 @@ export function TikTokDialog({ accountId, currency, posts, campaigns, plan, defa
             <div className="gp-f"><label htmlFor="gt-name">Campaign name</label><input id="gt-name" type="text" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} /></div>
             <div className="gp-f"><b>What do you want from it?</b><div className="gp-opts">{chip(goal === 'sales', 'Website orders', () => setGoal('sales'), !o.pixels.length)}{chip(goal === 'traffic', 'Website visits', () => setGoal('traffic'))}</div>
               {!o.pixels.length && <p className="gp-mut gp-sm mt-1.5">Orders need a TikTok pixel on this ad account.</p>}</div>
-            {goal === 'sales' && o.pixels.length > 1 && (
-              <div className="gp-f"><label htmlFor="gt-pixel">Pixel that counts orders</label><select id="gt-pixel" value={pixelId} onChange={(e) => setPixelId(e.target.value)}>{o.pixels.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
+            {goal === 'sales' && o.pixels.length > 0 && (
+              <div className="gp-f"><label htmlFor="gt-pixel">Pixel that counts orders</label><select id="gt-pixel" value={pixelId} onChange={(e) => setPixelId(e.target.value)}>{!pixelId && <option value="">Pick one</option>}{o.pixels.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
             )}
           </>
         )}
-        {sent.length > 0 && o.identities.length > 1 && (
-          <div className="gp-f"><label htmlFor="gt-who">TikTok account the ad runs from</label><select id="gt-who" value={identityId} onChange={(e) => setIdentityId(e.target.value)}>{o.identities.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}</select></div>
+        {sent.length > 0 && o.identities.length > 0 && (
+          <div className="gp-f"><label htmlFor="gt-who">TikTok account the ad runs from</label><select id="gt-who" value={identityId} onChange={(e) => setIdentityId(e.target.value)}>{!identityId && <option value="">Pick one</option>}{o.identities.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}</select></div>
         )}
         {posts.map((p) => (
           <div key={p.id} className="gp-f gp-each">

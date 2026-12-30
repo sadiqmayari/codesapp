@@ -10,6 +10,8 @@ import { AdPlatformAuthError, AdPlatformRateLimitError } from '../platforms/ad-p
 import { MetaAdapter } from '../platforms/meta/meta.adapter';
 import { MetaWriter, PostRunIds } from '../platforms/meta/meta.writer';
 import { adStateOf, AdState, bestLift, isWebsiteSet, kindOf, liftOf, matchPost, PostNumbers, postState, shortcode, usualOf } from '../posts/post-math';
+import { mostUsed } from '../posts/brand';
+import { lookIndex } from '../posts/looks';
 import { CreativeLists, embedUrl, facebookKind, labelOf, NO_LABEL, previewSrc, resolveLists, trackOf, twinsOf } from '../posts/library';
 import { VideoSource } from '../platforms/meta/meta-video';
 import { fileAdProblems, PICKED } from '../posts/drive-posts';
@@ -22,6 +24,7 @@ import { AdSyncService } from './ad-sync.service';
 import { completedEntityKeys, GrowthQueryService } from './growth-query.service';
 import { GrowthRulesService } from './growth-rules.service';
 import { GrowthDrivePostsService } from './growth-drive-posts.service';
+import { GrowthLooksService } from './growth-looks.service';
 import { GrowthTikTokPostsService, TIKTOK_RUN_QUEUE } from './growth-tiktok-posts.service';
 import { GrowthYoutubePostsService, YOUTUBE_RUN_QUEUE } from './growth-youtube-posts.service';
 import { YoutubeService } from './youtube.service';
@@ -130,6 +133,7 @@ export class GrowthPostsService implements OnModuleInit {
     private readonly google: GrowthYoutubePostsService,
     private readonly youtube: YoutubeService,
     private readonly drive: GrowthDrivePostsService,
+    private readonly looks: GrowthLooksService,
   ) {}
 
   onModuleInit() {
@@ -196,6 +200,7 @@ export class GrowthPostsService implements OnModuleInit {
         read = await this.readPosts(acc, token);
         await this.readAds(acc, token);
       }
+      if (acc.platform !== 'google') await this.looks.fill(acc.company_id, acc.id);
       error = read.notes.join(' ').slice(0, 500) || null;
       this.logger.log(`account ${acc.id}: ${read.total} posts${error ? ` (${error})` : ''}`);
     } catch (e) {
@@ -324,7 +329,7 @@ export class GrowthPostsService implements OnModuleInit {
       for (const fields of FIELD_SETS) {
         try {
           const rows = await this.meta.graphList<IgMedia>(`/${igId}/media?fields=${fields}&limit=50`, token, MAX_POSTS_READ);
-          if (rows.some((r) => r.saved_count == null && r.shares_count == null)) await this.addInsights(rows, token);
+          if (rows.some((r) => r.saved_count == null || r.shares_count == null)) await this.addInsights(rows, token);
           return rows;
         } catch (e) {
           if (e instanceof AdPlatformRateLimitError) throw e;
@@ -369,9 +374,10 @@ export class GrowthPostsService implements OnModuleInit {
             posted_at: m.postedAt,
             likes: m.likes,
             comments: m.comments,
-            saves: m.saves,
-            shares: m.shares,
-            reach: m.reach,
+            // Only the newest posts are asked for these: what an older one had stays.
+            saves: m.saves ?? undefined,
+            shares: m.shares ?? undefined,
+            reach: m.reach ?? undefined,
             boostable: m.boostable,
             ig_eligible: m.igEligible,
             synced_at: now,
@@ -480,6 +486,15 @@ export class GrowthPostsService implements OnModuleInit {
     const shownBy = (e: { platform: string; ig_media_id: string | null; youtube_video_id: string | null }) =>
       e.platform === 'google' ? (e.youtube_video_id ? sentTo.get(e.youtube_video_id) ?? e.youtube_video_id : null) : postOf(e.ig_media_id);
 
+    // An ad uploaded in Ads Manager has no link to a post: the same picture is the next best proof.
+    const postIdOf = new Map(posts.map((p) => [p.external_id, p.id]));
+    const sameLook = lookIndex(stored.filter((p) => p.source !== 'drive'));
+    const shownOn = (e: (typeof entities)[number]): { ids: string[]; byPicture: boolean } => {
+      const exact = shownBy(e);
+      if (exact && postIdOf.has(exact)) return { ids: [exact], byPicture: false };
+      return { ids: [...new Set(sameLook(e.look).map((id) => twins.get(id) ?? id))].filter((id) => postIdOf.has(id)), byPicture: true };
+    };
+
     // Numbers per campaign / ad set / ad: the same figures the Campaigns page shows.
     const stats = new Map<string, Stat>();
     type N = { id: string; spend: number; net: number; orders: number; children: N[] };
@@ -508,7 +523,6 @@ export class GrowthPostsService implements OnModuleInit {
       !/DELETED|ARCHIVED/i.test(e.status ?? '') && !ended.has(`${e.level}:${e.external_id}`) && (e.configured_status === 'ACTIVE' || fresh.has(e.external_id));
     const money = (v: unknown) => (v == null ? null : Number(v));
     const kids = (level: string, parent: string) => entities.filter((e) => e.level === level && e.parent_external_id === parent);
-    const postIdOf = new Map(posts.map((p) => [p.external_id, p.id]));
 
     const everywhere = entities
       .filter((e) => e.level === 'campaign' && open(e))
@@ -526,7 +540,7 @@ export class GrowthPostsService implements OnModuleInit {
                 state: stateOf(a),
                 roas: roas(a.external_id),
                 spend: stats.get(a.external_id)?.spend ?? 0,
-                postId: postIdOf.get(shownBy(a) ?? '') ?? null,
+                postId: postIdOf.get(shownOn(a).ids[0] ?? '') ?? null,
               }))
               .sort((x, y) => y.spend - x.spend);
             return {
@@ -573,12 +587,21 @@ export class GrowthPostsService implements OnModuleInit {
     const usualFor = (src: string) => usualOf(posts.filter((p) => p.source === src).map((p) => ({ ...this.numbers(p), postedAt: p.posted_at })));
     const usual: Record<string, PostNumbers> = { instagram: usualFor('instagram'), facebook: usualFor('facebook'), tiktok: usualFor('tiktok'), youtube: usualFor('youtube') };
     const adsByPost = new Map<string, Array<(typeof entities)[number]>>();
+    const byPicture = new Set<string>();
+    // Running ads that show none of these posts: creators' posts, and videos made only for ads.
+    const other = { count: 0, spend: 0 };
     for (const e of entities) {
-      const key = e.level === 'ad' && !/DELETED|ARCHIVED/i.test(e.status ?? '') ? shownBy(e) : null;
-      if (!key) continue;
-      (adsByPost.get(key) ?? adsByPost.set(key, []).get(key)!).push(e);
+      if (e.level !== 'ad' || /DELETED|ARCHIVED/i.test(e.status ?? '')) continue;
+      const on = shownOn(e);
+      if (on.ids.length && on.byPicture) byPicture.add(e.external_id);
+      for (const key of on.ids) (adsByPost.get(key) ?? adsByPost.set(key, []).get(key)!).push(e);
+      const spend = stats.get(e.external_id)?.spend ?? 0;
+      if (!on.ids.length && spend > 0 && stateOf(e) === 'live') {
+        other.count++;
+        other.spend += spend;
+      }
     }
-    const adIds = [...adsByPost.values()].flat().map((e) => e.external_id);
+    const adIds = [...new Set([...adsByPost.values()].flat().map((e) => e.external_id))];
     const spent = new Set(
       adIds.length
         ? (await this.prisma.adInsightDaily.groupBy({ by: ['ad_id'], where: { account_id: { in: usedIds }, ad_id: { in: adIds }, spend: { gt: 0 } } })).map((r) => r.ad_id)
@@ -623,6 +646,7 @@ export class GrowthPostsService implements OnModuleInit {
           : null,
       drive,
       making,
+      otherAds: other,
       account: acc && {
         id: acc.id,
         name: acc.name ?? acc.external_id,
@@ -647,13 +671,14 @@ export class GrowthPostsService implements OnModuleInit {
             platform: a.platform,
             state: stateOf(a),
             note: a.review_note,
+            byPicture: byPicture.has(a.external_id),
             adset: set?.name ?? null,
             campaign: camp?.name ?? null,
             ...(stats.get(a.external_id) ?? { spend: 0, net: 0, orders: 0 }),
           };
         });
         const soon = unlisted.get(p.external_id);
-        if (soon) ads.push({ id: `new:${p.id}`, state: 'off', note: null, ...soon, spend: 0, net: 0, orders: 0 });
+        if (soon) ads.push({ id: `new:${p.id}`, state: 'off', note: null, byPicture: false, ...soon, spend: 0, net: 0, orders: 0 });
         const spend = ads.reduce((t, a) => t + a.spend, 0);
         const state = postState(ads.map((a) => a.state));
         return {
@@ -671,6 +696,7 @@ export class GrowthPostsService implements OnModuleInit {
           permalink: p.permalink,
           thumb: p.thumb_url,
           postedAt: p.posted_at,
+          username: p.ig_username,
           numbers: n,
           lift,
           best: bestLift(n, lift),
@@ -695,7 +721,7 @@ export class GrowthPostsService implements OnModuleInit {
     const acc = await this.account(companyId, accountId);
     const token = await this.token(acc);
     const act = acc.external_id.startsWith('act_') ? acc.external_id : `act_${acc.external_id}`;
-    const [a, audiences, defaultUrl] = await Promise.all([
+    const [a, audiences, defaultUrl, inUse] = await Promise.all([
       this.creator.assets(companyId, accountId),
       this.meta
         .graphList<{ id: string; name: string; subtype?: string }>(`/${act}/customaudiences?fields=id,name,subtype&limit=100`, token, 200)
@@ -704,9 +730,18 @@ export class GrowthPostsService implements OnModuleInit {
           return [];
         }),
       this.shopUrl([acc]),
+      // An account can see the pixels of every brand in the business: the one its running ads use is the right one.
+      this.meta
+        .graphList<{ promoted_object?: { pixel_id?: string } }>(`/${act}/adsets?fields=promoted_object&effective_status=${encodeURIComponent('["ACTIVE"]')}&limit=100`, token, 300)
+        .catch((e: Error) => {
+          this.logger.warn(`pixels in use (account ${acc.id}): ${e.message}`);
+          return [];
+        }),
     ]);
+    const used = mostUsed(inUse.map((s) => s.promoted_object?.pixel_id));
     return {
       pixels: a.pixels,
+      pixelId: a.pixels.find((p) => p.id === used)?.id ?? (a.pixels.length === 1 ? a.pixels[0].id : null),
       pages: a.pages.map((p) => ({ id: p.id, name: p.name })),
       riskyCities: a.riskyCities,
       audiences: audiences.map((x) => ({ id: x.id, name: x.name, lookalike: x.subtype === 'LOOKALIKE' })),

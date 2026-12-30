@@ -106,7 +106,7 @@ export function PostDialog({ post, lists, currency, canRun, busy, autoPlay, onCl
             <ul className="mt-1 divide-y divide-line">
               {post.ads.slice(0, 8).map((a) => (
                 <li key={a.id} className="flex items-start justify-between gap-3 py-2 text-[15px]">
-                  <span className="min-w-0"><span className="block font-semibold [overflow-wrap:anywhere]">{a.adset ?? 'Ad set'}</span><span className="gp-mut gp-sm">{a.campaign}</span></span>
+                  <span className="min-w-0"><span className="block font-semibold [overflow-wrap:anywhere]">{a.adset ?? 'Ad set'}</span><span className="gp-mut gp-sm">{a.campaign}{a.byPicture && <><br />Matched by its picture</>}</span></span>
                   <span className="shrink-0 text-right gp-sm">{STATE_LABEL[a.state]}{a.spend > 0 && <span className="gp-mut block">{fullMoney(a.spend, currency)}, <span className="gp-num">{(a.net / a.spend).toFixed(1)}×</span></span>}</span>
                 </li>
               ))}

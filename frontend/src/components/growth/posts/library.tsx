@@ -313,6 +313,7 @@ export function CreativesLibrary() {
         ) : (
           <>
             <Coverage posts={counted} categories={lists.categories} picked={cat} onPick={setCategory} onEdit={() => setEditLists(true)} fromStore={data.fromStore} />
+            {data.otherAds.count > 0 && <p className="gp-mut gp-sm mt-3">{data.otherAds.count} running {data.otherAds.count === 1 ? 'ad shows' : 'ads show'} none of these posts ({fullMoney(data.otherAds.spend, data.currency ?? null)} in 30 days), for example creators’ posts and videos made only for ads.</p>}
             <div className="gp-src" role="group" aria-label="App">
               {apps.map((a) => (
                 <button key={a} type="button" aria-pressed={source === a} onClick={() => setSource(a)}>

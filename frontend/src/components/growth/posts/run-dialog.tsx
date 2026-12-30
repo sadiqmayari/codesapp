@@ -6,7 +6,7 @@ import { ApiError } from '@/lib/api';
 import { fullMoney } from '@/lib/format-number';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { CTA_LABEL, isWebLink, postsApi, titleOf, type GrowthPost, type PostCampaign, type PostOptions, type RunMode, type RunPostsInput, type RunPostsResult } from '@/lib/growth-posts';
+import { brandPick, budgetHint, CTA_LABEL, isWebLink, postsApi, titleOf, type GrowthPost, type PostCampaign, type PostOptions, type RunMode, type RunPostsInput, type RunPostsResult } from '@/lib/growth-posts';
 import type { Place } from './where-panel';
 import { Overlay } from './overlay';
 import { Thumb } from './thumb';
@@ -63,11 +63,13 @@ export function RunDialog({ accountId, username, currency, posts, campaigns, pla
       .then((o) => {
         if (!live) return;
         setOpts(o);
-        setPixelId((v) => v || o.pixels[0]?.id || '');
-        setPageId((v) => v || o.pages[0]?.id || '');
+        setPixelId((v) => v || o.pixelId || brandPick(o.pixels, [...posts.map((p) => p.username), o.defaultUrl]));
+        setPageId((v) => v || brandPick(o.pages, [o.defaultUrl]));
       })
       .catch((e) => live && setOptsErr(e instanceof ApiError ? e.userMessage : 'Meta did not answer.'));
     return () => { live = false; };
+    // The picked posts stay the same while this is open.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [accountId, ask]);
 
   const camp = campaigns.find((c) => c.id === campaignId) ?? withSets[0];
@@ -135,7 +137,7 @@ export function RunDialog({ accountId, username, currency, posts, campaigns, pla
           <>
             <div className="gp-f"><label htmlFor="gp-name">Campaign name</label><input id="gp-name" type="text" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} /></div>
             <div className="gp-f"><b>What do you want from it?</b><div className="gp-opts">{chip(goal === 'sales', 'Website orders', () => setGoal('sales'))}{chip(goal === 'traffic', 'Website visits', () => setGoal('traffic'))}</div></div>
-            {goal === 'sales' && opts && opts.pixels.length !== 1 && (
+            {goal === 'sales' && opts && (
               <div className="gp-f"><label htmlFor="gp-pixel">Pixel that counts orders</label>
                 <select id="gp-pixel" value={pixelId} onChange={(e) => setPixelId(e.target.value)}><option value="">Pick one</option>{opts.pixels.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
             )}
@@ -165,12 +167,12 @@ export function RunDialog({ accountId, username, currency, posts, campaigns, pla
             </div>
             <div className="gp-f"><label htmlFor="gp-budget">Budget a day{currency ? `, in ${currency}` : ''}</label>
               {shared ? <p className="gp-mut">Uses the {camp?.dailyBudget != null ? `${fullMoney(camp.dailyBudget, currency)} a day` : 'budget'} this campaign already has. Meta splits it between the ad sets.</p>
-                : <input id="gp-budget" type="number" inputMode="decimal" min={1} placeholder="For example 2500" value={budget} onChange={(e) => setBudget(e.target.value)} />}</div>
+                : <input id="gp-budget" type="number" inputMode="decimal" min={1} placeholder={budgetHint(currency)} value={budget} onChange={(e) => setBudget(e.target.value)} />}</div>
           </>
         )}
 
         {files.length > 0 && opts && opts.pages.length > 1 && (
-          <div className="gp-f"><label htmlFor="gp-page">Page the ad comes from</label><select id="gp-page" value={pageId} onChange={(e) => setPageId(e.target.value)}>{opts.pages.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
+          <div className="gp-f"><label htmlFor="gp-page">Page the ad comes from</label><select id="gp-page" value={pageId} onChange={(e) => setPageId(e.target.value)}><option value="">Pick one</option>{opts.pages.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
         )}
         {files.map((p) => (
           <div key={p.id} className="gp-f gp-each">

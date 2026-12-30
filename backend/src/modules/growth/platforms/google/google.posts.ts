@@ -80,6 +80,22 @@ export class GooglePosts {
       .map((r) => ({ id: r.asset!.resourceName!, url: r.asset!.imageAsset?.fullSize?.url ?? null }));
   }
 
+  /** The logos this account's own ads already carry, most used first. */
+  async usedLogos(token: string, externalId: string): Promise<string[]> {
+    type Ad = { logoImages?: Array<{ asset?: string }> };
+    type Row = { adGroupAd?: { ad?: { demandGenMultiAssetAd?: Ad; demandGenVideoResponsiveAd?: Ad } } };
+    const rows = await this.api(token, externalId).gaql<Row>(
+      'SELECT ad_group_ad.ad.id, ad_group_ad.ad.demand_gen_multi_asset_ad.logo_images, ad_group_ad.ad.demand_gen_video_responsive_ad.logo_images ' +
+        "FROM ad_group_ad WHERE ad_group_ad.status != 'REMOVED' AND campaign.advertising_channel_type = 'DEMAND_GEN'",
+    );
+    const n = new Map<string, number>();
+    for (const r of rows) {
+      const ad = r.adGroupAd?.ad;
+      for (const l of [...(ad?.demandGenMultiAssetAd?.logoImages ?? []), ...(ad?.demandGenVideoResponsiveAd?.logoImages ?? [])]) if (l.asset) n.set(l.asset, (n.get(l.asset) ?? 0) + 1);
+    }
+    return [...n].sort((a, b) => b[1] - a[1]).map(([id]) => id);
+  }
+
   /** Google's own smallest daily budget for this kind of campaign, in the account's currency. */
   async minDaily(token: string, externalId: string, currency: string): Promise<number | null> {
     if (!/^[A-Z]{3}$/.test(currency)) return null;

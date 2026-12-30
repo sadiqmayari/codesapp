@@ -25,7 +25,7 @@ const set = (id, name, bud, i, o = {}) => ({ id, name, on: true, dailyBudget: bu
 const none = { saves: null, shares: null, reach: null, comments: null, likes: null };
 const driveFiles = () => [['Eid gift box, final cut\nOrder before Friday for Eid.', 'video', 3, { picked: false, contentId: 12, approved: true }, 'bundles'], ['Peanut butter, close up', 'video', 0, { picked: true, contentId: null, approved: true }, 'protein-bars'], ['Lunchbox flat lay', 'photo', 9, { picked: false, contentId: 13, approved: false }, 'granola-bars']].map(([caption, kind, i, file, cat], k) => ({
   id: 101 + k, source: 'drive', file, alsoOnFacebook: false, instagram: true, track: 'none', category: { id: cat, by: 'caption' }, type: { id: null, by: null }, kind, caption, permalink: 'https://drive.google.com/file/d/x/view', thumb: img(i),
-  postedAt: new Date(Date.now() - (k + 1) * 864e5).toISOString(), numbers: none, lift: none, best: null, boostable: null, skipped: false, state: 'none', ads: [], spend: 0, roas: null }));
+  postedAt: new Date(Date.now() - (k + 1) * 864e5).toISOString(), username: null, numbers: none, lift: none, best: null, boostable: null, skipped: false, state: 'none', ads: [], spend: 0, roas: null }));
 const page = () => ({
   accounts: [{ id: 1, name: 'Meher Lane main' }, { id: 2, name: 'Meher Lane UAE' }],
   account: { id: 1, name: 'Meher Lane main', currency: 'PKR', username: 'meherlane', syncedAt: new Date(Date.now() - 6e5).toISOString(), error: null },
@@ -38,7 +38,7 @@ const page = () => ({
     if (TT.has(i)) for (const k of Object.keys(n)) n[k] = null;
     if (YT.has(i)) { n.saves = null; n.shares = null; }
     if (FB.has(i)) { n.saves = null; n.reach = null; }
-    return { id: i + 1, source: YT.has(i) ? 'youtube' : TT.has(i) ? 'tiktok' : FB.has(i) ? 'facebook' : 'instagram', alsoOnFacebook: i === 0, instagram: i !== 10, track, category: i === 9 ? { id: null, by: null } : label(LISTS.categories[L[i][0]].id, i), type: label(LISTS.types[L[i][1]].id, i), kind: t[1], caption: `${t[0]}\nMade in Lahore, in small batches.`, permalink: 'https://www.instagram.com/p/x/', thumb: img(i), postedAt: new Date(Date.now() - t[2] * 864e5).toISOString(), numbers: n, lift,
+    return { id: i + 1, source: YT.has(i) ? 'youtube' : TT.has(i) ? 'tiktok' : FB.has(i) ? 'facebook' : 'instagram', alsoOnFacebook: i === 0, instagram: i !== 10, track, category: i === 9 ? { id: null, by: null } : label(LISTS.categories[L[i][0]].id, i), type: label(LISTS.types[L[i][1]].id, i), kind: t[1], caption: `${t[0]}\nMade in Lahore, in small batches.`, permalink: 'https://www.instagram.com/p/x/', thumb: img(i), postedAt: new Date(Date.now() - t[2] * 864e5).toISOString(), username: 'meherlane', numbers: n, lift,
       best: TT.has(i) ? null : { metric: t[4], times: t[3] }, boostable: i === 11 ? false : true, skipped: false, state: !a ? 'none' : i === 6 ? 'ended' : a[0],
       ads: a ? [{ id: `a${i}`, platform: 'meta', state: a[0], note: a[0] === 'rejected' ? 'Personal health: the ad must not promise a health result.' : null, adset: 'New people, big cities', campaign: 'Winter sales', spend: a[3], net: a[3] * a[2], orders: 30 }] : [], spend: a?.[3] || 0, roas: a?.[2] || null };
   })],
@@ -49,6 +49,7 @@ const page = () => ({
     campaigns: [{ id: 'y1', platform: 'google', sales: false, name: 'YouTube always on', on: true, objective: 'DEMAND_GEN', sharedBudget: true, dailyBudget: 3000, roas: 2.2, spend: 38000, canAddSet: true, isNew: false, sets: [set('yg1', 'People in Pakistan', null, 6, { ads: [] })] }] },
   drive: { ready: true, connected: true },
   making: [],
+  otherAds: { count: 6, spend: 184500 },
   campaigns: [
     { id: 'c1', name: 'Winter sales', on: true, objective: 'OUTCOME_SALES', sharedBudget: true, dailyBudget: 6000, roas: 4.6, spend: 57800, canAddSet: true, isNew: false, sets: [set('s1', 'New people, big cities', null, 8, made ? { ads: [ad(8), ad(0, false)] } : {}), set('s2', 'Bought before', null, 3)] },
     { id: 'c2', name: 'Bars all year', on: true, objective: 'OUTCOME_SALES', sharedBudget: false, dailyBudget: null, roas: 2.9, spend: 53400, canAddSet: true, isNew: false, sets: [set('s3', 'Gym and fitness', 3500, 4), set('s4', 'Similar to my buyers', 2500, 6, { tired: true })] },
@@ -62,12 +63,12 @@ export default (u, ctx) => {
   if (/\/play$/.test(u.pathname)) return u.pathname.includes('/6/') ? { url: null, embed: 'https://www.youtube.com/embed/aqz-KE-bpKQ?autoplay=1&rel=0', preview: null } : { url: VIDEO, embed: null, preview: null };
   if (u.pathname === '/api/growth/posts/places') return u.searchParams.get('adsetId') === 's2' ? { facebook: false, instagram: true } : { facebook: true, instagram: true };
   if (u.pathname === '/api/growth/posts') return page();
-  if (u.pathname === '/api/growth/posts/tiktok/options') return { pixels: [{ id: '5', name: 'Meher Lane TikTok pixel' }], identities: [{ id: 'i1', name: 'meherlane' }], smartGroups: ['g1'], location: { id: '1168579', name: 'Pakistan' }, minDaily: 1000, warnings: [] };
+  if (u.pathname === '/api/growth/posts/tiktok/options') return { pixels: [{ id: '5', name: 'Meher Lane TikTok pixel' }], identities: [{ id: 'i0', name: 'Hina M' }, { id: 'i1', name: 'Meher Lane' }], smartGroups: ['g1'], location: { id: '1168579', name: 'Pakistan' }, minDaily: 1000, warnings: [] };
   if (u.pathname === '/api/growth/posts/tiktok/run') return { logId: 9 };
-  if (u.pathname === '/api/growth/posts/youtube/options') return { logos: [{ id: 'customers/1/assets/2', url: img(6) }], shopLogo: img(4), businessName: 'Meher Lane', countsOrders: true, country: 'Pakistan', minDaily: 1410, warnings: [] };
+  if (u.pathname === '/api/growth/posts/youtube/options') return { logos: [{ id: 'customers/1/assets/2', url: img(6) }], shopLogo: img(4), logo: 'customers/1/assets/2', businessName: 'Meher Lane', countsOrders: true, country: 'Pakistan', minDaily: 1410, warnings: [] };
   if (u.pathname === '/api/growth/posts/youtube/run') return { logId: 9 };
   if (u.pathname === '/api/growth/posts/run/9') return asked++ ? { result: 'ok', error: null, ads: [{ postId: 1, adId: 'x' }], failed: [] } : { result: 'pending', error: null, ads: [], failed: [] };
-  if (u.pathname === '/api/growth/posts/options') return { pages: [{ id: '1', name: 'Meher Lane' }, { id: '2', name: 'Meher Lane Gifts' }], pixels: [{ id: '9', name: 'Meher Lane pixel' }], riskyCities: [{ key: '1', name: 'Quetta', rate: 0.38, lostMonthly: 1 }, { key: '2', name: 'Sukkur', rate: 0.33, lostMonthly: 1 }], audiences: [{ id: '5', name: 'Bought in 180 days', lookalike: false }, { id: '6', name: 'Lookalike 1% buyers', lookalike: true }], defaultUrl: 'https://meherlane.pk' };
+  if (u.pathname === '/api/growth/posts/options') return { pages: [{ id: '1', name: 'Meher Lane' }, { id: '2', name: 'Meher Lane Gifts' }], pixels: [{ id: '8', name: 'Other shop pixel' }, { id: '9', name: 'Meher Lane pixel' }], pixelId: '9', riskyCities: [{ key: '1', name: 'Quetta', rate: 0.38, lostMonthly: 1 }, { key: '2', name: 'Sukkur', rate: 0.33, lostMonthly: 1 }], audiences: [{ id: '5', name: 'Bought in 180 days', lookalike: false }, { id: '6', name: 'Lookalike 1% buyers', lookalike: true }], defaultUrl: 'https://meherlane.pk' };
   if (u.pathname === '/api/growth/posts/run') { made = true; return { logId: 1, campaignId: 'c1', adsetId: 's1', ads: [{ postId: 1, adId: 'a0' }], failed: [], watching: true }; }
   return ctx?.method ? { ok: true, started: true } : undefined;
 };

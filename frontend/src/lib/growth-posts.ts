@@ -10,6 +10,8 @@ export interface PostAd {
   platform: 'meta' | 'tiktok' | 'google';
   state: AdState;
   note: string | null;
+  /** Not made from the post itself: the picture is the same. */
+  byPicture: boolean;
   adset: string | null;
   campaign: string | null;
   spend: number;
@@ -57,6 +59,8 @@ export interface GrowthPost {
   permalink: string | null;
   thumb: string | null;
   postedAt: string;
+  /** The account it was posted from. */
+  username: string | null;
   numbers: Record<PostMetric, number | null>;
   lift: Record<PostMetric, number | null>;
   best: { metric: PostMetric; times: number } | null;
@@ -134,6 +138,8 @@ export interface PostsPage {
   drive: { ready: boolean; connected: boolean };
   /** Ads being made in the background right now. */
   making: number[];
+  /** Running ads of the last 30 days that show none of these posts. */
+  otherAds: { count: number; spend: number };
   lists: CreativeLists;
   /** Inventory categories, to start an empty list. */
   fromStore: string[];
@@ -143,6 +149,8 @@ export interface PostOptions {
   /** Facebook Pages a new ad (from a Drive file) can come from. */
   pages: Array<{ id: string; name: string }>;
   pixels: Array<{ id: string; name: string }>;
+  /** The one this account's running ads use; null = a person must pick. */
+  pixelId: string | null;
   riskyCities: Array<{ key: string; name: string; rate: number; lostMonthly: number }>;
   audiences: Array<{ id: string; name: string; lookalike: boolean }>;
   defaultUrl: string;
@@ -175,6 +183,8 @@ export interface RunTikTokInput {
 export interface YoutubeOptions {
   logos: Array<{ id: string; url: string | null }>;
   shopLogo: string | null;
+  /** Picked first: a logo this account's ads already use; null = a person must pick. */
+  logo: string | null;
   businessName: string;
   /** Google counts orders on this account, so it can aim for them. */
   countsOrders: boolean;
@@ -281,6 +291,27 @@ export function tiktokText(caption: string | null, max = 100): string {
   const cut = chars.slice(0, max).join('');
   const at = cut.lastIndexOf(' ');
   return (at > max * 0.5 ? cut.slice(0, at) : cut).trim();
+}
+
+const flat = (s: string | null | undefined) => (s ?? '').toLowerCase().replace(/^https?:\/\/(www\.)?/, '').replace(/[^a-z0-9]/g, '');
+/** "Yummy Gummy" and yummygummynutrition.com are the same shop. */
+export function sameBrand(name: string, hints: Array<string | null | undefined>): boolean {
+  const n = flat(name);
+  return n.length >= 4 && hints.some((h) => { const k = flat(h); return k.length >= 4 && (k.includes(n) || n.includes(k)); });
+}
+/** What to pick first in a list of brands' things: the only one, or the only one of this brand. Empty = the person picks. */
+export function brandPick(rows: Array<{ id: string; name: string }>, hints: Array<string | null | undefined>): string {
+  if (rows.length === 1) return rows[0].id;
+  const mine = rows.filter((r) => sameBrand(r.name, hints));
+  return mine.length === 1 ? mine[0].id : '';
+}
+
+const DAILY: Record<string, number> = { PKR: 2500, INR: 1000, AED: 40, SAR: 40, USD: 10, EUR: 10, GBP: 10, CAD: 15, AUD: 15 };
+/** An example daily budget that makes sense in this currency. */
+export function budgetHint(currency: string | null | undefined, min?: number | null): string | undefined {
+  const usual = DAILY[(currency ?? '').toUpperCase()];
+  const n = Math.max(usual ?? 0, min ? Math.ceil(min) * 2 : 0);
+  return n ? `For example ${n}` : undefined;
 }
 
 /** From 1 January 2027 TikTok takes no new ads in Sales ad groups made the old way. */

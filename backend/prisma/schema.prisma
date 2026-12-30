@@ -3404,6 +3404,8 @@ model AdEntity {
   // The post this ad shows (growth_posts.external_id, Growth > Creatives) + why it was rejected.
   ig_media_id        String?   @db.VarChar(64)
   review_note        String?   @db.VarChar(500)
+  /// Picture fingerprint (growth/posts/looks.ts); '-' = nothing to recognise.
+  look               String?   @db.VarChar(16)
   // TikTok, Google: what the ad is really doing (live|review|rejected|off|ended); its status is only its own switch.
   ad_state           String?   @db.VarChar(12)
   updated_at         DateTime  @default(now())
@@ -3591,6 +3593,8 @@ model GrowthPost {
   identity_bc_id String? @db.VarChar(64)
   // TikTok ad account id -> the video's id there; 'yt' -> its YouTube id (sent once, used again)
   sent_videos    Json?
+  /// Picture fingerprint (growth/posts/looks.ts); '-' = nothing to recognise.
+  look           String?   @db.VarChar(16)
   skipped_at  DateTime?
   synced_at   DateTime  @default(now())
 
