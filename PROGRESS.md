@@ -4,6 +4,11 @@
 
 ---
 
+## 2026-12-30 — Creatives library step 4: Google Drive
+- Files from the Content board join the library as "Ready, not posted", and "Add from Google Drive" opens Google's own file chooser for anything else in Drive. Each can become a new ad on Facebook + Instagram, TikTok and YouTube.
+- Picked files stay private and are never changed or deleted.
+- Needs: Google Picker API switched on in the Google Cloud project. Next: first live tests of all four steps.
+
 ## 2026-12-30 — Creatives library step 3: YouTube
 - The channel's public videos join the library, play in YouTube's player and run as ads through Google Ads. Facebook and Instagram videos can be sent to YouTube, unlisted and off the shop's own channel.
 - Fixed: the full Google form put country and language of YouTube campaigns in the wrong place.

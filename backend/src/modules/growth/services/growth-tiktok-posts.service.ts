@@ -7,6 +7,7 @@ import { countryIsoOf } from '../../../common/utils/registry-phone';
 import { chunk } from '../growth.util';
 import { TikTokWriter, withTikTokUtm } from '../platforms/tiktok/tiktok.writer';
 import { TikTokPosts, TikTokRunIds } from '../platforms/tiktok/tiktok.posts';
+import { VideoSource } from '../platforms/meta/meta-video';
 import { adName } from '../posts/post-run';
 import { draftOf, isTikTokSales, isTikTokWeb, minDaily, noEmoji, sentVideos, TikTokIdentity, TikTokRunInput, tiktokRunProblems, ttAdState, ttPostTime, ttText } from '../posts/tiktok-posts';
 import { AdAccountsService } from './ad-accounts.service';
@@ -196,8 +197,8 @@ export class GrowthTikTokPostsService {
     return { name: g.name, campaignId: c.external_id, sales: isTikTokSales(c.objective) };
   }
 
-  /** Worker. `videoOf` = a fresh link to a Facebook / Instagram video. */
-  async process(logId: number, videoOf: (post: GrowthPost) => Promise<string | null>) {
+  /** Worker. `videoOf` = a fresh link to a Facebook / Instagram video, or the bytes of a Drive file. */
+  async process(logId: number, videoOf: (post: GrowthPost) => Promise<VideoSource | null>) {
     const log = await this.prisma.adChangeLog.findUnique({ where: { id: logId } });
     if (!log || log.result !== 'pending') return;
     const after = log.after as unknown as { posts: string[]; input: TikTokRunInput };
@@ -229,9 +230,9 @@ export class GrowthTikTokPostsService {
             let id = sentVideos(p.sent_videos)[acc.id];
             let coverId = id ? await this.writer.coverOf(token, adv, id).catch(() => null) : null;
             if (!id || !coverId) {
-              const url = await videoOf(p);
-              if (!url) throw new Error('Meta gives no video file for this post, usually because of licensed music.');
-              id = await this.posts.sendVideo(token, adv, url, `codesapp-${p.id}`);
+              const from = await videoOf(p);
+              if (!from) throw new Error('Meta gives no video file for this post, usually because of licensed music.');
+              id = await this.posts.sendVideo(token, adv, from, `codesapp-${p.id}`);
               await this.prisma.growthPost.update({ where: { id: p.id }, data: { sent_videos: { ...sentVideos(p.sent_videos), [acc.id]: id } } });
               coverId = await this.posts.cover(token, adv, id);
             }
@@ -280,11 +281,12 @@ export class GrowthTikTokPostsService {
 
   /** How a run went (the page asks until it is done). */
   async progress(companyId: number, logId: number) {
-    const log = await this.prisma.adChangeLog.findFirst({ where: { id: logId, company_id: companyId, platform: { in: ['tiktok', 'google'] }, action: 'create' } });
+    const log = await this.prisma.adChangeLog.findFirst({ where: { id: logId, company_id: companyId, action: 'create' } });
     if (!log) throw new NotFoundException('Not found');
-    const a = (log.after ?? {}) as { ads?: TikTokRunIds['ads']; failed?: TikTokRunIds['failed'] };
+    // Meta's log keeps bare ad ids, the others {postId, adId}.
+    const a = (log.after ?? {}) as { ads?: Array<string | { postId: number; adId: string }>; failed?: TikTokRunIds['failed'] };
     // The worker died half-way (restart): never leave the page waiting.
     const lost = log.result === 'pending' && Date.now() - log.created_at.getTime() > 30 * 60_000;
-    return { result: lost ? 'failed' : log.result, error: lost ? 'This stopped half-way. Look in the ad account before trying again.' : log.error, ads: a.ads ?? [], failed: a.failed ?? [] };
+    return { result: lost ? 'failed' : log.result, error: lost ? 'This stopped half-way. Look in the ad account before trying again.' : log.error, ads: (a.ads ?? []).map((x) => (typeof x === 'string' ? { postId: 0, adId: x } : x)), failed: a.failed ?? [] };
   }
 }

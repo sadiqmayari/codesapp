@@ -2,6 +2,9 @@ import * as https from 'https';
 
 const MAX_VIDEO = 200 * 1024 * 1024;
 
+/** Where a video to send comes from: Meta's link, or the bytes of a Google Drive file. */
+export type VideoSource = { url: string } | { bytes: () => Promise<Buffer> };
+
 /** Meta's own video link → memory (never disk), to hand on to another ad platform. Only Meta's file hosts, size-capped. */
 export function downloadMetaVideo(link: string, hops = 0): Promise<Buffer> {
   return new Promise((resolve, reject) => {

@@ -9,9 +9,16 @@ export interface RunItem {
   postId: number;
   url: string;
 }
+/** A Drive file has no post behind it: its ad needs words of its own. */
+export interface MetaRunItem extends RunItem {
+  text?: string;
+  headline?: string;
+}
 export interface RunInput {
   accountId: number;
-  items: RunItem[];
+  items: MetaRunItem[];
+  /** The Facebook Page new ads (from Drive files) come from. */
+  pageId?: string | null;
   mode: RunMode;
   /** mode 'campaign' */
   name?: string;
@@ -177,6 +184,8 @@ export interface RunPost {
   igUserId: string;
   caption: string | null;
   url: string;
+  /** Set = a new ad from this file, not from a post. */
+  file?: { load: () => Promise<{ buffer: Buffer; mime: string; name: string }>; text: string; headline: string };
 }
 
 /** The Growth rule behind "Tell me if it loses money" (it suggests a pause, never pauses). */
@@ -197,7 +206,7 @@ export const watchSpec = (adIds: string[]) => ({
 /** The ad's name: first line of the caption. */
 export function adName(p: Pick<RunPost, 'caption' | 'mediaId' | 'source'>): string {
   const line = (p.caption ?? '').split('\n').map((x) => x.trim()).find(Boolean);
-  return (line ? [...line].slice(0, 80).join('') : `${p.source === 'facebook' ? 'Facebook' : 'Instagram'} post ${p.mediaId}`).trim();
+  return (line ? [...line].slice(0, 80).join('') : `${p.source === 'drive' ? 'File' : p.source === 'facebook' ? 'Facebook post' : 'Instagram post'} ${p.mediaId}`).trim();
 }
 
 /** The post itself is the ad: no new picture, text or video is uploaded. */

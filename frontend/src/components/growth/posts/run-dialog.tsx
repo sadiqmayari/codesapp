@@ -40,6 +40,11 @@ export function RunDialog({ accountId, username, currency, posts, campaigns, pla
   const [budget, setBudget] = useState(place.budget ?? '');
   const [cta, setCta] = useState('SHOP_NOW');
   const [links, setLinks] = useState<Record<number, string>>({});
+  // A Drive file has no post behind it, so its ad needs words and a Page.
+  const files = posts.filter((p) => p.source === 'drive');
+  const [words, setWords] = useState<Record<number, { text: string; headline: string }>>(() => Object.fromEntries(files.map((p) => [p.id, { text: (p.caption ?? '').split('\n').slice(1).join('\n').trim(), headline: titleOf(p).slice(0, 60) }])));
+  const say = (id: number, d: Partial<{ text: string; headline: string }>) => setWords((w) => ({ ...w, [id]: { ...w[id], ...d } }));
+  const [pageId, setPageId] = useState('');
   const [skipCities, setSkipCities] = useState(true);
   const [watch, setWatch] = useState(true);
   const [show, setShow] = useState(0);
@@ -59,6 +64,7 @@ export function RunDialog({ accountId, username, currency, posts, campaigns, pla
         if (!live) return;
         setOpts(o);
         setPixelId((v) => v || o.pixels[0]?.id || '');
+        setPageId((v) => v || o.pages[0]?.id || '');
       })
       .catch((e) => live && setOptsErr(e instanceof ApiError ? e.userMessage : 'Meta did not answer.'));
     return () => { live = false; };
@@ -80,6 +86,9 @@ export function RunDialog({ accountId, username, currency, posts, campaigns, pla
         : mode !== 'campaign' && !camp ? 'There is no running website campaign. Make a new one.'
           : mode === 'existing' && !set ? 'This campaign has no website ad set.'
             : mode !== 'existing' && !shared && !(Number(budget) > 0) ? 'Enter a daily budget.'
+              : files.some((p) => !words[p.id].text.trim()) ? 'Write the text of the ad.'
+              : files.some((p) => !words[p.id].headline.trim()) ? 'Write a headline.'
+              : files.length > 0 && !pageId ? 'Pick the Facebook Page the ad comes from.'
               : posts.some((p) => !isWebLink(link(p))) ? 'Add a website link starting with https://.'
                 : null;
 
@@ -91,7 +100,8 @@ export function RunDialog({ accountId, username, currency, posts, campaigns, pla
     setError(null);
     const body: RunPostsInput = {
       accountId, mode, cta, watch,
-      items: posts.map((p) => ({ postId: p.id, url: link(p).trim() })),
+      items: posts.map((p) => ({ postId: p.id, url: link(p).trim(), ...(words[p.id] ? { text: words[p.id].text.trim(), headline: words[p.id].headline.trim() } : {}) })),
+      ...(files.length ? { pageId } : {}),
       ...(mode === 'campaign' ? { name: name.trim(), goal, pixelId: goal === 'sales' ? pixelId : null } : {}),
       ...(mode === 'adset' ? { campaignId: camp!.id } : {}),
       ...(mode === 'existing' ? { adsetId: set!.id } : {}),
@@ -116,7 +126,7 @@ export function RunDialog({ accountId, username, currency, posts, campaigns, pla
   return (
     <Overlay label="Run as ad" className="gp-build" onClose={() => !busy && onClose()}>
       <div className="gp-form">
-        <h2>{many ? `Run ${posts.length} posts as ads` : 'Run this post as an ad'}</h2>
+        <h2>{many ? `Run ${posts.length} posts as ads` : 'Run this as an ad'}</h2>
         <div className="gp-modes">
           {MODES.map(([k, t, d]) => <button key={k} type="button" aria-pressed={mode === k} onClick={() => setMode(k)}><b>{t}</b><span className="gp-mut gp-sm">{d}</span></button>)}
         </div>
@@ -159,6 +169,21 @@ export function RunDialog({ accountId, username, currency, posts, campaigns, pla
           </>
         )}
 
+        {files.length > 0 && opts && opts.pages.length > 1 && (
+          <div className="gp-f"><label htmlFor="gp-page">Page the ad comes from</label><select id="gp-page" value={pageId} onChange={(e) => setPageId(e.target.value)}>{opts.pages.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
+        )}
+        {files.map((p) => (
+          <div key={p.id} className="gp-f gp-each">
+            <Thumb src={p.thumb} />
+            <div>
+              <b className="gp-cut">{titleOf(p)}</b>
+              <label htmlFor={`gp-t${p.id}`}>Text of the ad</label>
+              <textarea id={`gp-t${p.id}`} rows={3} maxLength={2000} value={words[p.id].text} onChange={(e) => say(p.id, { text: e.target.value })} />
+              <label htmlFor={`gp-h${p.id}`}>Headline</label>
+              <input id={`gp-h${p.id}`} type="text" maxLength={60} value={words[p.id].headline} onChange={(e) => say(p.id, { headline: e.target.value })} />
+            </div>
+          </div>
+        ))}
         <div className="gp-f"><b>{many ? 'Where does each one send people?' : 'Where does it send people?'}</b>
           {posts.map((p) => (
             <div key={p.id} className={many ? 'gp-linkrow' : undefined}>
@@ -180,7 +205,7 @@ export function RunDialog({ accountId, username, currency, posts, campaigns, pla
           <div className="who"><i aria-hidden /><span>{username ?? 'your account'}<small>Sponsored</small></span></div>
           <Thumb src={post.thumb} />
           <div className="cta"><span>{CTA_LABEL[cta]}</span><ChevronRight size={18} aria-hidden /></div>
-          {post.caption && <p>{post.caption}</p>}
+          {(words[post.id]?.text ?? post.caption) && <p>{words[post.id]?.text ?? post.caption}</p>}
         </div>
         {many && <Button variant="secondary" onClick={() => setShow((n) => n + 1)}>Show next post ({(show % posts.length) + 1} of {posts.length})</Button>}
         <div className="gp-tree" aria-label="What will be made">
@@ -192,7 +217,7 @@ export function RunDialog({ accountId, username, currency, posts, campaigns, pla
           {optsErr && <p className="gp-stop">{optsErr} <button type="button" className="!min-h-0 !w-auto font-bold underline" onClick={() => setAsk((n) => n + 1)}>Try again</button></p>}
           {error && <p className="gp-stop" role="alert">{error}</p>}
           {tried && problem && <p className="gp-stop" role="alert">{problem}</p>}
-          <span className="gp-mut gp-sm">{mode === 'existing' ? 'Shows where this ad set shows.' : posts.every((p) => !p.instagram) ? 'Shows on Facebook only.' : 'Shows on Instagram and Facebook.'} Made switched off, so nothing is spent yet.</span>
+          <span className="gp-mut gp-sm">{mode === 'existing' ? 'Shows where this ad set shows.' : posts.every((p) => !p.instagram) ? 'Shows on Facebook only.' : 'Shows on Instagram and Facebook.'} Made switched off, so nothing is spent yet.{files.length ? ' Sending a file takes a few minutes; you can leave this page.' : ''}</span>
           <Button loading={busy} onClick={go}>{busy ? 'Making it at Meta…' : many ? `Make ${posts.length} ads` : 'Make the ad'}</Button>
           <Button variant="ghost" disabled={busy} onClick={onClose}>Cancel</Button>
         </div>

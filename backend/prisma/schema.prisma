@@ -3579,7 +3579,7 @@ model GrowthPost {
   shares      Int?
   reach       Int?
   boostable   Boolean?
-  // instagram | facebook | tiktok | youtube (YouTube: account_id 0, page_id = youtube_channels.id, reach = views; a Facebook row keeps the Page's Instagram id in ig_user_id)
+  // instagram | facebook | tiktok | youtube | drive (drive: account_id 0, page_id = content_items.id or 'pick'; YouTube: account_id 0, page_id = youtube_channels.id, reach = views; a Facebook row keeps the Page's Instagram id in ig_user_id)
   source      String    @default("instagram") @db.VarChar(12)
   // Facebook posts: Meta lets this one show on Instagram too (null = not said)
   ig_eligible Boolean?

@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, OnModuleInit } from '@nestjs/common';
-import { AdAccount, Prisma } from '@prisma/client';
+import { AdAccount, GrowthPost, Prisma } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { EncryptionService } from '../../../common/services/encryption.service';
@@ -11,6 +11,8 @@ import { MetaAdapter } from '../platforms/meta/meta.adapter';
 import { MetaWriter, PostRunIds } from '../platforms/meta/meta.writer';
 import { adStateOf, AdState, bestLift, isWebsiteSet, kindOf, liftOf, matchPost, PostNumbers, postState, shortcode, usualOf } from '../posts/post-math';
 import { CreativeLists, embedUrl, facebookKind, labelOf, NO_LABEL, previewSrc, resolveLists, trackOf, twinsOf } from '../posts/library';
+import { VideoSource } from '../platforms/meta/meta-video';
+import { fileAdProblems, PICKED } from '../posts/drive-posts';
 import { isTikTokSales, isTikTokWeb, sentVideos } from '../posts/tiktok-posts';
 import { YT_KEY } from '../posts/youtube-posts';
 import { adName, audienceLabel, campaignBody, firstAdsetBody, RunInput, runProblems, siblingAdsetBody, SiblingAdset, watchSpec } from '../posts/post-run';
@@ -19,12 +21,15 @@ import { AdCreateService } from './ad-create.service';
 import { AdSyncService } from './ad-sync.service';
 import { completedEntityKeys, GrowthQueryService } from './growth-query.service';
 import { GrowthRulesService } from './growth-rules.service';
+import { GrowthDrivePostsService } from './growth-drive-posts.service';
 import { GrowthTikTokPostsService, TIKTOK_RUN_QUEUE } from './growth-tiktok-posts.service';
 import { GrowthYoutubePostsService, YOUTUBE_RUN_QUEUE } from './growth-youtube-posts.service';
 import { YoutubeService } from './youtube.service';
 import { GrowthVersionService } from './growth-version.service';
 
 const QUEUE = 'growth-posts';
+/** Ads from Drive files: sending a video to Meta outlives one browser request. */
+const META_RUN_QUEUE = 'growth-meta-run';
 /** Instagram picture links expire, so an opened page re-reads after this long. */
 const STALE_MS = 6 * 3_600_000;
 const COOLDOWN_MS = 60_000;
@@ -124,6 +129,7 @@ export class GrowthPostsService implements OnModuleInit {
     private readonly tiktok: GrowthTikTokPostsService,
     private readonly google: GrowthYoutubePostsService,
     private readonly youtube: YoutubeService,
+    private readonly drive: GrowthDrivePostsService,
   ) {}
 
   onModuleInit() {
@@ -133,12 +139,20 @@ export class GrowthPostsService implements OnModuleInit {
       async (p) => {
         const { logId, relist } = p as { logId?: number; relist?: number };
         if (relist) await this.tiktok.relist(relist);
-        else if (logId) await this.tiktok.process(logId, async (post) => (await this.play(post.company_id, post.id)).url);
+        else if (logId) await this.tiktok.process(logId, (post) => this.videoOf(post));
       },
       1,
       1_200,
     );
-    this.jobs.registerWorker(YOUTUBE_RUN_QUEUE, (p) => this.google.process((p as { logId: number }).logId, async (post) => (await this.play(post.company_id, post.id)).url), 1, 1_800);
+    this.jobs.registerWorker(YOUTUBE_RUN_QUEUE, (p) => this.google.process((p as { logId: number }).logId, (post) => this.videoOf(post)), 1, 1_800);
+    this.jobs.registerWorker(META_RUN_QUEUE, (p) => this.resume((p as { logId: number }).logId), 1, 1_800);
+  }
+
+  /** A video to send to another platform: Meta's fresh link, or the file from Drive. */
+  private async videoOf(post: GrowthPost): Promise<VideoSource | null> {
+    if (post.source === 'drive') return { bytes: async () => (await this.drive.file(post)).buffer };
+    const { url } = await this.play(post.company_id, post.id);
+    return url ? { url } : null;
   }
 
   // ── reading ───────────────────────────────────────────────────────────────
@@ -405,12 +419,14 @@ export class GrowthPostsService implements OnModuleInit {
     );
     const current = await this.prisma.adEntity.findMany({ where: { account_id: acc.id, level: 'ad' }, select: { id: true, external_id: true, ig_media_id: true, review_note: true } });
     const known = new Map(current.map((e) => [e.external_id, e]));
+    // An ad made from a Drive file shows no post; our own note of the file stays.
+    const files = new Set((await this.prisma.growthPost.findMany({ where: { company_id: acc.company_id, source: 'drive' }, select: { external_id: true } })).map((p) => p.external_id));
     const updates: Prisma.PrismaPromise<unknown>[] = [];
     for (const ad of ads) {
       const e = known.get(ad.id);
       if (!e) continue; // arrives with the next hierarchy read
       const c = ad.creative;
-      const post = matchPost({ source: c?.source_instagram_media_id, effective: c?.effective_instagram_media_id, permalink: c?.instagram_permalink_url, story: c?.object_story_id ?? c?.effective_object_story_id }, ids, byLink);
+      const post = matchPost({ source: c?.source_instagram_media_id, effective: c?.effective_instagram_media_id, permalink: c?.instagram_permalink_url, story: c?.object_story_id ?? c?.effective_object_story_id }, ids, byLink) ?? (e.ig_media_id && files.has(e.ig_media_id) ? e.ig_media_id : null);
       const note = notes.get(ad.id) ?? null;
       if (e.ig_media_id !== post || e.review_note !== note) {
         updates.push(this.prisma.adEntity.update({ where: { id: e.id }, data: { ig_media_id: post, review_note: note } }));
@@ -435,13 +451,14 @@ export class GrowthPostsService implements OnModuleInit {
     const used = [acc, tt, gg].filter((a): a is AdAccount => !!a);
     const usedIds = used.map((a) => a.id);
     const lists = await this.lists(companyId);
-    if (!used.length && !channels) return { accounts, account: null, tiktok: null, youtube: null, making: [], posts: [], campaigns: [], lists, fromStore: [] };
+    const [drive, approved] = await Promise.all([this.drive.status(companyId), this.drive.mirror(companyId)]);
+    if (!used.length && !channels) return { accounts, account: null, tiktok: null, youtube: null, drive, making: [], posts: [], campaigns: [], lists, fromStore: [] };
     for (const a of used) if (!a.posts_synced_at || Date.now() - a.posts_synced_at.getTime() > STALE_MS) await this.enqueue(a.id).catch(() => undefined);
 
     const to = new Date().toISOString().slice(0, 10);
     const range = { from: addDays(to, -29), to, compare: 'none' as const, model: 'last' as const, win: 28 as const };
     const [stored, entities, made, tree, tired, defaultUrl] = await Promise.all([
-      this.prisma.growthPost.findMany({ where: { company_id: companyId, OR: [{ account_id: { in: usedIds } }, { source: 'youtube' }] }, orderBy: { posted_at: 'desc' }, take: 1_200 }),
+      this.prisma.growthPost.findMany({ where: { company_id: companyId, OR: [{ account_id: { in: usedIds } }, { source: { in: ['youtube', 'drive'] } }] }, orderBy: { posted_at: 'desc' }, take: 1_500 }),
       this.prisma.adEntity.findMany({ where: { company_id: companyId, account_id: { in: usedIds } } }),
       this.prisma.adChangeLog.findMany({
         where: { company_id: companyId, account_id: { in: usedIds }, action: { in: ['create', 'duplicate'] }, undone_at: null, created_at: { gte: new Date(Date.now() - FRESH_DAYS * 86_400_000) } },
@@ -573,7 +590,7 @@ export class GrowthPostsService implements OnModuleInit {
     const making: number[] = [];
     const unlisted = new Map<string, { platform: string; adset: string | null; campaign: string | null }>();
     for (const m of made) {
-      if (m.platform === 'meta' || Date.now() - m.created_at.getTime() > 86_400_000) continue;
+      if ((m.platform === 'meta' && m.result !== 'pending') || Date.now() - m.created_at.getTime() > 86_400_000) continue;
       const a = (m.after ?? {}) as { posts?: string[]; ads?: Array<{ postId: number }>; adsetId?: string; campaignId?: string; inAdset?: string; inCampaign?: string };
       if (m.result === 'pending') {
         if (Date.now() - m.created_at.getTime() < 30 * 60_000) making.push(m.id);
@@ -604,6 +621,7 @@ export class GrowthPostsService implements OnModuleInit {
               campaigns: everywhere.filter((c) => c.platform === 'google'),
             }
           : null,
+      drive,
       making,
       account: acc && {
         id: acc.id,
@@ -642,7 +660,9 @@ export class GrowthPostsService implements OnModuleInit {
           id: p.id,
           source: p.source,
           alsoOnFacebook: p.source === 'instagram' && copied.has(p.external_id),
-          instagram: p.source === 'instagram' || (!!p.ig_user_id && p.ig_eligible !== false),
+          // Drive: 'picked' from the person's Drive, or an item of the Content board.
+          file: p.source === 'drive' ? { picked: p.page_id === PICKED, contentId: p.page_id === PICKED ? null : Number(p.page_id), approved: p.page_id === PICKED || approved.has(p.page_id) } : null,
+          instagram: p.source === 'instagram' || p.source === 'drive' || (!!p.ig_user_id && p.ig_eligible !== false),
           track: trackOf(state, ads.some((a) => spent.has(a.id)), (Date.now() - p.posted_at.getTime()) / 86_400_000),
           category: labelOf(p.category, p.caption, lists.categories),
           type: labelOf(p.product_type, p.caption, lists.types),
@@ -687,6 +707,7 @@ export class GrowthPostsService implements OnModuleInit {
     ]);
     return {
       pixels: a.pixels,
+      pages: a.pages.map((p) => ({ id: p.id, name: p.name })),
       riskyCities: a.riskyCities,
       audiences: audiences.map((x) => ({ id: x.id, name: x.name, lookalike: x.subtype === 'LOOKALIKE' })),
       defaultUrl,
@@ -762,6 +783,7 @@ export class GrowthPostsService implements OnModuleInit {
   async play(companyId: number, id: number) {
     const p = await this.prisma.growthPost.findFirst({ where: { id, company_id: companyId } });
     if (!p) throw new NotFoundException('Post not found');
+    if (p.source === 'drive') return { url: null, embed: `https://drive.google.com/file/d/${encodeURIComponent(p.external_id)}/preview`, preview: null as string | null };
     if (p.source === 'youtube') return { url: null, embed: `https://www.youtube.com/embed/${encodeURIComponent(p.external_id)}?autoplay=1&rel=0`, preview: null as string | null };
     if (p.source === 'tiktok') {
       const url = await this.tiktok.play(p).catch((e: Error) => {
@@ -830,14 +852,35 @@ export class GrowthPostsService implements OnModuleInit {
   }
 
   // ── running a post ────────────────────────────────────────────────────────
-  async run(actor: Actor, input: RunInput) {
+  /** Worker: the second half of a run that includes Drive files. */
+  private async resume(logId: number) {
+    const log = await this.prisma.adChangeLog.findUnique({ where: { id: logId } });
+    if (!log || log.result !== 'pending') return;
+    const { input } = log.after as unknown as { input: RunInput };
+    try {
+      await this.run({ companyId: log.company_id, userId: log.user_id }, input, logId);
+    } catch (e) {
+      // run() records its own failures; this is for a stop before it got that far.
+      await this.prisma.adChangeLog.updateMany({ where: { id: logId, result: 'pending' }, data: { result: 'failed', error: (e as Error).message.slice(0, 1000) } });
+      this.logger.warn(`meta run ${logId}: ${(e as Error).message}`);
+    }
+    this.version.bump(log.company_id, 'posts');
+  }
+
+  async run(actor: Actor, input: RunInput, logId?: number) {
     const problems = runProblems(input);
     if (problems.length) throw new BadRequestException(problems.join(' '));
     const { companyId } = actor;
     const acc = await this.account(companyId, input.accountId);
     const token = await this.token(acc);
-    const rows = await this.prisma.growthPost.findMany({ where: { company_id: companyId, account_id: acc.id, id: { in: input.items.map((i) => i.postId) } } });
+    const rows = await this.prisma.growthPost.findMany({ where: { company_id: companyId, id: { in: input.items.map((i) => i.postId) }, OR: [{ account_id: acc.id }, { source: 'drive' }] } });
     if (rows.length !== input.items.length) throw new BadRequestException('One of the posts is no longer there. Refresh and pick again.');
+    const files = new Set(rows.filter((p) => p.source === 'drive').map((p) => p.id));
+    const words = new Set(input.items.filter((i) => files.has(i.postId)).flatMap((i) => fileAdProblems(i)));
+    if (words.size) throw new BadRequestException([...words].join(' '));
+    // New ads come from a Page of this ad account, with its Instagram account.
+    const page = files.size ? (await this.writer.listAssets(token, acc.external_id)).pages.find((p) => !input.pageId || p.id === input.pageId) : null;
+    if (files.size && !page) throw new BadRequestException('Pick the Facebook Page the ad comes from.');
     if (rows.some((p) => p.boostable === false)) throw new BadRequestException('Meta does not allow one of these posts as an ad (often because of licensed music).');
     const own = async (level: 'campaign' | 'adset', id: string) => {
       const e = await this.prisma.adEntity.findFirst({ where: { company_id: companyId, account_id: acc.id, level, external_id: id } });
@@ -849,6 +892,12 @@ export class GrowthPostsService implements OnModuleInit {
     const byId = new Map(rows.map((p) => [p.id, p]));
     const posts = input.items.map((i) => {
       const p = byId.get(i.postId)!;
+      if (p.source === 'drive') {
+        return {
+          id: p.id, source: p.source, mediaId: p.external_id, pageId: page!.id, igUserId: page!.instagramId ?? '', caption: p.caption, url: i.url,
+          file: { load: () => this.drive.file(p), text: i.text!, headline: i.headline! },
+        };
+      }
       return { id: p.id, source: p.source, mediaId: p.external_id, pageId: p.page_id, igUserId: p.ig_eligible === false ? '' : p.ig_user_id, caption: p.caption, url: i.url };
     });
     const plan: Parameters<MetaWriter['createFromPosts']>[2] = { posts, cta: input.cta };
@@ -882,19 +931,27 @@ export class GrowthPostsService implements OnModuleInit {
       plan.campaignId = adsetRow.campaign_id ?? undefined;
     }
 
+    if (files.size && !logId) {
+      const busy = await this.prisma.adChangeLog.findFirst({ where: { account_id: acc.id, action: 'create', result: 'pending', created_at: { gte: new Date(Date.now() - 30 * 60_000) } } });
+      if (busy) throw new ConflictException('An ad is already being made on this account. Wait until it is done.');
+    }
     if (this.running.has(acc.id)) throw new ConflictException('An ad is already being made on this account. Wait a moment.');
     this.running.add(acc.id);
     try {
       const level = input.mode === 'campaign' ? 'campaign' : input.mode === 'adset' ? 'adset' : 'ad';
       const label = input.mode === 'campaign' ? input.name!.trim() : input.mode === 'adset' ? audienceLabel(input) : adName(posts[0]);
       const user = actor.userId ? await this.prisma.user.findUnique({ where: { id: actor.userId }, select: { name: true } }) : null;
-      const log = await this.prisma.adChangeLog.create({
+      const log = logId ? { id: logId } : await this.prisma.adChangeLog.create({
         data: {
           company_id: companyId, account_id: acc.id, user_id: actor.userId, user_name: user?.name ?? null, platform: 'meta', level,
           entity_id: 'new', entity_name: label.slice(0, 255), action: 'create', before: Prisma.JsonNull,
-          after: { posts: posts.map((p) => p.mediaId), mode: input.mode } as Prisma.InputJsonValue, batch_id: randomUUID(),
+          after: { posts: posts.map((p) => p.mediaId), mode: input.mode, ...(files.size ? { input } : {}) } as unknown as Prisma.InputJsonValue, batch_id: randomUUID(),
         },
       });
+      if (files.size && !logId) {
+        await this.jobs.enqueue(META_RUN_QUEUE, { logId: log.id }, { dedupKey: `growth:metarun:${log.id}`, maxAttempts: 1 });
+        return { logId: log.id, pending: true, campaignId: null, adsetId: null, ads: [], failed: [], watching: false };
+      }
       let ids: PostRunIds = { ads: [], failed: [] };
       const summary = () => {
         // Undo pauses the highest thing we made: the campaign, the ad set, or the ads.
@@ -904,6 +961,7 @@ export class GrowthPostsService implements OnModuleInit {
           ...(input.mode === 'existing' ? { newIds: ids.ads.map((a) => a.adId), level: 'ad' } : {}),
           adsetId: ids.adsetId,
           ads: ids.ads.map((a) => a.adId),
+          failed: ids.failed,
           posts: posts.map((p) => p.mediaId),
           paused: true,
         };
@@ -934,6 +992,7 @@ export class GrowthPostsService implements OnModuleInit {
       if (input.watch) watching = await this.watch(actor, ids.ads.map((a) => a.adId), label);
       return {
         logId: log.id,
+        pending: false,
         campaignId: ids.campaignId ?? null,
         adsetId: ids.adsetId ?? null,
         ads: ids.ads,

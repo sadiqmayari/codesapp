@@ -42,7 +42,9 @@ export interface Playable {
 
 export interface GrowthPost {
   id: number;
-  source: 'instagram' | 'facebook' | 'tiktok' | 'youtube';
+  source: 'instagram' | 'facebook' | 'tiktok' | 'youtube' | 'drive';
+  /** Google Drive file (never posted): picked by a person, or an item of the Content board. */
+  file: { picked: boolean; contentId: number | null; approved: boolean } | null;
   /** The same post is on the Facebook Page too (counted once). */
   alsoOnFacebook: boolean;
   /** An ad on it can show on Instagram. */
@@ -129,7 +131,8 @@ export interface PostsPage {
     account: { id: number; name: string; currency: string | null; syncedAt: string | null; error: string | null } | null;
     campaigns: PostCampaign[];
   } | null;
-  /** TikTok / YouTube ads being made right now. */
+  drive: { ready: boolean; connected: boolean };
+  /** Ads being made in the background right now. */
   making: number[];
   lists: CreativeLists;
   /** Inventory categories, to start an empty list. */
@@ -137,6 +140,8 @@ export interface PostsPage {
 }
 
 export interface PostOptions {
+  /** Facebook Pages a new ad (from a Drive file) can come from. */
+  pages: Array<{ id: string; name: string }>;
   pixels: Array<{ id: string; name: string }>;
   riskyCities: Array<{ key: string; name: string; rate: number; lostMonthly: number }>;
   audiences: Array<{ id: string; name: string; lookalike: boolean }>;
@@ -200,7 +205,8 @@ export interface RunProgress {
 
 export interface RunPostsInput {
   accountId: number;
-  items: Array<{ postId: number; url: string }>;
+  items: Array<{ postId: number; url: string; text?: string; headline?: string }>;
+  pageId?: string | null;
   mode: RunMode;
   name?: string;
   goal?: 'sales' | 'traffic';
@@ -218,6 +224,8 @@ export interface RunPostsInput {
 
 export interface RunPostsResult {
   logId: number;
+  /** Being made in the background (Drive files are sent to Meta first). */
+  pending: boolean;
   campaignId: string | null;
   adsetId: string | null;
   ads: Array<{ postId: number; adId: string }>;
@@ -231,6 +239,8 @@ export const postsApi = {
   runTikTok: (body: RunTikTokInput) => apiFetch<{ logId: number }>('/growth/posts/tiktok/run', { method: 'POST', body }),
   youtubeOptions: (accountId: number) => apiFetch<YoutubeOptions>('/growth/posts/youtube/options', { params: { accountId } }),
   runYoutube: (body: RunYoutubeInput) => apiFetch<{ logId: number }>('/growth/posts/youtube/run', { method: 'POST', body }),
+  drivePick: () => apiFetch<{ step: 'pick' | 'connect'; url: string }>('/growth/posts/drive/pick'),
+  removeFile: (id: number) => apiFetch<{ ok: true }>(`/growth/posts/${id}`, { method: 'DELETE' }),
   progress: (logId: number) => apiFetch<RunProgress>(`/growth/posts/run/${logId}`),
   options: (accountId: number) => apiFetch<PostOptions>('/growth/posts/options', { params: { accountId } }),
   sync: (accountId: number) => apiFetch<{ started: boolean }>('/growth/posts/sync', { method: 'POST', body: { accountId } }),
@@ -251,7 +261,7 @@ export const titleOf = (p: Pick<GrowthPost, 'caption' | 'kind'>) =>
 export const isWebLink = (v: string) => /^https?:\/\/[^\s/]+\.[^\s]+$/i.test(v.trim());
 
 export const TRACK_LABEL: Record<Track, string> = { live: 'Live', none: 'No ad yet', pending: 'Pending', error: 'Error', ended: 'Ended' };
-export const APP_NAME = { instagram: 'Instagram', facebook: 'Facebook', tiktok: 'TikTok', youtube: 'YouTube' } as const;
+export const APP_NAME = { instagram: 'Instagram', facebook: 'Facebook', tiktok: 'TikTok', youtube: 'YouTube', drive: 'Google Drive' } as const;
 export const PLATFORM_NAME = { meta: 'Meta', tiktok: 'TikTok', google: 'Google' } as const;
 /** YouTube gives views where the others give reach. */
 export const metricName = (p: Pick<GrowthPost, 'source'>, m: PostMetric) => (p.source === 'youtube' && m === 'reach' ? 'views' : m);

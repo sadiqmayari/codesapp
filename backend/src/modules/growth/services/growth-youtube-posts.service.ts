@@ -10,7 +10,7 @@ import { chunk } from '../growth.util';
 import { GEO_COUNTRY, LANGUAGE, toMicros } from '../platforms/google/google-ads.client';
 import { GooglePosts, GoogleRunIds } from '../platforms/google/google.posts';
 import { GoogleAdsWriter, withGoogleUtm } from '../platforms/google/google.writer';
-import { downloadMetaVideo } from '../platforms/meta/meta-video';
+import { downloadMetaVideo, VideoSource } from '../platforms/meta/meta-video';
 import { adName } from '../posts/post-run';
 import { noEmoji, sentVideos } from '../posts/tiktok-posts';
 import { demandGenOps, gAdState, SHOP_LOGO, YoutubeRunInput, youtubeRunProblems, YT_KEY } from '../posts/youtube-posts';
@@ -147,8 +147,8 @@ export class GrowthYoutubePostsService {
     return sharp(bytes).resize(1080, 1080, { fit: 'contain', background: '#ffffff' }).flatten({ background: '#ffffff' }).extend({ top: 60, bottom: 60, left: 60, right: 60, background: '#ffffff' }).png().toBuffer();
   }
 
-  /** Worker. `videoOf` = a fresh link to a Facebook / Instagram video. */
-  async process(logId: number, videoOf: (post: GrowthPost) => Promise<string | null>) {
+  /** Worker. `videoOf` = a fresh link to a Facebook / Instagram video, or the bytes of a Drive file. */
+  async process(logId: number, videoOf: (post: GrowthPost) => Promise<VideoSource | null>) {
     const log = await this.prisma.adChangeLog.findUnique({ where: { id: logId } });
     if (!log || log.result !== 'pending') return;
     const after = log.after as unknown as { posts: string[]; input: YoutubeRunInput };
@@ -183,9 +183,9 @@ export class GrowthYoutubePostsService {
             if (p.source === 'youtube') return { ...base, videoId: p.external_id };
             const sent = sentVideos(p.sent_videos);
             if (!sent[YT_KEY]) {
-              const url = await videoOf(p);
-              if (!url) throw new Error('Meta gives no video file for this post, usually because of licensed music.');
-              sent[YT_KEY] = await this.google.sendVideo(token, acc.external_id, await downloadMetaVideo(url), name);
+              const from = await videoOf(p);
+              if (!from) throw new Error('Meta gives no video file for this post, usually because of licensed music.');
+              sent[YT_KEY] = await this.google.sendVideo(token, acc.external_id, 'bytes' in from ? await from.bytes() : await downloadMetaVideo(from.url), name);
               await this.prisma.growthPost.update({ where: { id: p.id }, data: { sent_videos: sent } });
             }
             return { ...base, videoId: sent[YT_KEY] };

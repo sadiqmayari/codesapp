@@ -13,6 +13,7 @@ import {
   EntityPatch,
   toMinor,
 } from '../ad-writer.types';
+import { fileCreativeBody } from '../../posts/drive-posts';
 import { adName, creativeBody, RunPost, URL_TAGS } from '../../posts/post-run';
 
 /** Existing Instagram posts → ads (Growth > Posts). */
@@ -213,6 +214,19 @@ export class MetaWriter implements AdPlatformWriter {
     return (body.data ?? []).map((c) => ({ key: String(c.key), name: c.name, region: c.region ?? '' }));
   }
 
+  /** A Drive file → Meta's library → the body of a new ad. */
+  private async fromFile(token: string, externalId: string, post: RunPost, cta: string): Promise<Record<string, unknown>> {
+    const f = await post.file!.load();
+    const ad = { pageId: post.pageId, igUserId: post.igUserId, text: post.file!.text, headline: post.file!.headline, url: post.url };
+    if (/^image\//.test(f.mime)) {
+      return fileCreativeBody(adName(post), ad, cta, { imageHash: await this.uploadImage(token, externalId, f.buffer, f.name) }, URL_TAGS);
+    }
+    const videoId = await this.uploadVideo(token, externalId, f.buffer, f.name);
+    const thumb = await this.videoThumb(token, videoId);
+    if (!thumb) throw new AdPlatformAuthError('Meta is still working on the video. Try again in a few minutes.', 'other');
+    return fileCreativeBody(adName(post), ad, cta, { videoId, thumb }, URL_TAGS);
+  }
+
   /** A video's thumbnail is required in the creative; Meta builds it after processing. */
   private async videoThumb(token: string, videoId: string): Promise<string | null> {
     for (let i = 0; i < 12; i++) {
@@ -341,7 +355,7 @@ export class MetaWriter implements AdPlatformWriter {
     const ready: Array<{ post: RunPost; creativeId: string }> = [];
     for (const post of plan.posts) {
       try {
-        const c = await this.call<{ id: string }>('POST', `/${acct}/adcreatives`, token, creativeBody(post, plan.cta));
+        const c = await this.call<{ id: string }>('POST', `/${acct}/adcreatives`, token, post.file ? await this.fromFile(token, externalId, post, plan.cta) : creativeBody(post, plan.cta));
         ready.push({ post, creativeId: c.id });
       } catch (err) {
         skip(post.id, err);

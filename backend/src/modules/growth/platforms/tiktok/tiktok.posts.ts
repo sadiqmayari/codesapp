@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { AdPlatformAuthError, AdPlatformRateLimitError } from '../ad-platform.types';
 import { httpJson } from '../http';
-import { downloadMetaVideo } from '../meta/meta-video';
+import { downloadMetaVideo, VideoSource } from '../meta/meta-video';
 import { classicAdBody, LEGACY_SALES_END, smartAdBody, TikTokAdPlan, TikTokIdentity } from '../../posts/tiktok-posts';
 import { TikTokCreateDraft } from '../ad-writer.types';
 import { tiktokAdgroupBody, tiktokCampaignBody, TikTokWriter } from './tiktok.writer';
@@ -125,10 +125,12 @@ export class TikTokPosts {
   }
 
   /**
-   * Put a Facebook / Instagram video into the ad account's TikTok library. TikTok
+   * Put a Facebook / Instagram video, or one from Google Drive, into the ad account's TikTok library. TikTok
    * fetches the link itself; only when it can't do we carry the file, in memory.
    */
-  async sendVideo(token: string, adv: string, url: string, name: string): Promise<string> {
+  async sendVideo(token: string, adv: string, from: VideoSource, name: string): Promise<string> {
+    if ('bytes' in from) return this.api.uploadVideo(token, adv, await from.bytes(), `${name}.mp4`);
+    const { url } = from;
     try {
       const res = await httpJson<{ code?: number; message?: string; data?: Array<{ video_id?: string }> | { video_id?: string } }>(
         'POST',

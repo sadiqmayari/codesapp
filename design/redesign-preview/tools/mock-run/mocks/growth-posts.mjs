@@ -22,11 +22,15 @@ const VIDEO = DIR && existsSync(`${DIR}/clip.mp4`) ? `data:video/mp4;base64,${re
 let made = false;
 const ad = (i, on = true) => ({ id: `a${i}`, name: T[i][0], thumb: img(i), on, state: on ? 'live' : 'off', roas: AD[i]?.[2] || null, spend: AD[i]?.[3] || 0, postId: i + 1 });
 const set = (id, name, bud, i, o = {}) => ({ id, name, on: true, dailyBudget: bud, website: true, roas: AD[i][2], spend: AD[i][3], orders: 40, tired: false, ads: [ad(i)], ...o });
+const none = { saves: null, shares: null, reach: null, comments: null, likes: null };
+const driveFiles = () => [['Eid gift box, final cut\nOrder before Friday for Eid.', 'video', 3, { picked: false, contentId: 12, approved: true }, 'bundles'], ['Peanut butter, close up', 'video', 0, { picked: true, contentId: null, approved: true }, 'protein-bars'], ['Lunchbox flat lay', 'photo', 9, { picked: false, contentId: 13, approved: false }, 'granola-bars']].map(([caption, kind, i, file, cat], k) => ({
+  id: 101 + k, source: 'drive', file, alsoOnFacebook: false, instagram: true, track: 'none', category: { id: cat, by: 'caption' }, type: { id: null, by: null }, kind, caption, permalink: 'https://drive.google.com/file/d/x/view', thumb: img(i),
+  postedAt: new Date(Date.now() - (k + 1) * 864e5).toISOString(), numbers: none, lift: none, best: null, boostable: null, skipped: false, state: 'none', ads: [], spend: 0, roas: null }));
 const page = () => ({
   accounts: [{ id: 1, name: 'Meher Lane main' }, { id: 2, name: 'Meher Lane UAE' }],
   account: { id: 1, name: 'Meher Lane main', currency: 'PKR', username: 'meherlane', syncedAt: new Date(Date.now() - 6e5).toISOString(), error: null },
   currency: 'PKR', bestSetId: 's1', lists: process.env.NO_LISTS ? { categories: [], types: [] } : LISTS, fromStore: ['Protein bars', 'Granola', 'Gift boxes'],
-  posts: T.map((t, i) => {
+  posts: [...driveFiles(), ...T.map((t, i) => {
     const a = AD[i];
     const n = { saves: 214 - i * 9, shares: 90 - i * 3, reach: 18400 - i * 700, comments: 41, likes: 960 - i * 31 };
     const lift = { saves: 1.4, shares: 1.2, reach: 1.1, comments: 1, likes: 1.1, [t[4]]: t[3] };
@@ -37,12 +41,13 @@ const page = () => ({
     return { id: i + 1, source: YT.has(i) ? 'youtube' : TT.has(i) ? 'tiktok' : FB.has(i) ? 'facebook' : 'instagram', alsoOnFacebook: i === 0, instagram: i !== 10, track, category: i === 9 ? { id: null, by: null } : label(LISTS.categories[L[i][0]].id, i), type: label(LISTS.types[L[i][1]].id, i), kind: t[1], caption: `${t[0]}\nMade in Lahore, in small batches.`, permalink: 'https://www.instagram.com/p/x/', thumb: img(i), postedAt: new Date(Date.now() - t[2] * 864e5).toISOString(), numbers: n, lift,
       best: TT.has(i) ? null : { metric: t[4], times: t[3] }, boostable: i === 11 ? false : true, skipped: false, state: !a ? 'none' : i === 6 ? 'ended' : a[0],
       ads: a ? [{ id: `a${i}`, platform: 'meta', state: a[0], note: a[0] === 'rejected' ? 'Personal health: the ad must not promise a health result.' : null, adset: 'New people, big cities', campaign: 'Winter sales', spend: a[3], net: a[3] * a[2], orders: 30 }] : [], spend: a?.[3] || 0, roas: a?.[2] || null };
-  }),
+  })],
   defaultUrl: 'https://meherlane.pk',
   tiktok: { accounts: [{ id: 2, name: 'Meher Lane' }], account: { id: 2, name: 'Meher Lane', currency: 'PKR', syncedAt: new Date(Date.now() - 6e5).toISOString(), error: null },
     campaigns: [{ id: 't1', platform: 'tiktok', sales: true, name: 'TikTok winter', on: true, objective: 'WEB_CONVERSIONS', sharedBudget: false, dailyBudget: null, roas: 2.6, spend: 41000, canAddSet: true, isNew: false, sets: [set('g1', 'Snack time', 2000, 6, { ads: [] }), set('g2', 'Old group', 1500, 6, { ads: [] })] }] },
   youtube: { channels: 1, accounts: [{ id: 3, name: 'Meher Lane Google Ads' }], account: { id: 3, name: 'Meher Lane Google Ads', currency: 'PKR', syncedAt: new Date(Date.now() - 6e5).toISOString(), error: null },
     campaigns: [{ id: 'y1', platform: 'google', sales: false, name: 'YouTube always on', on: true, objective: 'DEMAND_GEN', sharedBudget: true, dailyBudget: 3000, roas: 2.2, spend: 38000, canAddSet: true, isNew: false, sets: [set('yg1', 'People in Pakistan', null, 6, { ads: [] })] }] },
+  drive: { ready: true, connected: true },
   making: [],
   campaigns: [
     { id: 'c1', name: 'Winter sales', on: true, objective: 'OUTCOME_SALES', sharedBudget: true, dailyBudget: 6000, roas: 4.6, spend: 57800, canAddSet: true, isNew: false, sets: [set('s1', 'New people, big cities', null, 8, made ? { ads: [ad(8), ad(0, false)] } : {}), set('s2', 'Bought before', null, 3)] },
@@ -62,7 +67,7 @@ export default (u, ctx) => {
   if (u.pathname === '/api/growth/posts/youtube/options') return { logos: [{ id: 'customers/1/assets/2', url: img(6) }], shopLogo: img(4), businessName: 'Meher Lane', countsOrders: true, country: 'Pakistan', minDaily: 1410, warnings: [] };
   if (u.pathname === '/api/growth/posts/youtube/run') return { logId: 9 };
   if (u.pathname === '/api/growth/posts/run/9') return asked++ ? { result: 'ok', error: null, ads: [{ postId: 1, adId: 'x' }], failed: [] } : { result: 'pending', error: null, ads: [], failed: [] };
-  if (u.pathname === '/api/growth/posts/options') return { pixels: [{ id: '9', name: 'Meher Lane pixel' }], riskyCities: [{ key: '1', name: 'Quetta', rate: 0.38, lostMonthly: 1 }, { key: '2', name: 'Sukkur', rate: 0.33, lostMonthly: 1 }], audiences: [{ id: '5', name: 'Bought in 180 days', lookalike: false }, { id: '6', name: 'Lookalike 1% buyers', lookalike: true }], defaultUrl: 'https://meherlane.pk' };
+  if (u.pathname === '/api/growth/posts/options') return { pages: [{ id: '1', name: 'Meher Lane' }, { id: '2', name: 'Meher Lane Gifts' }], pixels: [{ id: '9', name: 'Meher Lane pixel' }], riskyCities: [{ key: '1', name: 'Quetta', rate: 0.38, lostMonthly: 1 }, { key: '2', name: 'Sukkur', rate: 0.33, lostMonthly: 1 }], audiences: [{ id: '5', name: 'Bought in 180 days', lookalike: false }, { id: '6', name: 'Lookalike 1% buyers', lookalike: true }], defaultUrl: 'https://meherlane.pk' };
   if (u.pathname === '/api/growth/posts/run') { made = true; return { logId: 1, campaignId: 'c1', adsetId: 's1', ads: [{ postId: 1, adId: 'a0' }], failed: [], watching: true }; }
   return ctx?.method ? { ok: true, started: true } : undefined;
 };

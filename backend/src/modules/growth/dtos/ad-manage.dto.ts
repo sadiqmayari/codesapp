@@ -83,14 +83,31 @@ export class PostRunCityDto {
   name!: string;
 }
 
-/** Run existing Instagram posts as ads (rules: posts/post-run.ts runProblems). */
+export class MetaRunItemDto extends PostRunItemDto {
+  /** Drive files only: the words of the new ad. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  text?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  headline?: string;
+}
+
+/** Run posts (or Drive files) as Facebook + Instagram ads (rules: posts/post-run.ts runProblems). */
 export class RunPostsDto extends CreateAccountDto {
+  @IsOptional()
+  @Matches(/^\d{1,40}$/)
+  pageId?: string | null;
+
   @IsArray()
   @ArrayMinSize(1)
   @ArrayMaxSize(10)
   @ValidateNested({ each: true })
-  @Type(() => PostRunItemDto)
-  items!: PostRunItemDto[];
+  @Type(() => MetaRunItemDto)
+  items!: MetaRunItemDto[];
 
   @IsIn(['campaign', 'adset', 'existing'])
   mode!: 'campaign' | 'adset' | 'existing';

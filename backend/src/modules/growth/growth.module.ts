@@ -42,6 +42,8 @@ import { GrowthTikTokPostsService } from './services/growth-tiktok-posts.service
 import { TikTokPosts } from './platforms/tiktok/tiktok.posts';
 import { GrowthYoutubePostsService } from './services/growth-youtube-posts.service';
 import { GooglePosts } from './platforms/google/google.posts';
+import { GrowthDrivePostsService } from './services/growth-drive-posts.service';
+import { ContentModule } from '../content/content.module';
 
 /**
  * Growth (formerly "Ad Report"): the parent module for multi-platform ads,
@@ -49,7 +51,7 @@ import { GooglePosts } from './platforms/google/google.posts';
  * modules/growth/{platforms,attribution,store,metrics,services}.
  */
 @Module({
-  imports: [AuthModule, ShopifyModule, AiModule, InventoryModule],
+  imports: [AuthModule, ShopifyModule, AiModule, InventoryModule, ContentModule],
   controllers: [GrowthController, GrowthCronController],
   providers: [
     GrowthService,
@@ -89,6 +91,7 @@ import { GooglePosts } from './platforms/google/google.posts';
     TikTokPosts,
     GrowthYoutubePostsService,
     GooglePosts,
+    GrowthDrivePostsService,
   ],
   // Growth Lab (modules/growth-lab) reads numbers and changes ads through these.
   exports: [GrowthExploreService, GrowthRulesService, GrowthPlaybooksService, GrowthQueryService, GrowthOpportunityService, GrowthTargetService, AdManageService, AdCreateService, AdAccountsService],

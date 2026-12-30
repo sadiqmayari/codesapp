@@ -45,7 +45,7 @@ export function WherePanel({ meta, tiktok, youtube, posts, campaigns, bestSetId,
   const on = (...apps: Array<GrowthPost['source']>) => posts.some((p) => apps.includes(p.source));
   // Until someone ticks: the app each post is already on.
   const [ticks, setTicks] = useState<{ meta?: boolean; tiktok?: boolean; youtube?: boolean }>({});
-  const onMeta = !!meta && (ticks.meta ?? on('instagram', 'facebook'));
+  const onMeta = !!meta && (ticks.meta ?? on('instagram', 'facebook', 'drive'));
   const onTikTok = !!tiktok && (ticks.tiktok ?? on('tiktok'));
   const onYoutube = !!youtube && (ticks.youtube ?? on('youtube'));
 
@@ -70,7 +70,7 @@ export function WherePanel({ meta, tiktok, youtube, posts, campaigns, bestSetId,
   const isMeta = (p: GrowthPost) => p.source === 'instagram' || p.source === 'facebook';
   const stuck = shows && !shows.facebook ? posts.filter(isMeta).filter((p) => !p.instagram).length : 0;
   const cant = (p: GrowthPost, to: string): How => ({ ok: false, title: 'Not possible yet', note: `${APP_NAME[p.source]} videos can’t go to ${to} from here` });
-  const metaHow = (p: GrowthPost): How => (!isMeta(p)
+  const metaHow = (p: GrowthPost): How => (p.source === 'drive' ? { ok: true, title: isVideo(p) ? 'Sent as a new video' : 'Sent as a new photo', note: 'Likes and comments start from zero' } : !isMeta(p)
     ? cant(p, 'Facebook and Instagram')
     : { ok: true, title: 'The original post', note: p.instagram ? 'Its likes and comments stay on it' : 'Meta allows this one on Facebook only' });
   const line = isNew ? 'Shows on Facebook and Instagram.'
@@ -102,8 +102,9 @@ export function WherePanel({ meta, tiktok, youtube, posts, campaigns, bestSetId,
     }
     return () => { live = false; };
   }, [ask]);
-  const send = (p: GrowthPost, app: string, note: string): How & { wait?: boolean } => (!isMeta(p) ? cant(p, app)
+  const send = (p: GrowthPost, app: string, note: string): How & { wait?: boolean } => (!isMeta(p) && p.source !== 'drive' ? cant(p, app)
     : !isVideo(p) ? { ok: false, title: 'Photo', note: `${app} ads need a video` }
+      : p.source === 'drive' ? { ok: true, title: 'Sent as a new video', note }
       : files[p.id] === undefined ? { ok: true, wait: true, title: 'Checking the video', note: `Asking ${APP_NAME[p.source]} for the file` }
         : files[p.id] ? { ok: true, title: 'Sent as a new video', note }
           : { ok: false, title: 'No video file', note: `${APP_NAME[p.source]} gives none, usually because of licensed music` });

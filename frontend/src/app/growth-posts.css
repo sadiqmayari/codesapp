@@ -70,6 +70,7 @@
 .late .gp-lift { color: #ffc861; }
 .gp-line { font-size: 14px; font-weight: 600; color: #dde6ee; margin-top: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gp-badge { align-self: start; margin-bottom: 7px; padding: 3px 9px; border-radius: 7px; font-size: 14px; font-weight: 700; background: #dbe4ec; color: #26384c; }
+.gp-badge.file { background: #fff; color: #0e1a2b; }
 .gp-badge.live { background: rgb(18 183 106); color: #0e1a2b; }
 .gp-badge.pending { background: #ffe3ab; color: #5b3a00; }
 .gp-badge.error { background: #ffdad6; color: #8f1a10; }

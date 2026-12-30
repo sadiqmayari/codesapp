@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { ExternalLink } from 'lucide-react';
+import Link from 'next/link';
 import { fmtDate } from '@/lib/utils';
 import { fullMoney } from '@/lib/format-number';
 import { Button } from '@/components/ui/button';
@@ -15,7 +16,7 @@ import { MetaMarks } from './where-panel';
 const M: Array<[PostMetric, string]> = [['saves', 'Saves'], ['shares', 'Shares'], ['reach', 'Reach'], ['comments', 'Comments'], ['likes', 'Likes']];
 
 /** One post: play it, its labels, how it did against usual, the ads on it, and why Meta refused one. */
-export function PostDialog({ post, lists, currency, canRun, busy, autoPlay, onClose, onRun, onSkip, onLabel, onEditLists }: {
+export function PostDialog({ post, lists, currency, canRun, busy, autoPlay, onClose, onRun, onSkip, onLabel, onEditLists, onRemove }: {
   post: GrowthPost;
   lists: CreativeLists;
   currency: string | null;
@@ -27,6 +28,8 @@ export function PostDialog({ post, lists, currency, canRun, busy, autoPlay, onCl
   onSkip: () => void;
   onLabel: (d: { category?: string; type?: string }) => Promise<void>;
   onEditLists: () => void;
+  /** Drive file picked by a person: out of the library. */
+  onRemove: () => void;
 }) {
   const rows = M.filter(([k]) => post.numbers[k] != null);
   const known = rows.some(([k]) => post.lift[k] != null);
@@ -57,7 +60,7 @@ export function PostDialog({ post, lists, currency, canRun, busy, autoPlay, onCl
       </div>
       <div className="gp-info">
         <span className="gp-mut flex flex-wrap items-center gap-x-3">
-          <span>{APP_NAME[post.source]}{post.alsoOnFacebook ? ' and Facebook' : ''} {post.kind}, {fmtDate(post.postedAt)}</span>
+          <span>{post.file ? `${isVideo(post) ? 'Video' : 'Photo'} in Google Drive, ${fmtDate(post.postedAt)}` : `${APP_NAME[post.source]}${post.alsoOnFacebook ? ' and Facebook' : ''} ${post.kind}, ${fmtDate(post.postedAt)}`}</span>
           {post.permalink && <a href={post.permalink} target="_blank" rel="noreferrer" className="inline-flex min-h-[32px] items-center gap-1 font-semibold underline">See it there <ExternalLink size={14} aria-hidden /></a>}
         </span>
         <h2>{titleOf(post)}</h2>
@@ -70,6 +73,12 @@ export function PostDialog({ post, lists, currency, canRun, busy, autoPlay, onCl
           <p className="gp-mut gp-sm">{guess ? 'Suggested from the caption. Change it if it is wrong. ' : ''}<button type="button" className="font-bold underline" onClick={onEditLists}>{lists.categories.length || lists.types.length ? 'Edit your lists' : 'Add categories and product types'}</button></p>
         </div>
 
+        {post.file && (
+          <p className="gp-mut">
+            {post.file.picked ? 'From your own Drive. It stays private: it plays here only for people who are signed in to Google and can open it.' : post.file.approved ? 'From your Content board, approved.' : 'From your Content board. Nobody has approved it yet.'} It was never posted, so it has no likes yet.
+            {post.file.contentId && <> <Link href={`/content/${post.file.contentId}`} className="font-bold underline">{post.file.approved ? 'Post it or see it on the board' : 'See it on the board'}</Link></>}
+          </p>
+        )}
         {rows.length > 0 && (
           <div>
             <b>{known ? 'Against your usual post' : 'Not enough posts yet to say what is usual'}</b>
@@ -106,7 +115,8 @@ export function PostDialog({ post, lists, currency, canRun, busy, autoPlay, onCl
         )}
         <div className="gp-foot pt-2">
           {canRun && post.boostable !== false && <Button onClick={onRun}>{post.ads.length ? 'Make another ad' : 'Make an ad'}</Button>}
-          {!post.ads.length && <Button variant="secondary" loading={busy} onClick={onSkip}>{post.skipped ? 'Put it back' : 'No ad needed'}</Button>}
+          {post.file?.picked && <Button variant="secondary" loading={busy} onClick={onRemove}>Take out of the library</Button>}
+          {!post.ads.length && !post.file && <Button variant="secondary" loading={busy} onClick={onSkip}>{post.skipped ? 'Put it back' : 'No ad needed'}</Button>}
           <Button variant="ghost" onClick={onClose}>Close</Button>
         </div>
       </div>

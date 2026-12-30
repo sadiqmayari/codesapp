@@ -30,6 +30,7 @@ import {
 } from './dtos/ad-manage.dto';
 import { GrowthTargetService } from './services/growth-target.service';
 import { GrowthPostsService } from './services/growth-posts.service';
+import { GrowthDrivePostsService } from './services/growth-drive-posts.service';
 import { GrowthTikTokPostsService } from './services/growth-tiktok-posts.service';
 import { GrowthYoutubePostsService } from './services/growth-youtube-posts.service';
 import {
@@ -97,6 +98,7 @@ export class GrowthController {
     private readonly posts: GrowthPostsService,
     private readonly tiktokPosts: GrowthTikTokPostsService,
     private readonly youtubePosts: GrowthYoutubePostsService,
+    private readonly drivePosts: GrowthDrivePostsService,
   ) {}
 
   // ── Monthly net sales target + coach ───────────────────────────────────────
@@ -495,7 +497,18 @@ export class GrowthController {
     return this.youtubePosts.request({ companyId: u.companyId, userId: u.userId }, dto);
   }
 
-  /** How a TikTok or YouTube run went. */
+  /** Google's own page to pick files (or to connect Drive first). */
+  @Get('posts/drive/pick')
+  drivePick(@CurrentUser() u: U) {
+    return this.drivePosts.pickUrl(u.companyId);
+  }
+
+  @Delete('posts/:id')
+  removeFile(@CurrentUser() u: U, @Param('id', ParseIntPipe) id: number) {
+    return this.drivePosts.remove(u.companyId, id);
+  }
+
+  /** How a run in the background went. */
   @Get('posts/run/:logId')
   runProgress(@CurrentUser() u: U, @Param('logId', ParseIntPipe) logId: number) {
     return this.tiktokPosts.progress(u.companyId, logId);
