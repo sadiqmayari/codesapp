@@ -3595,6 +3595,8 @@ model GrowthPost {
   sent_videos    Json?
   /// Picture fingerprint (growth/posts/looks.ts); '-' = nothing to recognise.
   look           String?   @db.VarChar(16)
+  /// A person said it is not the same video as the ones it was grouped with.
+  alone          Boolean   @default(false)
   skipped_at  DateTime?
   synced_at   DateTime  @default(now())
 

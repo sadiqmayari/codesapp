@@ -63,13 +63,16 @@ export interface GrowthPost {
   username: string | null;
   numbers: Record<PostMetric, number | null>;
   lift: Record<PostMetric, number | null>;
-  best: { metric: PostMetric; times: number } | null;
+  /** `on` = the app it did best on. */
+  best: { metric: PostMetric; times: number; on: GrowthPost['source'] } | null;
   boostable: boolean | null;
   skipped: boolean;
   state: AdState | 'none';
   ads: PostAd[];
   spend: number;
   roas: number | null;
+  /** The same video on several apps: each app's own post, this one included. Empty = one app only. */
+  copies: GrowthPost[];
 }
 
 export interface PostSetAd {
@@ -255,7 +258,7 @@ export const postsApi = {
   options: (accountId: number) => apiFetch<PostOptions>('/growth/posts/options', { params: { accountId } }),
   sync: (accountId: number) => apiFetch<{ started: boolean }>('/growth/posts/sync', { method: 'POST', body: { accountId } }),
   run: (body: RunPostsInput) => apiFetch<RunPostsResult>('/growth/posts/run', { method: 'POST', body }),
-  update: (id: number, body: { skip?: boolean; category?: string; type?: string }) => apiFetch<{ ok: true }>(`/growth/posts/${id}`, { method: 'PATCH', body }),
+  update: (id: number, body: { skip?: boolean; alone?: boolean; category?: string; type?: string }) => apiFetch<{ ok: true }>(`/growth/posts/${id}`, { method: 'PATCH', body }),
   saveLists: (body: { categories: Array<{ id?: string; name: string; words: string[] }>; types: Array<{ id?: string; name: string; words: string[] }> }) => apiFetch<CreativeLists>('/growth/posts/lists', { method: 'PUT', body }),
   play: (id: number) => apiFetch<Playable>(`/growth/posts/${id}/play`),
   playAd: (adId: string) => apiFetch<Playable>(`/growth/ads/${encodeURIComponent(adId)}/play`),
@@ -269,6 +272,26 @@ export const titleOf = (p: Pick<GrowthPost, 'caption' | 'kind'>) =>
   (p.caption ?? '').split('\n').map((x) => x.trim()).find(Boolean) ?? `A ${p.kind} without a caption`;
 
 export const isWebLink = (v: string) => /^https?:\/\/[^\s/]+\.[^\s]+$/i.test(v.trim());
+
+/** Every app's own post of one card. */
+export const versions = (p: GrowthPost): GrowthPost[] => (p.copies.length ? p.copies : [p]);
+/** The apps a card is on, Facebook copies of an Instagram post included. */
+export const appsOf = (p: GrowthPost): Array<GrowthPost['source']> => Array.from(new Set(versions(p).flatMap((v): Array<GrowthPost['source']> => (v.alsoOnFacebook ? [v.source, 'facebook'] : [v.source]))));
+/**
+ * Which post of a card an ad on this platform is made from: the platform's own one keeps its likes,
+ * otherwise a Facebook / Instagram or Drive one is sent. A post the platform refuses is the last choice.
+ */
+export function versionFor(p: GrowthPost, platform: PostAd['platform']): GrowthPost {
+  const own: Array<GrowthPost['source']> = platform === 'tiktok' ? ['tiktok'] : platform === 'google' ? ['youtube'] : [];
+  const order = [...own, 'instagram', 'facebook', 'drive'];
+  const rank = (v: GrowthPost) => (order.includes(v.source) ? order.indexOf(v.source) : 9) + (v.boostable === false ? 20 : 0);
+  return [...versions(p)].sort((a, b) => rank(a) - rank(b))[0];
+}
+/** Whether an ad on this platform can come from it at all (photos and licensed music are checked later). */
+export const canGo = (p: GrowthPost, platform: PostAd['platform']) => {
+  const v = versionFor(p, platform);
+  return ['instagram', 'facebook', 'drive'].includes(v.source) || v.source === (platform === 'google' ? 'youtube' : platform);
+};
 
 export const TRACK_LABEL: Record<Track, string> = { live: 'Live', none: 'No ad yet', pending: 'Pending', error: 'Error', ended: 'Ended' };
 export const APP_NAME = { instagram: 'Instagram', facebook: 'Facebook', tiktok: 'TikTok', youtube: 'YouTube', drive: 'Google Drive' } as const;

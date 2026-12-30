@@ -15,6 +15,8 @@ const L = [[0, 0], [1, 1], [2, 3], [3, 2], [0, 0], [1, 0], [0, 2], [2, 3], [0, 0
 const FB = new Set([10, 11]);
 const TT = new Set([7]);
 const YT = new Set([5]);
+// Post id → the apps its video is on.
+const GROUPS = { 1: ['instagram', 'tiktok', 'youtube'], 9: ['instagram', 'tiktok'], 3: ['instagram', 'facebook', 'tiktok', 'youtube'] };
 let asked = 0;
 const LISTS = { categories: [['protein-bars', 'Protein bars'], ['granola-bars', 'Granola bars'], ['cereal', 'Cereal'], ['bundles', 'Bundles']].map(([id, name]) => ({ id, name, words: [] })), types: ['Single bar', '6 pack', 'Variety pack', 'Pouch'].map((name, i) => ({ id: `t${i}`, name, words: [] })) };
 const label = (id, i) => ({ id, by: i % 3 ? 'person' : 'caption' });
@@ -25,7 +27,7 @@ const set = (id, name, bud, i, o = {}) => ({ id, name, on: true, dailyBudget: bu
 const none = { saves: null, shares: null, reach: null, comments: null, likes: null };
 const driveFiles = () => [['Eid gift box, final cut\nOrder before Friday for Eid.', 'video', 3, { picked: false, contentId: 12, approved: true }, 'bundles'], ['Peanut butter, close up', 'video', 0, { picked: true, contentId: null, approved: true }, 'protein-bars'], ['Lunchbox flat lay', 'photo', 9, { picked: false, contentId: 13, approved: false }, 'granola-bars']].map(([caption, kind, i, file, cat], k) => ({
   id: 101 + k, source: 'drive', file, alsoOnFacebook: false, instagram: true, track: 'none', category: { id: cat, by: 'caption' }, type: { id: null, by: null }, kind, caption, permalink: 'https://drive.google.com/file/d/x/view', thumb: img(i),
-  postedAt: new Date(Date.now() - (k + 1) * 864e5).toISOString(), username: null, numbers: none, lift: none, best: null, boostable: null, skipped: false, state: 'none', ads: [], spend: 0, roas: null }));
+  postedAt: new Date(Date.now() - (k + 1) * 864e5).toISOString(), username: null, numbers: none, lift: none, best: null, boostable: null, skipped: false, state: 'none', ads: [], spend: 0, roas: null, copies: [] }));
 const page = () => ({
   accounts: [{ id: 1, name: 'Meher Lane main' }, { id: 2, name: 'Meher Lane UAE' }],
   account: { id: 1, name: 'Meher Lane main', currency: 'PKR', username: 'meherlane', syncedAt: new Date(Date.now() - 6e5).toISOString(), error: null },
@@ -39,9 +41,9 @@ const page = () => ({
     if (YT.has(i)) { n.saves = null; n.shares = null; }
     if (FB.has(i)) { n.saves = null; n.reach = null; }
     return { id: i + 1, source: YT.has(i) ? 'youtube' : TT.has(i) ? 'tiktok' : FB.has(i) ? 'facebook' : 'instagram', alsoOnFacebook: i === 0, instagram: i !== 10, track, category: i === 9 ? { id: null, by: null } : label(LISTS.categories[L[i][0]].id, i), type: label(LISTS.types[L[i][1]].id, i), kind: t[1], caption: `${t[0]}\nMade in Lahore, in small batches.`, permalink: 'https://www.instagram.com/p/x/', thumb: img(i), postedAt: new Date(Date.now() - t[2] * 864e5).toISOString(), username: 'meherlane', numbers: n, lift,
-      best: TT.has(i) ? null : { metric: t[4], times: t[3] }, boostable: i === 11 ? false : true, skipped: false, state: !a ? 'none' : i === 6 ? 'ended' : a[0],
-      ads: a ? [{ id: `a${i}`, platform: 'meta', state: a[0], note: a[0] === 'rejected' ? 'Personal health: the ad must not promise a health result.' : null, adset: 'New people, big cities', campaign: 'Winter sales', spend: a[3], net: a[3] * a[2], orders: 30 }] : [], spend: a?.[3] || 0, roas: a?.[2] || null };
-  })],
+      best: TT.has(i) ? null : { metric: t[4], times: t[3], on: 'instagram' }, boostable: i === 11 ? false : true, skipped: false, state: !a ? 'none' : i === 6 ? 'ended' : a[0],
+      ads: a ? [{ id: `a${i}`, platform: 'meta', state: a[0], byPicture: i === 8, note: a[0] === 'rejected' ? 'Personal health: the ad must not promise a health result.' : null, adset: 'New people, big cities', campaign: 'Winter sales', spend: a[3], net: a[3] * a[2], orders: 30 }] : [], spend: a?.[3] || 0, roas: a?.[2] || null, copies: [] };
+  }).map((p) => (GROUPS[p.id] ? { ...p, copies: GROUPS[p.id].map((source, k) => ({ ...p, id: k ? p.id * 1000 + k : p.id, source, alsoOnFacebook: !k && p.alsoOnFacebook, numbers: source === 'tiktok' ? none : source === 'youtube' ? { ...none, reach: 5200, likes: 88 } : p.numbers, lift: source === 'tiktok' ? none : source === 'youtube' ? { ...none, reach: 1.2, likes: 0.9 } : p.lift, copies: [] })) } : p))],
   defaultUrl: 'https://meherlane.pk',
   tiktok: { accounts: [{ id: 2, name: 'Meher Lane' }], account: { id: 2, name: 'Meher Lane', currency: 'PKR', syncedAt: new Date(Date.now() - 6e5).toISOString(), error: null },
     campaigns: [{ id: 't1', platform: 'tiktok', sales: true, name: 'TikTok winter', on: true, objective: 'WEB_CONVERSIONS', sharedBudget: false, dailyBudget: null, roas: 2.6, spend: 41000, canAddSet: true, isNew: false, sets: [set('g1', 'Snack time', 2000, 6, { ads: [] }), set('g2', 'Old group', 1500, 6, { ads: [] })] }] },

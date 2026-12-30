@@ -270,6 +270,11 @@ export class UpdatePostDto {
   @IsBoolean()
   skip?: boolean;
 
+  /** Not the same video as the posts it was grouped with. */
+  @IsOptional()
+  @IsBoolean()
+  alone?: boolean;
+
   @IsOptional()
   @Matches(/^[a-z0-9-]{1,24}$/)
   category?: string | null;

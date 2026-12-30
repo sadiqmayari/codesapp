@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils';
 import { fullMoney } from '@/lib/format-number';
 import { Button } from '@/components/ui/button';
 import { BrandMark } from '@/components/icons/brand-logo';
-import { APP_NAME, budgetHint, isVideo, postsApi, tiktokGroupClosed, type GrowthPost, type PostCampaign, type RunMode, type TikTokOptions, type YoutubeOptions } from '@/lib/growth-posts';
+import { APP_NAME, budgetHint, isVideo, postsApi, tiktokGroupClosed, versionFor, versions, type GrowthPost, type PostCampaign, type RunMode, type TikTokOptions, type YoutubeOptions } from '@/lib/growth-posts';
 import { Thumb } from './thumb';
 
 export interface Place {
@@ -42,12 +42,17 @@ export function WherePanel({ meta, tiktok, youtube, posts, campaigns, bestSetId,
   onClear: () => void;
   onNext: (plan: Plan) => void;
 }) {
-  const on = (...apps: Array<GrowthPost['source']>) => posts.some((p) => apps.includes(p.source));
-  // Until someone ticks: the app each post is already on.
+  const on = (p: GrowthPost, ...apps: Array<GrowthPost['source']>) => versions(p).some((v) => apps.includes(v.source));
+  // Until someone ticks: one place per post, Facebook and Instagram first.
+  const first = (app: 'tiktok' | 'youtube') => posts.some((p) => on(p, app) && !on(p, 'instagram', 'facebook', 'drive', ...(app === 'youtube' ? (['tiktok'] as const) : [])));
+  // The same video can be on several apps: each platform gets its own post of it.
+  const metaPosts = useMemo(() => posts.map((p) => versionFor(p, 'meta')), [posts]);
+  const ttPosts = useMemo(() => posts.map((p) => versionFor(p, 'tiktok')), [posts]);
+  const ytPosts = useMemo(() => posts.map((p) => versionFor(p, 'google')), [posts]);
   const [ticks, setTicks] = useState<{ meta?: boolean; tiktok?: boolean; youtube?: boolean }>({});
-  const onMeta = !!meta && (ticks.meta ?? on('instagram', 'facebook', 'drive'));
-  const onTikTok = !!tiktok && (ticks.tiktok ?? on('tiktok'));
-  const onYoutube = !!youtube && (ticks.youtube ?? on('youtube'));
+  const onMeta = !!meta && (ticks.meta ?? posts.some((p) => on(p, 'instagram', 'facebook', 'drive')));
+  const onTikTok = !!tiktok && (ticks.tiktok ?? first('tiktok'));
+  const onYoutube = !!youtube && (ticks.youtube ?? first('youtube'));
 
   // ── Facebook + Instagram ──
   const [at, setAt] = useState('new');
@@ -68,7 +73,7 @@ export function WherePanel({ meta, tiktok, youtube, posts, campaigns, bestSetId,
   }, [metaId, kind, id]);
   const shows = set && apps?.id === set.id ? apps : null;
   const isMeta = (p: GrowthPost) => p.source === 'instagram' || p.source === 'facebook';
-  const stuck = shows && !shows.facebook ? posts.filter(isMeta).filter((p) => !p.instagram).length : 0;
+  const stuck = shows && !shows.facebook ? metaPosts.filter(isMeta).filter((p) => !p.instagram).length : 0;
   const cant = (p: GrowthPost, to: string): How => ({ ok: false, title: 'Not possible yet', note: `${APP_NAME[p.source]} videos can’t go to ${to} from here` });
   const metaHow = (p: GrowthPost): How => (p.source === 'drive' ? { ok: true, title: isVideo(p) ? 'Sent as a new video' : 'Sent as a new photo', note: 'Likes and comments start from zero' } : !isMeta(p)
     ? cant(p, 'Facebook and Instagram')
@@ -93,7 +98,7 @@ export function WherePanel({ meta, tiktok, youtube, posts, campaigns, bestSetId,
   }, [onTikTok, ttId, opts]);
   // Only Meta knows whether it gives the video file (licensed music = no file).
   const [files, setFiles] = useState<Record<number, boolean>>({});
-  const ask = onTikTok || onYoutube ? posts.filter((p) => isMeta(p) && isVideo(p) && files[p.id] === undefined).map((p) => p.id).join() : '';
+  const ask = onTikTok || onYoutube ? [...(onTikTok ? ttPosts : []), ...(onYoutube ? ytPosts : [])].filter((p) => isMeta(p) && isVideo(p) && files[p.id] === undefined).map((p) => p.id).filter((n, i, all) => all.indexOf(n) === i).join() : '';
   useEffect(() => {
     if (!ask) return;
     let live = true;
@@ -134,11 +139,11 @@ export function WherePanel({ meta, tiktok, youtube, posts, campaigns, bestSetId,
   const ytMin = ytOpts?.minDaily ?? null;
   const ytLow = !ytGroup && Number(ytBudget) > 0 && ytMin != null && Number(ytBudget) < ytMin;
 
-  const goMeta = onMeta ? posts.filter((p) => metaHow(p).ok) : [];
-  const goTt = onTikTok ? posts.filter((p) => ttHow(p).ok) : [];
-  const goYt = onYoutube ? posts.filter((p) => ytHow(p).ok) : [];
+  const goMeta = onMeta ? metaPosts.filter((p) => metaHow(p).ok) : [];
+  const goTt = onTikTok ? ttPosts.filter((p) => ttHow(p).ok) : [];
+  const goYt = onYoutube ? ytPosts.filter((p) => ytHow(p).ok) : [];
   const isWaiting = (h: How & { wait?: boolean }) => !!h.wait;
-  const waiting = (onTikTok && (!opts || posts.some((p) => isWaiting(ttHow(p))))) || (onYoutube && (!ytOpts || posts.some((p) => isWaiting(ytHow(p)))));
+  const waiting = (onTikTok && (!opts || ttPosts.some((p) => isWaiting(ttHow(p))))) || (onYoutube && (!ytOpts || ytPosts.some((p) => isWaiting(ytHow(p)))));
   const ads = goMeta.length + goTt.length + goYt.length;
   // One total per currency: accounts can be in different ones.
   const spend = new Map<string | null, number>();
@@ -148,9 +153,9 @@ export function WherePanel({ meta, tiktok, youtube, posts, campaigns, bestSetId,
   add(goYt.length > 0 && !ytGroup, ytBudget, youtube?.currency);
   const missing = (goMeta.length > 0 && ownBudget && !(Number(budget) > 0)) || (goTt.length > 0 && !group && !(Number(ttBudget) > 0)) || (goYt.length > 0 && !ytGroup && !(Number(ytBudget) > 0));
 
-  const list = (how: (p: GrowthPost) => How) => (
+  const list = (from: GrowthPost[], how: (p: GrowthPost) => How) => (
     <div className="gp-how">
-      {posts.map((p) => {
+      {from.map((p) => {
         const h = how(p);
         return <div key={p.id} className={h.ok ? undefined : 'no'}><Thumb src={p.thumb} /><span><b>{h.title}</b><span className="gp-mut gp-sm">{h.note}</span></span></div>;
       })}
@@ -174,7 +179,7 @@ export function WherePanel({ meta, tiktok, youtube, posts, campaigns, bestSetId,
 
       <section className={cn('gp-to', onMeta && 'on')}>
         {head(onMeta, <MetaMarks />, 'Facebook and Instagram', meta ? 'One ad on both' : 'Not connected, or you can’t make ads on it', !!meta, () => setTicks((t) => ({ ...t, meta: !onMeta })))}
-        {onMeta && list(metaHow)}
+        {onMeta && list(metaPosts, metaHow)}
         {onMeta && goMeta.length > 0 && (
           <>
             <label htmlFor="gp-at">Campaign</label>
@@ -201,7 +206,7 @@ export function WherePanel({ meta, tiktok, youtube, posts, campaigns, bestSetId,
 
       <section className={cn('gp-to', onTikTok && 'on')}>
         {head(onTikTok, <BrandMark brand="tiktok" size="sm" />, 'TikTok', tiktok ? 'Its own ad and budget' : 'Not connected, or you can’t make ads on it', !!tiktok, () => { setOptsErr(null); setTicks((t) => ({ ...t, tiktok: !onTikTok })); })}
-        {onTikTok && list(ttHow)}
+        {onTikTok && list(ttPosts, ttHow)}
         {onTikTok && optsErr && <p className="gp-stop mt-2">{optsErr}</p>}
         {onTikTok && goTt.length > 0 && (
           <>
@@ -231,7 +236,7 @@ export function WherePanel({ meta, tiktok, youtube, posts, campaigns, bestSetId,
 
       <section className={cn('gp-to', onYoutube && 'on')}>
         {head(onYoutube, <BrandMark brand="youtube" size="sm" />, 'YouTube', youtube ? 'Through Google Ads, its own budget' : 'Google Ads is not connected, or you can’t make ads on it', !!youtube, () => { setYtErr(null); setTicks((t) => ({ ...t, youtube: !onYoutube })); })}
-        {onYoutube && list(ytHow)}
+        {onYoutube && list(ytPosts, ytHow)}
         {onYoutube && ytErr && <p className="gp-stop mt-2">{ytErr}</p>}
         {onYoutube && goYt.length > 0 && (
           <>

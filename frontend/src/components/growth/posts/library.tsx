@@ -7,7 +7,7 @@ import { ApiError } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { fullMoney } from '@/lib/format-number';
 import { growthManageApi, type AccessRow, type Change } from '@/lib/growth-manage';
-import { APP_NAME, daysSince, isVideo, metricName, PLATFORM_NAME, postsApi, titleOf, TRACK_LABEL, type GrowthPost, type PostCampaign, type PostsPage, type RunPostsResult, type Track } from '@/lib/growth-posts';
+import { APP_NAME, appsOf, canGo, daysSince, isVideo, metricName, PLATFORM_NAME, postsApi, titleOf, TRACK_LABEL, versionFor, versions, type GrowthPost, type PostCampaign, type PostsPage, type RunPostsResult, type Track } from '@/lib/growth-posts';
 import { useLatestRequest } from '@/lib/use-list-query';
 import { useGrowth } from '@/components/growth/growth-filters';
 import { useToast } from '@/components/toast';
@@ -105,20 +105,20 @@ export function CreativesLibrary() {
   }, [first, checking, load]);
 
   const posts = useMemo(() => data?.posts ?? [], [data]);
-  const byId = useMemo(() => new Map(posts.map((p) => [p.id, p])), [posts]);
+  const byId = useMemo(() => new Map([...posts.flatMap((p) => p.copies), ...posts].map((p) => [p.id, p])), [posts]);
   const lists = data?.lists ?? NO_LISTS;
   // A category deleted meanwhile must not leave an empty page behind.
   const cat = category === NO_CATEGORY ? (lists.categories.length ? category : null) : lists.categories.some((c) => c.id === category) ? category : null;
   const kind = lists.types.some((t) => t.id === type) ? type : '';
   // Drive files were never posted: always shown, never counted.
   const inPeriod = useMemo(() => posts.filter((p) => p.file || !period || daysSince(p.postedAt) < period), [posts, period]);
-  const counted = useMemo(() => inPeriod.filter((p) => !p.skipped && !p.file && (source === 'all' || source === 'drive' || p.source === source)), [inPeriod, source]);
+  const counted = useMemo(() => inPeriod.filter((p) => !p.skipped && !p.file && (source === 'all' || source === 'drive' || appsOf(p).includes(source))), [inPeriod, source]);
   const base = useMemo(() => {
     const word = q.trim().toLowerCase();
-    return inPeriod.filter((p) => (source === 'all' || p.source === source)
+    return inPeriod.filter((p) => (source === 'all' || appsOf(p).includes(source))
       && (cat == null || (cat === NO_CATEGORY ? !p.category.id : p.category.id === cat))
       && (!kind || p.type.id === kind)
-      && (!word || (p.caption ?? '').toLowerCase().includes(word)));
+      && (!word || versions(p).some((v) => (v.caption ?? '').toLowerCase().includes(word))));
   }, [inPeriod, source, cat, kind, q]);
   const shown = useMemo(() => {
     const at = (p: GrowthPost) => Date.parse(p.postedAt);
@@ -136,7 +136,8 @@ export function CreativesLibrary() {
   const canTikTok = !!tt && !!access?.find((a) => a.accountId === tt.account.id)?.canManage;
   const canGoogle = !!gg && !!access?.find((a) => a.accountId === gg.id)?.canManage;
   const canRun = canMeta || canTikTok || canGoogle;
-  const canPick = (p: GrowthPost) => p.boostable !== false && (p.source === 'tiktok' ? canTikTok : p.source === 'youtube' ? canGoogle : p.source === 'drive' ? canMeta || ((canTikTok || canGoogle) && isVideo(p)) : canMeta || ((canTikTok || canGoogle) && isVideo(p)));
+  const usable = (p: GrowthPost, platform: 'meta' | 'tiktok' | 'google') => canGo(p, platform) && versionFor(p, platform).boostable !== false && (platform === 'meta' || isVideo(p));
+  const canPick = (p: GrowthPost) => (canMeta && usable(p, 'meta')) || (canTikTok && usable(p, 'tiktok')) || (canGoogle && usable(p, 'google'));
 
   // TikTok and YouTube ads are made in the background: ask until each one is done.
   useEffect(() => {
@@ -237,9 +238,24 @@ export function CreativesLibrary() {
   const skip = async (p: GrowthPost) => {
     setBusy(true);
     try {
-      await postsApi.update(p.id, { skip: !p.skipped });
+      await Promise.all(versions(p).map((v) => postsApi.update(v.id, { skip: !p.skipped })));
       setView(null);
-      toast.success(p.skipped ? 'Back in the list' : 'Left out of the count', p.skipped ? undefined : { action: { label: 'Undo', onClick: () => void postsApi.update(p.id, { skip: false }).then(load) } });
+      toast.success(p.skipped ? 'Back in the list' : 'Left out of the count', p.skipped ? undefined : { action: { label: 'Undo', onClick: () => void Promise.all(versions(p).map((v) => postsApi.update(v.id, { skip: false }))).then(load) } });
+      await load();
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.userMessage : 'Could not save.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** One app's post was grouped with a different video: give it its own card. */
+  const split = async (v: GrowthPost) => {
+    setBusy(true);
+    try {
+      await postsApi.update(v.id, { alone: true });
+      setView(null);
+      toast.success(`The ${APP_NAME[v.source]} post has its own card now.`, { action: { label: 'Undo', onClick: () => void postsApi.update(v.id, { alone: false }).then(load) } });
       await load();
     } catch (e) {
       toast.error(e instanceof ApiError ? e.userMessage : 'Could not save.');
@@ -317,7 +333,7 @@ export function CreativesLibrary() {
             <div className="gp-src" role="group" aria-label="App">
               {apps.map((a) => (
                 <button key={a} type="button" aria-pressed={source === a} onClick={() => setSource(a)}>
-                  {a !== 'all' && <BrandMark brand={a === 'drive' ? 'gdrive' : a} size="xs" />}{a === 'all' ? 'Everything' : APP_NAME[a]}<small>{inPeriod.filter((p) => a === 'all' || p.source === a).length}</small>
+                  {a !== 'all' && <BrandMark brand={a === 'drive' ? 'gdrive' : a} size="xs" />}{a === 'all' ? 'Everything' : APP_NAME[a]}<small>{inPeriod.filter((p) => a === 'all' || appsOf(p).includes(a)).length}</small>
                 </button>
               ))}
             </div>
@@ -351,11 +367,11 @@ export function CreativesLibrary() {
                             : waits ? <span className="gp-num gp-lift">{days}<small>{days === 1 ? 'day' : 'days'} waiting</small></span>
                               : <span className={cn('gp-badge', p.track)}>{p.track === 'pending' && p.state === 'off' ? 'Ad made, off' : TRACK_LABEL[p.track]}{p.roas != null ? `, ${p.roas}× back` : ''}</span>}
                           <b>{titleOf(p)}</b>
-                          <span className="gp-line">{p.boostable === false ? 'Can’t run as an ad' : waits && (p.best?.times ?? 0) >= 1.5 ? `${p.best!.times}× your usual ${metricName(p, p.best!.metric)}` : labels || <span className="capitalize">{p.kind}</span>}</span>
+                          <span className="gp-line">{versions(p).every((v) => v.boostable === false) ? 'Can’t run as an ad' : waits && (p.best?.times ?? 0) >= 1.5 ? `${p.best!.times}× your usual ${metricName({ source: p.best!.on }, p.best!.metric)}` : labels || <span className="capitalize">{p.kind}</span>}</span>
                         </button>
                       )}
                       {ok && !on && <button type="button" className="gp-tick" aria-pressed={sel} aria-label={`Pick ${titleOf(p)}`} onClick={() => pick(p.id)}><i><Check size={19} strokeWidth={3.5} aria-hidden /></i></button>}
-                      {!on && <span className="gp-app"><BrandMark brand={p.source === 'drive' ? 'gdrive' : p.source} size="sm" /></span>}
+                      {!on && <span className="gp-app">{appsOf(p).map((a, _, all) => <BrandMark key={a} brand={a === 'drive' ? 'gdrive' : a} size={all.length > 2 ? 'xs' : 'sm'} />)}</span>}
                       {isVideo(p) && (on
                         ? <Player small auto load={() => postsApi.play(p.id)} poster={p.thumb} permalink={p.permalink} label={titleOf(p)} onStop={() => setPlaying(null)} onNoFile={() => { setPlaying(null); setView({ id: p.id, play: true }); }} />
                         : <button type="button" className="gp-play" aria-label={`Play ${titleOf(p)}`} onClick={() => setPlaying(p.id)}><Play size={26} fill="currentColor" aria-hidden /></button>)}
@@ -368,7 +384,7 @@ export function CreativesLibrary() {
                 action={<Button variant="secondary" onClick={() => { setTab('all'); setSort('new'); if (!base.length) { setCategory(null); setType(''); setSource('all'); setQ(''); } }}>See all posts</Button>} />
             )}
             {shown.length > many && <div className="mt-5 text-center"><Button variant="secondary" onClick={() => setMany((n) => n + PAGE)}>Show more ({shown.length - many} left)</Button></div>}
-            <p className="gp-mut gp-sm mt-5">A post shared to both Instagram and Facebook is counted once; TikTok and YouTube videos count on their own. “Usual” is the middle one of your last 30 posts on that app. Posts marked “No ad needed” and files from Google Drive are left out of the count.</p>
+            <p className="gp-mut gp-sm mt-5">The same video on several apps is one card and counts once. “Usual” is the middle one of your last 30 posts on that app. Posts marked “No ad needed” and files from Google Drive are left out of the count.</p>
           </>
         )}
       </div>
@@ -388,7 +404,7 @@ export function CreativesLibrary() {
         </div>
       )}
       {viewed && !editLists && <PostDialog key={viewed.id} post={viewed} lists={lists} currency={data.currency ?? cur} canRun={canPick(viewed)} busy={busy} autoPlay={!!view?.play} onClose={() => setView(null)} onSkip={() => void skip(viewed)}
-        onRemove={() => void removeFile(viewed)} onLabel={(d) => relabel(viewed, d)} onEditLists={() => setEditLists(true)} onRun={() => { setView(null); setPicked([viewed.id]); setSheet(true); }} />}
+        onRemove={() => void removeFile(viewed)} onLabel={(d) => relabel(viewed, d)} onEditLists={() => setEditLists(true)} onSplit={(v) => void split(v)} onRun={() => { setView(null); setPicked([viewed.id]); setSheet(true); }} />}
       {editLists && <ListsDialog lists={lists} fromStore={data.fromStore} onClose={() => setEditLists(false)} onSaved={() => { setEditLists(false); void load(); }} />}
       {acc && run?.meta && <RunDialog accountId={acc.id} username={acc.username} currency={acc.currency} posts={pickedPosts(run.meta.posts)} campaigns={data.campaigns} place={run.meta.place} onClose={() => setRun(null)} onDone={made} />}
       {tt && run?.tiktok && !run.meta && (

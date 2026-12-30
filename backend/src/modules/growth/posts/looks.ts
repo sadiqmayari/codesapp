@@ -43,6 +43,12 @@ const ones = (n: number) => {
 };
 const halves = (look: string): [number, number] => [parseInt(look.slice(0, 8), 16) | 0, parseInt(look.slice(8), 16) | 0];
 
+export function sameLook(a: string | null | undefined, b: string | null | undefined): boolean {
+  if (!a || !b || !HEX.test(a) || !HEX.test(b)) return false;
+  const [x, y] = [halves(a), halves(b)];
+  return ones(x[0] ^ y[0]) + ones(x[1] ^ y[1]) <= SAME_LOOK;
+}
+
 /** Finds the posts with the same picture as an ad. */
 export function lookIndex(posts: Array<{ external_id: string; look: string | null }>): (look: string | null | undefined) => string[] {
   const rows = posts.filter((p) => HEX.test(p.look ?? '')).map((p) => ({ id: p.external_id, h: halves(p.look!) }));

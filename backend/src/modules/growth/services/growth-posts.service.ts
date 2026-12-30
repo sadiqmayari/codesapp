@@ -12,6 +12,7 @@ import { MetaWriter, PostRunIds } from '../platforms/meta/meta.writer';
 import { adStateOf, AdState, bestLift, isWebsiteSet, kindOf, liftOf, matchPost, PostNumbers, postState, shortcode, usualOf } from '../posts/post-math';
 import { mostUsed } from '../posts/brand';
 import { lookIndex } from '../posts/looks';
+import { sameVideos } from '../posts/same-video';
 import { CreativeLists, embedUrl, facebookKind, labelOf, NO_LABEL, previewSrc, resolveLists, trackOf, twinsOf } from '../posts/library';
 import { VideoSource } from '../platforms/meta/meta-video';
 import { fileAdProblems, PICKED } from '../posts/drive-posts';
@@ -487,7 +488,12 @@ export class GrowthPostsService implements OnModuleInit {
       e.platform === 'google' ? (e.youtube_video_id ? sentTo.get(e.youtube_video_id) ?? e.youtube_video_id : null) : postOf(e.ig_media_id);
 
     // An ad uploaded in Ads Manager has no link to a post: the same picture is the next best proof.
-    const postIdOf = new Map(posts.map((p) => [p.external_id, p.id]));
+    // The same video on several apps is one card, shown as its main post.
+    const cardOf = sameVideos(
+      posts.filter((p) => !p.alone).map((p) => ({ id: p.external_id, source: p.source, caption: p.caption, postedAt: p.posted_at, look: p.look, video: p.kind === 'reel' || p.kind === 'video' })),
+    );
+    const idOf = new Map(posts.map((p) => [p.external_id, p.id]));
+    const postIdOf = new Map(posts.map((p) => [p.external_id, idOf.get(cardOf.get(p.external_id) ?? '') ?? p.id]));
     const sameLook = lookIndex(stored.filter((p) => p.source !== 'drive'));
     const shownOn = (e: (typeof entities)[number]): { ids: string[]; byPicture: boolean } => {
       const exact = shownBy(e);
@@ -626,6 +632,82 @@ export class GrowthPostsService implements OnModuleInit {
         unlisted.set(p.external_id, { platform: m.platform, adset: byId.get(`adset:${setId}`)?.name ?? null, campaign: byId.get(`campaign:${a.campaignId ?? a.inCampaign}`)?.name ?? m.entity_name });
       }
     }
+    const rows = posts.map((p) => {
+      const n = this.numbers(p);
+      const lift = liftOf(n, usual[p.source] ?? usual.instagram);
+      const best = bestLift(n, lift);
+      const ads = (adsByPost.get(p.external_id) ?? []).map((a) => ({
+        id: a.external_id,
+        platform: a.platform,
+        state: stateOf(a),
+        note: a.review_note,
+        byPicture: byPicture.has(a.external_id),
+        adset: byId.get(`adset:${a.parent_external_id}`)?.name ?? null,
+        campaign: byId.get(`campaign:${a.campaign_id}`)?.name ?? null,
+        ...(stats.get(a.external_id) ?? { spend: 0, net: 0, orders: 0 }),
+      }));
+      const soon = unlisted.get(p.external_id);
+      if (soon) ads.push({ id: `new:${p.id}`, state: 'off', note: null, byPicture: false, ...soon, spend: 0, net: 0, orders: 0 });
+      return {
+        key: p.external_id,
+        row: {
+          id: p.id,
+          source: p.source,
+          alsoOnFacebook: p.source === 'instagram' && copied.has(p.external_id),
+          // Drive: 'picked' from the person's Drive, or an item of the Content board.
+          file: p.source === 'drive' ? { picked: p.page_id === PICKED, contentId: p.page_id === PICKED ? null : Number(p.page_id), approved: p.page_id === PICKED || approved.has(p.page_id) } : null,
+          instagram: p.source === 'instagram' || p.source === 'drive' || (!!p.ig_user_id && p.ig_eligible !== false),
+          category: labelOf(p.category, p.caption, lists.categories),
+          type: labelOf(p.product_type, p.caption, lists.types),
+          kind: p.kind,
+          caption: p.caption,
+          permalink: p.permalink,
+          thumb: p.thumb_url,
+          postedAt: p.posted_at,
+          username: p.ig_username,
+          numbers: n,
+          lift,
+          best: best && { ...best, on: p.source },
+          boostable: p.boostable,
+          skipped: !!p.skipped_at,
+          ...adSummary(ads),
+        },
+      };
+    });
+    type Row = (typeof rows)[number]['row'];
+    /** What the ads say about a post, or about one video on several apps. */
+    function adSummary<A extends { id: string; state: AdState; spend: number; net: number }>(all: A[]) {
+      const ads = [...new Map(all.map((a) => [a.id, a])).values()];
+      const spend = ads.reduce((t, a) => t + a.spend, 0);
+      return { ads, spend, state: postState(ads.map((a) => a.state)), roas: spend > 0 ? Math.round((ads.reduce((t, a) => t + a.net, 0) / spend) * 10) / 10 : null };
+    }
+    const track = (r: Row, since: Date) => trackOf(r.state, r.ads.some((a) => spent.has(a.id)), (Date.now() - since.getTime()) / 86_400_000);
+    const single = (r: Row) => ({ ...r, track: track(r, r.postedAt) });
+    const members = new Map<string, Row[]>();
+    for (const { key, row } of rows) {
+      const main = cardOf.get(key) ?? key;
+      const list = members.get(main) ?? [];
+      if (key === main) list.unshift(row);
+      else list.push(row);
+      members.set(main, list);
+    }
+    const cards = [...members.values()].map((all) => {
+      const [main, ...copies] = all;
+      if (!copies.length) return { ...single(main), copies: [] };
+      // A label a person picked on any app wins over one suggested from a caption.
+      const label = (k: 'category' | 'type') => all.map((r) => r[k]).find((l) => l.by === 'person') ?? all.map((r) => r[k]).find((l) => l.id) ?? main[k];
+      const one = {
+        ...main,
+        ...adSummary(all.flatMap((r) => r.ads)),
+        category: label('category'),
+        type: label('type'),
+        best: all.map((r) => r.best).filter((b): b is NonNullable<typeof b> => !!b).sort((a, b) => b.times - a.times)[0] ?? null,
+        skipped: all.some((r) => r.skipped),
+        // Waiting since it first went out, on any app.
+        postedAt: new Date(Math.min(...all.map((r) => r.postedAt.getTime()))),
+      };
+      return { ...single(one), copies: all.map((r) => ({ ...single(r), copies: [] })) };
+    });
     return {
       accounts,
       tiktok: tt
@@ -660,54 +742,7 @@ export class GrowthPostsService implements OnModuleInit {
       defaultUrl,
       lists,
       fromStore,
-      posts: posts.map((p) => {
-        const n = this.numbers(p);
-        const lift = liftOf(n, usual[p.source] ?? usual.instagram);
-        const ads = (adsByPost.get(p.external_id) ?? []).map((a) => {
-          const set = byId.get(`adset:${a.parent_external_id}`);
-          const camp = byId.get(`campaign:${a.campaign_id}`);
-          return {
-            id: a.external_id,
-            platform: a.platform,
-            state: stateOf(a),
-            note: a.review_note,
-            byPicture: byPicture.has(a.external_id),
-            adset: set?.name ?? null,
-            campaign: camp?.name ?? null,
-            ...(stats.get(a.external_id) ?? { spend: 0, net: 0, orders: 0 }),
-          };
-        });
-        const soon = unlisted.get(p.external_id);
-        if (soon) ads.push({ id: `new:${p.id}`, state: 'off', note: null, byPicture: false, ...soon, spend: 0, net: 0, orders: 0 });
-        const spend = ads.reduce((t, a) => t + a.spend, 0);
-        const state = postState(ads.map((a) => a.state));
-        return {
-          id: p.id,
-          source: p.source,
-          alsoOnFacebook: p.source === 'instagram' && copied.has(p.external_id),
-          // Drive: 'picked' from the person's Drive, or an item of the Content board.
-          file: p.source === 'drive' ? { picked: p.page_id === PICKED, contentId: p.page_id === PICKED ? null : Number(p.page_id), approved: p.page_id === PICKED || approved.has(p.page_id) } : null,
-          instagram: p.source === 'instagram' || p.source === 'drive' || (!!p.ig_user_id && p.ig_eligible !== false),
-          track: trackOf(state, ads.some((a) => spent.has(a.id)), (Date.now() - p.posted_at.getTime()) / 86_400_000),
-          category: labelOf(p.category, p.caption, lists.categories),
-          type: labelOf(p.product_type, p.caption, lists.types),
-          kind: p.kind,
-          caption: p.caption,
-          permalink: p.permalink,
-          thumb: p.thumb_url,
-          postedAt: p.posted_at,
-          username: p.ig_username,
-          numbers: n,
-          lift,
-          best: bestLift(n, lift),
-          boostable: p.boostable,
-          skipped: !!p.skipped_at,
-          state,
-          ads,
-          spend,
-          roas: spend > 0 ? Math.round((ads.reduce((t, a) => t + a.net, 0) / spend) * 10) / 10 : null,
-        };
-      }),
+      posts: cards,
       campaigns,
     };
   }
@@ -797,9 +832,10 @@ export class GrowthPostsService implements OnModuleInit {
     return lists;
   }
 
-  async update(companyId: number, id: number, d: { skip?: boolean; category?: string | null; type?: string | null }) {
+  async update(companyId: number, id: number, d: { skip?: boolean; alone?: boolean; category?: string | null; type?: string | null }) {
     const data: Prisma.GrowthPostUpdateManyMutationInput = {};
     if (d.skip !== undefined) data.skipped_at = d.skip ? new Date() : null;
+    if (d.alone !== undefined) data.alone = d.alone;
     if (d.category !== undefined || d.type !== undefined) {
       const lists = await this.lists(companyId);
       const ok = (v: string | null | undefined, list: CreativeLists['types']) => v == null || v === NO_LABEL || list.some((x) => x.id === v);

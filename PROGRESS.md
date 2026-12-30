@@ -4,11 +4,15 @@
 
 ---
 
+## 2026-12-30 — Creatives library: one card per video
+- The same video on Instagram, Facebook, TikTok and YouTube is one card with all its apps on it, and counts once. On the real library: 653 posts of the last 90 days became 330 cards.
+- An ad on TikTok or YouTube now uses the post already there (keeping its likes and views) instead of sending the video again.
+- "Different video?" splits a wrong match.
+
 ## 2026-12-30 — Creatives library: fixes after the first live test ads
 - One test ad per platform made live, all switched off.
 - Ads uploaded in Ads Manager are now matched to posts by picture; ads that show no post of ours are counted on their own line.
 - Pixel, TikTok account, Page, logo and business name are no longer guessed from the first row; pixels are always shown; budget examples fit the currency; saves and reach are read again.
-- Next: one card per video across apps.
 
 ## 2026-12-30 — Creatives library step 4: Google Drive
 - Files from the Content board join the library as "Ready, not posted", and "Add from Google Drive" opens Google's own file chooser for anything else in Drive. Each can become a new ad on Facebook + Instagram, TikTok and YouTube.
