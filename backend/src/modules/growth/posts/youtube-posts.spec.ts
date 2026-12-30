@@ -1,4 +1,4 @@
-import { demandGenOps, gAdState, videoAdOp, videoTitle, YoutubeRunInput, youtubeRunProblems, ytDescription, ytHeadline } from './youtube-posts';
+import { demandGenOps, freeName, gAdState, videoAdOp, videoTitle, YoutubeRunInput, youtubeRunProblems, ytDescription, ytHeadline } from './youtube-posts';
 
 const item = { postId: 1, url: 'https://shop.pk/a', headline: 'Peanut butter crunch', description: 'Made in Lahore' };
 const base: YoutubeRunInput = { accountId: 1, items: [item], mode: 'campaign', name: 'Jan', goal: 'sales', budget: 2000, businessName: 'Shop', logo: 'shop' };
@@ -47,9 +47,14 @@ describe('what a Google ad is doing', () => {
 describe('what is sent to Google', () => {
   const ops = demandGenOps('12', { name: 'Jan 🎉', budgetMicros: '2000000000', goal: 'sales', geoId: '2586', languageIds: ['1000', '1041'], stamp: 7 }) as Array<Record<string, { create: Record<string, unknown> }>>;
   it('is all switched off', () => {
-    expect(ops[1].campaignOperation.create).toMatchObject({ status: 'PAUSED', advertisingChannelType: 'DEMAND_GEN', maximizeConversions: {}, name: 'Jan 7' });
+    expect(ops[1].campaignOperation.create).toMatchObject({ status: 'PAUSED', advertisingChannelType: 'DEMAND_GEN', maximizeConversions: {}, name: 'Jan' });
     expect(ops[2].adGroupOperation.create.status).toBe('PAUSED');
     expect((videoAdOp('g', { name: 'a', url: 'u', headline: 'h', description: 'd', businessName: 'b', videoAsset: 'v', logoAsset: 'l' }) as { adGroupAdOperation: { create: { status: string } } }).adGroupAdOperation.create.status).toBe('PAUSED');
+  });
+  it('uses the name as typed, and a number only when it is taken', () => {
+    expect(freeName('Winter sale 🎉', ['Other'])).toBe('Winter sale');
+    expect(freeName('Winter sale', ['winter SALE '])).toBe('Winter sale (2)');
+    expect(freeName('Winter sale', ['Winter sale', 'Winter sale (2)'])).toBe('Winter sale (3)');
   });
   it('puts country and languages on the ad group, never on the campaign', () => {
     expect(ops.filter((o) => o.adGroupCriterionOperation)).toHaveLength(3);

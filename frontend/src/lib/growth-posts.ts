@@ -306,14 +306,34 @@ export const daysSince = (iso: string) => Math.max(0, Math.floor((Date.now() - D
 
 const EMOJI = new RegExp('[\\p{Extended_Pictographic}\\p{Emoji_Modifier}\\p{Regional_Indicator}\\u200d\\ufe0e\\ufe0f\\u20e3]', 'gu');
 export const hasEmoji = (t: string) => t.replace(EMOJI, '') !== t;
-/** A caption as TikTok ad text: no emoji, at most 100 characters, cut between words (twin of ttText on the server). */
+/** "Rd." and "opp." don't end a sentence. */
+const SHORT = /^\W*(rs|rd|st|opp|dr|mr|mrs|ms|vs|approx|incl)\.$/i;
+const OPEN_END = new RegExp('[\\p{L}\\p{N}"\'”’)]$', 'u');
+/**
+ * A caption as ad text: no emoji, whole sentences only, as many as fit. Each line of a caption
+ * counts as a sentence. Only a first sentence that is too long by itself is cut, at a comma or a word.
+ */
 export function tiktokText(caption: string | null, max = 100): string {
-  const t = (caption ?? '').replace(EMOJI, '').replace(/\s+/g, ' ').trim();
-  const chars = Array.from(t);
-  if (chars.length <= max) return t;
-  const cut = chars.slice(0, max).join('');
-  const at = cut.lastIndexOf(' ');
-  return (at > max * 0.5 ? cut.slice(0, at) : cut).trim();
+  const len = (t: string) => Array.from(t).length;
+  const parts = (caption ?? '')
+    .replace(EMOJI, '')
+    // Not after "Rs. 1,999"; no lookbehind, older iPhones can't read it.
+    .replace(/(\S*[.!?…۔؟])\s+(?=[^\d\s])/g, (all: string, word: string) => (SHORT.test(word) ? all : `${word}\n`))
+    .split(/\n+/)
+    .map((x) => x.replace(/\s+/g, ' ').trim())
+    // Lines of hashtags are for the app, not for an ad.
+    .filter((x) => x.replace(/#[^\s#]+/g, '').trim());
+  let out = '';
+  for (const p of parts) {
+    const next = !out ? p : `${out}${OPEN_END.test(out) ? '. ' : ' '}${p}`;
+    if (len(next) > max) break;
+    out = next;
+  }
+  if (out || !parts.length) return out;
+  const cut = Array.from(parts[0]).slice(0, max + 1).join('');
+  const comma = Math.max(cut.lastIndexOf(', '), cut.lastIndexOf(' - '), cut.lastIndexOf(': '));
+  const at = comma > max * 0.5 ? comma : cut.lastIndexOf(' ');
+  return (at > max * 0.3 ? cut.slice(0, at) : Array.from(parts[0]).slice(0, max).join('')).trim();
 }
 
 const flat = (s: string | null | undefined) => (s ?? '').toLowerCase().replace(/^https?:\/\/(www\.)?/, '').replace(/[^a-z0-9]/g, '');
@@ -335,6 +355,12 @@ export function budgetHint(currency: string | null | undefined, min?: number | n
   const usual = DAILY[(currency ?? '').toUpperCase()];
   const n = Math.max(usual ?? 0, min ? Math.ceil(min) * 2 : 0);
   return n ? `For example ${n}` : undefined;
+}
+
+/** What was typed in one platform's form, so the next one starts with it. Links are per post. */
+export interface Typed {
+  name?: string;
+  links: Record<number, string>;
 }
 
 /** From 1 January 2027 TikTok takes no new ads in Sales ad groups made the old way. */

@@ -4,7 +4,7 @@ import { useRef, useState } from 'react';
 import { ApiError } from '@/lib/api';
 import { fullMoney } from '@/lib/format-number';
 import { Button } from '@/components/ui/button';
-import { brandPick, hasEmoji, isWebLink, postsApi, tiktokText, titleOf, type GrowthPost, type PostCampaign } from '@/lib/growth-posts';
+import { brandPick, hasEmoji, isWebLink, postsApi, tiktokText, titleOf, type GrowthPost, type PostCampaign, type Typed } from '@/lib/growth-posts';
 import { Overlay } from './overlay';
 import { Thumb } from './thumb';
 import type { Plan } from './where-panel';
@@ -12,7 +12,7 @@ import type { Plan } from './where-panel';
 const MAX = 100;
 
 /** The TikTok half: name, goal, link, and the text for videos sent from Facebook or Instagram. */
-export function TikTokDialog({ accountId, currency, posts, campaigns, plan, defaultUrl, onClose, onDone }: {
+export function TikTokDialog({ accountId, currency, posts, campaigns, plan, defaultUrl, given, onClose, onDone }: {
   accountId: number;
   currency: string | null;
   posts: GrowthPost[];
@@ -20,17 +20,18 @@ export function TikTokDialog({ accountId, currency, posts, campaigns, plan, defa
   plan: NonNullable<Plan['tiktok']>;
   defaultUrl: string;
   onClose: () => void;
-  onDone: (logId: number) => void;
+  given: Typed | null;
+  onDone: (logId: number, typed: Typed) => void;
 }) {
   const { options: o } = plan;
   const camp = campaigns.find((c) => c.sets.some((s) => s.id === plan.adsetId));
   const group = camp?.sets.find((s) => s.id === plan.adsetId);
   const sent = posts.filter((p) => p.source !== 'tiktok');
-  const [name, setName] = useState(posts.length === 1 ? tiktokText(titleOf(posts[0])).slice(0, 60) : `${posts.length} posts`);
+  const [name, setName] = useState(given?.name ?? (posts.length === 1 ? tiktokText(titleOf(posts[0]), 60) : `${posts.length} posts`));
   const [goal, setGoal] = useState<'sales' | 'traffic'>(o.pixels.length ? 'sales' : 'traffic');
   const [pixelId, setPixelId] = useState(() => brandPick(o.pixels, [...posts.map((p) => p.username), defaultUrl]));
   const [identityId, setIdentityId] = useState(() => brandPick(o.identities, [...posts.map((p) => p.username), defaultUrl]));
-  const [links, setLinks] = useState<Record<number, string>>({});
+  const [links, setLinks] = useState<Record<number, string>>(given?.links ?? {});
   const [texts, setTexts] = useState<Record<number, string>>(() => Object.fromEntries(sent.map((p) => [p.id, tiktokText(p.caption)])));
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -63,7 +64,7 @@ export function TikTokDialog({ accountId, currency, posts, campaigns, plan, defa
         ...(group ? { mode: 'existing', adsetId: group.id } : { mode: 'campaign', name: name.trim(), goal, pixelId: goal === 'sales' ? pixelId : null, budget: Number(plan.budget), locationId: o.location?.id ?? null }),
         identityId: sent.length ? identityId : null,
       });
-      onDone(r.logId);
+      onDone(r.logId, { ...(group ? {} : { name: name.trim() }), links: Object.fromEntries(posts.map((p) => [p.id, link(p).trim()])) });
     } catch (e) {
       setError(e instanceof ApiError ? e.userMessage : 'The TikTok ad could not be started.');
     } finally {

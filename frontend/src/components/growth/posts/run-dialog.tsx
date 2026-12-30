@@ -6,7 +6,7 @@ import { ApiError } from '@/lib/api';
 import { fullMoney } from '@/lib/format-number';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { brandPick, budgetHint, CTA_LABEL, isWebLink, postsApi, titleOf, type GrowthPost, type PostCampaign, type PostOptions, type RunMode, type RunPostsInput, type RunPostsResult } from '@/lib/growth-posts';
+import { brandPick, budgetHint, CTA_LABEL, isWebLink, postsApi, tiktokText, titleOf, type GrowthPost, type PostCampaign, type PostOptions, type RunMode, type RunPostsInput, type RunPostsResult, type Typed } from '@/lib/growth-posts';
 import type { Place } from './where-panel';
 import { Overlay } from './overlay';
 import { Thumb } from './thumb';
@@ -18,7 +18,7 @@ const MODES: Array<[RunMode, string, string]> = [
 ];
 
 /** Run the picked posts: new campaign, new ad set, or into an ad set that already runs. */
-export function RunDialog({ accountId, username, currency, posts, campaigns, place, onClose, onDone }: {
+export function RunDialog({ accountId, username, currency, posts, campaigns, place, given, onClose, onDone }: {
   accountId: number;
   username: string | null;
   currency: string | null;
@@ -26,23 +26,24 @@ export function RunDialog({ accountId, username, currency, posts, campaigns, pla
   campaigns: PostCampaign[];
   place: Place;
   onClose: () => void;
-  onDone: (r: RunPostsResult) => void;
+  given: Typed | null;
+  onDone: (r: RunPostsResult, typed: Typed) => void;
 }) {
   const withSets = campaigns.filter((c) => c.canAddSet);
   const [mode, setMode] = useState<RunMode>(place.mode);
   const [campaignId, setCampaignId] = useState(place.campaignId ?? withSets[0]?.id ?? '');
   const [adsetId, setAdsetId] = useState(place.adsetId ?? '');
-  const [name, setName] = useState(posts.length === 1 ? titleOf(posts[0]).slice(0, 60) : `${posts.length} posts`);
+  const [name, setName] = useState(given?.name ?? (posts.length === 1 ? tiktokText(titleOf(posts[0]), 60) || 'New campaign' : `${posts.length} posts`));
   const [goal, setGoal] = useState<'sales' | 'traffic'>('sales');
   const [pixelId, setPixelId] = useState('');
   const [audienceId, setAudienceId] = useState('');
   const [excludeId, setExcludeId] = useState('');
   const [budget, setBudget] = useState(place.budget ?? '');
   const [cta, setCta] = useState('SHOP_NOW');
-  const [links, setLinks] = useState<Record<number, string>>({});
+  const [links, setLinks] = useState<Record<number, string>>(given?.links ?? {});
   // A Drive file has no post behind it, so its ad needs words and a Page.
   const files = posts.filter((p) => p.source === 'drive');
-  const [words, setWords] = useState<Record<number, { text: string; headline: string }>>(() => Object.fromEntries(files.map((p) => [p.id, { text: (p.caption ?? '').split('\n').slice(1).join('\n').trim(), headline: titleOf(p).slice(0, 60) }])));
+  const [words, setWords] = useState<Record<number, { text: string; headline: string }>>(() => Object.fromEntries(files.map((p) => [p.id, { text: (p.caption ?? '').split('\n').slice(1).join('\n').trim(), headline: tiktokText(titleOf(p), 60) }])));
   const say = (id: number, d: Partial<{ text: string; headline: string }>) => setWords((w) => ({ ...w, [id]: { ...w[id], ...d } }));
   const [pageId, setPageId] = useState('');
   const [skipCities, setSkipCities] = useState(true);
@@ -114,7 +115,7 @@ export function RunDialog({ accountId, username, currency, posts, campaigns, pla
       } : {}),
     };
     try {
-      onDone(await postsApi.run(body));
+      onDone(await postsApi.run(body), { ...(mode === 'campaign' ? { name: name.trim() } : {}), links: Object.fromEntries(posts.map((p) => [p.id, link(p).trim()])) });
     } catch (e) {
       setError(e instanceof ApiError ? e.userMessage : 'The ad could not be made.');
     } finally {

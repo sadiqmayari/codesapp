@@ -8,6 +8,7 @@
 - The same video on Instagram, Facebook, TikTok and YouTube is one card with all its apps on it, and counts once. On the real library: 653 posts of the last 90 days became 330 cards.
 - An ad on TikTok or YouTube now uses the post already there (keeping its likes and views) instead of sending the video again.
 - "Different video?" splits a wrong match.
+- Name and links carry over between the platform forms, suggested ad text ends at a sentence, and Google campaigns keep the typed name.
 
 ## 2026-12-30 — Creatives library: fixes after the first live test ads
 - One test ad per platform made live, all switched off.

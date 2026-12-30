@@ -7,7 +7,7 @@ import { ApiError } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { fullMoney } from '@/lib/format-number';
 import { growthManageApi, type AccessRow, type Change } from '@/lib/growth-manage';
-import { APP_NAME, appsOf, canGo, daysSince, isVideo, metricName, PLATFORM_NAME, postsApi, titleOf, TRACK_LABEL, versionFor, versions, type GrowthPost, type PostCampaign, type PostsPage, type RunPostsResult, type Track } from '@/lib/growth-posts';
+import { APP_NAME, appsOf, canGo, daysSince, isVideo, metricName, PLATFORM_NAME, postsApi, titleOf, TRACK_LABEL, versionFor, versions, type GrowthPost, type PostCampaign, type PostsPage, type RunPostsResult, type Track, type Typed } from '@/lib/growth-posts';
 import { useLatestRequest } from '@/lib/use-list-query';
 import { useGrowth } from '@/components/growth/growth-filters';
 import { useToast } from '@/components/toast';
@@ -57,6 +57,8 @@ export function CreativesLibrary() {
   const [tiktokId, setTiktokId] = useState<number | null>(() => Number(saved(TIKTOK_KEY)) || null);
   const [googleId, setGoogleId] = useState<number | null>(() => Number(saved(GOOGLE_KEY)) || null);
   const [run, setRun] = useState<Plan | null>(null);
+  /** Name and links from the form before, links per card. */
+  const [typed, setTyped] = useState<Typed | null>(null);
   const [jobs, setJobs] = useState<number[]>([]);
   const [period, setPeriod] = useState(() => { const v = saved(PERIOD_KEY); return v != null && PERIODS.some(([d]) => String(d) === v) ? Number(v) : 90; });
   const [source, setSource] = useState<'all' | GrowthPost['source']>('all');
@@ -184,7 +186,12 @@ export function CreativesLibrary() {
     void load();
   };
   // Each platform that was ticked has its own form, one after the other.
-  const next = (done: keyof Plan) => {
+  const cardOf = (id: number) => posts.find((p) => versions(p).some((v) => v.id === id))?.id ?? id;
+  const byCard = (t: Typed): Typed => ({ name: t.name, links: Object.fromEntries(Object.entries(t.links).map(([id, url]) => [cardOf(Number(id)), url])) });
+  /** The same video has another post on each app: hand each form the link under its own post. */
+  const givenFor = (ids: number[]): Typed | null => typed && { name: typed.name, links: Object.fromEntries(ids.filter((id) => typed.links[cardOf(id)]).map((id) => [id, typed.links[cardOf(id)]])) };
+  const next = (done: keyof Plan, t?: Typed) => {
+    if (t) setTyped((had) => ({ ...had, ...(t.name ? { name: t.name } : {}), links: { ...had?.links, ...byCard(t).links } }));
     const left: Plan = { ...run };
     delete left[done];
     const more = Object.keys(left).length > 0;
@@ -228,8 +235,8 @@ export function CreativesLibrary() {
       setBusy(false);
     }
   };
-  const made = (r: RunPostsResult) => {
-    next('meta');
+  const made = (r: RunPostsResult, t: Typed) => {
+    next('meta', t);
     if (r.pending) { setJobs((v) => [...v, r.logId]); return; }
     toast.success(`${r.ads.length > 1 ? `${r.ads.length} ads` : 'Ad'} made, switched off. Turn ${r.ads.length > 1 ? 'them' : 'it'} on at the top of this page.`);
     for (const f of r.failed) toast.error(`“${titleOf(byId.get(f.postId) ?? { caption: null, kind: 'photo' }).slice(0, 40)}”: ${f.error}`);
@@ -393,7 +400,7 @@ export function CreativesLibrary() {
         <WherePanel meta={acc && canMeta ? { id: acc.id, currency: acc.currency } : null} tiktok={tt && canTikTok ? { id: tt.account.id, currency: tt.account.currency, campaigns: tt.campaigns } : null}
           youtube={gg && yt && canGoogle ? { id: gg.id, currency: gg.currency, campaigns: yt.campaigns } : null}
           posts={chosen} campaigns={data.campaigns} bestSetId={data.bestSetId ?? null} open={sheet}
-          onClose={() => setSheet(false)} onClear={() => { setPicked([]); setSheet(false); }} onNext={(p) => { setSheet(false); setRun(p); }} />
+          onClose={() => setSheet(false)} onClear={() => { setPicked([]); setSheet(false); }} onNext={(p) => { setSheet(false); setTyped(null); setRun(p); }} />
       )}
       {chosen.length > 0 && !run && !sheet && (
         <div className="gp-tray animate-rise" role="status">
@@ -406,14 +413,14 @@ export function CreativesLibrary() {
       {viewed && !editLists && <PostDialog key={viewed.id} post={viewed} lists={lists} currency={data.currency ?? cur} canRun={canPick(viewed)} busy={busy} autoPlay={!!view?.play} onClose={() => setView(null)} onSkip={() => void skip(viewed)}
         onRemove={() => void removeFile(viewed)} onLabel={(d) => relabel(viewed, d)} onEditLists={() => setEditLists(true)} onSplit={(v) => void split(v)} onRun={() => { setView(null); setPicked([viewed.id]); setSheet(true); }} />}
       {editLists && <ListsDialog lists={lists} fromStore={data.fromStore} onClose={() => setEditLists(false)} onSaved={() => { setEditLists(false); void load(); }} />}
-      {acc && run?.meta && <RunDialog accountId={acc.id} username={acc.username} currency={acc.currency} posts={pickedPosts(run.meta.posts)} campaigns={data.campaigns} place={run.meta.place} onClose={() => setRun(null)} onDone={made} />}
+      {acc && run?.meta && <RunDialog accountId={acc.id} username={acc.username} currency={acc.currency} posts={pickedPosts(run.meta.posts)} campaigns={data.campaigns} place={run.meta.place} given={null} onClose={() => setRun(null)} onDone={made} />}
       {tt && run?.tiktok && !run.meta && (
         <TikTokDialog accountId={tt.account.id} currency={tt.account.currency} posts={pickedPosts(run.tiktok.posts)} campaigns={tt.campaigns} plan={run.tiktok} defaultUrl={data.defaultUrl ?? ''}
-          onClose={() => setRun(null)} onDone={(logId) => { next('tiktok'); setJobs((v) => [...v, logId]); }} />
+          onClose={() => setRun(null)} given={givenFor(run.tiktok.posts)} onDone={(logId, t) => { next('tiktok', t); setJobs((v) => [...v, logId]); }} />
       )}
       {gg && yt && run?.youtube && !run.meta && !run.tiktok && (
         <YoutubeDialog accountId={gg.id} currency={gg.currency} posts={pickedPosts(run.youtube.posts)} campaigns={yt.campaigns} plan={run.youtube} defaultUrl={data.defaultUrl ?? ''}
-          onClose={() => setRun(null)} onDone={(logId) => { next('youtube'); setJobs((v) => [...v, logId]); }} />
+          onClose={() => setRun(null)} given={givenFor(run.youtube.posts)} onDone={(logId) => { next('youtube'); setJobs((v) => [...v, logId]); }} />
       )}
       {turnOn && <TurnOnDialog campaign={turnOn} currency={turnOn.platform === 'tiktok' ? tt?.account.currency ?? null : turnOn.platform === 'google' ? gg?.currency ?? null : acc?.currency ?? null} onClose={() => setTurnOn(null)}
         onDone={(batchId) => { setTurnOn(null); toast.success(`Sent to ${PLATFORM_NAME[turnOn.platform]}. It checks new ads before they start.`, { action: { label: 'Undo', onClick: () => void undo({ batchId }, 'Switched off again')() } }); void load(); }} />}

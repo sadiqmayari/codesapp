@@ -4,7 +4,7 @@ import { useRef, useState } from 'react';
 import { ApiError } from '@/lib/api';
 import { fullMoney } from '@/lib/format-number';
 import { Button } from '@/components/ui/button';
-import { hasEmoji, isWebLink, postsApi, tiktokText, titleOf, youtubeHeadline, type GrowthPost, type PostCampaign } from '@/lib/growth-posts';
+import { hasEmoji, isWebLink, postsApi, tiktokText, titleOf, youtubeHeadline, type GrowthPost, type PostCampaign, type Typed } from '@/lib/growth-posts';
 import { Overlay } from './overlay';
 import { Thumb } from './thumb';
 import type { Plan } from './where-panel';
@@ -15,7 +15,7 @@ const BUSINESS = 25;
 const len = (t: string) => Array.from(t.trim()).length;
 
 /** The YouTube half (Google Ads): business name, logo, and a headline and description for each video. */
-export function YoutubeDialog({ accountId, currency, posts, campaigns, plan, defaultUrl, onClose, onDone }: {
+export function YoutubeDialog({ accountId, currency, posts, campaigns, plan, defaultUrl, given, onClose, onDone }: {
   accountId: number;
   currency: string | null;
   posts: GrowthPost[];
@@ -23,18 +23,19 @@ export function YoutubeDialog({ accountId, currency, posts, campaigns, plan, def
   plan: NonNullable<Plan['youtube']>;
   defaultUrl: string;
   onClose: () => void;
+  given: Typed | null;
   onDone: (logId: number) => void;
 }) {
   const { options: o } = plan;
   const camp = campaigns.find((c) => c.sets.some((s) => s.id === plan.adsetId));
   const group = camp?.sets.find((s) => s.id === plan.adsetId);
   const sent = posts.filter((p) => p.source !== 'youtube').length;
-  const [name, setName] = useState(posts.length === 1 ? tiktokText(titleOf(posts[0]), 60) : `${posts.length} videos`);
+  const [name, setName] = useState(given?.name ?? (posts.length === 1 ? tiktokText(titleOf(posts[0]), 60) : `${posts.length} videos`));
   const [goal, setGoal] = useState<'sales' | 'traffic'>(o.countsOrders ? 'sales' : 'traffic');
   const [business, setBusiness] = useState(o.businessName);
   const [logo, setLogo] = useState(o.logo ?? '');
   const [form, setForm] = useState<Record<number, { url: string; headline: string; description: string }>>(() =>
-    Object.fromEntries(posts.map((p) => [p.id, { url: defaultUrl, headline: youtubeHeadline(p.caption), description: tiktokText(p.caption, TEXT) }])));
+    Object.fromEntries(posts.map((p) => [p.id, { url: given?.links[p.id] ?? defaultUrl, headline: youtubeHeadline(p.caption), description: tiktokText(p.caption, TEXT) }])));
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

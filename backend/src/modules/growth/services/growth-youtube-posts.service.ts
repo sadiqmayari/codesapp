@@ -13,7 +13,7 @@ import { GoogleAdsWriter, withGoogleUtm } from '../platforms/google/google.write
 import { downloadMetaVideo, VideoSource } from '../platforms/meta/meta-video';
 import { adName } from '../posts/post-run';
 import { noEmoji, sentVideos } from '../posts/tiktok-posts';
-import { demandGenOps, gAdState, SHOP_LOGO, YoutubeRunInput, youtubeRunProblems, YT_KEY } from '../posts/youtube-posts';
+import { demandGenOps, freeName, gAdState, SHOP_LOGO, YoutubeRunInput, youtubeRunProblems, YT_KEY } from '../posts/youtube-posts';
 import { AdAccountsService } from './ad-accounts.service';
 import { AdSyncService } from './ad-sync.service';
 import { GrowthVersionService } from './growth-version.service';
@@ -205,9 +205,10 @@ export class GrowthYoutubePostsService {
         input.mode === 'existing'
           ? { adsetId: input.adsetId! }
           : {
-              campaign: (cid) =>
+              campaign: async (cid) =>
                 demandGenOps(cid, {
-                  name: input.name!, budgetMicros: String(toMicros(Number(input.budget))), goal: input.goal ?? 'sales', geoId,
+                  // Without the list Google still refuses a taken name, in its own words.
+                  name: freeName(input.name!, await this.google.campaignNames(token, acc.external_id).catch(() => [])), budgetMicros: String(toMicros(Number(input.budget))), goal: input.goal ?? 'sales', geoId,
                   languageIds: iso === 'PK' ? [LANGUAGE.en, LANGUAGE.ur] : [LANGUAGE.en], stamp: Date.now(),
                 }),
             },

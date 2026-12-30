@@ -80,6 +80,12 @@ export class GooglePosts {
       .map((r) => ({ id: r.asset!.resourceName!, url: r.asset!.imageAsset?.fullSize?.url ?? null }));
   }
 
+  /** Names of the campaigns that still exist (Google wants each name once). */
+  async campaignNames(token: string, externalId: string): Promise<string[]> {
+    const rows = await this.api(token, externalId).gaql<{ campaign?: { name?: string } }>("SELECT campaign.name FROM campaign WHERE campaign.status != 'REMOVED'");
+    return rows.map((r) => r.campaign?.name ?? '').filter(Boolean);
+  }
+
   /** The logos this account's own ads already carry, most used first. */
   async usedLogos(token: string, externalId: string): Promise<string[]> {
     type Ad = { logoImages?: Array<{ asset?: string }> };
@@ -159,7 +165,7 @@ export class GooglePosts {
     externalId: string,
     posts: Array<{ postId: number; prepare: () => Promise<YoutubeAdPlan> }>,
     brand: { businessName: string; logo: string; shopLogo: () => Promise<Buffer> },
-    to: { campaign: (cid: string) => unknown[] } | { adsetId: string },
+    to: { campaign: (cid: string) => Promise<unknown[]> } | { adsetId: string },
     onStep: (ids: GoogleRunIds) => void,
   ): Promise<GoogleRunIds> {
     const api = this.api(token, externalId);
@@ -180,7 +186,7 @@ export class GooglePosts {
 
     let group: string;
     if ('campaign' in to) {
-      const made = await api.mutate(to.campaign(cid)); // all or nothing on Google's side
+      const made = await api.mutate(await to.campaign(cid)); // all or nothing on Google's side
       const campaign = made.find((r) => r?.includes('/campaigns/'));
       const g = made.find((r) => r?.includes('/adGroups/'));
       if (!campaign || !g) throw new AdPlatformAuthError('Google did not return the new campaign.', 'other');

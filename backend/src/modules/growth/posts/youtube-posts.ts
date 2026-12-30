@@ -86,7 +86,7 @@ export function demandGenOps(cid: string, d: { name: string; budgetMicros: strin
     {
       campaignOperation: {
         create: {
-          resourceName: campaign, name: `${name} ${d.stamp}`, status: 'PAUSED', advertisingChannelType: 'DEMAND_GEN', campaignBudget: budget,
+          resourceName: campaign, name, status: 'PAUSED', advertisingChannelType: 'DEMAND_GEN', campaignBudget: budget,
           ...(d.goal === 'traffic' ? { targetSpend: {} } : { maximizeConversions: {} }),
           containsEuPoliticalAdvertising: 'DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING',
         },
@@ -97,6 +97,16 @@ export function demandGenOps(cid: string, d: { name: string; budgetMicros: strin
     { adGroupCriterionOperation: { create: { adGroup: group, location: { geoTargetConstant: `geoTargetConstants/${d.geoId}` } } } },
     ...d.languageIds.map((l) => ({ adGroupCriterionOperation: { create: { adGroup: group, language: { languageConstant: `languageConstants/${l}` } } } })),
   ];
+}
+
+/** Google refuses a second campaign with the same name: "Winter sale", then "Winter sale (2)". */
+export function freeName(name: string, taken: string[]): string {
+  const used = new Set(taken.map((t) => t.trim().toLowerCase()));
+  const base = noEmoji(name).slice(0, 200);
+  if (!used.has(base.toLowerCase())) return base;
+  let n = 2;
+  while (used.has(`${base} (${n})`.toLowerCase())) n++;
+  return `${base} (${n})`;
 }
 
 /** One video ad, PAUSED. */
