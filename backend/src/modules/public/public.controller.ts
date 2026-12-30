@@ -2,7 +2,6 @@ import { Body, Controller, Get, Headers, HttpCode, Post, Req, UseGuards } from '
 import type { Request } from 'express';
 import { PublicService } from './public.service';
 import { PublicLeadInput, PublicLeadsService } from './public-leads.service';
-import { PublicOtpService } from './public-otp.service';
 import { RateLimit, RateLimitGuard } from '../../common/guards/rate-limit.guard';
 
 /**
@@ -16,7 +15,6 @@ export class PublicController {
   constructor(
     private readonly publicService: PublicService,
     private readonly leads: PublicLeadsService,
-    private readonly otp: PublicOtpService,
   ) {}
 
   @Get('pricing')
@@ -37,19 +35,5 @@ export class PublicController {
   ) {
     this.leads.verify(req.rawBody, ts, sig);
     return this.leads.intake((body ?? {}) as PublicLeadInput);
-  }
-
-  /** Yummy Gummy quiz server → one-time code on WhatsApp. HMAC-signed (see PublicOtpService). */
-  @Post('otp')
-  @HttpCode(200)
-  @UseGuards(RateLimitGuard)
-  @RateLimit('public-otp', 600, 600)
-  sendOtp(
-    @Req() req: Request & { rawBody?: Buffer },
-    @Headers('x-codentra-timestamp') ts: string | undefined,
-    @Headers('x-codentra-signature') sig: string | undefined,
-    @Body() body: { to?: unknown; code?: unknown },
-  ) {
-    return this.otp.send(req.rawBody, ts, sig, body ?? {});
   }
 }
