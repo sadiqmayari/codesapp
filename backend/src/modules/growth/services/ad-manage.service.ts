@@ -244,9 +244,10 @@ export class AdManageService {
     let roasAfter: number | null = null;
     const oldDaily = e.daily_budget != null ? Number(e.daily_budget) : null;
     if (p.dailyBudget != null && oldDaily) {
-      const delta = p.dailyBudget - oldDaily;
+      const ratio = Math.abs(p.dailyBudget - oldDaily) / oldDaily;
+      // Budgets are in the ad account's currency; spend, sales and the curve are in the workspace's.
+      const delta = (p.dailyBudget - oldDaily) * stats.rate;
       spendDeltaMonthly = delta * 30;
-      const ratio = Math.abs(delta) / oldDaily;
       if (ratio > BUDGET_JUMP_WARN) {
         warnings.push(`A ${Math.round(ratio * 100)}% change can send it back into ${platformName(e.platform)}'s learning phase. Changes of ~20% every 2–3 days keep delivery steady.`);
       }
@@ -268,10 +269,20 @@ export class AdManageService {
       warnings.push(`A ${p.roasFloor.toFixed(2)}× goal is above the ${stats.platformRoas.toFixed(2)}× ${platformName(e.platform)} has achieved here recently — delivery will be limited.`);
     }
     if (p.status === 'ACTIVE') warnings.push('Turning it on starts spending right away.');
-    return { spendDeltaMonthly, expectedNetDeltaMonthly, roasAfter, warnings, stats: { platformCpa: stats.platformCpa, platformRoas: stats.platformRoas } };
+    return { spendDeltaMonthly, expectedNetDeltaMonthly, roasAfter, warnings, currency: stats.currency, stats: { platformCpa: stats.platformCpa, platformRoas: stats.platformRoas } };
   }
 
   /** Last-30-day platform CPA/ROAS + the campaign's spend→expected-net curve (60 days). */
+  /** The ad account's currency, and what one unit of it is in the workspace's currency (from its latest spend). */
+  private async money(accountId: number): Promise<{ rate: number; currency: string | null }> {
+    const acc = await this.prisma.adAccount.findUnique({ where: { id: accountId }, select: { currency: true } });
+    const last = await this.prisma.adInsightDaily.findFirst({ where: { account_id: accountId, spend: { gt: 0 }, spend_base: { gt: 0 } }, orderBy: { date: 'desc' }, select: { date: true } });
+    if (!last) return { rate: 1, currency: acc?.currency ?? null };
+    const day = await this.prisma.adInsightDaily.aggregate({ where: { account_id: accountId, date: last.date }, _sum: { spend: true, spend_base: true } });
+    const rate = n(day._sum.spend) > 0 ? n(day._sum.spend_base) / n(day._sum.spend) : 1;
+    return { rate: rate > 0 ? rate : 1, currency: acc?.currency ?? null };
+  }
+
   async entityStats(companyId: number, e: EntityRow) {
     const col = e.level === 'campaign' ? 'campaign_id' : e.level === 'adset' ? 'adset_id' : 'ad_id';
     const to = new Date().toISOString().slice(0, 10);
@@ -283,7 +294,9 @@ export class AdManageService {
       addDays(to, -30),
     );
     const spend30 = n(row?.s);
-    const platformCpa = n(row?.p) > 0 ? spend30 / n(row?.p) : null;
+    const { rate, currency } = await this.money(e.account_id);
+    // Set beside budgets and bids, so in the ad account's own currency like them.
+    const platformCpa = n(row?.p) > 0 ? spend30 / n(row?.p) / rate : null;
     const platformRoas = spend30 > 0 ? n(row?.v) / spend30 : null;
     const campaignId = e.campaign_id ?? e.external_id;
     const base = { co: ['Int32', companyId] as ['Int32', number], c: ['String', campaignId] as ['String', string], from: ['Date', addDays(to, -60)] as ['Date', string], to: ['Date', addDays(to, -1)] as ['Date', string] };
@@ -303,7 +316,7 @@ export class AdManageService {
     const last14 = [...byDay.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)).slice(-14).map(([, v]) => v[0]);
     const dailySpend = last14.length ? last14.reduce((a, b) => a + b, 0) / last14.length : 0;
     const curve = pts.length >= 7 ? fitResponse(pts) : null;
-    return { platformCpa, platformRoas, dailySpend, curve };
+    return { platformCpa, platformRoas, dailySpend, curve, rate, currency };
   }
 
   // ── publish ───────────────────────────────────────────────────────────────
@@ -446,8 +459,11 @@ export class AdManageService {
       orderBy: { id: 'desc' },
       take: Math.min(200, opts.limit ?? 100),
     });
+    const accs = await this.prisma.adAccount.findMany({ where: { company_id: companyId }, select: { id: true, currency: true } });
+    const cur = new Map(accs.map((a) => [a.id, a.currency]));
     return rows.map((r) => ({
       id: r.id,
+      currency: cur.get(r.account_id) ?? null,
       batchId: r.batch_id,
       action: r.action,
       level: r.level,
@@ -521,6 +537,7 @@ export class AdManageService {
       name: e.name,
       platform: e.platform,
       accountId: e.account_id,
+      currency: stats.currency,
       snapshot: snapshotOf(e),
       status: e.status,
       objective: e.objective,

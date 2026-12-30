@@ -13,7 +13,7 @@ import { adStateOf, AdState, bestLift, isWebsiteSet, kindOf, liftOf, matchPost, 
 import { mostUsed } from '../posts/brand';
 import { lookIndex } from '../posts/looks';
 import { sameVideos } from '../posts/same-video';
-import { CreativeLists, embedUrl, facebookKind, labelOf, NO_LABEL, previewSrc, resolveLists, trackOf, twinsOf } from '../posts/library';
+import { CreativeLists, embedUrl, facebookKind, labelOf, madeHere, MadeLog, NO_LABEL, previewSrc, resolveLists, trackOf, twinsOf } from '../posts/library';
 import { VideoSource } from '../platforms/meta/meta-video';
 import { fileAdProblems, PICKED } from '../posts/drive-posts';
 import { isTikTokSales, isTikTokWeb, sentVideos } from '../posts/tiktok-posts';
@@ -518,15 +518,11 @@ export class GrowthPostsService implements OnModuleInit {
     const fatigued = new Set((tired?.rows ?? []).filter((r) => (r as unknown as { fatigued: boolean }).fatigued).map((r) => String((r as unknown as { id: string }).id)));
 
     const ended = completedEntityKeys(entities, Date.now());
-    const fresh = new Set<string>();
-    for (const m of made) {
-      const a = (m.after ?? {}) as { campaignId?: string; adsetId?: string; inCampaign?: string; inAdset?: string; newIds?: string[] };
-      for (const id of [a.campaignId, a.adsetId, a.inCampaign, a.inAdset, ...(a.newIds ?? [])]) if (id) fresh.add(id);
-    }
+    const fresh = madeHere(made.map((m) => (m.after ?? {}) as MadeLog));
     const byId = new Map(entities.map((e) => [`${e.level}:${e.external_id}`, e]));
     const stateOf = (e: { external_id: string; status: string | null; ad_state: string | null }): AdState => (e.ad_state as AdState | null) ?? adStateOf(e.status, ended.has(`ad:${e.external_id}`));
     const open = (e: (typeof entities)[number]) =>
-      !/DELETED|ARCHIVED/i.test(e.status ?? '') && !ended.has(`${e.level}:${e.external_id}`) && (e.configured_status === 'ACTIVE' || fresh.has(e.external_id));
+      !/DELETED|ARCHIVED/i.test(e.status ?? '') && !ended.has(`${e.level}:${e.external_id}`) && (e.configured_status === 'ACTIVE' || (e.level === 'ad' ? fresh.hasAd(e) : fresh.has(e.external_id)));
     const money = (v: unknown) => (v == null ? null : Number(v));
     const kids = (level: string, parent: string) => entities.filter((e) => e.level === level && e.parent_external_id === parent);
 

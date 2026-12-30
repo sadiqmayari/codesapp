@@ -35,7 +35,7 @@ const inputCls = 'w-full rounded-lg border border-line bg-surface px-3 py-2 text
 export function Inspector({ node, breakEven, canEdit, onClose }: { node: CampaignNode; breakEven: number | null; canEdit: boolean; onClose: () => void }) {
   const vm = useInspector(node, breakEven, onClose);
   const {
-    currency, tab, setTab, s, err, form, setForm, log, busy, fmt, platform, pname, isMeta, owns, isSet, bidHere, endHere,
+    currency, tab, setTab, s, err, form, setForm, log, busy, fmt, fmtBase, platform, pname, isMeta, owns, isSet, bidHere, endHere,
     copy, canCopy, wa, placedFactor, metaBreakEven, diff, dirty, issues, save, duplicate, undoOne,
   } = vm;
   const isNew = useDesign() === 'new';
@@ -67,7 +67,7 @@ export function Inspector({ node, breakEven, canEdit, onClose }: { node: Campaig
           </div>
           <div data-nka="insp-stats" className="mt-3 grid grid-cols-4 gap-2 text-center">
             {[
-              ['Spend', fmt(node.spend)],
+              ['Spend', fmtBase(node.spend)],
               [`${isMeta ? 'Meta' : platform === 'google' ? 'Google' : 'TikTok'} ROAS`, ratio(node.platformRoas)],
               ['Expected', ratio(node.expRoas)],
               ['Orders', String(Math.round(node.orders))],

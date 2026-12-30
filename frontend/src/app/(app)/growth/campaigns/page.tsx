@@ -184,7 +184,7 @@ function SuggestedActions({ names }: { names: Map<string, string> }) {
 }
 
 function CampaignsView() {
-  const { pendingFor, scaleFor, setCurrency } = useStaged();
+  const { pendingFor, scaleFor, setCurrency, setAccounts } = useStaged();
   const isNew = useDesign() === 'new';
   const [access, setAccess] = useState<AccessRow[] | null>(null);
   const [inspect, setInspect] = useState<CampaignNode | null>(null);
@@ -243,6 +243,7 @@ function CampaignsView() {
   const modelCol: ColId = filters.model === 'first' ? 'firstRoas' : filters.model === 'last' ? 'lastRoas' : 'roas';
 
   const accounts = useMemo(() => data?.accounts ?? [], [data]);
+  useEffect(() => setAccounts(accounts), [accounts, setAccounts]);
   const changeScope = (next: CampaignScope) => {
     setScope(next);
     saveScope(next);

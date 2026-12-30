@@ -170,6 +170,7 @@ export function ProposalCard({ proposal, currency, mode, onPublished }: { propos
   const [error, setError] = useState<string | null>(null);
   const [undone, setUndone] = useState(false);
   const fmt = (v: number) => money(v, currency, mode);
+  const fmtIn = (c: string | null | undefined) => (v: number) => money(v, c ?? currency, mode);
   const isNew = useDesign() === 'new';
 
   const publish = async () => {
@@ -213,9 +214,9 @@ export function ProposalCard({ proposal, currency, mode, onPublished }: { propos
               <b className="nka-xname">{i.entityName ?? i.entityId}</b>
               <div className="nka-sm nka-muted">{i.level === 'adset' ? 'Ad set' : i.level === 'ad' ? 'Ad' : 'Campaign'}</div>
               <div className="nka-change">
-                <s>{describePatch(i.before, fmt).join(', ') || 'Nothing set'}</s>
+                <s>{describePatch(i.before, fmtIn(i.currency)).join(', ') || 'Nothing set'}</s>
                 <span aria-hidden> → </span>
-                <b>{describePatch(i.after, fmt).join(', ')}</b>
+                <b>{describePatch(i.after, fmtIn(i.currency)).join(', ')}</b>
               </div>
               {i.warnings.map((w, j) => <div key={j} className="nka-note wait" style={{ marginTop: 6 }}>{w}</div>)}
             </li>
@@ -269,7 +270,7 @@ export function ProposalCard({ proposal, currency, mode, onPublished }: { propos
           <li key={k} className="rounded-md bg-surface px-2 py-1.5 text-xs">
             <div className="font-semibold text-ink">{i.entityName ?? i.entityId} <span className="font-normal text-muted">· {i.level === 'adset' ? 'ad set' : i.level}</span></div>
             <div className="text-muted">
-              {describePatch(i.before, fmt).join(', ') || '—'} → <span className="font-semibold text-ink">{describePatch(i.after, fmt).join(', ')}</span>
+              {describePatch(i.before, fmtIn(i.currency)).join(', ') || '—'} → <span className="font-semibold text-ink">{describePatch(i.after, fmtIn(i.currency)).join(', ')}</span>
             </div>
             {i.warnings.map((w, j) => <div key={j} className="mt-0.5 flex items-start gap-1 text-amber-700 dark:text-amber-300"><AlertTriangle size={11} className="mt-0.5 shrink-0" />{w}</div>)}
           </li>

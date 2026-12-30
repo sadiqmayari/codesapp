@@ -57,7 +57,7 @@ export const WINDOWS: AttributionWindow[] = ['7d_click_1d_view', '7d_click', '1d
 export function useInspector(node: CampaignNode, breakEven: number | null, onClose: () => void) {
   const { mode } = useGrowth();
   const toast = useToast();
-  const { stage, pendingFor, currency } = useStaged();
+  const { stage, pendingFor, currency: base, currencyOf } = useStaged();
   const [tab, setTab] = useState<'settings' | 'history'>('settings');
   const [s, setS] = useState<EntitySettings | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -93,7 +93,10 @@ export function useInspector(node: CampaignNode, breakEven: number | null, onClo
     return () => window.removeEventListener('keydown', k);
   }, [onClose]);
 
+  // Budgets, bids and cost per purchase: the ad account's currency. Spend and sales: the workspace's.
+  const currency = s?.currency ?? currencyOf(node.accountId);
   const fmt = (v: number | null | undefined) => money(v ?? null, currency, mode);
+  const fmtBase = (v: number | null | undefined) => money(v ?? null, base, mode);
   const platform = s?.platform ?? node.platform ?? 'meta';
   const pname = PLATFORM_NAME[platform] ?? platform;
   const isMeta = platform === 'meta';
@@ -160,7 +163,7 @@ export function useInspector(node: CampaignNode, breakEven: number | null, onClo
   };
 
   return {
-    mode, currency, tab, setTab, s, err, form, setForm, log, busy, fmt, platform, pname, isMeta, owns, isSet, bidHere, endHere,
+    mode, currency, tab, setTab, s, err, form, setForm, log, busy, fmt, fmtBase, platform, pname, isMeta, owns, isSet, bidHere, endHere,
     copy, canCopy, wa, placedFactor, metaBreakEven, diff, dirty, issues, save, duplicate, undoOne,
   };
 }

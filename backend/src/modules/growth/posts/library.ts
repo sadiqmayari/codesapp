@@ -96,6 +96,37 @@ export function trackOf(state: AdState | 'none', spent: boolean, postAgeDays: nu
   return spent || postAgeDays > FIGURES_DAYS ? 'ended' : 'pending';
 }
 
+export interface MadeLog {
+  campaignId?: string;
+  adsetId?: string;
+  inCampaign?: string;
+  inAdset?: string;
+  newIds?: string[];
+  posts?: string[];
+}
+/**
+ * What was made from here lately, and still has to be switched on: such objects are shown although they are off.
+ * Ads are found by where they sit, not by number: TikTok lists a new ad under another number than it gave us.
+ */
+export function madeHere(logs: MadeLog[]) {
+  const ids = new Set<string>();
+  const sets = new Set<string>();
+  const joined = new Set<string>();
+  for (const a of logs) {
+    for (const id of [a.campaignId, a.adsetId, a.inCampaign, a.inAdset, ...(a.newIds ?? [])]) if (id) ids.add(id);
+    const set = a.adsetId ?? a.inAdset;
+    if (!set) continue;
+    // A new ad set: all its ads are new. An ad set that was already there: only the ads of these posts.
+    if (a.adsetId && (a.campaignId || a.newIds?.includes(a.adsetId))) sets.add(set);
+    else for (const p of a.posts ?? []) joined.add(`${set}:${p}`);
+  }
+  return {
+    has: (id: string) => ids.has(id),
+    hasAd: (ad: { external_id: string; parent_external_id: string | null; ig_media_id: string | null }) =>
+      ids.has(ad.external_id) || (!!ad.parent_external_id && (sets.has(ad.parent_external_id) || joined.has(`${ad.parent_external_id}:${ad.ig_media_id}`))),
+  };
+}
+
 export interface TwinPost {
   id: string;
   caption: string | null;

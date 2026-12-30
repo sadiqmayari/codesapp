@@ -35,7 +35,7 @@ export function InspectorNew({ vm, node, breakEven, canEdit, onClose }: { vm: In
             </div>
           )}
           <dl className="nka-fig4">
-            <div><dt>Spent</dt><dd>{fmt(node.spend)}</dd></div>
+            <div><dt>Spent</dt><dd>{vm.fmtBase(node.spend)}</dd></div>
             <div><dt>Orders</dt><dd>{Math.round(node.orders)}</dd></div>
             <div><dt>{says} says, per rupee</dt><dd>{ratio(node.platformRoas)}</dd></div>
             <div><dt>After returns, per rupee</dt><dd>{ratio(node.expRoas)}</dd></div>

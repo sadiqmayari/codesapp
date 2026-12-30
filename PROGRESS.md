@@ -4,6 +4,11 @@
 
 ---
 
+## 2026-12-30 — Turning ads on, and dollar budgets
+- First ad from the library turned on for real (Meta, $5 a day).
+- Fixed: the "Turn on" bar and the Campaigns table did not show newly made ads.
+- Fixed: budgets of dollar ad accounts were labelled in rupees in Campaigns, the review and Activity, and the monthly estimate mixed the two.
+
 ## 2026-12-30 — Creatives library: one card per video
 - The same video on Instagram, Facebook, TikTok and YouTube is one card with all its apps on it, and counts once. On the real library: 653 posts of the last 90 days became 330 cards.
 - An ad on TikTok or YouTube now uses the post already there (keeping its likes and views) instead of sending the video again.

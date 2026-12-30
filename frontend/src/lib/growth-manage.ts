@@ -26,6 +26,8 @@ export type Change =
   | { kind: 'scale'; campaignId: string; pct: number };
 
 export interface PreviewItem {
+  /** Budgets, bids and cost per purchase are in the ad account's currency; the monthly deltas in the workspace's. */
+  currency?: string | null;
   level: EntityLevel;
   entityId: string;
   entityName: string | null;
@@ -46,6 +48,8 @@ export interface PublishResult {
 }
 
 export interface EntitySettings {
+  /** Of the ad account: budgets, bids and cost per purchase. */
+  currency: string | null;
   level: EntityLevel;
   entityId: string;
   name: string | null;
@@ -63,6 +67,8 @@ export interface EntitySettings {
 }
 
 export interface ChangeLogRow {
+  /** Of the ad account. */
+  currency: string | null;
   id: number;
   batchId: string | null;
   action: string;

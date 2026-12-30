@@ -287,7 +287,7 @@ export function CreativesLibrary() {
   const viewed = view ? byId.get(view.id) : undefined;
   const chosen = picked.map((id) => byId.get(id)).filter((p): p is GrowthPost => !!p);
   const name = (list: Array<{ id: string; name: string }>, id: string | null) => list.find((x) => x.id === id)?.name;
-  const ready = [...data.campaigns, ...(tt?.campaigns ?? []), ...(yt?.campaigns ?? [])].map((c) => ({ c, n: c.sets.reduce((t, s) => t + s.ads.filter((a) => !a.on).length, 0) })).filter((r) => r.n > 0);
+  const ready = [...data.campaigns, ...(tt?.campaigns ?? []), ...(yt?.campaigns ?? [])].map((c) => ({ c, n: waitingAds(c).length })).filter((r) => r.n > 0);
   const apps: Array<'all' | GrowthPost['source']> = ['all', ...(acc ? (['instagram', 'facebook'] as const) : []), ...(tt ? (['tiktok'] as const) : []), ...(yt ? (['youtube'] as const) : []), ...(posts.some((p) => p.file) ? (['drive'] as const) : [])];
   const pickedPosts = (ids: number[]) => ids.map((id) => byId.get(id)).filter((p): p is GrowthPost => !!p);
   const errors = [acc?.error, tt?.account.error, gg?.error].filter(Boolean).join(' ');
@@ -428,6 +428,9 @@ export function CreativesLibrary() {
   );
 }
 
+/** Ads that were made but can't run yet. TikTok's own switch can read "on" inside a campaign that is off. */
+const waitingAds = (c: PostCampaign) => c.sets.flatMap((s) => s.ads.filter((a) => !a.on || (c.isNew && !c.on)));
+
 /** Changes when either account has been read again. */
 const stampOf = (d: PostsPage) => `${d.account?.syncedAt ?? ''}|${d.tiktok?.account.syncedAt ?? ''}|${d.youtube?.account?.syncedAt ?? ''}`;
 const NO_LISTS = { categories: [], types: [] };
@@ -437,8 +440,8 @@ function TurnOnDialog({ campaign, currency, onClose, onDone }: { campaign: PostC
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   const [swap, setSwap] = useState(false);
-  const sets = campaign.sets.filter((s) => s.ads.some((a) => !a.on));
-  const news = sets.flatMap((s) => s.ads.filter((a) => !a.on));
+  const news = waitingAds(campaign);
+  const sets = campaign.sets.filter((s) => s.ads.some((a) => news.includes(a)));
   const weak = sets.flatMap((s) => (s.on ? s.ads.filter((a) => a.on && a.roas != null && a.state === 'live') : [])).sort((a, b) => a.roas! - b.roas!)[0];
   const budget = campaign.sharedBudget ? campaign.dailyBudget : sets.reduce((t, s) => t + (s.dailyBudget ?? 0), 0);
   const adds = !campaign.on || sets.some((s) => !s.on && !campaign.sharedBudget);
@@ -446,7 +449,7 @@ function TurnOnDialog({ campaign, currency, onClose, onDone }: { campaign: PostC
     setBusy(true);
     const on = (level: 'campaign' | 'adset' | 'ad', entityId: string): Change => ({ kind: 'patch', level, entityId, patch: { status: 'ACTIVE' } });
     const changes: Change[] = [
-      ...news.map((a) => on('ad', a.id)),
+      ...news.filter((a) => !a.on).map((a) => on('ad', a.id)),
       ...sets.filter((s) => !s.on).map((s) => on('adset', s.id)),
       ...(campaign.on ? [] : [on('campaign', campaign.id)]),
       ...(swap && weak ? [{ kind: 'patch', level: 'ad', entityId: weak.id, patch: { status: 'PAUSED' } } as Change] : []),

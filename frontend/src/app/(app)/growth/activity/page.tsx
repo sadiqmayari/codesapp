@@ -48,7 +48,7 @@ export default function GrowthActivityPage() {
     return Array.from(m.entries());
   }, [rows]);
 
-  const fmt = (v: number) => money(v, cur, mode);
+  const fmtIn = (c: string | null) => (v: number) => money(v, c ?? cur, mode);
 
   const undo = async () => {
     if (!confirm) return;
@@ -73,7 +73,7 @@ export default function GrowthActivityPage() {
   if (isNew) {
     return (
       <>
-        <ActivityNew vm={{ rows, err, batches, fmt, askUndo: setConfirm }} />
+        <ActivityNew vm={{ rows, err, batches, fmtIn, askUndo: setConfirm }} />
         {confirmEl}
       </>
     );
@@ -111,8 +111,8 @@ export default function GrowthActivityPage() {
                     const after = r.after ?? {};
                     const detail = r.action === 'create' || r.action === 'duplicate'
                       ? `Paused · ${Object.entries(after).filter(([key]) => /Id$/.test(key) || key === 'newIds').map(([, v]) => String(v)).join(', ')}`
-                      : describePatch(after as EntityPatch, fmt).join(' · ');
-                    const before = r.action === 'create' || r.action === 'duplicate' ? '' : describePatch((r.before ?? {}) as EntityPatch, fmt).join(' · ');
+                      : describePatch(after as EntityPatch, fmtIn(r.currency)).join(' · ');
+                    const before = r.action === 'create' || r.action === 'duplicate' ? '' : describePatch((r.before ?? {}) as EntityPatch, fmtIn(r.currency)).join(' · ');
                     return (
                       <li key={r.id} className="flex items-start gap-3 px-4 py-2.5 text-sm">
                         <Icon size={16} className={cn('mt-0.5 shrink-0', r.result === 'ok' ? 'text-emerald-600' : r.result === 'failed' ? 'text-red-600' : 'text-muted')} />

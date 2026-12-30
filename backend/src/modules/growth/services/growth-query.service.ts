@@ -601,7 +601,9 @@ export class GrowthQueryService {
       const byKey = (lvl: string, id: string) => ent.get(`${lvl}:${id}`);
       for (const e of entities) {
         if (e.platform == null || !inScope.has(e.account_id)) continue;
-        const fresh = e.start_time != null && e.start_time.getTime() >= recent;
+        // Ads have no start of their own: a new ad set's ads are new too.
+        const start = e.start_time ?? (e.level === 'ad' && e.parent_external_id ? byKey('adset', e.parent_external_id)?.start_time : null);
+        const fresh = start != null && start.getTime() >= recent;
         if (e.configured_status !== 'ACTIVE' && !fresh) continue;
         if (ended.has(`${e.level}:${e.external_id}`)) continue;
         if (e.level === 'campaign') {

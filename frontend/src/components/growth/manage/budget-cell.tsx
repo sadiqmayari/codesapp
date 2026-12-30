@@ -10,6 +10,8 @@ import { useGrowth } from '@/components/growth/growth-filters';
 import { useStaged } from './staged';
 
 const QUICK = [-20, -10, 10, 20, 50];
+/** Round steps for rupees, cents for a small dollar budget. */
+const tidy = (v: number) => (v >= 500 ? Math.round(v / 10) * 10 : v >= 100 ? Math.round(v) : Math.round(v * 100) / 100);
 
 /** Fixed-position popover anchored to a trigger (never clipped by the scrolling table). */
 export function Popover({ anchor, onClose, children, width = 300 }: { anchor: HTMLElement; onClose: () => void; children: React.ReactNode; width?: number }) {
@@ -51,7 +53,8 @@ export function Popover({ anchor, onClose, children, width = 300 }: { anchor: HT
 /** Budget for a row: editable where the budget lives, otherwise a hint pointing to the owner. */
 export function BudgetCell({ n, canEdit }: { n: CampaignNode; canEdit: boolean }) {
   const { mode } = useGrowth();
-  const { stage, pendingFor, scaleFor, currency } = useStaged();
+  const { stage, pendingFor, scaleFor, currencyOf } = useStaged();
+  const currency = currencyOf(n.accountId);
   const btn = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const owns = n.budgetOwner === n.level && n.level !== 'ad';
@@ -67,7 +70,7 @@ export function BudgetCell({ n, canEdit }: { n: CampaignNode; canEdit: boolean }
   const shown = owns ? current : childSum || null;
   const [val, setVal] = useState('');
   useEffect(() => {
-    if (open) setVal(String(Math.round(staged ?? shown ?? 0)));
+    if (open) setVal(String(tidy(staged ?? shown ?? 0)));
   }, [open, staged, shown]);
 
   if (n.level === 'ad') return <span className="text-muted">—</span>;
@@ -113,7 +116,7 @@ export function BudgetCell({ n, canEdit }: { n: CampaignNode; canEdit: boolean }
           </div>
           <div className="mt-2 flex flex-wrap gap-1">
             {QUICK.map((q) => (
-              <button key={q} type="button" onClick={() => setVal(String(Math.round(((shown ?? 0) * (1 + q / 100)) / 10) * 10))}
+              <button key={q} type="button" onClick={() => setVal(String(tidy((shown ?? 0) * (1 + q / 100))))}
                 className="rounded-md border border-line px-2 py-0.5 text-xs font-semibold text-ink hover:bg-sunken">{q > 0 ? '+' : ''}{q}%</button>
             ))}
           </div>

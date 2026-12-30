@@ -36,6 +36,9 @@ interface StagedCtx {
   openReview: () => void;
   currency: string | null;
   setCurrency: (c: string | null) => void;
+  /** Budgets are in the ad account's own currency, spend and sales in the workspace's. */
+  currencyOf: (accountId: number | null | undefined) => string | null;
+  setAccounts: (a: Array<{ id: number; currency?: string | null }>) => void;
 }
 
 const Ctx = createContext<StagedCtx | null>(null);
@@ -52,6 +55,8 @@ export function StagedProvider({ children }: { children: React.ReactNode }) {
   const [items, setItems] = useState<StagedItem[]>([]);
   const [review, setReview] = useState(false);
   const [currency, setCurrency] = useState<string | null>(null);
+  const [accounts, setAccounts] = useState<Array<{ id: number; currency?: string | null }>>([]);
+  const currencyOf = useCallback((id: number | null | undefined) => accounts.find((a) => a.id === id)?.currency ?? currency, [accounts, currency]);
 
   const stage = useCallback((change: Change, name: string) => {
     setItems((list) => {
@@ -95,8 +100,8 @@ export function StagedProvider({ children }: { children: React.ReactNode }) {
   }, [items.length]);
 
   const value = useMemo<StagedCtx>(
-    () => ({ items, stage, unstage, clear, pendingFor, scaleFor, openReview: () => setReview(true), currency, setCurrency }),
-    [items, stage, unstage, clear, pendingFor, scaleFor, currency],
+    () => ({ items, stage, unstage, clear, pendingFor, scaleFor, openReview: () => setReview(true), currency, setCurrency, currencyOf, setAccounts }),
+    [items, stage, unstage, clear, pendingFor, scaleFor, currency, currencyOf],
   );
 
   return (
@@ -169,7 +174,7 @@ function ReviewModal({ onClose }: { onClose: () => void }) {
     };
   }, [changes]);
 
-  const fmt = (v: number) => money(v, currency, mode);
+  const fmtIn = (cur: string | null | undefined) => (v: number) => money(v, cur ?? currency, mode);
   const blocked = preview?.some((p) => p.error) ?? false;
   const turnsOn = preview?.some((p) => p.after.status === 'ACTIVE') ?? false;
   const spendDelta = (preview ?? []).reduce((a, p) => a + (p.spendDeltaMonthly ?? 0), 0);
@@ -297,9 +302,9 @@ function ReviewModal({ onClose }: { onClose: () => void }) {
                       <div className="font-semibold text-ink">{p.entityName ?? p.entityId}</div>
                       <div className="text-xs capitalize text-muted">{p.level === 'adset' ? 'ad set' : p.level}</div>
                     </td>
-                    <td className="px-3 py-2.5 text-muted">{describePatch(p.before, fmt).join(' · ') || '—'}</td>
+                    <td className="px-3 py-2.5 text-muted">{describePatch(p.before, fmtIn(p.currency)).join(' · ') || '—'}</td>
                     <td className="px-3 py-2.5">
-                      <div className="font-semibold text-violet-700 dark:text-violet-300">{describePatch(p.after, fmt).join(' · ')}</div>
+                      <div className="font-semibold text-violet-700 dark:text-violet-300">{describePatch(p.after, fmtIn(p.currency)).join(' · ')}</div>
                       {p.error && <div className="mt-1 flex items-start gap-1 text-xs font-semibold text-red-600 dark:text-red-400"><XCircle size={13} className="mt-px shrink-0" />{p.error}</div>}
                       {p.warnings.map((w) => (
                         <div key={w} className="mt-1 flex items-start gap-1 text-xs text-amber-700 dark:text-amber-300"><AlertTriangle size={13} className="mt-px shrink-0" />{w}</div>

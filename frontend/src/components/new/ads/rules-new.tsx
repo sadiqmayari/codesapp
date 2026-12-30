@@ -439,7 +439,8 @@ export interface ActivityVm {
   rows: ChangeLogRow[] | null;
   err: string | null;
   batches: Array<[string, ChangeLogRow[]]>;
-  fmt: (v: number) => string;
+  /** In the currency of the ad account the change was made on. */
+  fmtIn: (currency: string | null) => (v: number) => string;
   askUndo: (c: { batchId?: string; logId?: number; label: string }) => void;
 }
 
@@ -489,8 +490,8 @@ export function ActivityNew({ vm }: { vm: ActivityVm }): ReactNode {
                     const after = r.after ?? {};
                     const detail = made
                       ? `Paused · ${Object.entries(after).filter(([key]) => /Id$/.test(key) || key === 'newIds').map(([, v]) => String(v)).join(', ')}`
-                      : describePatch(after as EntityPatch, vm.fmt).join(' · ');
-                    const before = made ? '' : describePatch((r.before ?? {}) as EntityPatch, vm.fmt).join(' · ');
+                      : describePatch(after as EntityPatch, vm.fmtIn(r.currency)).join(' · ');
+                    const before = made ? '' : describePatch((r.before ?? {}) as EntityPatch, vm.fmtIn(r.currency)).join(' · ');
                     const res = RESULT[r.result] ?? RESULT.pending;
                     return (
                       <li key={r.id} className="nka-item">

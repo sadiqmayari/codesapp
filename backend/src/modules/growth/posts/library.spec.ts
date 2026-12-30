@@ -1,4 +1,4 @@
-import { embedUrl, facebookKind, labelOf, previewSrc, resolveLists, suggestLabel, trackOf, twinsOf } from './library';
+import { embedUrl, facebookKind, labelOf, madeHere, previewSrc, resolveLists, suggestLabel, trackOf, twinsOf } from './library';
 
 const lists = resolveLists({ categories: [{ name: 'Protein Bars', words: ['crunch'] }, { name: 'Granola Bars' }, { name: 'Granola/Cereal' }, { name: 'protein bars' }, { name: '  ' }] });
 const C = lists.categories;
@@ -77,5 +77,26 @@ describe('playing', () => {
     expect(previewSrc('<iframe src="https://www.facebook.com/ads/api/preview_iframe.php?d=1&amp;t=2" width="1"></iframe>')).toBe('https://www.facebook.com/ads/api/preview_iframe.php?d=1&t=2');
     expect(previewSrc('<iframe src="https://evil.test/"></iframe>')).toBeNull();
     expect(previewSrc(undefined)).toBeNull();
+  });
+});
+
+describe('madeHere: new things that still have to be switched on', () => {
+  const ad = (external_id: string, set: string, post: string | null = null) => ({ external_id, parent_external_id: set, ig_media_id: post });
+  it('knows every ad of a new campaign, whatever number the platform gives it', () => {
+    const m = madeHere([{ campaignId: 'c1', adsetId: 's1', posts: ['p1'] }]);
+    expect(m.has('c1') && m.has('s1')).toBe(true);
+    expect(m.hasAd(ad('another-number', 's1'))).toBe(true);
+    expect(m.hasAd(ad('x', 's2'))).toBe(false);
+  });
+  it('knows every ad of a new ad set in a running campaign', () => {
+    expect(madeHere([{ inCampaign: 'c1', inAdset: 's9', adsetId: 's9', newIds: ['s9'], posts: ['p1'] }]).hasAd(ad('x', 's9'))).toBe(true);
+  });
+  it('shows only its own ad in an ad set that already ran', () => {
+    for (const log of [{ inCampaign: 'c1', inAdset: 's1', adsetId: 's1', newIds: ['a1'], posts: ['p1'] }, { inCampaign: 'c1', inAdset: 's1', newIds: ['a1'], posts: ['p1'] }]) {
+      const m = madeHere([log]);
+      expect(m.hasAd(ad('a1', 's1'))).toBe(true);
+      expect(m.hasAd(ad('other-number', 's1', 'p1'))).toBe(true);
+      expect(m.hasAd(ad('old-paused-ad', 's1', 'p7'))).toBe(false);
+    }
   });
 });

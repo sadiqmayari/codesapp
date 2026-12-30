@@ -97,6 +97,8 @@ export class AdCreateService {
       from,
     );
     const spend = n(r?.s);
+    // The builders set these beside budgets and bids, which are in the ad account's own currency.
+    const own = n(r?.sl);
     const days = Math.max(1, n(r?.d));
     let breakEven: number | null = null;
     let expRoas: number | null = null;
@@ -117,10 +119,10 @@ export class AdCreateService {
     const placedFactor = platformRoas && expRoas ? platformRoas / expRoas : null;
     return {
       days,
-      dailySpend: spend / days,
-      platformCpa: n(r?.p) > 0 ? spend / n(r?.p) : null,
-      costPerConversation: n(r?.m) > 0 ? spend / n(r?.m) : null,
-      costPerLinkClick: n(r?.lc) > 0 ? spend / n(r?.lc) : null,
+      dailySpend: own / days,
+      platformCpa: n(r?.p) > 0 ? own / n(r?.p) : null,
+      costPerConversation: n(r?.m) > 0 ? own / n(r?.m) : null,
+      costPerLinkClick: n(r?.lc) > 0 ? own / n(r?.lc) : null,
       purchasesPerDay: n(r?.p) / days,
       platformRoas,
       expRoas,
