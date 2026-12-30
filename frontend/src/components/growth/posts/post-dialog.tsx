@@ -6,7 +6,7 @@ import { fmtDate } from '@/lib/utils';
 import { fullMoney } from '@/lib/format-number';
 import { Button } from '@/components/ui/button';
 import { BrandMark } from '@/components/icons/brand-logo';
-import { APP_NAME, isVideo, NO_LABEL, postsApi, STATE_LABEL, titleOf, type CreativeLists, type GrowthPost, type LabelItem, type PostLabel, type PostMetric } from '@/lib/growth-posts';
+import { APP_NAME, isVideo, metricName, NO_LABEL, PLATFORM_NAME, postsApi, STATE_LABEL, titleOf, type CreativeLists, type GrowthPost, type LabelItem, type PostAd, type PostLabel, type PostMetric } from '@/lib/growth-posts';
 import { Overlay } from './overlay';
 import { Player } from './player';
 import { Thumb } from './thumb';
@@ -42,9 +42,10 @@ export function PostDialog({ post, lists, currency, canRun, busy, autoPlay, onCl
     </div>
   );
   const guess = post.category.by === 'caption' || post.type.by === 'caption';
-  const on = (platform: 'meta' | 'tiktok') => {
+  const home = post.source === 'tiktok' ? 'tiktok' : post.source === 'youtube' ? 'google' : 'meta';
+  const on = (platform: PostAd['platform']) => {
     const ads = post.ads.filter((a) => a.platform === platform);
-    if (!ads.length) return platform === 'meta' && post.source === 'tiktok' ? 'Not possible yet' : 'No ad yet';
+    if (!ads.length) return home !== 'meta' && platform !== home ? 'Not possible yet' : 'No ad yet';
     const best = (['live', 'review', 'rejected', 'off', 'ended'] as const).find((s) => ads.some((a) => a.state === s))!;
     const spend = ads.reduce((t, a) => t + a.spend, 0);
     return `${STATE_LABEL[best]}${spend > 0 ? `, ${(ads.reduce((t, a) => t + a.net, 0) / spend).toFixed(1)}× back` : ''}`;
@@ -60,7 +61,7 @@ export function PostDialog({ post, lists, currency, canRun, busy, autoPlay, onCl
           {post.permalink && <a href={post.permalink} target="_blank" rel="noreferrer" className="inline-flex min-h-[32px] items-center gap-1 font-semibold underline">See it there <ExternalLink size={14} aria-hidden /></a>}
         </span>
         <h2>{titleOf(post)}</h2>
-        {note && <p className="gp-stop"><b>{note.platform === 'tiktok' ? 'TikTok' : 'Meta'} rejected the ad on this post.</b> {note.note ?? `The reason is in ${note.platform === 'tiktok' ? 'TikTok ' : ''}Ads Manager, on the ad itself.`}</p>}
+        {note && <p className="gp-stop"><b>{PLATFORM_NAME[note.platform]} rejected the ad on this post.</b> {note.note ?? `The reason is in ${note.platform === 'google' ? 'Google Ads' : note.platform === 'tiktok' ? 'TikTok Ads Manager' : 'Ads Manager'}, on the ad itself.`}</p>}
         {post.boostable === false && <p className="gp-stop">{post.source === 'tiktok' ? 'This TikTok post is not public, so it can’t run as an ad.' : 'Meta does not allow this post as an ad. Licensed music is the usual reason.'}</p>}
 
         <div className="gp-labels">
@@ -72,9 +73,9 @@ export function PostDialog({ post, lists, currency, canRun, busy, autoPlay, onCl
         {rows.length > 0 && (
           <div>
             <b>{known ? 'Against your usual post' : 'Not enough posts yet to say what is usual'}</b>
-            {rows.map(([k, l]) => (
+            {rows.map(([k]) => (
               <div key={k} className="gp-meter">
-                <span>{l}</span>
+                <span className="capitalize">{metricName(post, k)}</span>
                 <i>{post.lift[k] != null && <b style={{ width: `${Math.min(100, post.lift[k]! * 25)}%` }} />}</i>
                 <span><span className="gp-num text-lg">{post.numbers[k]!.toLocaleString('en-US')}</span>{post.lift[k] != null && <span className="gp-mut gp-sm"> {post.lift[k]}×</span>}</span>
               </div>
@@ -87,7 +88,7 @@ export function PostDialog({ post, lists, currency, canRun, busy, autoPlay, onCl
           <div className="gp-runs">
             <div><MetaMarks /><span>Facebook and Instagram<small>{on('meta')}</small></span></div>
             <div><BrandMark brand="tiktok" size="sm" /><span>TikTok<small>{on('tiktok')}</small></span></div>
-            <div><BrandMark brand="youtube" size="sm" /><span>YouTube<small>Coming soon</small></span></div>
+            <div><BrandMark brand="youtube" size="sm" /><span>YouTube<small>{on('google')}</small></span></div>
           </div>
         </div>
         {post.ads.length > 0 && (

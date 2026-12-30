@@ -280,11 +280,11 @@ export class GrowthTikTokPostsService {
 
   /** How a run went (the page asks until it is done). */
   async progress(companyId: number, logId: number) {
-    const log = await this.prisma.adChangeLog.findFirst({ where: { id: logId, company_id: companyId, platform: 'tiktok', action: 'create' } });
+    const log = await this.prisma.adChangeLog.findFirst({ where: { id: logId, company_id: companyId, platform: { in: ['tiktok', 'google'] }, action: 'create' } });
     if (!log) throw new NotFoundException('Not found');
     const a = (log.after ?? {}) as { ads?: TikTokRunIds['ads']; failed?: TikTokRunIds['failed'] };
     // The worker died half-way (restart): never leave the page waiting.
-    const lost = log.result === 'pending' && Date.now() - log.created_at.getTime() > 20 * 60_000;
-    return { result: lost ? 'failed' : log.result, error: lost ? 'This stopped half-way. Look in TikTok Ads Manager before trying again.' : log.error, ads: a.ads ?? [], failed: a.failed ?? [] };
+    const lost = log.result === 'pending' && Date.now() - log.created_at.getTime() > 30 * 60_000;
+    return { result: lost ? 'failed' : log.result, error: lost ? 'This stopped half-way. Look in the ad account before trying again.' : log.error, ads: a.ads ?? [], failed: a.failed ?? [] };
   }
 }

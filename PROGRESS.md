@@ -4,6 +4,11 @@
 
 ---
 
+## 2026-12-30 — Creatives library step 3: YouTube
+- The channel's public videos join the library, play in YouTube's player and run as ads through Google Ads. Facebook and Instagram videos can be sent to YouTube, unlisted and off the shop's own channel.
+- Fixed: the full Google form put country and language of YouTube campaigns in the wrong place.
+- Next: first live tests (Meta, TikTok, YouTube), then Google Drive files.
+
 ## 2026-12-30 — Creatives library step 2: TikTok
 - The shop's TikTok videos join the library, play inside CodesApp and run as ads as they are. Facebook and Instagram videos can be sent to TikTok as new ads (only as ads, never on the TikTok profile). Tick Facebook + Instagram and TikTok together: each gets its own budget and form.
 - Made in the background, switched off, with Undo.

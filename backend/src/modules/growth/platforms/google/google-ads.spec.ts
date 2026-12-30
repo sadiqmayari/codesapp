@@ -153,3 +153,15 @@ describe('google account picker', () => {
     expect(rows.find((r) => r.customerId === '222')).toMatchObject({ loginCustomerId: null });
   });
 });
+
+describe('video campaign targeting', () => {
+  it('goes on the ad group, after it is made', () => {
+    const d = { platform: 'google', type: 'video', name: 'V', budget: 10, bidStrategy: 'LOWEST_COST_WITHOUT_CAP', bidFamily: 'conversions', countries: ['PK'], excludeCities: [{ key: '99', name: 'X' }], languages: ['en'], url: 'https://a.pk', headlines: ['h'], longHeadlines: ['l'], descriptions: ['d'], businessName: 'b', logoImages: ['a'], youtubeVideoIds: ['v'] } as unknown as Parameters<typeof googleCreateOps>[1];
+    const ops = googleCreateOps('1', d).ops as Array<Record<string, unknown>>;
+    expect(ops.some((o) => 'campaignCriterionOperation' in o)).toBe(false);
+    expect(ops.filter((o) => 'adGroupCriterionOperation' in o)).toHaveLength(3);
+    expect(ops.findIndex((o) => 'adGroupOperation' in o)).toBeLessThan(ops.findIndex((o) => 'adGroupCriterionOperation' in o));
+    const pmax = googleCreateOps('1', { ...d, type: 'pmax' }).ops as Array<Record<string, unknown>>;
+    expect(pmax.filter((o) => 'campaignCriterionOperation' in o)).toHaveLength(3);
+  });
+});

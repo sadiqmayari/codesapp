@@ -114,6 +114,7 @@ export class YoutubeService implements OnModuleInit, OnModuleDestroy {
     await this.prisma.$transaction([
       this.prisma.youtubeChannelDaily.deleteMany({ where: { company_id: companyId, channel_id: ch.id } }),
       this.prisma.youtubeVideo.deleteMany({ where: { company_id: companyId, channel_id: ch.id } }),
+      this.prisma.growthPost.deleteMany({ where: { company_id: companyId, source: 'youtube', page_id: String(ch.id) } }),
       this.prisma.youtubeChannel.delete({ where: { id: ch.id } }),
     ]);
     this.version.bump(companyId, 'spend');
@@ -154,6 +155,7 @@ export class YoutubeService implements OnModuleInit, OnModuleDestroy {
       await this.syncChannel(ch, job.days ?? REFRESH_DAYS);
       await this.prisma.youtubeChannel.update({ where: { id: ch.id }, data: { last_success_at: new Date(), last_error: null } });
       await this.markUsedInAds(ch.company_id);
+      await this.shareWithLibrary(ch);
       this.version.bump(ch.company_id, 'spend');
     } catch (e) {
       const msg = (e as Error).message?.slice(0, 500) ?? 'YouTube sync failed';
@@ -208,6 +210,27 @@ export class YoutubeService implements OnModuleInit, OnModuleDestroy {
       this.logger.warn(`youtube analytics (channel ${ch.id}): ${(e as Error).message}`);
       if (e instanceof AdPlatformAuthError && e.kind === 'token') throw e;
     }
+  }
+
+  /** Growth > Creatives library: the channel's public videos (account_id 0 = the workspace's, page_id = this channel). */
+  private async shareWithLibrary(ch: { id: number; company_id: number }) {
+    await this.prisma.$executeRawUnsafe(
+      `INSERT INTO growth_posts (company_id, account_id, source, page_id, ig_user_id, ig_username, external_id, kind, caption, permalink, thumb_url, posted_at, likes, comments, reach, synced_at)
+       SELECT v.company_id, 0, 'youtube', CAST(c.id AS CHAR), '', LEFT(c.title, 128), v.video_id, 'video', v.title,
+              CONCAT('https://www.youtube.com/watch?v=', v.video_id), v.thumb_url, v.published_at, v.likes, v.comments, LEAST(v.views, 2147483647), NOW(3)
+         FROM youtube_videos v JOIN youtube_channels c ON c.id = v.channel_id
+        WHERE v.channel_id = ? AND v.privacy = 'public' AND v.published_at IS NOT NULL
+       ON DUPLICATE KEY UPDATE page_id = VALUES(page_id), ig_username = VALUES(ig_username), caption = VALUES(caption), thumb_url = VALUES(thumb_url),
+         posted_at = VALUES(posted_at), likes = VALUES(likes), comments = VALUES(comments), reach = VALUES(reach), synced_at = VALUES(synced_at)`,
+      ch.id,
+    );
+    // Made private or deleted since.
+    await this.prisma.$executeRawUnsafe(
+      `DELETE FROM growth_posts WHERE company_id = ? AND source = 'youtube' AND page_id = ? AND NOT EXISTS (
+         SELECT 1 FROM youtube_videos v WHERE v.company_id = growth_posts.company_id AND v.privacy = 'public'
+            AND v.video_id COLLATE utf8mb4_bin = growth_posts.external_id COLLATE utf8mb4_bin)`,
+      ch.company_id, String(ch.id),
+    );
   }
 
   /** used_in_ads = the video is played by one of this tenant's Google ads. */

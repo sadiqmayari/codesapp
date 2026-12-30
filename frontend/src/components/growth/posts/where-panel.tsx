@@ -2,11 +2,12 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { Check, X } from 'lucide-react';
+import { ApiError } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { fullMoney } from '@/lib/format-number';
 import { Button } from '@/components/ui/button';
 import { BrandMark } from '@/components/icons/brand-logo';
-import { APP_NAME, isVideo, postsApi, tiktokGroupClosed, type GrowthPost, type PostCampaign, type PostsPage, type RunMode, type TikTokOptions } from '@/lib/growth-posts';
+import { APP_NAME, isVideo, postsApi, tiktokGroupClosed, type GrowthPost, type PostCampaign, type RunMode, type TikTokOptions, type YoutubeOptions } from '@/lib/growth-posts';
 import { Thumb } from './thumb';
 
 export interface Place {
@@ -19,6 +20,7 @@ export interface Place {
 export interface Plan {
   meta?: { place: Place; posts: number[] };
   tiktok?: { adsetId: string | null; budget: string; posts: number[]; options: TikTokOptions };
+  youtube?: { adsetId: string | null; budget: string; posts: number[]; options: YoutubeOptions };
 }
 
 export const MetaMarks = () => <span className="gp-duo"><BrandMark brand="facebook" size="sm" /><BrandMark brand="instagram" size="sm" /></span>;
@@ -26,10 +28,11 @@ export const MetaMarks = () => <span className="gp-duo"><BrandMark brand="facebo
 type How = { ok: boolean; title: string; note: string };
 
 /** Tick where the picked posts should run. The form with link, button and people opens after it. */
-export function WherePanel({ meta, tiktok, posts, campaigns, bestSetId, open, onClose, onClear, onNext }: {
+export function WherePanel({ meta, tiktok, youtube, posts, campaigns, bestSetId, open, onClose, onClear, onNext }: {
   /** null = no account connected, or no right to make ads on it (`why`). */
   meta: { id: number; currency: string | null } | null;
-  tiktok: { id: number; currency: string | null; campaigns: NonNullable<PostsPage['tiktok']>['campaigns'] } | null;
+  tiktok: { id: number; currency: string | null; campaigns: PostCampaign[] } | null;
+  youtube: { id: number; currency: string | null; campaigns: PostCampaign[] } | null;
   posts: GrowthPost[];
   campaigns: PostCampaign[];
   bestSetId: string | null;
@@ -39,11 +42,12 @@ export function WherePanel({ meta, tiktok, posts, campaigns, bestSetId, open, on
   onClear: () => void;
   onNext: (plan: Plan) => void;
 }) {
-  const own = posts.filter((p) => p.source === 'tiktok');
+  const on = (...apps: Array<GrowthPost['source']>) => posts.some((p) => apps.includes(p.source));
   // Until someone ticks: the app each post is already on.
-  const [ticks, setTicks] = useState<{ meta?: boolean; tiktok?: boolean }>({});
-  const onMeta = !!meta && (ticks.meta ?? own.length < posts.length);
-  const onTikTok = !!tiktok && (ticks.tiktok ?? own.length > 0);
+  const [ticks, setTicks] = useState<{ meta?: boolean; tiktok?: boolean; youtube?: boolean }>({});
+  const onMeta = !!meta && (ticks.meta ?? on('instagram', 'facebook'));
+  const onTikTok = !!tiktok && (ticks.tiktok ?? on('tiktok'));
+  const onYoutube = !!youtube && (ticks.youtube ?? on('youtube'));
 
   // ── Facebook + Instagram ──
   const [at, setAt] = useState('new');
@@ -63,10 +67,11 @@ export function WherePanel({ meta, tiktok, posts, campaigns, bestSetId, open, on
     return () => { live = false; };
   }, [metaId, kind, id]);
   const shows = set && apps?.id === set.id ? apps : null;
-  const metaPosts = posts.filter((p) => p.source !== 'tiktok');
-  const stuck = shows && !shows.facebook ? metaPosts.filter((p) => !p.instagram).length : 0;
-  const metaHow = (p: GrowthPost): How => (p.source === 'tiktok'
-    ? { ok: false, title: 'Not possible yet', note: 'TikTok videos can’t go to Facebook and Instagram from here' }
+  const isMeta = (p: GrowthPost) => p.source === 'instagram' || p.source === 'facebook';
+  const stuck = shows && !shows.facebook ? posts.filter(isMeta).filter((p) => !p.instagram).length : 0;
+  const cant = (p: GrowthPost, to: string): How => ({ ok: false, title: 'Not possible yet', note: `${APP_NAME[p.source]} videos can’t go to ${to} from here` });
+  const metaHow = (p: GrowthPost): How => (!isMeta(p)
+    ? cant(p, 'Facebook and Instagram')
     : { ok: true, title: 'The original post', note: p.instagram ? 'Its likes and comments stay on it' : 'Meta allows this one on Facebook only' });
   const line = isNew ? 'Shows on Facebook and Instagram.'
     : !set ? (camp.sharedBudget && camp.dailyBudget != null ? `Shares the ${fullMoney(camp.dailyBudget, meta?.currency ?? null)} a day this campaign has. Shows on Facebook and Instagram.` : 'Its own budget. Shows on Facebook and Instagram.')
@@ -88,7 +93,7 @@ export function WherePanel({ meta, tiktok, posts, campaigns, bestSetId, open, on
   }, [onTikTok, ttId, opts]);
   // Only Meta knows whether it gives the video file (licensed music = no file).
   const [files, setFiles] = useState<Record<number, boolean>>({});
-  const ask = onTikTok ? posts.filter((p) => p.source !== 'tiktok' && isVideo(p) && files[p.id] === undefined).map((p) => p.id).join() : '';
+  const ask = onTikTok || onYoutube ? posts.filter((p) => isMeta(p) && isVideo(p) && files[p.id] === undefined).map((p) => p.id).join() : '';
   useEffect(() => {
     if (!ask) return;
     let live = true;
@@ -97,27 +102,50 @@ export function WherePanel({ meta, tiktok, posts, campaigns, bestSetId, open, on
     }
     return () => { live = false; };
   }, [ask]);
-  const ttHow = (p: GrowthPost): How & { wait?: boolean } => (p.source === 'tiktok'
-    ? { ok: true, title: 'The original post', note: 'Its likes and comments stay on it' }
-    : !isVideo(p) ? { ok: false, title: 'Photo', note: 'TikTok ads need a video' }
+  const send = (p: GrowthPost, app: string, note: string): How & { wait?: boolean } => (!isMeta(p) ? cant(p, app)
+    : !isVideo(p) ? { ok: false, title: 'Photo', note: `${app} ads need a video` }
       : files[p.id] === undefined ? { ok: true, wait: true, title: 'Checking the video', note: `Asking ${APP_NAME[p.source]} for the file` }
-        : files[p.id] ? { ok: true, title: 'Sent as a new video', note: 'Likes and comments start from zero' }
+        : files[p.id] ? { ok: true, title: 'Sent as a new video', note }
           : { ok: false, title: 'No video file', note: `${APP_NAME[p.source]} gives none, usually because of licensed music` });
+  const ttHow = (p: GrowthPost) => (p.source === 'tiktok' ? { ok: true, title: 'The original post', note: 'Its likes and comments stay on it' } : send(p, 'TikTok', 'Likes and comments start from zero'));
+  const ytHow = (p: GrowthPost) => (p.source === 'youtube' ? { ok: true, title: 'The original video', note: 'Its views and comments stay on it' } : send(p, 'YouTube', 'Kept off your own channel. Views start from zero'));
   const groups = useMemo(() => (tiktok?.campaigns ?? []).filter((c) => c.canAddSet).map((c) => ({ c, sets: c.sets.filter((s) => !tiktokGroupClosed(c.sales, s.id, opts)) })), [tiktok, opts]);
   const hidden = (tiktok?.campaigns ?? []).filter((c) => c.canAddSet).reduce((n, c) => n + c.sets.length, 0) - groups.reduce((n, g) => n + g.sets.length, 0);
   const group = groups.flatMap((g) => g.sets.map((s) => ({ ...s, campaign: g.c }))).find((s) => s.id === ttAt);
   const min = opts?.minDaily ?? null;
   const low = !group && Number(ttBudget) > 0 && min != null && Number(ttBudget) < min;
 
+  // ── YouTube ──
+  const [ytAt, setYtAt] = useState('');
+  const [ytBudget, setYtBudget] = useState('');
+  const [ytOpts, setYtOpts] = useState<YoutubeOptions | null>(null);
+  const [ytErr, setYtErr] = useState<string | null>(null);
+  const ytId = youtube?.id;
+  useEffect(() => {
+    if (!onYoutube || !ytId || ytOpts) return;
+    let live = true;
+    setYtErr(null);
+    postsApi.youtubeOptions(ytId).then((o) => live && setYtOpts(o)).catch((e) => live && setYtErr(e instanceof ApiError ? e.userMessage : 'Google did not answer. Untick and tick it again.'));
+    return () => { live = false; };
+  }, [onYoutube, ytId, ytOpts]);
+  const ytCamps = (youtube?.campaigns ?? []).filter((c) => c.canAddSet && c.sets.length);
+  const ytGroup = ytCamps.flatMap((c) => c.sets.map((s) => ({ ...s, campaign: c }))).find((s) => s.id === ytAt);
+  const ytMin = ytOpts?.minDaily ?? null;
+  const ytLow = !ytGroup && Number(ytBudget) > 0 && ytMin != null && Number(ytBudget) < ytMin;
+
   const goMeta = onMeta ? posts.filter((p) => metaHow(p).ok) : [];
   const goTt = onTikTok ? posts.filter((p) => ttHow(p).ok) : [];
-  const waiting = onTikTok && (!opts || posts.some((p) => ttHow(p).wait));
-  const ads = goMeta.length + goTt.length;
-  const spend: string[] = [];
-  if (goMeta.length && ownBudget && Number(budget) > 0) spend.push(fullMoney(Number(budget), meta?.currency ?? null));
-  if (goTt.length && !group && Number(ttBudget) > 0) spend.push(fullMoney(Number(ttBudget), tiktok?.currency ?? null));
-  const same = meta?.currency === tiktok?.currency && spend.length === 2;
-  const missing = (goMeta.length > 0 && ownBudget && !(Number(budget) > 0)) || (goTt.length > 0 && !group && !(Number(ttBudget) > 0));
+  const goYt = onYoutube ? posts.filter((p) => ytHow(p).ok) : [];
+  const isWaiting = (h: How & { wait?: boolean }) => !!h.wait;
+  const waiting = (onTikTok && (!opts || posts.some((p) => isWaiting(ttHow(p))))) || (onYoutube && (!ytOpts || posts.some((p) => isWaiting(ytHow(p)))));
+  const ads = goMeta.length + goTt.length + goYt.length;
+  // One total per currency: accounts can be in different ones.
+  const spend = new Map<string | null, number>();
+  const add = (yes: boolean, v: string, cur: string | null | undefined) => { if (yes && Number(v) > 0) spend.set(cur ?? null, (spend.get(cur ?? null) ?? 0) + Number(v)); };
+  add(goMeta.length > 0 && ownBudget, budget, meta?.currency);
+  add(goTt.length > 0 && !group, ttBudget, tiktok?.currency);
+  add(goYt.length > 0 && !ytGroup, ytBudget, youtube?.currency);
+  const missing = (goMeta.length > 0 && ownBudget && !(Number(budget) > 0)) || (goTt.length > 0 && !group && !(Number(ttBudget) > 0)) || (goYt.length > 0 && !ytGroup && !(Number(ytBudget) > 0));
 
   const list = (how: (p: GrowthPost) => How) => (
     <div className="gp-how">
@@ -200,20 +228,46 @@ export function WherePanel({ meta, tiktok, posts, campaigns, bestSetId, open, on
         )}
       </section>
 
-      <section className="gp-to"><header><BrandMark brand="youtube" size="sm" /><span><b>YouTube</b><span className="gp-mut gp-sm">Coming soon</span></span></header></section>
+      <section className={cn('gp-to', onYoutube && 'on')}>
+        {head(onYoutube, <BrandMark brand="youtube" size="sm" />, 'YouTube', youtube ? 'Through Google Ads, its own budget' : 'Google Ads is not connected, or you can’t make ads on it', !!youtube, () => { setYtErr(null); setTicks((t) => ({ ...t, youtube: !onYoutube })); })}
+        {onYoutube && list(ytHow)}
+        {onYoutube && ytErr && <p className="gp-stop mt-2">{ytErr}</p>}
+        {onYoutube && goYt.length > 0 && (
+          <>
+            <label htmlFor="gp-ytat">Campaign</label>
+            <select id="gp-ytat" value={ytGroup ? ytAt : ''} onChange={(e) => setYtAt(e.target.value)}>
+              <option value="">New YouTube campaign</option>
+              {ytCamps.map((c) => (
+                <optgroup key={c.id} label={`${c.name ?? 'Campaign'}${c.on ? '' : ' (switched off)'}`}>
+                  {c.sets.map((s) => <option key={s.id} value={s.id}>{s.name ?? 'Ad group'}{s.roas == null ? '' : `, ${s.roas}× back`}</option>)}
+                </optgroup>
+              ))}
+            </select>
+            <p className="gp-mut gp-sm mt-1.5">{ytGroup ? `Joins the ads already there, same people and budget${ytGroup.campaign.dailyBudget != null ? ` (${fullMoney(ytGroup.campaign.dailyBudget, youtube?.currency ?? null)} a day)` : ''}.` : 'Shows on YouTube and Shorts, and on Google’s Discover and Gmail.'}</p>
+            {!ytGroup && (
+              <>
+                <label htmlFor="gp-ytday">Budget a day{youtube?.currency ? `, in ${youtube.currency}` : ''}</label>
+                <input id="gp-ytday" type="number" inputMode="decimal" min={ytMin ? Math.ceil(ytMin) : 1} placeholder={`For example ${ytMin ? Math.ceil(ytMin / 500) * 500 * 2 : 3000}`} value={ytBudget} onChange={(e) => setYtBudget(e.target.value)} />
+                {ytLow && <p className="gp-stop mt-2">Google needs at least {fullMoney(Math.ceil(ytMin!), youtube?.currency ?? null)} a day.</p>}
+              </>
+            )}
+          </>
+        )}
+      </section>
 
       <div className="gp-sum">
         <div>
           <span>New spend once turned on</span>
           <span>{!ads ? <span className="gp-mut">Tick a place</span> : missing ? <span className="gp-mut">Set a budget</span>
-            : <><span className="gp-num">{same ? fullMoney(Number(budget) + Number(ttBudget), meta?.currency ?? null) : spend.join(' + ') || fullMoney(0, meta?.currency ?? tiktok?.currency ?? null)}</span> <span className="gp-mut gp-sm">a day</span></>}</span>
+            : <><span className="gp-num">{Array.from(spend, ([cur, v]) => fullMoney(v, cur)).join(' + ') || fullMoney(0, meta?.currency ?? tiktok?.currency ?? youtube?.currency ?? null)}</span> <span className="gp-mut gp-sm">a day</span></>}</span>
         </div>
-        <Button className="!h-12 w-full" disabled={!ads || missing || low || waiting || (goMeta.length > 0 && stuck > 0)}
+        <Button className="!h-12 w-full" disabled={!ads || missing || low || ytLow || waiting || (goMeta.length > 0 && stuck > 0)}
           onClick={() => onNext({
             ...(goMeta.length ? { meta: { place: { mode: isNew ? 'campaign' : set ? 'existing' : 'adset', campaignId: camp?.id, adsetId: set?.id, budget }, posts: goMeta.map((p) => p.id) } } : {}),
             ...(goTt.length && opts ? { tiktok: { adsetId: group?.id ?? null, budget: ttBudget, posts: goTt.map((p) => p.id), options: opts } } : {}),
+            ...(goYt.length && ytOpts ? { youtube: { adsetId: ytGroup?.id ?? null, budget: ytBudget, posts: goYt.map((p) => p.id), options: ytOpts } } : {}),
           })}>
-          {waiting && ads > 0 && !optsErr ? 'Asking TikTok…' : 'Next: link, text and button'}
+          {waiting && ads > 0 && !optsErr && !ytErr ? 'Checking…' : 'Next: link, text and button'}
         </Button>
       </div>
     </aside>

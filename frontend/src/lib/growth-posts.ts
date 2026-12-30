@@ -7,7 +7,7 @@ export type RunMode = 'campaign' | 'adset' | 'existing';
 
 export interface PostAd {
   id: string;
-  platform: 'meta' | 'tiktok';
+  platform: 'meta' | 'tiktok' | 'google';
   state: AdState;
   note: string | null;
   adset: string | null;
@@ -42,7 +42,7 @@ export interface Playable {
 
 export interface GrowthPost {
   id: number;
-  source: 'instagram' | 'facebook' | 'tiktok';
+  source: 'instagram' | 'facebook' | 'tiktok' | 'youtube';
   /** The same post is on the Facebook Page too (counted once). */
   alsoOnFacebook: boolean;
   /** An ad on it can show on Instagram. */
@@ -92,7 +92,7 @@ export interface PostSet {
 
 export interface PostCampaign {
   id: string;
-  platform: 'meta' | 'tiktok';
+  platform: 'meta' | 'tiktok' | 'google';
   /** TikTok: a Sales campaign (website orders). */
   sales: boolean;
   name: string | null;
@@ -121,9 +121,16 @@ export interface PostsPage {
     accounts: Array<{ id: number; name: string }>;
     account: { id: number; name: string; currency: string | null; syncedAt: string | null; error: string | null };
     campaigns: PostCampaign[];
-    /** Being made right now. */
-    making: Array<{ logId: number; name: string | null; posts: number }>;
   } | null;
+  /** Connected YouTube channels and the Google Ads account their ads run from. */
+  youtube: {
+    channels: number;
+    accounts: Array<{ id: number; name: string }>;
+    account: { id: number; name: string; currency: string | null; syncedAt: string | null; error: string | null } | null;
+    campaigns: PostCampaign[];
+  } | null;
+  /** TikTok / YouTube ads being made right now. */
+  making: number[];
   lists: CreativeLists;
   /** Inventory categories, to start an empty list. */
   fromStore: string[];
@@ -160,7 +167,31 @@ export interface RunTikTokInput {
   identityId?: string | null;
 }
 
-export interface TikTokProgress {
+export interface YoutubeOptions {
+  logos: Array<{ id: string; url: string | null }>;
+  shopLogo: string | null;
+  businessName: string;
+  /** Google counts orders on this account, so it can aim for them. */
+  countsOrders: boolean;
+  country: string | null;
+  minDaily: number | null;
+  warnings: string[];
+}
+
+export interface RunYoutubeInput {
+  accountId: number;
+  items: Array<{ postId: number; url: string; headline: string; description: string }>;
+  mode: 'campaign' | 'existing';
+  name?: string;
+  goal?: 'sales' | 'traffic';
+  budget?: number;
+  adsetId?: string;
+  businessName: string;
+  /** A logo in the Google account, or 'shop'. */
+  logo: string;
+}
+
+export interface RunProgress {
   result: 'pending' | 'ok' | 'failed';
   error: string | null;
   ads: Array<{ postId: number; adId: string }>;
@@ -195,10 +226,12 @@ export interface RunPostsResult {
 }
 
 export const postsApi = {
-  list: (accountId: number | null, tiktokId: number | null, signal?: AbortSignal) => apiFetch<PostsPage>('/growth/posts', { params: { ...(accountId ? { accountId } : {}), ...(tiktokId ? { tiktokId } : {}) }, signal }),
+  list: (accountId: number | null, tiktokId: number | null, googleId: number | null, signal?: AbortSignal) => apiFetch<PostsPage>('/growth/posts', { params: { ...(accountId ? { accountId } : {}), ...(tiktokId ? { tiktokId } : {}), ...(googleId ? { googleId } : {}) }, signal }),
   tiktokOptions: (accountId: number) => apiFetch<TikTokOptions>('/growth/posts/tiktok/options', { params: { accountId } }),
   runTikTok: (body: RunTikTokInput) => apiFetch<{ logId: number }>('/growth/posts/tiktok/run', { method: 'POST', body }),
-  tiktokProgress: (logId: number) => apiFetch<TikTokProgress>(`/growth/posts/tiktok/run/${logId}`),
+  youtubeOptions: (accountId: number) => apiFetch<YoutubeOptions>('/growth/posts/youtube/options', { params: { accountId } }),
+  runYoutube: (body: RunYoutubeInput) => apiFetch<{ logId: number }>('/growth/posts/youtube/run', { method: 'POST', body }),
+  progress: (logId: number) => apiFetch<RunProgress>(`/growth/posts/run/${logId}`),
   options: (accountId: number) => apiFetch<PostOptions>('/growth/posts/options', { params: { accountId } }),
   sync: (accountId: number) => apiFetch<{ started: boolean }>('/growth/posts/sync', { method: 'POST', body: { accountId } }),
   run: (body: RunPostsInput) => apiFetch<RunPostsResult>('/growth/posts/run', { method: 'POST', body }),
@@ -218,7 +251,10 @@ export const titleOf = (p: Pick<GrowthPost, 'caption' | 'kind'>) =>
 export const isWebLink = (v: string) => /^https?:\/\/[^\s/]+\.[^\s]+$/i.test(v.trim());
 
 export const TRACK_LABEL: Record<Track, string> = { live: 'Live', none: 'No ad yet', pending: 'Pending', error: 'Error', ended: 'Ended' };
-export const APP_NAME = { instagram: 'Instagram', facebook: 'Facebook', tiktok: 'TikTok' } as const;
+export const APP_NAME = { instagram: 'Instagram', facebook: 'Facebook', tiktok: 'TikTok', youtube: 'YouTube' } as const;
+export const PLATFORM_NAME = { meta: 'Meta', tiktok: 'TikTok', google: 'Google' } as const;
+/** YouTube gives views where the others give reach. */
+export const metricName = (p: Pick<GrowthPost, 'source'>, m: PostMetric) => (p.source === 'youtube' && m === 'reach' ? 'views' : m);
 /** What a person picks for "no label". */
 export const NO_LABEL = 'none';
 export const isVideo = (p: Pick<GrowthPost, 'kind'>) => p.kind === 'reel' || p.kind === 'video';
@@ -239,3 +275,9 @@ export function tiktokText(caption: string | null, max = 100): string {
 
 /** From 1 January 2027 TikTok takes no new ads in Sales ad groups made the old way. */
 export const tiktokGroupClosed = (sales: boolean, groupId: string, o: TikTokOptions | null) => sales && Date.now() >= Date.UTC(2027, 0, 1) && !!o && !o.smartGroups.includes(groupId);
+
+/** First line of a caption as a Google headline (twin of ytHeadline on the server). */
+export function youtubeHeadline(caption: string | null): string {
+  const line = (caption ?? '').split('\n').map((x) => x.replace(EMOJI, '').trim()).find(Boolean) ?? '';
+  return tiktokText(line.replace(/!+/g, ''), 40);
+}

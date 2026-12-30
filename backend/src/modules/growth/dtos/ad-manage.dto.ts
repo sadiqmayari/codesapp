@@ -199,6 +199,54 @@ export class RunTikTokDto extends CreateAccountDto {
   identityId?: string | null;
 }
 
+export class YoutubeRunItemDto extends PostRunItemDto {
+  @IsString()
+  @MaxLength(200)
+  headline!: string;
+
+  @IsString()
+  @MaxLength(400)
+  description!: string;
+}
+
+/** Run posts on YouTube (rules: posts/youtube-posts.ts youtubeRunProblems). */
+export class RunYoutubeDto extends CreateAccountDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(10)
+  @ValidateNested({ each: true })
+  @Type(() => YoutubeRunItemDto)
+  items!: YoutubeRunItemDto[];
+
+  @IsIn(['campaign', 'existing'])
+  mode!: 'campaign' | 'existing';
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  name?: string;
+
+  @IsOptional()
+  @IsIn(['sales', 'traffic'])
+  goal?: 'sales' | 'traffic';
+
+  @IsOptional()
+  @IsNumber()
+  budget?: number | null;
+
+  @IsOptional()
+  @Matches(/^\d{1,40}$/)
+  adsetId?: string;
+
+  @IsString()
+  @MaxLength(100)
+  businessName!: string;
+
+  @IsString()
+  @MaxLength(80)
+  logo!: string;
+}
+
 /** One post: set aside, or give it a label (null = read it from the caption again). */
 export class UpdatePostDto {
   @IsOptional()
@@ -242,6 +290,11 @@ export class PostsQueryDto {
   @Type(() => Number)
   @IsInt()
   tiktokId?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  googleId?: number;
 }
 
 export class SaveDraftDto {

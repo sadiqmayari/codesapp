@@ -195,17 +195,23 @@ export function googleCreateOps(cid: string, d: GoogleCreateDraft): { ops: unkno
       },
     },
   });
+  // Demand Gen (video) takes places and languages on the ad group; Search and Performance Max on the campaign.
+  const later: unknown[] = [];
+  const target = (criterion: Record<string, unknown>) =>
+    d.type === 'video'
+      ? later.push({ adGroupCriterionOperation: { create: { adGroup: R('adGroups', 3), ...criterion } } })
+      : ops.push({ campaignCriterionOperation: { create: { campaign, ...criterion } } });
   for (const cc of d.countries) {
     const geo = /^\d+$/.test(cc) ? cc : GEO_COUNTRY[cc.toUpperCase()];
-    if (geo) ops.push({ campaignCriterionOperation: { create: { campaign, location: { geoTargetConstant: `geoTargetConstants/${geo}` } } } });
+    if (geo) target({ location: { geoTargetConstant: `geoTargetConstants/${geo}` } });
   }
   for (const x of d.excludeCities ?? []) {
     const key = x.key.startsWith('geoTargetConstants/') ? x.key : `geoTargetConstants/${x.key}`;
-    ops.push({ campaignCriterionOperation: { create: { campaign, negative: true, location: { geoTargetConstant: key } } } });
+    target({ negative: true, location: { geoTargetConstant: key } });
   }
   for (const l of d.languages?.length ? d.languages : ['en']) {
     const lang = LANGUAGE[l] ?? (/^\d+$/.test(l) ? l : null);
-    if (lang) ops.push({ campaignCriterionOperation: { create: { campaign, language: { languageConstant: `languageConstants/${lang}` } } } });
+    if (lang) target({ language: { languageConstant: `languageConstants/${lang}` } });
   }
   const url = withGoogleUtm(d.url);
   const heads = d.headlines.map((h) => h.trim()).filter(Boolean);
@@ -249,6 +255,7 @@ export function googleCreateOps(cid: string, d: GoogleCreateDraft): { ops: unkno
   } else {
     const ag = R('adGroups', 3);
     ops.push({ adGroupOperation: { create: { resourceName: ag, campaign, name: `${d.name.trim().slice(0, 200)} — ad group`, status: 'ENABLED' } } });
+    ops.push(...later);
     const vids: Array<{ asset: string }> = [];
     let n = 10;
     for (const v of d.youtubeVideoIds ?? []) {

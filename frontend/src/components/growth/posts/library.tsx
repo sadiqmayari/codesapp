@@ -7,7 +7,7 @@ import { ApiError } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { fullMoney } from '@/lib/format-number';
 import { growthManageApi, type AccessRow, type Change } from '@/lib/growth-manage';
-import { APP_NAME, daysSince, isVideo, postsApi, titleOf, TRACK_LABEL, type GrowthPost, type PostCampaign, type PostsPage, type RunPostsResult, type Track } from '@/lib/growth-posts';
+import { APP_NAME, daysSince, isVideo, metricName, PLATFORM_NAME, postsApi, titleOf, TRACK_LABEL, type GrowthPost, type PostCampaign, type PostsPage, type RunPostsResult, type Track } from '@/lib/growth-posts';
 import { useLatestRequest } from '@/lib/use-list-query';
 import { useGrowth } from '@/components/growth/growth-filters';
 import { useToast } from '@/components/toast';
@@ -24,6 +24,7 @@ import { Player } from './player';
 import { PostDialog } from './post-dialog';
 import { RunDialog } from './run-dialog';
 import { TikTokDialog } from './tiktok-dialog';
+import { YoutubeDialog } from './youtube-dialog';
 import { Thumb } from './thumb';
 import { WherePanel, type Plan } from './where-panel';
 
@@ -38,6 +39,7 @@ const PAGE = 40;
 const LATE_DAYS = 3;
 const ACCOUNT_KEY = 'ca_growth_posts_account';
 const TIKTOK_KEY = 'ca_growth_tiktok_account';
+const GOOGLE_KEY = 'ca_growth_google_account';
 const PERIOD_KEY = 'ca_growth_library_days';
 const PERIODS: Array<[number, string]> = [[30, 'Last 30 days'], [90, 'Last 90 days'], [365, 'Last 12 months'], [0, 'All posts']];
 const saved = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
@@ -53,6 +55,7 @@ export function CreativesLibrary() {
   const [access, setAccess] = useState<AccessRow[] | null>(null);
   const [accountId, setAccountId] = useState<number | null>(() => Number(saved(ACCOUNT_KEY)) || null);
   const [tiktokId, setTiktokId] = useState<number | null>(() => Number(saved(TIKTOK_KEY)) || null);
+  const [googleId, setGoogleId] = useState<number | null>(() => Number(saved(GOOGLE_KEY)) || null);
   const [run, setRun] = useState<Plan | null>(null);
   const [jobs, setJobs] = useState<number[]>([]);
   const [period, setPeriod] = useState(() => { const v = saved(PERIOD_KEY); return v != null && PERIODS.some(([d]) => String(d) === v) ? Number(v) : 90; });
@@ -75,22 +78,22 @@ export function CreativesLibrary() {
 
   const load = useCallback(async () => {
     try {
-      const d = await latest((signal) => postsApi.list(accountId, tiktokId, signal));
+      const d = await latest((signal) => postsApi.list(accountId, tiktokId, googleId, signal));
       if (!d) return;
       setData(d);
       setError(null);
       setPicked((v) => v.filter((id) => d.posts.some((p) => p.id === id)));
       if (stampOf(d) !== askedAt.current) setChecking(false);
-      if (d.tiktok?.making.length) setJobs((v) => Array.from(new Set([...v, ...d.tiktok!.making.map((m) => m.logId)])));
+      if (d.making.length) setJobs((v) => Array.from(new Set([...v, ...d.making])));
     } catch (e) {
       setError(e instanceof ApiError ? e.userMessage : 'Could not load your posts.');
     }
-  }, [accountId, tiktokId, latest]);
+  }, [accountId, tiktokId, googleId, latest]);
   useEffect(() => { void load(); }, [load, version]);
   useEffect(() => { growthManageApi.access().then(setAccess).catch(() => setAccess([])); }, []);
 
   // The socket tells us when the read is done; this is only the safety net.
-  const first = !!data && [data.account, data.tiktok?.account].some((a) => a && !a.syncedAt);
+  const first = !!data && [data.account, data.tiktok?.account, data.youtube?.account].some((a) => a && !a.syncedAt);
   useEffect(() => {
     if (!first && !checking) return;
     let n = 0;
@@ -124,24 +127,27 @@ export function CreativesLibrary() {
   useEffect(() => { setMany(PAGE); setPlaying(null); }, [tab, sort, source, cat, kind, q, period, accountId]);
   const acc = data?.account ?? null;
   const tt = data?.tiktok ?? null;
-  const cur = acc?.currency ?? tt?.account.currency ?? null;
+  const yt = data?.youtube ?? null;
+  const gg = yt?.account ?? null;
+  const cur = acc?.currency ?? tt?.account.currency ?? gg?.currency ?? null;
   const right = access?.find((a) => a.accountId === acc?.id);
   const canMeta = !!right?.canManage;
   const canTikTok = !!tt && !!access?.find((a) => a.accountId === tt.account.id)?.canManage;
-  const canRun = canMeta || canTikTok;
-  const canPick = (p: GrowthPost) => p.boostable !== false && (p.source === 'tiktok' ? canTikTok : canMeta || (canTikTok && isVideo(p)));
+  const canGoogle = !!gg && !!access?.find((a) => a.accountId === gg.id)?.canManage;
+  const canRun = canMeta || canTikTok || canGoogle;
+  const canPick = (p: GrowthPost) => p.boostable !== false && (p.source === 'tiktok' ? canTikTok : p.source === 'youtube' ? canGoogle : canMeta || ((canTikTok || canGoogle) && isVideo(p)));
 
-  // TikTok ads are made in the background: ask until each one is done.
+  // TikTok and YouTube ads are made in the background: ask until each one is done.
   useEffect(() => {
     if (!jobs.length) return;
     let live = true;
     const t = setInterval(() => {
       for (const id of jobs) {
-        postsApi.tiktokProgress(id).then((r) => {
+        postsApi.progress(id).then((r) => {
           if (!live || r.result === 'pending') return;
           setJobs((v) => v.filter((x) => x !== id));
-          if (r.result === 'failed') toast.error(`TikTok ad not made. ${r.error ?? ''}`);
-          else toast.success(`${r.ads.length > 1 ? `${r.ads.length} TikTok ads` : 'TikTok ad'} made, switched off. TikTok lists it here in a few minutes.`);
+          if (r.result === 'failed') toast.error(`The ad was not made. ${r.error ?? ''}`);
+          else toast.success(`${r.ads.length > 1 ? `${r.ads.length} ads` : 'Ad'} made, switched off. A new ad can take a few minutes to show here.`);
           for (const f of r.failed) toast.error(f.error);
           void load();
         }).catch(() => undefined);
@@ -159,7 +165,7 @@ export function CreativesLibrary() {
     askedAt.current = stampOf(data);
     setChecking(true);
     try {
-      const r = await Promise.all([acc?.id, tt?.account.id].filter((id): id is number => !!id).map((id) => postsApi.sync(id)));
+      const r = await Promise.all([acc?.id, tt?.account.id, gg?.id].filter((id): id is number => !!id).map((id) => postsApi.sync(id)));
       if (!r.some((x) => x.started)) { setChecking(false); toast.info('Checked a moment ago.'); }
     } catch (e) {
       setChecking(false);
@@ -175,10 +181,16 @@ export function CreativesLibrary() {
     }
     void load();
   };
+  // Each platform that was ticked has its own form, one after the other.
+  const next = (done: keyof Plan) => {
+    const left: Plan = { ...run };
+    delete left[done];
+    const more = Object.keys(left).length > 0;
+    setRun(more ? left : null);
+    if (!more) setPicked([]);
+  };
   const made = (r: RunPostsResult) => {
-    // TikTok's own form comes next when both were ticked.
-    setRun((v) => (v?.tiktok ? { tiktok: v.tiktok } : null));
-    if (!run?.tiktok) setPicked([]);
+    next('meta');
     toast.success(`${r.ads.length > 1 ? `${r.ads.length} ads` : 'Ad'} made, switched off. Turn ${r.ads.length > 1 ? 'them' : 'it'} on at the top of this page.`);
     for (const f of r.failed) toast.error(`“${titleOf(byId.get(f.postId) ?? { caption: null, kind: 'photo' }).slice(0, 40)}”: ${f.error}`);
     void load();
@@ -208,15 +220,15 @@ export function CreativesLibrary() {
 
   if (error && !data) return <><CreativesSwitch on="library" /><EmptyState icon={ImageIcon} title="Your posts did not load" description={error} action={<Button onClick={() => void load()}>Try again</Button>} /></>;
   if (!data) return <div className="gp"><div><CreativesSwitch on="library" /><Skeleton className="my-5 h-72 w-full rounded-2xl" /><div className="gp-wall">{[0, 1, 2, 3, 4].map((i) => <Skeleton key={i} className="gp-card !bg-line" />)}</div></div></div>;
-  if (!acc && !tt) return <><CreativesSwitch on="library" /><EmptyState icon={ImageIcon} title="Connect an ad account first" description="Your Instagram, Facebook and TikTok posts, and the ads on them, come from it." action={<Link href="/growth/connections" className="font-bold underline">Open Connections</Link>} /></>;
+  if (!acc && !tt && !yt) return <><CreativesSwitch on="library" /><EmptyState icon={ImageIcon} title="Connect an ad account first" description="Your posts, and the ads on them, come from it." action={<Link href="/growth/connections" className="font-bold underline">Open Connections</Link>} /></>;
 
   const viewed = view ? byId.get(view.id) : undefined;
   const chosen = picked.map((id) => byId.get(id)).filter((p): p is GrowthPost => !!p);
   const name = (list: Array<{ id: string; name: string }>, id: string | null) => list.find((x) => x.id === id)?.name;
-  const ready = [...data.campaigns, ...(tt?.campaigns ?? [])].map((c) => ({ c, n: c.sets.reduce((t, s) => t + s.ads.filter((a) => !a.on).length, 0) })).filter((r) => r.n > 0);
-  const apps: Array<'all' | GrowthPost['source']> = ['all', ...(acc ? (['instagram', 'facebook'] as const) : []), ...(tt ? (['tiktok'] as const) : [])];
+  const ready = [...data.campaigns, ...(tt?.campaigns ?? []), ...(yt?.campaigns ?? [])].map((c) => ({ c, n: c.sets.reduce((t, s) => t + s.ads.filter((a) => !a.on).length, 0) })).filter((r) => r.n > 0);
+  const apps: Array<'all' | GrowthPost['source']> = ['all', ...(acc ? (['instagram', 'facebook'] as const) : []), ...(tt ? (['tiktok'] as const) : []), ...(yt ? (['youtube'] as const) : [])];
   const pickedPosts = (ids: number[]) => ids.map((id) => byId.get(id)).filter((p): p is GrowthPost => !!p);
-  const errors = [acc?.error, tt?.account.error].filter(Boolean).join(' ');
+  const errors = [acc?.error, tt?.account.error, gg?.error].filter(Boolean).join(' ');
   return (
     <div className={cn('gp', chosen.length > 0 && 'picking')}>
       <div className="min-w-0">
@@ -235,6 +247,12 @@ export function CreativesLibrary() {
                 {tt.accounts.map((a) => <option key={a.id} value={a.id}>TikTok: {a.name}</option>)}
               </select>
             )}
+            {gg && yt && yt.accounts.length > 1 && (
+              <select aria-label="Google Ads account" className="gp-select" value={gg.id}
+                onChange={(e) => { const id = Number(e.target.value); keep(GOOGLE_KEY, String(id)); setPicked([]); setData(null); setGoogleId(id); }}>
+                {yt.accounts.map((a) => <option key={a.id} value={a.id}>Google: {a.name}</option>)}
+              </select>
+            )}
             <select aria-label="Period" className="gp-select" value={period} onChange={(e) => { keep(PERIOD_KEY, e.target.value); setPeriod(Number(e.target.value)); }}>
               {PERIODS.map(([d, l]) => <option key={d} value={d}>{l}</option>)}
             </select>
@@ -243,9 +261,9 @@ export function CreativesLibrary() {
         </div>
         {errors && <p className="gp-stop mb-4"><b>Some posts could not be read.</b> {errors} <Link href="/growth/connections" className="font-bold underline">Connections</Link></p>}
         {access && !canRun && <p className="gp-note mb-4">You can look, but not make ads on this account yet. {right?.reason ?? ''} <Link href="/growth/connections" className="font-bold underline">Connections</Link></p>}
-        {jobs.length > 0 && <p className="gp-ready" role="status"><span className="flex items-center gap-2.5"><RefreshCw size={17} className="animate-spin" aria-hidden /><b>Making your TikTok {jobs.length > 1 ? 'ads' : 'ad'}.</b> A sent video takes a few minutes. You can leave this page.</span></p>}
+        {jobs.length > 0 && <p className="gp-ready" role="status"><span className="flex items-center gap-2.5"><RefreshCw size={17} className="animate-spin" aria-hidden /><b>Making your {jobs.length > 1 ? 'ads' : 'ad'}.</b> A sent video takes a few minutes. You can leave this page.</span></p>}
         {canRun && ready.map(({ c, n }) => (
-          <div key={c.id} className="gp-ready"><span><b>{n} new {n > 1 ? 'ads are' : 'ad is'} switched off</b> in {c.name ?? 'a campaign'}{c.platform === 'tiktok' ? ' on TikTok' : ''}</span><Button onClick={() => setTurnOn(c)}>Turn on</Button></div>
+          <div key={c.id} className="gp-ready"><span><b>{n} new {n > 1 ? 'ads are' : 'ad is'} switched off</b> in {c.name ?? 'a campaign'}{c.platform === 'meta' ? '' : c.platform === 'google' ? ' on YouTube' : ' on TikTok'}</span><Button onClick={() => setTurnOn(c)}>Turn on</Button></div>
         ))}
 
         {first && !posts.length ? (
@@ -291,7 +309,7 @@ export function CreativesLibrary() {
                             : waits ? <span className="gp-num gp-lift">{days}<small>{days === 1 ? 'day' : 'days'} waiting</small></span>
                               : <span className={cn('gp-badge', p.track)}>{p.track === 'pending' && p.state === 'off' ? 'Ad made, off' : TRACK_LABEL[p.track]}{p.roas != null ? `, ${p.roas}× back` : ''}</span>}
                           <b>{titleOf(p)}</b>
-                          <span className="gp-line">{p.boostable === false ? 'Can’t run as an ad' : waits && (p.best?.times ?? 0) >= 1.5 ? `${p.best!.times}× your usual ${p.best!.metric}` : labels || <span className="capitalize">{p.kind}</span>}</span>
+                          <span className="gp-line">{p.boostable === false ? 'Can’t run as an ad' : waits && (p.best?.times ?? 0) >= 1.5 ? `${p.best!.times}× your usual ${metricName(p, p.best!.metric)}` : labels || <span className="capitalize">{p.kind}</span>}</span>
                         </button>
                       )}
                       {ok && !on && <button type="button" className="gp-tick" aria-pressed={sel} aria-label={`Pick ${titleOf(p)}`} onClick={() => pick(p.id)}><i><Check size={19} strokeWidth={3.5} aria-hidden /></i></button>}
@@ -308,13 +326,14 @@ export function CreativesLibrary() {
                 action={<Button variant="secondary" onClick={() => { setTab('all'); setSort('new'); if (!base.length) { setCategory(null); setType(''); setSource('all'); setQ(''); } }}>See all posts</Button>} />
             )}
             {shown.length > many && <div className="mt-5 text-center"><Button variant="secondary" onClick={() => setMany((n) => n + PAGE)}>Show more ({shown.length - many} left)</Button></div>}
-            <p className="gp-mut gp-sm mt-5">A post shared to both Instagram and Facebook is counted once; TikTok posts count on their own. “Usual” is the middle one of your last 30 posts on that app. Posts marked “No ad needed” are left out of the count.</p>
+            <p className="gp-mut gp-sm mt-5">A post shared to both Instagram and Facebook is counted once; TikTok and YouTube videos count on their own. “Usual” is the middle one of your last 30 posts on that app. Posts marked “No ad needed” are left out of the count.</p>
           </>
         )}
       </div>
 
       {chosen.length > 0 && (
         <WherePanel meta={acc && canMeta ? { id: acc.id, currency: acc.currency } : null} tiktok={tt && canTikTok ? { id: tt.account.id, currency: tt.account.currency, campaigns: tt.campaigns } : null}
+          youtube={gg && yt && canGoogle ? { id: gg.id, currency: gg.currency, campaigns: yt.campaigns } : null}
           posts={chosen} campaigns={data.campaigns} bestSetId={data.bestSetId ?? null} open={sheet}
           onClose={() => setSheet(false)} onClear={() => { setPicked([]); setSheet(false); }} onNext={(p) => { setSheet(false); setRun(p); }} />
       )}
@@ -332,16 +351,20 @@ export function CreativesLibrary() {
       {acc && run?.meta && <RunDialog accountId={acc.id} username={acc.username} currency={acc.currency} posts={pickedPosts(run.meta.posts)} campaigns={data.campaigns} place={run.meta.place} onClose={() => setRun(null)} onDone={made} />}
       {tt && run?.tiktok && !run.meta && (
         <TikTokDialog accountId={tt.account.id} currency={tt.account.currency} posts={pickedPosts(run.tiktok.posts)} campaigns={tt.campaigns} plan={run.tiktok} defaultUrl={data.defaultUrl ?? ''}
-          onClose={() => setRun(null)} onDone={(logId) => { setRun(null); setPicked([]); setJobs((v) => [...v, logId]); }} />
+          onClose={() => setRun(null)} onDone={(logId) => { next('tiktok'); setJobs((v) => [...v, logId]); }} />
       )}
-      {turnOn && <TurnOnDialog campaign={turnOn} currency={turnOn.platform === 'tiktok' ? tt?.account.currency ?? null : acc?.currency ?? null} onClose={() => setTurnOn(null)}
-        onDone={(batchId) => { setTurnOn(null); toast.success(`Sent to ${turnOn.platform === 'tiktok' ? 'TikTok' : 'Meta'}. It checks new ads before they start.`, { action: { label: 'Undo', onClick: () => void undo({ batchId }, 'Switched off again')() } }); void load(); }} />}
+      {gg && yt && run?.youtube && !run.meta && !run.tiktok && (
+        <YoutubeDialog accountId={gg.id} currency={gg.currency} posts={pickedPosts(run.youtube.posts)} campaigns={yt.campaigns} plan={run.youtube} defaultUrl={data.defaultUrl ?? ''}
+          onClose={() => setRun(null)} onDone={(logId) => { next('youtube'); setJobs((v) => [...v, logId]); }} />
+      )}
+      {turnOn && <TurnOnDialog campaign={turnOn} currency={turnOn.platform === 'tiktok' ? tt?.account.currency ?? null : turnOn.platform === 'google' ? gg?.currency ?? null : acc?.currency ?? null} onClose={() => setTurnOn(null)}
+        onDone={(batchId) => { setTurnOn(null); toast.success(`Sent to ${PLATFORM_NAME[turnOn.platform]}. It checks new ads before they start.`, { action: { label: 'Undo', onClick: () => void undo({ batchId }, 'Switched off again')() } }); void load(); }} />}
     </div>
   );
 }
 
 /** Changes when either account has been read again. */
-const stampOf = (d: PostsPage) => `${d.account?.syncedAt ?? ''}|${d.tiktok?.account.syncedAt ?? ''}`;
+const stampOf = (d: PostsPage) => `${d.account?.syncedAt ?? ''}|${d.tiktok?.account.syncedAt ?? ''}|${d.youtube?.account?.syncedAt ?? ''}`;
 const NO_LISTS = { categories: [], types: [] };
 
 /** Turns on what was made (ads, then ad sets, then the campaign) and can swap out a weak ad. */
@@ -378,7 +401,7 @@ function TurnOnDialog({ campaign, currency, onClose, onDone }: { campaign: PostC
     <Modal open onClose={() => !busy && onClose()} title={`Turn on ${news.length} new ${news.length > 1 ? 'ads' : 'ad'}?`}
       footer={<><Button variant="secondary" disabled={busy} onClick={onClose}>Not yet</Button><Button loading={busy} onClick={go}>Turn on, start spending</Button></>}>
       <div className="space-y-3 text-[15px] text-ink">
-        <p>In <b>{campaign.name}</b>. {campaign.platform === 'tiktok' ? 'TikTok' : 'Meta'} checks new ads first. Once approved, they start spending{adds && budget ? <>, up to <b>{fullMoney(budget, currency)} a day</b></> : ' from the budget already set there'}.</p>
+        <p>In <b>{campaign.name}</b>. {PLATFORM_NAME[campaign.platform]} checks new ads first. Once approved, they start spending{adds && budget ? <>, up to <b>{fullMoney(budget, currency)} a day</b></> : ' from the budget already set there'}.</p>
         <ul className="space-y-1.5">{news.map((a) => <li key={a.id} className="flex items-center gap-2.5"><Thumb src={a.thumb} className="h-10 w-10 shrink-0 rounded-lg object-cover" /><span className="gp-cut font-semibold">{a.name}</span></li>)}</ul>
         {weak && (
           <label className="gp-check"><input type="checkbox" checked={swap} onChange={(e) => setSwap(e.target.checked)} /><span><b>Turn off the weakest ad there</b><span className="gp-mut gp-sm">“{(weak.name ?? 'Ad').slice(0, 60)}”, {weak.roas}× back</span></span></label>

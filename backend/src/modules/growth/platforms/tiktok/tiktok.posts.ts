@@ -1,12 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
-import * as https from 'https';
 import { AdPlatformAuthError, AdPlatformRateLimitError } from '../ad-platform.types';
 import { httpJson } from '../http';
+import { downloadMetaVideo } from '../meta/meta-video';
 import { classicAdBody, LEGACY_SALES_END, smartAdBody, TikTokAdPlan, TikTokIdentity } from '../../posts/tiktok-posts';
 import { TikTokCreateDraft } from '../ad-writer.types';
 import { tiktokAdgroupBody, tiktokCampaignBody, TikTokWriter } from './tiktok.writer';
 
-const MAX_VIDEO = 200 * 1024 * 1024;
 const enc = (v: unknown) => encodeURIComponent(typeof v === 'string' ? v : JSON.stringify(v));
 
 export interface TikTokAccountIdentity extends TikTokIdentity {
@@ -145,7 +144,7 @@ export class TikTokPosts {
       if (fatal(e)) throw e;
       this.logger.log(`TikTok could not fetch the video itself: ${(e as Error).message}`);
     }
-    return this.api.uploadVideo(token, adv, await download(url), `${name}.mp4`);
+    return this.api.uploadVideo(token, adv, await downloadMetaVideo(url), `${name}.mp4`);
   }
 
   /** TikTok needs a little time before a sent video has a cover. */
@@ -226,39 +225,4 @@ export class TikTokPosts {
     if (!ids.ads.length) throw new AdPlatformAuthError(ids.failed[0]?.error ?? 'TikTok did not create the ad.', 'other');
     return ids;
   }
-}
-
-/** Meta's own video link → memory (never disk); only Meta's file hosts, size-capped. */
-function download(link: string, hops = 0): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    const u = new URL(link);
-    if (u.protocol !== 'https:' || !/(^|\.)(fbcdn\.net|cdninstagram\.com|facebook\.com)$/i.test(u.hostname)) {
-      reject(new Error('The video link is not from Facebook or Instagram.'));
-      return;
-    }
-    const req = https.get(u, { timeout: 60_000 }, (res) => {
-      const at = res.headers.location;
-      if (res.statusCode && res.statusCode >= 300 && res.statusCode < 400 && at && hops < 3) {
-        res.resume();
-        download(new URL(at, u).toString(), hops + 1).then(resolve, reject);
-        return;
-      }
-      if (res.statusCode !== 200) {
-        res.resume();
-        reject(new Error('The video could not be read from Meta.'));
-        return;
-      }
-      const parts: Buffer[] = [];
-      let size = 0;
-      res.on('data', (c: Buffer) => {
-        size += c.length;
-        if (size > MAX_VIDEO) req.destroy(new Error('The video is larger than 200 MB.'));
-        else parts.push(c);
-      });
-      res.on('end', () => resolve(Buffer.concat(parts)));
-      res.on('error', reject);
-    });
-    req.on('timeout', () => req.destroy(new Error('The video took too long to read from Meta.')));
-    req.on('error', reject);
-  });
 }

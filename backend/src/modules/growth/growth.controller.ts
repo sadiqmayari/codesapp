@@ -20,6 +20,7 @@ import {
   PostsQueryDto,
   RunPostsDto,
   RunTikTokDto,
+  RunYoutubeDto,
   UpdatePostDto,
   CreativeListsDto,
   AdsetPlacesDto,
@@ -30,6 +31,7 @@ import {
 import { GrowthTargetService } from './services/growth-target.service';
 import { GrowthPostsService } from './services/growth-posts.service';
 import { GrowthTikTokPostsService } from './services/growth-tiktok-posts.service';
+import { GrowthYoutubePostsService } from './services/growth-youtube-posts.service';
 import {
   AskGrowthDto,
   ExploreDto,
@@ -94,6 +96,7 @@ export class GrowthController {
     private readonly playbooks: GrowthPlaybooksService,
     private readonly posts: GrowthPostsService,
     private readonly tiktokPosts: GrowthTikTokPostsService,
+    private readonly youtubePosts: GrowthYoutubePostsService,
   ) {}
 
   // ── Monthly net sales target + coach ───────────────────────────────────────
@@ -451,7 +454,7 @@ export class GrowthController {
   // ── Creatives library: Instagram + Facebook posts, run as ads (created PAUSED) ──
   @Get('posts')
   listPosts(@CurrentUser() u: U, @Query() q: PostsQueryDto) {
-    return this.posts.list(u.companyId, q.accountId, q.tiktokId);
+    return this.posts.list(u.companyId, q.accountId, q.tiktokId, q.googleId);
   }
 
   @Get('posts/options')
@@ -481,8 +484,20 @@ export class GrowthController {
     return this.tiktokPosts.request({ companyId: u.companyId, userId: u.userId }, dto);
   }
 
-  @Get('posts/tiktok/run/:logId')
-  tiktokProgress(@CurrentUser() u: U, @Param('logId', ParseIntPipe) logId: number) {
+  @Get('posts/youtube/options')
+  youtubeOptions(@CurrentUser() u: U, @Query() q: CreateAccountDto) {
+    return this.youtubePosts.options(u.companyId, q.accountId);
+  }
+
+  @Post('posts/youtube/run')
+  @RequireModule('growth_publish')
+  runYoutube(@CurrentUser() u: U, @Body() dto: RunYoutubeDto) {
+    return this.youtubePosts.request({ companyId: u.companyId, userId: u.userId }, dto);
+  }
+
+  /** How a TikTok or YouTube run went. */
+  @Get('posts/run/:logId')
+  runProgress(@CurrentUser() u: U, @Param('logId', ParseIntPipe) logId: number) {
     return this.tiktokPosts.progress(u.companyId, logId);
   }
 
