@@ -794,8 +794,8 @@ ALTER TABLE users ADD COLUMN attendance_required_minutes INT NULL,     -- flexib
 ALTER TABLE attendance_records ADD COLUMN checkout_source VARCHAR(8) NULL;   -- self | auto | admin
 -- 20261127000000_attendance_followups: Relaxed timing, app lock after shift, activity auto-checkout
 ALTER TABLE users ADD COLUMN attendance_never_late BOOLEAN NOT NULL DEFAULT false,   -- Relaxed: fixed shift, never late
-ALTER TABLE users ADD COLUMN attendance_cut_absence BOOLEAN NOT NULL DEFAULT false;  -- Relaxed/Flexible only: cut absent + half days
                   ADD COLUMN attendance_lock_after_shift BOOLEAN NULL;              -- NULL = company default
+ALTER TABLE users ADD COLUMN attendance_cut_absence BOOLEAN NOT NULL DEFAULT false;  -- Relaxed/Flexible only: cut absent + half days
 ALTER TABLE companies ADD COLUMN attendance_lock_after_shift BOOLEAN NOT NULL DEFAULT false,
                       ADD COLUMN attendance_lock_buffer_min INT NULL;              -- NULL = 30
 ALTER TABLE attendance_records MODIFY checkout_source VARCHAR(16) NULL,          -- + auto_activity
