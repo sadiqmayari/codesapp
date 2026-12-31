@@ -18,6 +18,21 @@ export function hidesProfit(user: { role?: string; access?: { permissions: strin
   return user?.role === 'marketer' && !user.access?.permissions.includes('growth.profit');
 }
 
+type AttViewer = { role?: string; access?: { settings: { tracked: boolean } } | null; company?: { modules?: Record<string, boolean> | null } | null };
+
+/** Attendance is kept for this person (module on, not the owner, not switched off on the team form). */
+export function isTracked(user: AttViewer | null | undefined): boolean {
+  if (!user || user.role === 'owner' || user.role === 'super_admin') return false;
+  const mods = user.company?.modules;
+  return (!mods || mods.attendance === true) && user.access?.settings.tracked !== false;
+}
+
+/** Attendance screens: people who are tracked, plus those who run the team's attendance. */
+export function seesAttendance(user: AttViewer | null | undefined): boolean {
+  const mods = user?.company?.modules;
+  return !!user && (!mods || mods.attendance === true) && (isHrAdmin(user.role) || isTracked(user));
+}
+
 export function isPrivileged(role: string | null | undefined): boolean {
   return role === 'owner' || role === 'admin';
 }

@@ -163,6 +163,7 @@ type MemberRow = {
   role: string;
   status: string;
   created_at: Date;
+  attendance_tracked: boolean | null;
   attendance_work_start: string | null;
   attendance_work_end: string | null;
   attendance_grace_minutes: number | null;
@@ -190,6 +191,7 @@ const MEMBER_SELECT = {
   role: true,
   status: true,
   created_at: true,
+  attendance_tracked: true,
   attendance_work_start: true,
   attendance_work_end: true,
   attendance_grace_minutes: true,
@@ -328,6 +330,8 @@ export class AttendanceService {
       ...s,
       tz: co.tz,
       role: u.role,
+      // Switched off per person on the team form (null = tracked).
+      tracked: !NOT_TRACKED_ROLES.includes(u.role) && u.attendance_tracked !== false,
       name: u.name,
       requireOfficeIp: u.attendance_require_office_ip,
       requireLocation: u.attendance_require_location,
@@ -578,6 +582,12 @@ export class AttendanceService {
     }
   }
 
+  /** Self-service (check-in, leave, fixes) is closed to a person switched off attendance. */
+  private assertSelfTracked(u: { role: string; tracked: boolean }) {
+    this.assertTracked(u.role);
+    if (!u.tracked) throw new ForbiddenException('Attendance is switched off for you. Ask your admin.');
+  }
+
   private assertOnOfficeNetwork(u: { requireOfficeIp: boolean; officeNetworks: OfficeNetwork[] }, ip: string) {
     if (!u.requireOfficeIp || !u.officeNetworks.length) return;
     if (!matchOfficeNetwork(ip, u.officeNetworks)) {
@@ -641,14 +651,14 @@ export class AttendanceService {
       ...(await this.appLock(companyId, userId, u.role)),
       requiredMinutes: u.flexible ? u.requiredMinutes ?? DEFAULT_REQUIRED_MINUTES : null,
       autoCheckout: u.autoCheckout,
-      excluded: NOT_TRACKED_ROLES.includes(u.role),
+      excluded: !u.tracked,
       record: row ? this.toCell(row) : null,
     };
   }
 
   async checkIn(companyId: number, userId: number, ip: string, fix: GpsFix | null = null) {
     const u = await this.resolveUser(companyId, userId);
-    this.assertTracked(u.role);
+    this.assertSelfTracked(u);
     const place = await this.checkInPlace(companyId, userId, u, ip, fix);
 
     const now = new Date();
@@ -1696,7 +1706,7 @@ export class AttendanceService {
 
   async requestLeave(companyId: number, userId: number, dto: LeaveRequestDto) {
     const u = await this.resolveUser(companyId, userId);
-    this.assertTracked(u.role);
+    this.assertSelfTracked(u);
     const from = this.normDay(dto.fromDate, u.tz);
     const to = this.normDay(dto.toDate, u.tz);
     if (!from || !to) throw new BadRequestException('Valid from/to dates are required');
@@ -1734,7 +1744,7 @@ export class AttendanceService {
 
   async requestCorrection(companyId: number, userId: number, dto: CorrectionRequestDto) {
     const u = await this.resolveUser(companyId, userId);
-    this.assertTracked(u.role);
+    this.assertSelfTracked(u);
     if (!isValidDay(dto.date)) throw new BadRequestException('date must be YYYY-MM-DD');
     const today = localParts(new Date(), u.tz).dateStr;
     if (dto.date > today) throw new BadRequestException('You can only fix a past day');

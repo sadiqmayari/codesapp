@@ -7,6 +7,7 @@ import { useAuth } from '@/context/auth-context';
 import { useSocket } from '@/context/socket-context';
 import { fullMoney } from '@/lib/format-number';
 import { getMe, fmtDuration, fmtWait, type MeData } from '@/lib/dashboard';
+import { isTracked } from '@/lib/roles';
 import { getMyToday, fmtClock, type MyToday } from '@/lib/attendance';
 import { getMyEarnings, type MyEarnings } from '@/lib/commissions';
 import { getLeaderboard, type LeaderboardRow } from '@/lib/gamification';
@@ -69,7 +70,7 @@ export function AgentHome() {
 
   // Optional, module-gated extras: each fails silently.
   useEffect(() => {
-    if (has('attendance')) getMyToday().then(setAtt).catch(() => undefined);
+    if (isTracked(user)) getMyToday().then(setAtt).catch(() => undefined);
     if (has('commissions')) getMyEarnings().then(setEarn).catch(() => undefined);
     if (has('leaderboard') && user) {
       getLeaderboard(zonedMonthRange(0))

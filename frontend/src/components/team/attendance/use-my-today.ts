@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '@/context/auth-context';
 import { useSocket } from '@/context/socket-context';
+import { isTracked } from '@/lib/roles';
 import { startAttendanceHeartbeat } from '@/lib/attendance-heartbeat';
 import { getMyToday, onAttendanceChanged, tenantHHMM, tenantNowHHMM, toMin, type MyToday } from '@/lib/attendance';
 
@@ -17,8 +18,8 @@ export function useMyToday() {
   const { user } = useAuth();
   const { on } = useSocket();
   // Not tracked: owner/super-admin, or a workspace without the Attendance module.
-  const attendanceOn = user?.company?.modules ? user.company.modules.attendance === true : true;
-  const tracked = !!user && attendanceOn && user.role !== 'owner' && user.role !== 'super_admin';
+  // …or a person switched off attendance on the team form.
+  const tracked = isTracked(user);
   const [today, setToday] = useState<MyToday | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [now, setNow] = useState(() => Date.now());

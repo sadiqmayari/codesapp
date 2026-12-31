@@ -4,6 +4,7 @@ import { useDesign } from '@/lib/design';
 import { useCallback, useEffect, useState } from 'react';
 import { CalendarDays, Check, Inbox, Wrench, X } from 'lucide-react';
 import { useAuth } from '@/context/auth-context';
+import { isTracked } from '@/lib/roles';
 import { useToast } from '@/components/toast';
 import { Modal } from '@/components/ui/modal';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
@@ -253,7 +254,7 @@ export default function RequestsTab({ isAdmin, onChanged }: { isAdmin: boolean; 
   const [filter, setFilter] = useState<'pending' | 'approved' | 'rejected' | 'all'>('pending');
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [fixOpen, setFixOpen] = useState<string | null>(null);
-  const tracked = user?.role !== 'owner';
+  const tracked = isTracked(user);
 
   const load = useCallback(() => {
     if (tracked) getMyLeave().then(setMine).catch(() => setMine({ requests: [], balance: null }));

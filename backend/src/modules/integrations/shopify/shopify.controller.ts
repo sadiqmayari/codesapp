@@ -24,7 +24,8 @@ export class ShopifyController {
   constructor(private readonly shopifyService: ShopifyService) {}
 
   @Get('connect')
-  @UseGuards(AuthGuard('jwt'), TenantGuard)
+  @UseGuards(AuthGuard('jwt'), TenantGuard, RolesGuard)
+  @Roles(...PRIVILEGED)
   connect(@CurrentUser() user: { companyId: number }) {
     return this.shopifyService.getOAuthUrl(user.companyId);
   }
@@ -53,7 +54,8 @@ export class ShopifyController {
   }
 
   @Get()
-  @UseGuards(AuthGuard('jwt'), TenantGuard)
+  @UseGuards(AuthGuard('jwt'), TenantGuard, RolesGuard)
+  @Roles(...PRIVILEGED)
   getIntegration(@CurrentUser() user: { companyId: number }) {
     return this.shopifyService.getIntegration(user.companyId);
   }

@@ -6,7 +6,7 @@ import { useAuth } from '@/context/auth-context';
 import { getLeaveRequests } from '@/lib/attendance';
 import { useSocket } from '@/context/socket-context';
 import { cn } from '@/lib/utils';
-import { isHrAdmin } from '@/lib/roles';
+import { isHrAdmin, isTracked } from '@/lib/roles';
 import TodayBoardTab from './today-board';
 import MyAttendanceTab from './my-attendance';
 import GridTab from './grid';
@@ -30,7 +30,6 @@ export default function AttendancePanel() {
   const params = useSearchParams();
   // Team admins: owner, admin and HR manager (server enforces the same).
   const isAdmin = isHrAdmin(user?.role);
-  const isOwner = user?.role === 'owner';
   const mods = user?.company?.modules ?? null;
   const payrollOn = mods ? mods.payroll === true : true;
   const commissionsOn = mods ? mods.commissions === true : true;
@@ -39,7 +38,7 @@ export default function AttendancePanel() {
   const tabs: { key: Tab; label: string }[] = isAdmin
     ? [
         { key: 'today', label: 'Today' },
-        ...(!isOwner ? [{ key: 'my' as Tab, label: 'My attendance' }] : []),
+        ...(isTracked(user) ? [{ key: 'my' as Tab, label: 'My attendance' }] : []),
         { key: 'grid', label: 'Daily grid' },
         { key: 'summary', label: 'Summary' },
         { key: 'requests', label: 'Requests' },

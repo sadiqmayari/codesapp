@@ -22,6 +22,8 @@ import {
   Reply,
 } from 'lucide-react';
 import { useAuth } from '@/context/auth-context';
+import { isTracked, seesAttendance } from '@/lib/roles';
+import { hasInbox } from '@/components/app-shell/nav-config';
 import { useSocket } from '@/context/socket-context';
 import { useToast } from '@/components/toast';
 import { ApiError } from '@/lib/api';
@@ -72,6 +74,8 @@ export default function TeamPage() {
   const mods = user.company?.modules;
   if (mods && mods.attendance !== true)
     return <EmptyState icon={Clock} title="Attendance is not switched on" description="Ask your manager to switch it on for this workspace." />;
+  if (!isTracked(user))
+    return <EmptyState icon={Clock} title="Attendance is switched off for you" description="Ask your manager if you should be checking in." />;
   return <AttendancePanel />;
 }
 
@@ -88,8 +92,11 @@ function TeamChatPage() {
   // `?view=attendance` deep-links straight to the Attendance tab. Derived from
   // the URL (not copied once into state) so a client-side link to it works
   // while already on /team-chat.
-  // Attendance is a super-admin module grant; Team chat is always on.
-  const attendanceOn = user?.company?.modules ? user.company.modules.attendance === true : true;
+  // Attendance: only people it is kept for, and those who run it. Team chat is always on.
+  const attendanceOn = seesAttendance(user);
+  // Sharing a chat or an order needs access to them (the server refuses the search otherwise).
+  const canShareChat = hasInbox(user);
+  const canShareOrder = canShareChat || user?.role === 'fulfillment' || user?.role === 'finance';
   const view: 'chat' | 'attendance' =
     attendanceOn && params.get('view') === 'attendance' ? 'attendance' : 'chat';
   const setView = (v: 'chat' | 'attendance') =>
@@ -610,8 +617,9 @@ function TeamChatPage() {
   return (
     <div className="h-full flex flex-col bg-gray-50">
       {/* ── Chat / Attendance view toggle ── */}
+      {attendanceOn && (
       <div className="shrink-0 border-b border-gray-200 bg-white px-3 flex gap-1">
-        {(attendanceOn ? (['chat', 'attendance'] as const) : (['chat'] as const)).map((v) => (
+        {(['chat', 'attendance'] as const).map((v) => (
           <button
             key={v}
             role="tab"
@@ -629,6 +637,7 @@ function TeamChatPage() {
           </button>
         ))}
       </div>
+      )}
 
       {view === 'attendance' ? (
         <AttendancePanel />
@@ -943,24 +952,28 @@ function TeamChatPage() {
                         >
                           <Paperclip size={16} className="text-gray-500" /> File
                         </button>
-                        <button
-                          onClick={() => {
-                            setAttachOpen(false);
-                            setChatPickerOpen(true);
-                          }}
-                          className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-50"
-                        >
-                          <MessageSquare size={16} className="text-green-600" /> Chat
-                        </button>
-                        <button
-                          onClick={() => {
-                            setAttachOpen(false);
-                            setOrderPickerOpen(true);
-                          }}
-                          className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-50"
-                        >
-                          <Package size={16} className="text-green-700" /> Order
-                        </button>
+                        {canShareChat && (
+                          <button
+                            onClick={() => {
+                              setAttachOpen(false);
+                              setChatPickerOpen(true);
+                            }}
+                            className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-50"
+                          >
+                            <MessageSquare size={16} className="text-green-600" /> Chat
+                          </button>
+                        )}
+                        {canShareOrder && (
+                          <button
+                            onClick={() => {
+                              setAttachOpen(false);
+                              setOrderPickerOpen(true);
+                            }}
+                            className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-50"
+                          >
+                            <Package size={16} className="text-green-700" /> Order
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>

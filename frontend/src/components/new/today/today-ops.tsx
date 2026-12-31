@@ -21,6 +21,7 @@ import {
   type QueueOrder,
 } from '@/lib/couriers';
 import { packStats } from '@/lib/commissions';
+import { isTracked } from '@/lib/roles';
 import { getMyToday, type MyToday } from '@/lib/attendance';
 import { listTickets } from '@/lib/tickets';
 import { A, BOARD, Bars, Card, Failed, Flow, Head, Money, Todo, clockOf, daysSince, num, useLive, useLoaded } from './today-parts';
@@ -364,7 +365,7 @@ function dayText(t: MyToday): { head: string; sub: string } {
 export function PackerToday() {
   const { user, has } = useMods();
   const packOn = has('pack');
-  const attOn = has('attendance');
+  const attOn = isTracked(user);
   const pack = useLoaded(packStats, packOn);
   const mine = useLoaded(getMyToday, attOn);
   const reloadAll = () => {
@@ -408,7 +409,7 @@ export function PackerToday() {
           ) : (
             <Card title="Today">
               <p className="nkt-lead" style={{ marginTop: 0 }}>
-                Your team chat and your attendance are one tap away.
+                {attOn ? 'Your team chat and your attendance are one tap away.' : 'Your team chat is one tap away.'}
               </p>
             </Card>
           )}

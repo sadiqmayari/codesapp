@@ -371,7 +371,7 @@ function Shell({ children }: { children: React.ReactNode }) {
       <div className="flex-1 flex flex-col min-w-0">
         <NotificationGate />
         <InstallAppBanner />
-        <UsageWarningBanner onTopSeverityChange={setUsageSeverity} />
+        {inboxRole && <UsageWarningBanner onTopSeverityChange={setUsageSeverity} />}
         {user?.agencySession && (
           <div className="bg-violet-600 px-4 py-1.5 text-center text-xs font-semibold text-white">
             Agency session · {user.agencySession.agencyName ?? 'Your agency'} — billing, the team and saved credentials can’t be changed here.

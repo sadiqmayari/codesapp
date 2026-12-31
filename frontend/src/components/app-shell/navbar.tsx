@@ -40,7 +40,7 @@ const MOTION_LABEL = { full: 'Full', reduced: 'Less motion', off: 'Off' } as con
 import { useCommandPalette } from './command-palette';
 import { AttendanceChip } from './attendance-chip';
 import { AnchoredPopover } from '@/components/ui/popover';
-import { flatNav } from './nav-config';
+import { flatNav, lockedAccessFor } from './nav-config';
 
 interface UsageWarning {
   dim: 'contacts' | 'templates';
@@ -136,9 +136,11 @@ export function Navbar({
             noOnboardingRedirect: true,
           })
         : Promise.resolve([] as ConversationRow[]),
-      apiFetch<UsageWarning[]>('/billing/usage-warnings', {
-        noOnboardingRedirect: true,
-      }),
+      lockedAccessFor(user?.role)
+        ? Promise.resolve([] as UsageWarning[])
+        : apiFetch<UsageWarning[]>('/billing/usage-warnings', {
+            noOnboardingRedirect: true,
+          }),
       hasOrders
         ? apiFetch<LaneCounts>('/shipments/queue/lane-counts', {
             noOnboardingRedirect: true,
@@ -238,7 +240,7 @@ export function Navbar({
     }
     setAlerts(items);
     setBellLoading(false);
-  }, [hasInbox, hasOrders, hasInventory]);
+  }, [hasInbox, hasOrders, hasInventory, user?.role]);
 
   useEffect(() => {
     if (bellOpen) loadBell();

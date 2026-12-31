@@ -14,6 +14,7 @@ import { MetaClientService } from './meta-client.service';
 import { TenantGuard } from '../../common/guards/tenant.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
+import { INBOX_ROLES } from '../../common/auth/roles';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { WabaSubscriptionService } from '../../common/services/waba-subscription.service';
 import { CallingReadinessService } from '../../common/services/calling-readiness.service';
@@ -65,6 +66,8 @@ export class WhatsAppNumbersController {
 
   /** Agent-safe brief list (no secrets) for the inbox reply-from selector. */
   @Get('numbers-brief')
+  @UseGuards(RolesGuard)
+  @Roles(...INBOX_ROLES)
   listBrief(@CurrentUser() user: { companyId: number }) {
     return this.meta.listNumbersBrief(user.companyId);
   }

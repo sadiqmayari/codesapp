@@ -65,7 +65,7 @@ export function NotificationGate() {
     <div data-notice="" className="flex items-center gap-3 bg-green-50 border-b border-green-200 px-4 py-2 text-sm">
       <Bell size={16} className="text-green-600 shrink-0" />
       <span className="text-green-800 flex-1" data-long="">
-        Get notified of new WhatsApp messages — even when this window is in the
+        Get notified of new messages — even when this window is in the
         background.
       </span>
       {/* Shown instead of the long line on phones in the new design. */}

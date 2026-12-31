@@ -438,6 +438,7 @@ export class AuthService {
         status: true,
         company_id: true,
         created_at: true,
+        attendance_tracked: true,
         company: {
           select: {
             id: true,
@@ -456,7 +457,7 @@ export class AuthService {
     if (!user) throw new NotFoundException('User not found');
     // Additive: expose company identity for navbar/branding. Map
     // company_name → name so the frontend has a stable shape.
-    const { company, ...rest } = user;
+    const { company, attendance_tracked, ...rest } = user;
     // Effective module feature flags (plan ∧ tenant, with super-admin override)
     // so the sidebar/layout can gate the Content/PR nav. Resolved via the
     // shared FeatureService; parallel to keep /auth/me snappy.
@@ -466,7 +467,9 @@ export class AuthService {
     const prEnabled = !!modules?.pr;
     const inventoryEnabled = !!modules?.inventory;
     // Roles & access v2: effective permissions drive nav, buttons and home page.
-    const access = await this.accessSvc.forUserId(user.id);
+    const acc = await this.accessSvc.forUserId(user.id);
+    // `users.attendance_tracked` is what attendance itself obeys, so it wins over the template.
+    const access = acc && { ...acc, settings: { ...acc.settings, tracked: attendance_tracked !== false } };
     return {
       ...rest,
       access,

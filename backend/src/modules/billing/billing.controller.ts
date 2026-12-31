@@ -58,7 +58,10 @@ export class BillingController {
     return this.billing.listInvoices(user.companyId, dto);
   }
 
+  // Plan price + AI spend: not for locked roles (finance, HR, creative, marketer…).
   @Get('subscription')
+  @UseGuards(RolesGuard)
+  @Roles(...INBOX_ROLES)
   subscription(@CurrentUser() user: { companyId: number }) {
     return this.billing.getSubscription(user.companyId);
   }

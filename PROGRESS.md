@@ -8,6 +8,10 @@
 - Items in "Send new" / "Collect old" stay inside their box, so the quantity buttons and "Same as sending" can be used again. Full product names show.
 - New ticket and parcel forms: the buttons sit in the dialog's own footer, nothing scrolls out below them.
 
+## 2026-12-31 — "Attendance tracked" off now really switches attendance off
+- A person switched off no longer sees the Attendance tab, the check-in chip or leave requests, and the server refuses their check-in. Managers keep the team's attendance screens.
+- Locked roles (marketer, finance, creative…): plan price, plan usage warnings, AI settings and the store connection are now refused by the server; "Share chat / order" is hidden in team chat when they can't open them.
+
 ## 2026-12-31 — Absence cut per person for Relaxed and Flexible staff
 - Person form → Work hours → "Cut pay for absent and half days", shown only for Relaxed or Flexible hours. Off (default) = full pay. Unpaid leave is always cut.
 - Migration `20270113000000_member_cut_absence` (auto-applied). Replaces the two workspace switches that were live for a short time.
