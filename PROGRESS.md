@@ -4,8 +4,9 @@
 
 ---
 
-## 2026-12-31 — Absence cut for Relaxed and Flexible staff is a workspace choice
-- Attendance → Settings → Payroll policy: one switch for Relaxed, one for Flexible. Off (default) = full pay as before, on = absent and half days are cut at the day rate. Unpaid leave is always cut.
+## 2026-12-31 — Absence cut per person for Relaxed and Flexible staff
+- Person form → Work hours → "Cut pay for absent and half days", shown only for Relaxed or Flexible hours. Off (default) = full pay. Unpaid leave is always cut.
+- Migration `20270113000000_member_cut_absence` (auto-applied). Replaces the two workspace switches that were live for a short time.
 
 ## 2026-12-31 — Two new roles: Employee and Performance marketer
 - **Employee:** attendance only (check in/out, leave, own payslips). No team chat, no business data. Owner, admin or HR can add one.

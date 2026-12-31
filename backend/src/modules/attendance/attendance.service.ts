@@ -171,6 +171,7 @@ type MemberRow = {
   attendance_site_ids: unknown;
   attendance_exempt_late: boolean;
   attendance_never_late: boolean;
+  attendance_cut_absence: boolean;
   attendance_lock_after_shift: boolean | null;
   attendance_auto_checkout: boolean | null;
   attendance_required_minutes: number | null;
@@ -197,6 +198,7 @@ const MEMBER_SELECT = {
   attendance_site_ids: true,
   attendance_exempt_late: true,
   attendance_never_late: true,
+  attendance_cut_absence: true,
   attendance_lock_after_shift: true,
   attendance_auto_checkout: true,
   attendance_required_minutes: true,
@@ -864,6 +866,7 @@ export class AttendanceService {
         leftOn: day(m.left_on),
         annualPaidLeave: m.annual_paid_leave,
         payHidden: this.payHidden(viewer, { userId: m.id, role: m.role }),
+        cutAbsence: !this.payHidden(viewer, { userId: m.id, role: m.role }) && m.attendance_cut_absence,
         salaryAmount: this.payHidden(viewer, { userId: m.id, role: m.role }) || m.salary_amount == null ? null : Number(m.salary_amount),
         overtimeRate: this.payHidden(viewer, { userId: m.id, role: m.role }) || m.salary_overtime_rate == null ? null : Number(m.salary_overtime_rate),
         allowances: this.payHidden(viewer, { userId: m.id, role: m.role }) ? [] : resolveAllowances(m.salary_allowances),
@@ -1153,6 +1156,7 @@ export class AttendanceService {
           overtimeRate: m.salary_overtime_rate == null ? null : Number(m.salary_overtime_rate),
           flexible: s.flexible,
           neverLate: s.neverLate,
+          cutAbsence: m.attendance_cut_absence,
           start: s.start,
           end: s.end,
           grace: s.grace,

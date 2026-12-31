@@ -60,6 +60,11 @@ export class UpdateMemberDto {
   @IsBoolean()
   neverLate?: boolean;
 
+  // Relaxed / Flexible: cut pay for absent and half days (a pay field).
+  @IsOptional()
+  @IsBoolean()
+  cutAbsence?: boolean;
+
   // Lock the app after shift end: true/false override, null = company default.
   @IsOptional()
   @IsBoolean()

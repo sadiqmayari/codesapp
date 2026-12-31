@@ -5,9 +5,14 @@ import { resolveAllowances } from './payroll';
 import { dateCol, isValidDay, resolveWeeklyOff } from './schedule';
 import { parseSiteIds } from './geo-fence';
 
-/** True when the dto changes salary, overtime rate or allowances. */
+/** True when the dto changes salary, overtime rate, allowances or the absence cut. */
 export function touchesPay(dto: UpdateMemberDto): boolean {
-  return dto.salaryAmount !== undefined || dto.overtimeRate !== undefined || dto.allowances !== undefined;
+  return (
+    dto.salaryAmount !== undefined ||
+    dto.overtimeRate !== undefined ||
+    dto.allowances !== undefined ||
+    dto.cutAbsence !== undefined
+  );
 }
 
 /**
@@ -35,6 +40,7 @@ export function memberSettingsData(dto: UpdateMemberDto): Record<string, unknown
   // One timing mode at a time: Flexible and Relaxed are exclusive.
   if (dto.exemptLate === true && dto.neverLate === undefined) data.attendance_never_late = false;
   if (dto.neverLate === true && dto.exemptLate === undefined) data.attendance_exempt_late = false;
+  if (dto.cutAbsence !== undefined) data.attendance_cut_absence = dto.cutAbsence;
   if (dto.lockAfterShift !== undefined) data.attendance_lock_after_shift = dto.lockAfterShift;
   if (dto.autoCheckout !== undefined) data.attendance_auto_checkout = dto.autoCheckout;
   if (dto.requiredMinutes !== undefined) data.attendance_required_minutes = dto.requiredMinutes ?? null;

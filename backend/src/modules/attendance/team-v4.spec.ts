@@ -306,17 +306,16 @@ describe('payroll follow-ups', () => {
     expect(pay({}).absenceDeduction).toBe(2080);
     expect(pay({}).halfDayDeduction).toBe(1040);
   });
-  it('the workspace can cut absent and half days for relaxed and flexible staff, each on its own', () => {
+  it('absent and half days are cut for a relaxed or flexible person only when set on them', () => {
     const records = [rec('2026-11-02', 'absent'), rec('2026-11-04', 'half_day')];
-    const cut = (policy: object, extra: object) => {
-      const p = computePayslip(baseInput({ records, policy: resolvePolicy(policy), member: { ...baseMember, ...extra } }))!;
-      return [p.absenceDeduction > 0, p.halfDayDeduction > 0];
+    const cut = (extra: object) => {
+      const p = computePayslip(baseInput({ records, member: { ...baseMember, ...extra } }))!;
+      return [p.absenceDeduction, p.halfDayDeduction];
     };
-    expect(cut({ cutAbsenceRelaxed: true }, { neverLate: true })).toEqual([true, true]);
-    expect(cut({ cutAbsenceRelaxed: true }, { flexible: true })).toEqual([false, false]);
-    expect(cut({ cutAbsenceFlexible: true }, { flexible: true })).toEqual([true, true]);
-    expect(cut({ cutAbsenceFlexible: true }, { neverLate: true })).toEqual([false, false]);
-    expect(cut({}, {})).toEqual([true, true]);
+    expect(cut({ neverLate: true, cutAbsence: true })).toEqual([2080, 1040]);
+    expect(cut({ flexible: true, cutAbsence: true })[0]).toBe(2080);
+    expect(cut({ neverLate: true, cutAbsence: false })).toEqual([0, 0]);
+    expect(cut({ cutAbsence: false })).toEqual([2080, 1040]);
   });
   it('relaxed staff are never late but keep fixed-shift overtime', () => {
     const policy = resolvePolicy({ overtimeMethod: 'per_minute', lateMethod: 'fixed_per_late', lateFixedAmount: 500 });

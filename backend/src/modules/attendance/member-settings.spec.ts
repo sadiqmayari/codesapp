@@ -33,6 +33,8 @@ describe('memberSettingsData', () => {
     expect(d.salary_overtime_rate).toBeNull();
     expect(d.salary_allowances).toEqual([{ label: 'Fuel', amount: 3000 }]);
     expect(touchesPay({ salaryAmount: 1 })).toBe(true);
+    expect(touchesPay({ cutAbsence: false })).toBe(true);
+    expect(memberSettingsData({ cutAbsence: true })).toEqual({ attendance_cut_absence: true });
     expect(touchesPay({ workStartTime: '09:00' })).toBe(false);
   });
 });

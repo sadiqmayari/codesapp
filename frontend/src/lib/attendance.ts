@@ -54,9 +54,6 @@ export interface PayrollPolicy {
   otOnlyAfterShiftEnd: boolean;
   otMonthlyCapMin: number;
   autoCheckoutPenalty: AutoCheckoutPenalty;
-  /** Cut pay for absent and half days of Relaxed / Flexible members. */
-  cutAbsenceRelaxed: boolean;
-  cutAbsenceFlexible: boolean;
   statutory: StatutoryDeduction[];
   currency: string;
 }
@@ -270,6 +267,8 @@ export interface AttendanceMember {
   annualPaidLeave: number | null;
   /** True when the viewer (an HR manager) may not see/edit this pay. */
   payHidden?: boolean;
+  /** Relaxed / Flexible: absent and half days are cut from pay. */
+  cutAbsence?: boolean;
   salaryAmount: number | null;
   overtimeRate: number | null;
   allowances: Allowance[];
@@ -570,6 +569,7 @@ export interface MemberPatch {
   siteIds?: string[] | null;
   exemptLate?: boolean;
   neverLate?: boolean;
+  cutAbsence?: boolean;
   lockAfterShift?: boolean | null;
   autoCheckout?: boolean | null;
   requiredMinutes?: number | null;

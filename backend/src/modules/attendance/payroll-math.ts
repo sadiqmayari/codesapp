@@ -24,6 +24,8 @@ export interface PayslipMember {
   flexible: boolean;
   /** "Relaxed" timing: fixed shift, never late (no late count / deduction). */
   neverLate?: boolean;
+  /** Relaxed / Flexible only: absent and half days are cut (Fixed is always cut). */
+  cutAbsence?: boolean;
   start: string;
   end: string | null;
   grace: number;
@@ -233,9 +235,9 @@ export function computePayslip(input: PayslipInput): Payslip | null {
   if (policy.otMonthlyCapMin > 0) otMinutes = Math.min(otMinutes, policy.otMonthlyCapMin);
 
   // ── deductions ──
-  // Relaxed and Flexible members get full pay for absent and half days unless the
-  // workspace chose to cut them (the days are counted on the payslip either way).
-  const fullPay = m.flexible ? !policy.cutAbsenceFlexible : !!m.neverLate && !policy.cutAbsenceRelaxed;
+  // Relaxed and Flexible members get full pay for absent and half days unless this
+  // person is set to be cut (the days are counted on the payslip either way).
+  const fullPay = (m.flexible || !!m.neverLate) && !m.cutAbsence;
   const absenceDeduction = fullPay ? 0 : absent * dayRate;
   const unpaidLeaveDeduction = unpaidLeave * dayRate;
   const halfDayDeduction = fullPay ? 0 : halfDay * 0.5 * dayRate;

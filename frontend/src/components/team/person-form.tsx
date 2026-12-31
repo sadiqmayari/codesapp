@@ -66,6 +66,7 @@ interface Hours {
   siteIds: string[];
   exemptLate: boolean;
   neverLate: boolean;
+  cutAbsence: boolean;
   lockAfterShift: boolean | null;
   autoCheckout: boolean | null;
   requiredMinutes: number | null;
@@ -87,6 +88,7 @@ const BLANK_HOURS: Hours = {
   siteIds: [],
   exemptLate: false,
   neverLate: false,
+  cutAbsence: false,
   lockAfterShift: null,
   autoCheckout: null,
   requiredMinutes: null,
@@ -110,6 +112,7 @@ function hoursOf(m: AttendanceMember | undefined): Hours {
     siteIds: m.siteIds ?? [],
     exemptLate: m.exemptLate,
     neverLate: !!m.neverLate,
+    cutAbsence: !!m.cutAbsence,
     lockAfterShift: m.lockAfterShift ?? null,
     autoCheckout: m.autoCheckout ?? null,
     requiredMinutes: m.requiredMinutes,
@@ -144,6 +147,7 @@ function hoursPatch(h: Hours, base: Hours, withPay: boolean): MemberPatch {
   if (h.leftOn !== base.leftOn) p.leftOn = h.leftOn ?? '';
   if (h.annualPaidLeave !== base.annualPaidLeave) p.annualPaidLeave = h.annualPaidLeave;
   if (withPay) {
+    if (h.cutAbsence !== base.cutAbsence) p.cutAbsence = h.cutAbsence;
     if (h.salaryAmount !== base.salaryAmount) p.salaryAmount = h.salaryAmount;
     if (h.overtimeRate !== base.overtimeRate) p.overtimeRate = h.overtimeRate;
     const clean = h.allowances.filter((a) => a.label.trim());
@@ -647,10 +651,25 @@ export function PersonForm({
                     {timing === 'fixed'
                       ? 'Fixed shift with a grace period. Late arrivals are marked.'
                       : timing === 'relaxed'
-                        ? `Fixed shift and overtime, but never marked late. Absent and half days are ${attSettings.payrollPolicy.cutAbsenceRelaxed ? 'cut from pay' : 'paid in full'}.`
-                        : `No fixed shift and never late. Works to a daily hours target. Absent and half days are ${attSettings.payrollPolicy.cutAbsenceFlexible ? 'cut from pay' : 'paid in full'}.`}
+                        ? 'Fixed shift and overtime, but never marked late.'
+                        : 'No fixed shift and never late. Works to a daily hours target.'}
                   </p>
                 </div>
+                {timing !== 'fixed' && showPay && !payHidden && (
+                  <label className="flex items-center gap-3 text-sm text-ink">
+                    <Switch
+                      checked={hours.cutAbsence}
+                      disabled={payReadOnly}
+                      onChange={(v) => set({ cutAbsence: v })}
+                      label="Cut pay for absent and half days"
+                      size="sm"
+                    />
+                    <span>
+                      Cut pay for absent and half days
+                      <span className="text-muted">{hours.cutAbsence ? ' (cut at the day rate)' : ' (off: paid in full)'}</span>
+                    </span>
+                  </label>
+                )}
                 {hours.exemptLate ? (
                   <Field label="Required hours a day" htmlFor="pf-req" hint="Default 8 hours">
                     <input

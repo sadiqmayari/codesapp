@@ -603,6 +603,9 @@ model User {
   // "Relaxed" timing: fixed shift + grace like everyone else, but NEVER marked
   // late (no late deduction). Ignored when attendance_exempt_late (flexible).
   attendance_never_late        Boolean    @default(false)
+  // Relaxed / Flexible only: cut pay for absent and half days (false = full pay).
+  // Ignored for Fixed members, who are always cut.
+  attendance_cut_absence       Boolean    @default(false)
   // Per-user override of companies.attendance_lock_after_shift (NULL = company).
   attendance_lock_after_shift  Boolean?
   // Per-user override of companies.attendance_auto_checkout (NULL = company, true = on, false = off).

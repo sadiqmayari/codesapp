@@ -54,9 +54,6 @@ export interface PayrollPolicy {
   otMonthlyCapMin: number;
   /** What an auto-closed (forgot to check out) day costs. */
   autoCheckoutPenalty: AutoCheckoutPenalty;
-  /** Relaxed / Flexible members: cut pay for absent and half days (false = full pay). */
-  cutAbsenceRelaxed: boolean;
-  cutAbsenceFlexible: boolean;
   /** Statutory / recurring deductions (tax, EOBI, PF…), fixed Rs or % of base. */
   statutory: StatutoryDeduction[];
   /** Display currency label, e.g. "Rs", "PKR", "$". */
@@ -88,8 +85,6 @@ export const DEFAULT_PAYROLL_POLICY: PayrollPolicy = {
   otOnlyAfterShiftEnd: true,
   otMonthlyCapMin: 0,
   autoCheckoutPenalty: 'none',
-  cutAbsenceRelaxed: false,
-  cutAbsenceFlexible: false,
   statutory: [],
   currency: 'Rs',
 };
@@ -153,8 +148,6 @@ export function resolvePolicy(raw: unknown): PayrollPolicy {
     autoCheckoutPenalty: AUTO_CHECKOUT_PENALTIES.includes(p.autoCheckoutPenalty as AutoCheckoutPenalty)
       ? (p.autoCheckoutPenalty as AutoCheckoutPenalty)
       : DEFAULT_PAYROLL_POLICY.autoCheckoutPenalty,
-    cutAbsenceRelaxed: p.cutAbsenceRelaxed === true,
-    cutAbsenceFlexible: p.cutAbsenceFlexible === true,
     statutory: resolveStatutory(p.statutory),
     currency:
       typeof p.currency === 'string' && p.currency.trim()
