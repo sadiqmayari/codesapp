@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { ChevronRight } from 'lucide-react';
 import { formatMoney } from '@/lib/money';
 import { fmtDateTime } from '@/lib/utils';
+import { isPrivileged } from '@/lib/roles';
+import { useAuth } from '@/context/auth-context';
 import { KIND_LABEL, ROLE_HINT, ROLE_LABEL, usd, type GlOverview } from '@/lib/growth-lab';
 import { EvenBar } from './even-bar';
 
@@ -31,6 +33,7 @@ function Tag({ status }: { status: string }) {
 
 /** New design: Growth Lab's first screen. What waits for a yes comes first, then the week, the 90 days and the team. */
 export function LabOverviewNew({ data }: { data: GlOverview }) {
+  const { user } = useAuth();
   const k = data.facts?.kpis ?? {};
   const cur = data.currency;
   const wallet = data.profile.wallet;
@@ -171,7 +174,7 @@ export function LabOverviewNew({ data }: { data: GlOverview }) {
       <section className="nk-card">
         <div className="nk-card-h">
           <h2>The team, last 7 days</h2>
-          <Link href="/growth-lab?tab=settings" className="nka-btn quiet">Change who may act alone</Link>
+          {isPrivileged(user?.role) && <Link href="/growth-lab?tab=settings" className="nka-btn quiet">Change who may act alone</Link>}
         </div>
         <ul className="nka-crew">
           {data.team.map((r) => (

@@ -52,6 +52,13 @@ enum UserRole {
   // commissions administration) + Settings Profile/Security/Team members. May
   // add/suspend non-privileged staff; never touches admin pay or its own pay.
   hr_manager
+  // Employee: attendance only (check in/out, leave and fixes, own payslips) +
+  // own profile and password. No team chat, no business data.
+  employee
+  // Performance marketer: Growth, Growth Lab and Competitors. Runs ads; never
+  // sees chats, orders, P&L or product cost, and never touches connections,
+  // tokens or Growth Lab's limits.
+  marketer
 }
 
 enum UserStatus {

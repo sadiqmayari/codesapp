@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { NO_TEAM_CHAT_ROLES } from '../../common/auth/roles';
 import { PrismaService } from '../../prisma/prisma.service';
 import { MediaService } from '../../common/services/media.service';
 import { InboxGateway } from '../inbox/inbox.gateway';
@@ -119,7 +120,7 @@ export class InternalChatService {
       where: {
         company_id: companyId,
         status: 'active',
-        role: { not: 'super_admin' },
+        role: { notIn: [...NO_TEAM_CHAT_ROLES] },
         id: { not: meId },
       },
       select: { id: true, name: true, role: true, last_seen_at: true },
@@ -181,7 +182,7 @@ export class InternalChatService {
     threadId: number,
   ): Promise<number[]> {
     const users = await this.prisma.user.findMany({
-      where: { company_id: companyId, status: 'active', role: { not: 'super_admin' } },
+      where: { company_id: companyId, status: 'active', role: { notIn: [...NO_TEAM_CHAT_ROLES] } },
       select: { id: true },
     });
     // One batched insert (skip existing) instead of N sequential upserts per send.
@@ -295,7 +296,7 @@ export class InternalChatService {
         id: targetId,
         company_id: companyId,
         status: 'active',
-        role: { not: 'super_admin' },
+        role: { notIn: [...NO_TEAM_CHAT_ROLES] },
       },
       select: { id: true, name: true, role: true, last_seen_at: true },
     });
@@ -704,7 +705,12 @@ export class InternalChatService {
       where: { thread_id: thread.id },
       select: { user_id: true },
     });
-    return members.map((m) => m.user_id);
+    // Someone moved to the attendance-only role keeps old DM rows but gets nothing new.
+    const users = await this.prisma.user.findMany({
+      where: { id: { in: members.map((m) => m.user_id) }, company_id: companyId, role: { notIn: [...NO_TEAM_CHAT_ROLES] } },
+      select: { id: true },
+    });
+    return users.map((u) => u.id);
   }
 
   /**

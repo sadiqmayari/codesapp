@@ -4,6 +4,8 @@ import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Database, Plug, TrendingUp } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { hidesProfit } from '@/lib/roles';
+import { useAuth } from '@/context/auth-context';
 import { growthApi, type Overview } from '@/lib/growth';
 import { SkeletonCards, Skeleton } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -40,6 +42,8 @@ export default function GrowthOverviewPage() {
 }
 
 function LegacyOverview() {
+  const { user } = useAuth();
+  const noProfit = hidesProfit(user);
   const { filters, mode } = useGrowth();
   const theme = useChartTheme();
   const { def } = useCatalog();
@@ -85,7 +89,7 @@ function LegacyOverview() {
 
   const cmp = COMPARE_LABEL[filters.compare];
   const cov = data.coverage;
-  const covWarn = (cov.unitsWithCostPct != null && cov.unitsWithCostPct < 90) || (cov.breakdownPct != null && cov.breakdownPct < 80);
+  const covWarn = !noProfit && ((cov.unitsWithCostPct != null && cov.unitsWithCostPct < 90) || (cov.breakdownPct != null && cov.breakdownPct < 80));
 
   return (
     <div className="space-y-4">
@@ -115,7 +119,7 @@ function LegacyOverview() {
       })()}
 
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
-        {TILES.map((t) => (
+        {TILES.filter((t) => !noProfit || t.id !== 'netProfit').map((t) => (
           <KpiCard
             key={t.id}
             def={def(t.id)}
@@ -173,7 +177,7 @@ function LegacyOverview() {
       </Panel>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <Panel title="Profit waterfall" hint="From gross sales to net profit for the period">
+        <Panel title={noProfit ? 'Sales waterfall' : 'Profit waterfall'} hint={noProfit ? 'From gross sales to ad spend for the period' : 'From gross sales to net profit for the period'}>
           <EChart option={options?.waterfall ?? null} height={320} ariaLabel="Profit waterfall" />
         </Panel>
         <Panel title="Order lifecycle" hint="Where every placed rupee ended up · hover a flow for its share">

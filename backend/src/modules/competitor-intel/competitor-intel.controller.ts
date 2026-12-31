@@ -7,8 +7,9 @@ import { RolesGuard } from '../../common/guards/roles.guard';
 import { ModuleGuard } from '../../common/guards/module.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { RequireModule } from '../../common/decorators/require-module.decorator';
+import { Can } from '../../common/decorators/can.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
-import { PRIVILEGED } from '../../common/auth/roles';
+import { GROWTH_ROLES } from '../../common/auth/roles';
 import { SharedStateService } from '../../common/services/shared-state.service';
 import { GlRadarService } from '../growth-lab/services/gl-radar.service';
 import { GlProfileService } from '../growth-lab/services/gl-profile.service';
@@ -69,11 +70,12 @@ const int = (v: string | undefined) => {
   return Number.isInteger(x) && x > 0 ? x : undefined;
 };
 
-/** Competitor intel — owner/admin, module grant `competitor_intel`. */
+/** Competitor intel — owner/admin/marketer, module grant `competitor_intel`. */
 @Controller('competitors')
 @UseGuards(AuthGuard('jwt'), TenantGuard, RolesGuard, ModuleGuard)
-@Roles(...PRIVILEGED)
+@Roles(...GROWTH_ROLES)
 @RequireModule('competitor_intel')
+@Can('growth.view')
 export class CompetitorIntelController {
   constructor(
     private readonly insights: CiInsightsService,

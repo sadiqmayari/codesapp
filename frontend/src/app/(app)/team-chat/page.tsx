@@ -57,6 +57,7 @@ import {
 } from '@/lib/team-chat';
 import ChatPicker from '@/components/team-chat/chat-picker';
 import { Skeleton } from '@/components/ui/skeleton';
+import { EmptyState } from '@/components/ui/empty-state';
 import { ActiveMarker } from '@/components/motion/active-marker';
 
 const uid = () =>
@@ -64,7 +65,17 @@ const uid = () =>
     ? crypto.randomUUID()
     : `${Date.now()}-${Math.random()}`;
 
-export default function TeamChatPage() {
+/** Team: chat + attendance. The attendance-only employee gets just the attendance side. */
+export default function TeamPage() {
+  const { user } = useAuth();
+  if (user?.role !== 'employee') return <TeamChatPage />;
+  const mods = user.company?.modules;
+  if (mods && mods.attendance !== true)
+    return <EmptyState icon={Clock} title="Attendance is not switched on" description="Ask your manager to switch it on for this workspace." />;
+  return <AttendancePanel />;
+}
+
+function TeamChatPage() {
   const { user } = useAuth();
   const { on, emit } = useSocket();
   const toast = useToast();

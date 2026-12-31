@@ -135,7 +135,7 @@ export class CiTrackerService {
     const flagged = rows.filter((r) => r.alert);
     if (flagged.length) {
       try {
-        this.gateway.emitToPrivileged(companyId, 'competitors.event', {
+        this.gateway.emitToGrowth(companyId, 'competitors.event', {
           competitorId,
           competitor: name,
           count: flagged.length,

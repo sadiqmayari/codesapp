@@ -10,6 +10,8 @@ import { Skeleton, SkeletonCards } from '@/components/ui/skeleton';
 import { useToast } from '@/components/toast';
 import { ApiError } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { isPrivileged } from '@/lib/roles';
+import { useAuth } from '@/context/auth-context';
 import { getOverview, runNow, type GlOverview } from '@/lib/growth-lab';
 import { OverviewTab } from '@/components/growth-lab/overview';
 import { ApprovalsTab } from '@/components/growth-lab/approvals';
@@ -38,7 +40,10 @@ type TabKey = (typeof TABS)[number]['key'];
 function GrowthLabPage() {
   const sp = useSearchParams();
   const toast = useToast();
-  const tab = (TABS.find((t) => t.key === sp.get('tab'))?.key ?? 'overview') as TabKey;
+  const { user } = useAuth();
+  // Limits, what the team may do alone, the sprint and the wallet: owner/admin.
+  const tabs = TABS.filter((t) => t.key !== 'settings' || isPrivileged(user?.role));
+  const tab = (tabs.find((t) => t.key === sp.get('tab'))?.key ?? 'overview') as TabKey;
   const [data, setData] = useState<GlOverview | null>(null);
   const [running, setRunning] = useState(false);
   const isNew = useDesign() === 'new';
@@ -86,13 +91,13 @@ function GrowthLabPage() {
             <p className="text-xs text-muted">{isNew ? 'Your marketing helpers. They plan, make and check, and ask you before anything risky.' : 'Your AI marketing team — it plans, makes, checks, learns, and asks before anything risky.'}</p>
           </div>
           <span className="flex-1" />
-          {data && !data.profile.settings.enabled && <span className="text-xs font-semibold text-amber-700">Off — switch it on in Settings</span>}
+          {data && !data.profile.settings.enabled && <span className="text-xs font-semibold text-amber-700">{isPrivileged(user?.role) ? 'Off — switch it on in Settings' : 'Off — an owner or admin switches it on'}</span>}
           <Button onClick={run} loading={running} disabled={!data?.profile.settings.enabled}>
             <Play className="h-4 w-4" /> Plan this week now
           </Button>
         </div>
         <nav aria-label="Growth Lab sections" data-nka="tabs" className="-mb-px mt-3 flex items-end gap-0.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {TABS.map((t) => {
+          {tabs.map((t) => {
             const a = t.key === tab;
             return (
               <Link key={t.key} href={`/growth-lab?tab=${t.key}`} aria-current={a ? 'page' : undefined} className={tabCls(a)} scroll={false}>

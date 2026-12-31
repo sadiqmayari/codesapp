@@ -2,7 +2,7 @@ import { resolveAccess, defaultTemplateKey, TEMPLATES, ALL_PERMS, parseOverrides
 
 describe('roles & access v2', () => {
   it('every legacy role maps to a template of the same base', () => {
-    for (const r of ['admin', 'agent', 'fulfillment', 'member', 'finance', 'hr_manager', 'content_manager', 'pr_manager', 'creative_executive', 'videographer']) {
+    for (const r of ['admin', 'agent', 'fulfillment', 'member', 'finance', 'hr_manager', 'content_manager', 'pr_manager', 'creative_executive', 'videographer', 'employee', 'marketer']) {
       const a = resolveAccess({ role: r });
       expect(a.baseRole).toBe(r);
       expect(a.templateKey).toBe(defaultTemplateKey(r));
@@ -45,6 +45,12 @@ describe('roles & access v2', () => {
   });
   it('parses overrides stored as a string', () => {
     expect(parseOverrides('{"add":["orders.book"],"settings":{"board":"ops"}}')).toEqual({ add: ['orders.book'], remove: [], settings: { board: 'ops' } });
+  });
+  it('employee has no rights; marketer runs ads without profit', () => {
+    expect(resolveAccess({ role: 'employee' }).permissions).toEqual([]);
+    expect(resolveAccess({ role: 'marketer' }).permissions).toEqual(['growth.view', 'growth.manage']);
+    expect(resolveAccess({ role: 'marketer', roleTemplate: 'admin' }).templateKey).toBe('marketer');
+    expect(resolveAccess({ role: 'admin', roleTemplate: 'manager' }).permissions).toContain('growth.profit');
   });
   it('template keys are unique', () => {
     expect(new Set(TEMPLATES.map((t) => t.key)).size).toBe(TEMPLATES.length);

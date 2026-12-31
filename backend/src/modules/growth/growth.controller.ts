@@ -1,4 +1,8 @@
-import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Put, Query, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, NotFoundException, Param, ParseIntPipe, Patch, Post, Put, Query, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
+import { Can } from '../../common/decorators/can.decorator';
+import { HideProfitInterceptor } from '../../common/interceptors/hide-profit.interceptor';
+import { hidesProfit, PROFIT_REFUSED, usesProfit } from '../../common/auth/profit';
+import type { Access } from '../../common/auth/access';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { AuthGuard } from '@nestjs/passport';
 import { TenantGuard } from '../../common/guards/tenant.guard';
@@ -69,19 +73,25 @@ import { TikTokOAuthService } from './platforms/tiktok/tiktok-oauth.service';
 import { MetaAdsOAuthService } from './platforms/meta/meta-oauth.service';
 import { ModuleGuard } from '../../common/guards/module.guard';
 import { RequireModule } from '../../common/decorators/require-module.decorator';
-import { PRIVILEGED } from '../../common/auth/roles';
+import { GROWTH_ROLES, PRIVILEGED, isPrivileged } from '../../common/auth/roles';
 
-type U = { companyId: number; userId: number };
+type U = { companyId: number; userId: number; role?: string; access?: Access };
 
 /**
  * Growth module (renamed from the Ad Report): multi-platform ad spend,
- * attribution, profit, forecasts and AI. Owner/admin only — exposes spend,
- * margins and ad credentials. Lives under /api/growth.
+ * attribution, profit, forecasts and AI. Lives under /api/growth.
+ *
+ * Owner/admin + the performance marketer. For the marketer: cost and profit are
+ * taken out of every answer (HideProfitInterceptor + the checks below), and
+ * connections, tokens, the sales target and data rebuilds are owner/admin only
+ * (`@Roles(...PRIVILEGED)` on the route). Changing anything needs `growth.manage`.
  */
 @Controller('growth')
 @UseGuards(AuthGuard('jwt'), TenantGuard, RolesGuard, ModuleGuard)
-@Roles(...PRIVILEGED)
+@Roles(...GROWTH_ROLES)
 @RequireModule('growth')
+@Can('growth.view')
+@UseInterceptors(HideProfitInterceptor)
 export class GrowthController {
   constructor(
     private readonly growth: GrowthService,
@@ -101,6 +111,21 @@ export class GrowthController {
     private readonly drivePosts: GrowthDrivePostsService,
   ) {}
 
+  /** Refuse a question, rule or playbook on cost or profit from someone whose role hides them. */
+  private noProfit(u: U, spec: unknown): void {
+    if (hidesProfit(u) && usesProfit(spec)) throw new BadRequestException(PROFIT_REFUSED);
+  }
+
+  /** A rule or playbook built on profit doesn't exist for someone whose role hides profit. */
+  private async mayOpen(u: U, what: 'rules' | 'playbooks', id: number): Promise<void> {
+    if (!hidesProfit(u)) return;
+    const hidden =
+      what === 'rules'
+        ? (await this.rules.list(u.companyId)).some((r) => r.id === id && usesProfit(r.spec))
+        : (await this.playbooks.list(u.companyId)).some((p) => p.id === id && usesProfit(p.steps));
+    if (hidden) throw new NotFoundException('Not found');
+  }
+
   // ── Monthly net sales target + coach ───────────────────────────────────────
   @Get('targets')
   target(@CurrentUser() u: U, @Query() q: TargetQueryDto) {
@@ -108,6 +133,7 @@ export class GrowthController {
   }
 
   @Put('targets')
+  @Roles(...PRIVILEGED)
   setTarget(@CurrentUser() u: U, @Body() dto: SetTargetDto) {
     return this.targets.set(u.companyId, u.userId, dto);
   }
@@ -169,12 +195,13 @@ export class GrowthController {
 
   @Get('brief')
   brief(@CurrentUser() u: U, @Query() q: GrowthRangeDto) {
-    return this.growth.ai.brief(u.companyId, q);
+    return this.growth.ai.brief(u.companyId, q, hidesProfit(u));
   }
 
   /** Flexible metric × breakdown query (the same engine Ask Growth's `explore` tool uses). */
   @Post('explore')
   explore(@CurrentUser() u: U, @Body() dto: ExploreDto) {
+    this.noProfit(u, dto);
     return this.explorer.run(u.companyId, dto as unknown as Partial<ExploreSpec>);
   }
 
@@ -189,42 +216,54 @@ export class GrowthController {
 
   // ── Rules (plain-language checks on a schedule; actions are suggestions) ────
   @Post('rules/compile')
-  compileRule(@CurrentUser() u: U, @Body() dto: CompileRuleDto) {
-    return this.rules.compile(u.companyId, u.userId, dto.text, dto.storeId);
+  async compileRule(@CurrentUser() u: U, @Body() dto: CompileRuleDto) {
+    const r = await this.rules.compile(u.companyId, u.userId, dto.text, dto.storeId);
+    this.noProfit(u, r.spec);
+    return r;
   }
 
   @Get('rules')
-  listRules(@CurrentUser() u: U) {
-    return this.rules.list(u.companyId);
+  async listRules(@CurrentUser() u: U) {
+    const rows = await this.rules.list(u.companyId);
+    return hidesProfit(u) ? rows.filter((r) => !usesProfit(r.spec)) : rows;
   }
 
   @Post('rules')
+  @Can('growth.manage')
   createRule(@CurrentUser() u: U, @Body() dto: CreateRuleDto) {
+    this.noProfit(u, dto.spec);
     return this.rules.create(u.companyId, u.userId, dto);
   }
 
   @Get('rules/events')
-  ruleEvents(@CurrentUser() u: U, @Query() q: RuleEventsQueryDto) {
-    return this.rules.events(u.companyId, q);
+  async ruleEvents(@CurrentUser() u: U, @Query() q: RuleEventsQueryDto) {
+    const out = await this.rules.events(u.companyId, q);
+    return hidesProfit(u) ? { ...out, rows: out.rows.filter((r) => !usesProfit(r.result)) } : out;
   }
 
   @Patch('rules/events/:id')
+  @Can('growth.manage')
   ruleEventStatus(@CurrentUser() u: U, @Param('id', ParseIntPipe) id: number, @Body() dto: RuleEventStatusDto) {
     return this.rules.setEventStatus(u.companyId, u.userId, id, dto.status);
   }
 
   @Patch('rules/:id')
-  updateRule(@CurrentUser() u: U, @Param('id', ParseIntPipe) id: number, @Body() dto: UpdateRuleDto) {
+  @Can('growth.manage')
+  async updateRule(@CurrentUser() u: U, @Param('id', ParseIntPipe) id: number, @Body() dto: UpdateRuleDto) {
+    await this.mayOpen(u, 'rules', id);
     return this.rules.update(u.companyId, id, dto);
   }
 
   @Delete('rules/:id')
-  deleteRule(@CurrentUser() u: U, @Param('id', ParseIntPipe) id: number) {
+  @Can('growth.manage')
+  async deleteRule(@CurrentUser() u: U, @Param('id', ParseIntPipe) id: number) {
+    await this.mayOpen(u, 'rules', id);
     return this.rules.remove(u.companyId, id);
   }
 
   @Post('rules/:id/run')
-  runRule(@CurrentUser() u: U, @Param('id', ParseIntPipe) id: number) {
+  async runRule(@CurrentUser() u: U, @Param('id', ParseIntPipe) id: number) {
+    await this.mayOpen(u, 'rules', id);
     return this.rules.runNow(u.companyId, id);
   }
 
@@ -235,48 +274,60 @@ export class GrowthController {
   }
 
   @Post('playbooks/compile')
-  compilePlaybook(@CurrentUser() u: U, @Body() dto: CompilePlaybookDto) {
-    return this.playbooks.compile(u.companyId, u.userId, dto.text);
+  async compilePlaybook(@CurrentUser() u: U, @Body() dto: CompilePlaybookDto) {
+    const r = await this.playbooks.compile(u.companyId, u.userId, dto.text);
+    this.noProfit(u, r.steps);
+    return r;
   }
 
   @Get('playbooks')
-  listPlaybooks(@CurrentUser() u: U) {
-    return this.playbooks.list(u.companyId);
+  async listPlaybooks(@CurrentUser() u: U) {
+    const rows = await this.playbooks.list(u.companyId);
+    return hidesProfit(u) ? rows.filter((r) => !usesProfit(r.steps)) : rows;
   }
 
   @Post('playbooks')
+  @Can('growth.manage')
   createPlaybook(@CurrentUser() u: U, @Body() dto: CreatePlaybookDto) {
+    this.noProfit(u, dto.steps);
     return this.playbooks.create(u.companyId, u.userId, dto);
   }
 
   @Get('playbooks/runs')
-  playbookRuns(@CurrentUser() u: U, @Query() q: PlaybookRunsQueryDto) {
-    return this.playbooks.runs(u.companyId, q);
+  async playbookRuns(@CurrentUser() u: U, @Query() q: PlaybookRunsQueryDto) {
+    const rows = await this.playbooks.runs(u.companyId, q);
+    return hidesProfit(u) ? rows.filter((r) => !usesProfit(r.steps)) : rows; // the written summary quotes the numbers
   }
 
   @Patch('playbooks/runs/:id')
+  @Can('growth.manage')
   playbookRunStatus(@CurrentUser() u: U, @Param('id', ParseIntPipe) id: number, @Body() dto: RuleEventStatusDto) {
     return this.playbooks.setRunStatus(u.companyId, u.userId, id, dto.status);
   }
 
   @Patch('playbooks/:id')
-  updatePlaybook(@CurrentUser() u: U, @Param('id', ParseIntPipe) id: number, @Body() dto: UpdatePlaybookDto) {
+  @Can('growth.manage')
+  async updatePlaybook(@CurrentUser() u: U, @Param('id', ParseIntPipe) id: number, @Body() dto: UpdatePlaybookDto) {
+    await this.mayOpen(u, 'playbooks', id);
     return this.playbooks.update(u.companyId, id, dto);
   }
 
   @Delete('playbooks/:id')
-  deletePlaybook(@CurrentUser() u: U, @Param('id', ParseIntPipe) id: number) {
+  @Can('growth.manage')
+  async deletePlaybook(@CurrentUser() u: U, @Param('id', ParseIntPipe) id: number) {
+    await this.mayOpen(u, 'playbooks', id);
     return this.playbooks.remove(u.companyId, id);
   }
 
   @Post('playbooks/:id/run')
-  runPlaybook(@CurrentUser() u: U, @Param('id', ParseIntPipe) id: number) {
+  async runPlaybook(@CurrentUser() u: U, @Param('id', ParseIntPipe) id: number) {
+    await this.mayOpen(u, 'playbooks', id);
     return this.playbooks.runNow(u.companyId, id);
   }
 
   @Post('ask')
   ask(@CurrentUser() u: U, @Body() dto: AskGrowthDto) {
-    return this.growth.ai.ask(u.companyId, u.userId, dto.question, dto, dto.history ?? []);
+    return this.growth.ai.ask(u.companyId, u.userId, dto.question, dto, dto.history ?? [], hidesProfit(u));
   }
 
   // ── Connections ────────────────────────────────────────────────────────────
@@ -286,60 +337,71 @@ export class GrowthController {
   }
 
   @Post('accounts')
+  @Roles(...PRIVILEGED)
   connect(@CurrentUser() u: U, @Body() dto: ConnectAdAccountDto) {
     return this.growth.connect(u.companyId, dto);
   }
 
   // ── Meta "Connect with Facebook" (ad accounts, CodesApp's own Meta app) ────
   @Get('meta/oauth/config')
+  @Roles(...PRIVILEGED)
   metaOAuthConfig() {
     return this.metaOAuth.publicConfig();
   }
 
   @Post('meta/oauth/exchange')
+  @Roles(...PRIVILEGED)
   metaExchange(@CurrentUser() u: U, @Body() dto: MetaAdsExchangeDto) {
     return this.metaOAuth.exchange(u.companyId, dto.code);
   }
 
   @Post('meta/oauth/connect')
+  @Roles(...PRIVILEGED)
   metaConnect(@CurrentUser() u: U, @Body() dto: MetaAdsConnectDto) {
     return this.growth.connectMeta(u.companyId, dto);
   }
 
   // ── TikTok "Connect with TikTok" (advertiser authorisation) ────────────────
   @Post('tiktok/oauth/url')
+  @Roles(...PRIVILEGED)
   tiktokAuthUrl(@CurrentUser() u: U) {
     return this.tiktok.authUrl(u.companyId, u.userId);
   }
 
   @Post('tiktok/oauth/exchange')
+  @Roles(...PRIVILEGED)
   tiktokExchange(@CurrentUser() u: U, @Body() dto: TikTokExchangeDto) {
     return this.tiktok.exchange(u.companyId, u.userId, dto.authCode, dto.state);
   }
 
   @Post('tiktok/oauth/connect')
+  @Roles(...PRIVILEGED)
   tiktokConnect(@CurrentUser() u: U, @Body() dto: TikTokConnectDto) {
     return this.growth.connectTikTok(u.companyId, dto);
   }
 
   // ── Google "Connect with Google" (Ads accounts + YouTube channels) ─────────
   @Post('google/oauth/url')
+  @Roles(...PRIVILEGED)
   googleAuthUrl(@CurrentUser() u: U, @Body() dto: GoogleAuthUrlDto) {
     return this.google.authUrl(u.companyId, u.userId, dto.purpose);
   }
 
   @Post('google/oauth/exchange')
+  @Roles(...PRIVILEGED)
   googleExchange(@CurrentUser() u: U, @Body() dto: GoogleExchangeDto) {
     return this.google.exchange(u.companyId, u.userId, dto.code, dto.state);
   }
 
   @Post('google/oauth/connect')
+  @Roles(...PRIVILEGED)
   googleConnect(@CurrentUser() u: U, @Body() dto: GoogleConnectDto) {
     return this.growth.connectGoogle(u.companyId, dto);
   }
 
   // ── YouTube channels (stats, link to Ads, uploads for video ads) ───────────
   @Post('youtube/connect')
+  @Roles(...PRIVILEGED)
   youtubeConnect(@CurrentUser() u: U, @Body() dto: YoutubeConnectDto) {
     return this.youtube.connect(u.companyId, dto.pickId, dto.channelIds);
   }
@@ -350,6 +412,7 @@ export class GrowthController {
   }
 
   @Delete('youtube/channels/:id')
+  @Roles(...PRIVILEGED)
   youtubeDisconnect(@CurrentUser() u: U, @Param('id', ParseIntPipe) id: number) {
     return this.youtube.disconnect(u.companyId, id);
   }
@@ -365,11 +428,13 @@ export class GrowthController {
   }
 
   @Patch('accounts/:id')
+  @Roles(...PRIVILEGED)
   updateAccount(@CurrentUser() u: U, @Param('id', ParseIntPipe) id: number, @Body() dto: UpdateAdAccountDto) {
     return this.growth.accounts.update(u.companyId, id, dto);
   }
 
   @Delete('accounts/:id')
+  @Roles(...PRIVILEGED)
   disconnect(@CurrentUser() u: U, @Param('id', ParseIntPipe) id: number) {
     return this.growth.disconnect(u.companyId, id);
   }
@@ -391,11 +456,13 @@ export class GrowthController {
   }
 
   @Post('rebuild')
+  @Roles(...PRIVILEGED)
   rebuild(@CurrentUser() u: U) {
     return this.growth.rebuild(u.companyId);
   }
 
   @Post('backfill/attribution')
+  @Roles(...PRIVILEGED)
   backfillAttribution(@CurrentUser() u: U) {
     return this.growth.backfillAttribution(u.companyId);
   }
@@ -406,18 +473,22 @@ export class GrowthController {
   }
 
   @Post('backfill/financials')
+  @Roles(...PRIVILEGED)
   backfillFinancials(@CurrentUser() u: U) {
     return this.growth.backfillFinancials(u.companyId);
   }
 
   @Post('cogs/sync')
+  @Roles(...PRIVILEGED)
   syncCogs(@CurrentUser() u: U) {
     return this.growth.syncCogs(u.companyId);
   }
   // ── Ad management (the ONLY write path to ad platforms) ────────────────────
   @Get('manage/access')
-  manageAccess(@CurrentUser() u: U) {
-    return this.manage.access(u.companyId);
+  async manageAccess(@CurrentUser() u: U) {
+    const rows = await this.manage.access(u.companyId);
+    if (!u.access || u.access.permissions.includes('growth.manage')) return rows;
+    return rows.map((r) => ({ ...r, canManage: false, reason: 'Your role can see the ads but not change them' }));
   }
 
   @Get('manage/settings')
@@ -431,12 +502,14 @@ export class GrowthController {
   }
 
   @Post('manage/publish')
+  @Can('growth.manage')
   @RequireModule('growth_publish')
   managePublish(@CurrentUser() u: U, @Body() dto: ManageChangesDto) {
     return this.manage.publish({ companyId: u.companyId, userId: u.userId }, dto.changes as unknown as ChangeInput[]);
   }
 
   @Post('manage/duplicate')
+  @Can('growth.manage')
   @RequireModule('growth_publish')
   manageDuplicate(@CurrentUser() u: U, @Body() dto: ManageEntityDto) {
     return this.manage.duplicate({ companyId: u.companyId, userId: u.userId }, dto.level, dto.entityId);
@@ -448,6 +521,7 @@ export class GrowthController {
   }
 
   @Post('manage/undo')
+  @Can('growth.manage')
   @RequireModule('growth_publish')
   manageUndo(@CurrentUser() u: U, @Body() dto: ManageUndoDto) {
     return this.manage.undo({ companyId: u.companyId, userId: u.userId }, dto);
@@ -470,6 +544,7 @@ export class GrowthController {
   }
 
   @Post('posts/run')
+  @Can('growth.manage')
   @RequireModule('growth_publish')
   runPosts(@CurrentUser() u: U, @Body() dto: RunPostsDto) {
     return this.posts.run({ companyId: u.companyId, userId: u.userId }, dto);
@@ -481,6 +556,7 @@ export class GrowthController {
   }
 
   @Post('posts/tiktok/run')
+  @Can('growth.manage')
   @RequireModule('growth_publish')
   runTikTok(@CurrentUser() u: U, @Body() dto: RunTikTokDto) {
     return this.tiktokPosts.request({ companyId: u.companyId, userId: u.userId }, dto);
@@ -492,6 +568,7 @@ export class GrowthController {
   }
 
   @Post('posts/youtube/run')
+  @Can('growth.manage')
   @RequireModule('growth_publish')
   runYoutube(@CurrentUser() u: U, @Body() dto: RunYoutubeDto) {
     return this.youtubePosts.request({ companyId: u.companyId, userId: u.userId }, dto);
@@ -499,11 +576,17 @@ export class GrowthController {
 
   /** Google's own page to pick files (or to connect Drive first). */
   @Get('posts/drive/pick')
-  drivePick(@CurrentUser() u: U) {
-    return this.drivePosts.pickUrl(u.companyId);
+  @Can('growth.manage')
+  async drivePick(@CurrentUser() u: U) {
+    const r = await this.drivePosts.pickUrl(u.companyId);
+    if (r.step === 'connect' && !isPrivileged(u.role)) {
+      throw new BadRequestException('Google Drive is not connected yet. Ask an owner or admin to connect it.');
+    }
+    return r;
   }
 
   @Delete('posts/:id')
+  @Can('growth.manage')
   removeFile(@CurrentUser() u: U, @Param('id', ParseIntPipe) id: number) {
     return this.drivePosts.remove(u.companyId, id);
   }
@@ -520,6 +603,7 @@ export class GrowthController {
   }
 
   @Put('posts/lists')
+  @Can('growth.manage')
   creativeLists(@CurrentUser() u: U, @Body() dto: CreativeListsDto) {
     return this.posts.saveLists(u.companyId, dto);
   }
@@ -535,6 +619,7 @@ export class GrowthController {
   }
 
   @Patch('posts/:id')
+  @Can('growth.manage')
   updatePost(@CurrentUser() u: U, @Param('id', ParseIntPipe) id: number, @Body() dto: UpdatePostDto) {
     return this.posts.update(u.companyId, id, dto);
   }
@@ -551,6 +636,7 @@ export class GrowthController {
   }
 
   @Post('create/media')
+  @Can('growth.manage')
   @RequireModule('growth_publish')
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 200 * 1024 * 1024 } }))
   createMedia(@CurrentUser() u: U, @Query() q: CreateAccountDto, @UploadedFile() file?: UploadedMedia) {
@@ -563,11 +649,13 @@ export class GrowthController {
   }
 
   @Put('create/draft')
+  @Can('growth.manage')
   saveDraft(@CurrentUser() u: U, @Body() dto: SaveDraftDto) {
     return this.creator.saveDraft({ companyId: u.companyId, userId: u.userId }, dto.payload ?? null);
   }
 
   @Post('create')
+  @Can('growth.manage')
   @RequireModule('growth_publish')
   createCampaign(@CurrentUser() u: U, @Body() dto: CreateCampaignDto) {
     return this.creator.create({ companyId: u.companyId, userId: u.userId }, dto.accountId, dto.draft as unknown as AnyCreateDraft);

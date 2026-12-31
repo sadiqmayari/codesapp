@@ -52,7 +52,7 @@ export class GrowthRulesService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(GrowthRulesService.name);
   private timer?: ReturnType<typeof setInterval>;
   private running = false;
-  private gateway?: { emitToPrivileged(companyId: number, event: string, payload: unknown): void } | null;
+  private gateway?: { emitToGrowth(companyId: number, event: string, payload: unknown): void } | null;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -362,7 +362,7 @@ export class GrowthRulesService implements OnModuleInit, OnModuleDestroy {
         const { InboxGateway } = require('../../inbox/inbox.gateway');
         this.gateway = this.moduleRef.get(InboxGateway, { strict: false }) ?? null;
       }
-      this.gateway?.emitToPrivileged(rule.company_id, 'growth.rule', { ruleId: rule.id, eventId, name: rule.name, matched: check.matched, hasProposal });
+      this.gateway?.emitToGrowth(rule.company_id, 'growth.rule', { ruleId: rule.id, eventId, name: rule.name, matched: check.matched, hasProposal });
     } catch (e) {
       this.gateway = null;
       this.logger.debug(`growth.rule emit skipped: ${(e as Error).message}`);

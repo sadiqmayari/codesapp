@@ -127,6 +127,7 @@ export class ShopifyOrdersController {
 
   /** Agent-safe store list for the create-order picker (no credentials). */
   @Get('stores')
+  @Roles(...INBOX_ROLES, 'fulfillment', 'finance', 'marketer') // marketer: Growth's store filter
   listStores(@CurrentUser() user: { companyId: number }) {
     return this.shopifyService.listStoresBrief(user.companyId);
   }

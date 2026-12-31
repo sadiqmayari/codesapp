@@ -13,6 +13,9 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { AuthGuard } from '@nestjs/passport';
 import { TenantGuard } from '../../common/guards/tenant.guard';
+import { RolesGuard } from '../../common/guards/roles.guard';
+import { Roles } from '../../common/decorators/roles.decorator';
+import { TEAM_CHAT_ROLES } from '../../common/auth/roles';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import {
   InternalChatService,
@@ -22,7 +25,8 @@ import {
 } from './internal-chat.service';
 
 @Controller('team-chat')
-@UseGuards(AuthGuard('jwt'), TenantGuard)
+@UseGuards(AuthGuard('jwt'), TenantGuard, RolesGuard)
+@Roles(...TEAM_CHAT_ROLES)
 export class InternalChatController {
   constructor(private readonly chat: InternalChatService) {}
 

@@ -130,7 +130,7 @@ password_hash     String
 role              Enum      super_admin | owner | admin | agent | finance | fulfillment |
                             content_manager | pr_manager | creative_executive |
                             social_media_executive | videographer | graphic_designer |
-                            member | hr_manager (Nov-2026)
+                            member | hr_manager (Nov-2026) | employee | marketer (Dec-2026)
 status            Enum      pending | active | suspended
 totp_secret       String?   encrypted (2FA - scaffolded, not enforced v1)
 token_version     Int       default 0 — in every JWT as `tv`; bumped on password

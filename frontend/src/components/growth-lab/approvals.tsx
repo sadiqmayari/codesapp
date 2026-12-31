@@ -10,6 +10,8 @@ import { SkeletonRows } from '@/components/ui/skeleton';
 import { useToast } from '@/components/toast';
 import { ApiError } from '@/lib/api';
 import { cn, fmtDateTime } from '@/lib/utils';
+import { isPrivileged } from '@/lib/roles';
+import { useAuth } from '@/context/auth-context';
 import { formatMoney } from '@/lib/money';
 import { approveAction, KIND_LABEL, listActions, rejectAction, retryAction, ROLE_LABEL, undoAction, usd, type GlAction } from '@/lib/growth-lab';
 import { STATUS_TONE } from './overview';
@@ -24,6 +26,8 @@ const FILTERS = [
   { key: 'rejected', label: 'Rejected' },
 ];
 const UNDOABLE = new Set(['post', 'broadcast', 'ad_scale', 'ad_cut', 'ad_patch', 'seo_product', 'seo_article']);
+/** Only an owner or admin decides on these (backend twin: growth-lab/autonomy.ts OWNER_DECIDES). */
+const OWNER_DECIDES = new Set(['broadcast', 'seo_product', 'seo_article', 'launch_step']);
 const EDITABLE: Record<string, string> = { post: 'caption', seo_article: 'bodyHtml' };
 
 export function ApprovalsTab({ onChanged, currency }: { onChanged: () => void; currency: string }) {
@@ -125,6 +129,8 @@ function ActionCard({
   const problems = a.checks?.problems ?? [];
   const isNew = useDesign() === 'new';
   const asks = a.status === 'proposed';
+  const { user } = useAuth();
+  const mayDecide = isPrivileged(user?.role) || !OWNER_DECIDES.has(a.kind);
 
   return (
     <Card className="p-4" data-nka="letter" data-asks={asks ? 'true' : undefined}>
@@ -156,11 +162,12 @@ function ActionCard({
       {a.error && <p className="mt-2 text-xs text-red-700">{a.error}</p>}
 
       <div className="mt-3">
-        <Preview a={a} text={text} setText={editKey && a.status === 'proposed' ? setText : null} currency={currency} />
+        <Preview a={a} text={text} setText={editKey && mayDecide && a.status === 'proposed' ? setText : null} currency={currency} />
       </div>
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        {a.status === 'proposed' && !rejecting && (
+        {a.status === 'proposed' && !mayDecide && <p className="text-xs font-semibold text-muted">Waits for an owner or admin.</p>}
+        {a.status === 'proposed' && mayDecide && !rejecting && (
           <>
             <Button size="sm" onClick={() => onApprove(changed && editKey ? { [editKey]: text } : undefined)} loading={busy}>
               <Check className="h-4 w-4" /> {changed ? (isNew ? 'Yes, with my edit' : 'Approve my edit') : a.autonomy === 'suggest' ? 'Do it' : isNew ? 'Yes, do it' : 'Approve'}
@@ -182,10 +189,10 @@ function ActionCard({
             <Button size="sm" variant="ghost" onClick={() => setRejecting(false)}>Cancel</Button>
           </div>
         )}
-        {a.status === 'done' && UNDOABLE.has(a.kind) && (
+        {a.status === 'done' && mayDecide && UNDOABLE.has(a.kind) && (
           <Button size="sm" variant="secondary" onClick={onUndo} loading={busy}><Undo2 className="h-4 w-4" /> Undo</Button>
         )}
-        {a.status === 'failed' && (
+        {a.status === 'failed' && mayDecide && (
           <Button size="sm" variant="secondary" onClick={onRetry} loading={busy}><RotateCcw className="h-4 w-4" /> Try again</Button>
         )}
       </div>
@@ -303,6 +310,7 @@ function Preview({ a, text, setText, currency }: { a: GlAction; text: string; se
         </div>
       );
     case 'launch_step':
+      if (!p.summary) return null; // kept from people who don't see product cost
       return (
         <div className="space-y-2 text-sm">
           <p className="whitespace-pre-wrap text-ink">{String(p.summary ?? '')}</p>

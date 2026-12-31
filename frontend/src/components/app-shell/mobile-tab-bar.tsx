@@ -9,7 +9,7 @@ import { flatNav, isActivePath, type NavItem } from './nav-config';
 import { ActiveMarker } from '@/components/motion/active-marker';
 
 /** Preferred tab order; whatever the role can reach fills up to 3 tabs. */
-const PRIORITY = ['/inbox', '/orders', '/team-chat', '/dashboard', '/finance', '/content', '/pr'];
+const PRIORITY = ['/inbox', '/orders', '/team-chat', '/dashboard', '/finance', '/content', '/pr', '/growth', '/growth-lab'];
 
 /**
  * Mobile bottom tab bar (UI Phase B, < md only). Three role-aware tabs + "More"

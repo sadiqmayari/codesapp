@@ -158,7 +158,7 @@ export function NewBottomBar({ unread, teamUnread }: Counts) {
   // A navigation closes whatever is open.
   useEffect(() => setSheet(null), [pathname]);
 
-  const hidden = /^\/inbox\/[^/]+/.test(pathname) || pathname.startsWith('/team-chat');
+  const hidden = /^\/inbox\/[^/]+/.test(pathname) || (pathname.startsWith('/team-chat') && user?.role !== 'employee');
   const slots: (BarTab | 'mid' | 'menu')[] = [...spec.left, 'mid', ...spec.right, 'menu'];
   const here = placeOfPath(places, pathname);
   const tabs = [...spec.left, ...spec.right];

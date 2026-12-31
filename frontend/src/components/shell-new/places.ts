@@ -4,7 +4,9 @@ import {
   Banknote,
   Boxes,
   Calculator,
+  CalendarCheck,
   ClipboardList,
+  FlaskConical,
   Home,
   type LucideIcon,
   Megaphone,
@@ -18,6 +20,7 @@ import {
   Settings,
   ShoppingBag,
   Sparkles,
+  TrendingUp,
   Trophy,
   Truck,
   Undo2,
@@ -26,7 +29,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import type { AuthUser } from '@/context/auth-context';
-import { blockedModuleFor, flatNav, isOwnerOnlyPath, lockedAccessFor } from '@/components/app-shell/nav-config';
+import { blockedModuleFor, flatNav, hasToday, isOwnerOnlyPath, lockedAccessFor } from '@/components/app-shell/nav-config';
 import { can as hasRight } from '@/lib/access';
 
 /**
@@ -141,7 +144,9 @@ export function reachFor(user: AuthUser | null): (href: string, priv?: boolean) 
     const p = pathOf(href);
     if (priv && !isPriv) return false;
     // Today: every person has one in the new design (this file is new-design only).
-    if (p === '/dashboard') return !!user;
+    if (p === '/dashboard') return !!user && hasToday(user.role);
+    // The attendance-only employee has the page without the chat.
+    if (href === '/team-chat' && user?.role === 'employee') return false;
     // Team settings: owner/admin, plus HR for the people list.
     if (p === '/settings/team') return isPriv || user?.role === 'hr_manager';
     if (p === '/settings/roles') return isPriv;
@@ -233,6 +238,8 @@ const T = {
   payouts: { label: 'Payouts', href: '/finance', icon: Wallet },
   board: { label: 'Board', href: '/content', icon: ClipboardList },
   pr: { label: 'PR', href: '/pr', icon: Sparkles },
+  ads: { label: 'Ads', href: '/growth', icon: TrendingUp },
+  lab: { label: 'Growth Lab', href: '/growth-lab', icon: FlaskConical },
   perf: { label: 'Results', href: '/performance', icon: Trophy },
 } satisfies Record<string, BarTab>;
 
@@ -241,6 +248,10 @@ export function barFor(user: AuthUser | null): BarSpec {
   const role = user?.role;
   const tpl = user?.access?.templateKey;
   const pick = (list: BarTab[], n: number) => list.filter((t) => can(t.href)).slice(0, n);
+
+  // Attendance only: one page (the bar shows on it too), Menu for their own settings.
+  if (role === 'employee')
+    return { left: [{ label: 'Attendance', href: '/team-chat', icon: CalendarCheck }], right: [], mid: { kind: 'plus' } };
 
   let order: BarTab[];
   let mid: BarSpec['mid'] = { kind: 'plus' };
@@ -252,6 +263,7 @@ export function barFor(user: AuthUser | null): BarSpec {
     mid = { kind: 'scan', href: `${BOARD}/receive` };
   } else if (role === 'finance') order = [T.today, T.payouts, T.team];
   else if (role === 'hr_manager') order = [T.today, T.team, T.perf];
+  else if (role === 'marketer') order = [T.ads, T.lab, T.team];
   else if (lockedAccessFor(role)) order = [T.today, T.board, T.pr, T.team];
   else if (tpl === 'order_desk')
     order = [T.today, T.orders, hasRight(user, 'orders.dispatch') ? T.loads : T.tickets, T.tickets, T.team];

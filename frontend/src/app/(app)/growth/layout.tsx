@@ -5,6 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { TrendingUp } from 'lucide-react';
 import { useAuth } from '@/context/auth-context';
 import { cn } from '@/lib/utils';
+import { hidesProfit, isPrivileged, runsGrowth } from '@/lib/roles';
 import { EmptyState } from '@/components/ui/empty-state';
 import { GrowthControlBar, GrowthProvider, useGrowth } from '@/components/growth/growth-filters';
 import { AskPanel } from '@/components/growth/insights';
@@ -59,7 +60,11 @@ export default function GrowthLayout({ children }: { children: React.ReactNode }
   const { user } = useAuth();
   const pathname = usePathname();
   const router = useRouter();
-  const allowed = user?.role === 'owner' || user?.role === 'admin';
+  const allowed = runsGrowth(user?.role);
+  const privileged = isPrivileged(user?.role);
+  // Connecting accounts and tokens is owner/admin work.
+  const tabs = privileged ? TABS : TABS.filter(([href]) => href !== '/growth/connections');
+  const locked = !privileged && pathname.startsWith('/growth/connections');
   const isNew = useDesign() === 'new';
 
   if (user && !allowed) {
@@ -82,11 +87,11 @@ export default function GrowthLayout({ children }: { children: React.ReactNode }
         <div className="flex flex-wrap items-end justify-between gap-3 pt-4">
           <div>
             <h1 className="text-2xl font-extrabold tracking-tight text-ink">{isNew ? 'Ads' : 'Growth'}</h1>
-            <p className="mt-0.5 text-sm text-muted">{isNew ? 'What you spend on ads and what comes back, after returns.' : 'Ad spend, revenue and profit across every channel, from click to delivered parcel.'}</p>
+            <p className="mt-0.5 text-sm text-muted">{isNew ? 'What you spend on ads and what comes back, after returns.' : hidesProfit(user) ? 'Ad spend and revenue across every channel, from click to delivered parcel.' : 'Ad spend, revenue and profit across every channel, from click to delivered parcel.'}</p>
           </div>
         </div>
         <nav aria-label="Growth sections" data-nka="tabs" className="-mx-4 mt-3 flex gap-1 overflow-x-auto border-b border-line px-4 sm:-mx-6 sm:px-6">
-          {TABS.map(([href, label]) => {
+          {tabs.map(([href, label]) => {
             const active = href === '/growth' ? pathname === '/growth' : pathname.startsWith(href);
             return (
               <a key={href} href={href} onClick={go(href)} aria-current={active ? 'page' : undefined}
@@ -99,7 +104,9 @@ export default function GrowthLayout({ children }: { children: React.ReactNode }
           })}
         </nav>
         {!pathname.startsWith('/growth/connections') && pathname !== '/growth/activity' && pathname !== '/growth/campaigns/new' && pathname !== '/growth/creatives' && <GrowthControlBar showAttribution={!NO_ATTRIBUTION.has(pathname)} />}
-        <div className="pb-24 pt-4">{children}</div>
+        <div className="pb-24 pt-4">
+          {locked ? <EmptyState icon={TrendingUp} title="An owner or admin connects ad accounts" description="Ask them to connect the account or fix the data here. You can keep working with the accounts already connected." /> : children}
+        </div>
       </div>
       <AskPanel />
     </GrowthProvider>

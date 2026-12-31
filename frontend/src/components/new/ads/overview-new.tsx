@@ -6,6 +6,8 @@ import { Plug, TrendingUp } from 'lucide-react';
 import { growthApi, type Overview } from '@/lib/growth';
 import { fullMoney, money } from '@/lib/format-number';
 import { zonedMonthString } from '@/lib/utils';
+import { hidesProfit } from '@/lib/roles';
+import { useAuth } from '@/context/auth-context';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/ui/empty-state';
 import { SalesBreakdownRows } from '@/components/ui/sales-breakdown';
@@ -41,6 +43,9 @@ function deltaOf(value: number | null | undefined, prev: number | null | undefin
 
 /** New design: the Ads read view. One answer first, then why. Same data as the legacy overview. */
 export function OverviewNew() {
+  const { user } = useAuth();
+  const noProfit = hidesProfit(user);
+  const figs = noProfit ? FIGS.filter((f) => f.id !== 'netProfit') : FIGS;
   const { filters, mode } = useGrowth();
   const theme = useChartTheme();
   const { def } = useCatalog();
@@ -94,7 +99,7 @@ export function OverviewNew() {
   const word = evenWord(roas, be);
   const roasDelta = deltaOf(roas, k.roas?.prev);
   const cov = data.coverage;
-  const covWarn = (cov.unitsWithCostPct != null && cov.unitsWithCostPct < 90) || (cov.breakdownPct != null && cov.breakdownPct < 80);
+  const covWarn = !noProfit && ((cov.unitsWithCostPct != null && cov.unitsWithCostPct < 90) || (cov.breakdownPct != null && cov.breakdownPct < 80));
   const lc = data.lifecycle;
   const inflight = lc.unconfirmed.orders + lc.confirmed.orders + lc.in_transit.orders;
   const inflightShare = lc.placed.orders ? inflight / lc.placed.orders : 0;
@@ -174,7 +179,7 @@ export function OverviewNew() {
           <span className="nka-sm nka-muted">Tap one to draw it below</span>
         </div>
         <div className="nka-figs">
-          {FIGS.map((f) => {
+          {figs.map((f) => {
             const d = def(f.id);
             const v = k[f.id]?.value ?? null;
             const delta = deltaOf(v, k[f.id]?.prev);
@@ -244,8 +249,8 @@ export function OverviewNew() {
       </Panel>
 
       <div className="nka-two">
-        <Panel title="From gross sales to profit" hint="What comes off on the way, for this period">
-          <EChart option={options?.waterfall ?? null} height={320} ariaLabel="Profit waterfall" />
+        <Panel title={noProfit ? 'From gross sales to ad spend' : 'From gross sales to profit'} hint="What comes off on the way, for this period">
+          <EChart option={options?.waterfall ?? null} height={320} ariaLabel="Sales waterfall" />
         </Panel>
         <Panel title="Where orders ended up" hint="Every placed rupee, by where it is now">
           <EChart option={options?.sankey ?? null} height={320} ariaLabel="Order lifecycle" />

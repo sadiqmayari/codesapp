@@ -14,6 +14,7 @@ import { AdManageService } from './ad-manage.service';
 import { catalogText, DIMENSIONS, METRIC_IDS } from '../explore/explore';
 import { ProposalError, ProposedChange, sanitizeProposal } from '../explore/proposal';
 import { AskProposal, buildProposal } from './proposal-preview';
+import { PROFIT_METRICS, PROFIT_REFUSED, stripProfit, usesProfit } from '../../../common/auth/profit';
 
 export type { AskProposal };
 
@@ -43,6 +44,9 @@ Rules:
 - Speak in Gross sales (before discounts) and Net sales (after discounts, cancellations and returns). ROAS = net sales ÷ spend; "platform ROAS" is what Meta reports on placed orders. Never use the words "expected net" or "expected ROAS" with the user.
 - Money is in the store currency given in the facts. Round sensibly (e.g. Rs 1.24M, Rs 48.2K).
 - Be direct and specific: name the campaign, the number and the action. No fluff, no disclaimers.`;
+
+/** Added for people whose role hides cost and profit; the tools don't return those numbers to them either. */
+const NO_PROFIT = `The person asking does not see product cost, delivery cost, payment fees or profit. Never state, estimate or work out any of them. If asked, say their role does not include it.`;
 
 interface AskOutputs {
   table: ExploreResult | null;
@@ -102,18 +106,19 @@ export class GrowthAiService {
     };
   }
 
-  async brief(companyId: number, q: RangeQuery): Promise<Brief> {
-    const key = `growth:${companyId}:${this.version.get(companyId)}:brief:${q.from}:${q.to}:${q.storeId ?? ''}`;
+  async brief(companyId: number, q: RangeQuery, hideProfit = false): Promise<Brief> {
+    const key = `growth:${companyId}:${this.version.get(companyId)}:brief:${q.from}:${q.to}:${q.storeId ?? ''}${hideProfit ? ':np' : ''}`;
     const hit = this.cache.get<Brief>(key);
     if (hit) return hit;
-    const f = await this.facts(companyId, q);
+    const all = await this.facts(companyId, q);
+    const f = hideProfit ? stripProfit(all) : all;
     let brief = this.rulesBrief(f);
     try {
       await this.metering.assertAllowed(companyId);
       const res = await this.llm.complete({
         tier: 'fast',
         task: 'growth_brief',
-        system: [{ text: SYSTEM }],
+        system: [{ text: hideProfit ? `${SYSTEM}\n- ${NO_PROFIT}` : SYSTEM }],
         userText:
           `Facts for ${f.range.from} → ${f.range.to} (kpis have value and previous-period value):\n${JSON.stringify(f)}\n\n` +
           'Write the Growth brief. Reply with JSON only: {"headline": "<max 12 words>", "body": "<2-4 sentences, max 90 words, ' +
@@ -169,7 +174,8 @@ export class GrowthAiService {
   }
 
   // ── Ask Growth ──────────────────────────────────────────────────────────────
-  private tools(): ToolDef[] {
+  private tools(hideProfit: boolean): ToolDef[] {
+    const metricIds = hideProfit ? METRIC_IDS.filter((m) => !PROFIT_METRICS.has(m)) : METRIC_IDS;
     const range = {
       from: { type: 'string', description: 'Start day YYYY-MM-DD (store timezone)' },
       to: { type: 'string', description: 'End day YYYY-MM-DD inclusive' },
@@ -193,15 +199,15 @@ export class GrowthAiService {
           'Rows carry ids in `keys` (campaign/adset/ad ids) — use those ids for get_ad_settings and propose_ad_change.',
         inputSchema: { type: 'object', properties: {
           ...range,
-          metrics: { type: 'array', items: { type: 'string', enum: METRIC_IDS }, description: '1-12 metric ids' },
+          metrics: { type: 'array', items: { type: 'string', enum: metricIds }, description: '1-12 metric ids' },
           by: { type: 'array', items: { type: 'string', enum: [...DIMENSIONS] }, description: '0-3 breakdowns' },
           filters: { type: 'array', items: { type: 'object', properties: {
             dim: { type: 'string', enum: [...DIMENSIONS] }, values: { type: 'array', items: { type: 'string' } }, exclude: { type: 'boolean' } },
             required: ['dim', 'values'] }, description: 'Campaign/adset/ad values may be ids or part of the name' },
           having: { type: 'array', items: { type: 'object', properties: {
-            metric: { type: 'string', enum: METRIC_IDS }, op: { type: 'string', enum: ['>', '>=', '<', '<='] }, value: { type: 'number' } },
+            metric: { type: 'string', enum: metricIds }, op: { type: 'string', enum: ['>', '>=', '<', '<='] }, value: { type: 'number' } },
             required: ['metric', 'op', 'value'] } },
-          sort: { type: 'object', properties: { metric: { type: 'string', enum: METRIC_IDS }, dir: { type: 'string', enum: ['asc', 'desc'] } } },
+          sort: { type: 'object', properties: { metric: { type: 'string', enum: metricIds }, dir: { type: 'string', enum: ['asc', 'desc'] } } },
           limit: { type: 'number', description: 'Rows, default 50, max 200' },
           model: { type: 'string', enum: MODELS, description: 'Attribution model for attributed metrics (default last)' },
           win: { type: 'number', enum: [1, 7, 28], description: 'Attribution window days (default 28)' },
@@ -221,10 +227,11 @@ export class GrowthAiService {
     ];
   }
 
-  private async runTool(companyId: number, name: string, input: Record<string, unknown>, storeId: number | undefined, out: AskOutputs): Promise<unknown> {
+  private async runTool(companyId: number, name: string, input: Record<string, unknown>, storeId: number | undefined, out: AskOutputs, hideProfit: boolean): Promise<unknown> {
     const r: RangeQuery = { from: String(input.from ?? ''), to: String(input.to ?? ''), storeId };
     switch (name) {
       case 'explore': {
+        if (hideProfit && usesProfit(input)) return { error: PROFIT_REFUSED };
         const res = await this.explore.run(companyId, { ...(input as object), storeId });
         out.table = res;
         // The model gets a compact copy (labels + ids + values); the person gets the full table.
@@ -262,6 +269,7 @@ export class GrowthAiService {
       }
       case 'get_daily': {
         const o = await this.query.overview(companyId, { ...r, compare: 'none' });
+        if (hideProfit && PROFIT_METRICS.has(String(input.metric))) return { error: PROFIT_REFUSED };
         const m = String(input.metric ?? 'net') as keyof (typeof o.series)[number];
         return o.series.map((d) => ({ date: d.date, value: d[m] ?? null }));
       }
@@ -294,16 +302,17 @@ export class GrowthAiService {
     question: string,
     ctx: RangeQuery,
     history: Array<{ role: 'user' | 'assistant'; text: string }> = [],
+    hideProfit = false,
   ): Promise<{ answer: string; chart: ChartSpec | null; table: ExploreResult | null; proposal: AskProposal | null }> {
     const qText = question.trim();
     if (!qText) throw new BadRequestException('Ask a question');
     await this.metering.assertAllowed(companyId);
     const system = [
-      { text: SYSTEM },
+      { text: hideProfit ? `${SYSTEM}\n- ${NO_PROFIT}` : SYSTEM },
       {
         text:
           `The user is looking at ${ctx.from} → ${ctx.to}. Today is ${new Date().toISOString().slice(0, 10)}. ` +
-          `Metric definitions: ${METRICS.map((m) => `${m.id}=${m.formula}`).join('; ')}.\n` +
+          `Metric definitions: ${METRICS.filter((m) => !hideProfit || !PROFIT_METRICS.has(m.id)).map((m) => `${m.id}=${m.formula}`).join('; ')}.\n` +
           `${catalogText()}\n` +
           'Use explore for any breakdown the other tools lack. ROAS for ads/campaigns = attributed net ÷ spend (metric roas); ' +
           'platformRoas is what the ad platform claims. When the data clearly supports a budget/status/bid change, you MAY call propose_ad_change once — ' +
@@ -319,7 +328,7 @@ export class GrowthAiService {
     let text = '';
     const out: AskOutputs = { table: null, proposal: null };
     for (let round = 0; round < 6; round++) {
-      const res = await this.llm.completeWithTools({ tier: 'smart', task: 'growth_ask', system, messages, tools: this.tools(), maxTokens: 900, temperature: 0.1 });
+      const res = await this.llm.completeWithTools({ tier: 'smart', task: 'growth_ask', system, messages, tools: this.tools(hideProfit), maxTokens: 900, temperature: 0.1 });
       await this.metering.recordUsage(companyId, userId, 'growth', res.provider, 'smart', res.usage, { modelId: res.modelId, latencyMs: res.latencyMs });
       if (res.stop !== 'tool_use' || !res.toolCalls.length) {
         text = res.text ?? '';
@@ -329,7 +338,8 @@ export class GrowthAiService {
       for (const call of res.toolCalls) {
         let content: string;
         try {
-          content = JSON.stringify(await this.runTool(companyId, call.name, call.input, ctx.storeId, out)).slice(0, 24_000);
+          const res = await this.runTool(companyId, call.name, call.input, ctx.storeId, out, hideProfit);
+          content = JSON.stringify(hideProfit ? stripProfit(res) : res).slice(0, 24_000);
         } catch (e) {
           content = JSON.stringify({ error: (e as Error).message });
         }

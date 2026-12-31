@@ -12,7 +12,7 @@ import {
 import { Server, Socket } from 'socket.io';
 import { WsJwtGuard } from './ws-jwt.guard';
 import { PrismaService } from '../../prisma/prisma.service';
-import { INBOX_ROLES, isPrChatRole, isPrivileged as isPrivilegedRole } from '../../common/auth/roles';
+import { GROWTH_ROLES, INBOX_ROLES, isPrChatRole, isPrivileged as isPrivilegedRole } from '../../common/auth/roles';
 
 /**
  * Events that carry chat content or chat state. They go to the company's INBOX
@@ -106,6 +106,7 @@ export class InboxGateway implements OnGatewayConnection, OnGatewayDisconnect {
     if (role === 'owner' || role === 'admin') {
       void client.join(this.privilegedRoom(companyId));
     }
+    if ((GROWTH_ROLES as readonly string[]).includes(role)) void client.join(this.growthRoom(companyId));
     // Team-admin room (owner/admin/hr_manager): attendance + leave events.
     if (role === 'owner' || role === 'admin' || role === 'hr_manager') {
       void client.join(this.hrRoom(companyId));
@@ -229,6 +230,16 @@ export class InboxGateway implements OnGatewayConnection, OnGatewayDisconnect {
     } catch (e) {
       this.logger.warn(`disconnectUser(${userId}) failed: ${(e as Error).message}`);
     }
+  }
+
+  /** Emit to the people who run the ads (owner/admin/marketer). */
+  emitToGrowth(companyId: number, event: string, payload: unknown): void {
+    if (!this.server) return;
+    this.server.to(this.growthRoom(companyId)).emit(event, payload);
+  }
+
+  private growthRoom(companyId: number): string {
+    return `company:${companyId}:growth`;
   }
 
   /** Emit to the company's owners/admins only (the privileged room). */

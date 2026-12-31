@@ -26,6 +26,8 @@ export class CreateTeamMemberDto {
     'graphic_designer',
     'member',
     'hr_manager',
+    'employee',
+    'marketer',
   ])
   role?:
     | 'admin'
@@ -39,7 +41,9 @@ export class CreateTeamMemberDto {
     | 'videographer'
     | 'graphic_designer'
     | 'member'
-    | 'hr_manager';
+    | 'hr_manager'
+    | 'employee'
+    | 'marketer';
 
   @IsString()
   @MinLength(8)

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Radar } from 'lucide-react';
 import { useAuth } from '@/context/auth-context';
 import { cn } from '@/lib/utils';
+import { runsGrowth } from '@/lib/roles';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ActiveMarker } from '@/components/motion/active-marker';
 
@@ -20,7 +21,7 @@ const TABS: Array<[string, string]> = [
 export default function CompetitorsLayout({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
   const pathname = usePathname();
-  if (user && user.role !== 'owner' && user.role !== 'admin') {
+  if (user && !runsGrowth(user.role)) {
     return (
       <div className="p-6">
         <EmptyState icon={Radar} title="Competitor intel is for owners and admins" />

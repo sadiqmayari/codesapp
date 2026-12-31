@@ -21,6 +21,17 @@ export const INBOX_ROLES = ['owner', 'admin', 'agent'] as const;
  */
 export const PR_CHAT_ROLES = ['pr_manager', 'creative_executive', 'social_media_executive'] as const;
 
+/** Growth, Growth Lab and Competitors. Connections, tokens and limits stay PRIVILEGED. */
+export const GROWTH_ROLES = ['owner', 'admin', 'marketer'] as const;
+
+/** Internal team chat: everyone except the attendance-only employee. */
+export const TEAM_CHAT_ROLES = [
+  'owner', 'admin', 'agent', 'finance', 'fulfillment', 'content_manager', 'pr_manager', 'creative_executive',
+  'social_media_executive', 'videographer', 'graphic_designer', 'member', 'hr_manager', 'marketer',
+] as const;
+/** People who are not in the team chat (roster, broadcast, DMs). */
+export const NO_TEAM_CHAT_ROLES = ['super_admin', 'employee'] as const;
+
 export function isPrChatRole(role: string | null | undefined): boolean {
   return !!role && (PR_CHAT_ROLES as readonly string[]).includes(role);
 }
@@ -40,6 +51,8 @@ export const LOCKED_ROLES = [
   'graphic_designer',
   'member',
   'hr_manager',
+  'employee',
+  'marketer',
 ] as const;
 
 /** Roles only the OWNER may assign, change, suspend or delete. */
@@ -86,6 +99,9 @@ export function teamManageError(
     }
     if (newRole && bad.includes(newRole)) {
       return 'HR managers cannot assign the admin or HR manager role';
+    }
+    if (newRole === 'marketer' && targetRole !== 'marketer') {
+      return 'Only the owner or an admin can give someone the ads role';
     }
     return null;
   }

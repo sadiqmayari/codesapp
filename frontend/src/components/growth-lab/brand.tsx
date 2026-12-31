@@ -8,6 +8,8 @@ import { Switch } from '@/components/ui/switch';
 import { useToast } from '@/components/toast';
 import { ApiError } from '@/lib/api';
 import { useDesign } from '@/lib/design';
+import { isPrivileged } from '@/lib/roles';
+import { useAuth } from '@/context/auth-context';
 import { getLibrary, patchProfile, type GlBrand, type GlOverview } from '@/lib/growth-lab';
 
 const field = 'w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm';
@@ -26,6 +28,9 @@ const INTAKE = [
 ] as const;
 
 export function BrandTab({ data, onSaved }: { data: GlOverview; onSaved: (d: GlOverview) => void }) {
+  // Launch mode (founder answers, product cost) is owner/admin only.
+  const { user } = useAuth();
+  const canLaunch = isPrivileged(user?.role);
   const toast = useToast();
   const isNew = useDesign() === 'new';
   const [b, setB] = useState<GlBrand>(data.profile.brand);
@@ -41,8 +46,8 @@ export function BrandTab({ data, onSaved }: { data: GlOverview; onSaved: (d: GlO
   const save = async () => {
     setSaving(true);
     try {
-      await patchProfile('brand', b as unknown as Record<string, unknown>);
-      const d = await patchProfile('launch', { enabled: launchOn, intake });
+      const saved = await patchProfile('brand', b as unknown as Record<string, unknown>);
+      const d = canLaunch ? await patchProfile('launch', { enabled: launchOn, intake }) : saved;
       onSaved(d);
       setB(d.profile.brand);
       toast.success('Saved — the team uses this in every draft');
@@ -114,7 +119,7 @@ export function BrandTab({ data, onSaved }: { data: GlOverview; onSaved: (d: GlO
         </CardBody>
       </Card>
 
-      <Card>
+      {canLaunch && <Card>
         <CardHeader
           title={<span className="inline-flex items-center gap-1.5"><Rocket className="h-4 w-4 text-violet-600" /> Launch mode — starting a brand from zero</span>}
           description="The team runs a 4-stage launch: foundation → store and content → pre-launch demand → launch and first tests. Answer these so it can write your positioning and brand kit."
@@ -131,7 +136,7 @@ export function BrandTab({ data, onSaved }: { data: GlOverview; onSaved: (d: GlO
             <p className="text-xs text-muted md:col-span-2">Honest limits: the team can’t make the product, open accounts or pass Meta verification for you, and the first 4–6 weeks are for learning, not scaling.</p>
           </CardBody>
         )}
-      </Card>
+      </Card>}
 
       <div className={isNew ? 'nka-savebar' : 'flex justify-end'}>
         <Button onClick={save} loading={saving}>Save brand</Button>

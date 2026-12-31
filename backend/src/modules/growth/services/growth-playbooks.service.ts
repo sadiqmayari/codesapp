@@ -47,7 +47,7 @@ export class GrowthPlaybooksService implements OnModuleInit, OnModuleDestroy {
   private timer?: ReturnType<typeof setInterval>;
   private running = false;
   private readonly inFlight = new Set<number>();
-  private gateway?: { emitToPrivileged(companyId: number, event: string, payload: unknown): void } | null;
+  private gateway?: { emitToGrowth(companyId: number, event: string, payload: unknown): void } | null;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -345,7 +345,7 @@ export class GrowthPlaybooksService implements OnModuleInit, OnModuleDestroy {
         const { InboxGateway } = require('../../inbox/inbox.gateway');
         this.gateway = this.moduleRef.get(InboxGateway, { strict: false }) ?? null;
       }
-      this.gateway?.emitToPrivileged(p.company_id, 'growth.playbook', { playbookId: p.id, runId, name: p.name, changes });
+      this.gateway?.emitToGrowth(p.company_id, 'growth.playbook', { playbookId: p.id, runId, name: p.name, changes });
     } catch (e) {
       this.gateway = null;
       this.logger.debug(`growth.playbook emit skipped: ${(e as Error).message}`);

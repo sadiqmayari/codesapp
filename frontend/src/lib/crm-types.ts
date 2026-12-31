@@ -527,7 +527,9 @@ export type TeamRole =
   | 'videographer'
   | 'graphic_designer'
   | 'member'
-  | 'hr_manager';
+  | 'hr_manager'
+  | 'employee'
+  | 'marketer';
 export type TeamMemberStatus = 'pending' | 'active' | 'suspended';
 
 /** Roles an owner/admin can assign from the Team settings picker. */
@@ -548,6 +550,8 @@ export const ROLE_LABELS: Record<string, string> = {
   graphic_designer: 'Graphic designer (uploads)',
   member: 'Member (team & attendance only)',
   hr_manager: 'HR manager (attendance, payroll, staff)',
+  employee: 'Employee (attendance only)',
+  marketer: 'Performance marketer (ads)',
 };
 
 /** The roles offered in the create/edit team-member dropdowns, in order. */
@@ -560,6 +564,8 @@ export const ASSIGNABLE_ROLES: AssignableRole[] = [
   'videographer',
   'graphic_designer',
   'member',
+  'employee',
+  'marketer', // owner/admin only (gated in the UI via canAssignRole)
   'hr_manager', // owner/admin only (gated in the UI via canAssignRole)
   'admin', // owner-only (gated in the UI)
 ];

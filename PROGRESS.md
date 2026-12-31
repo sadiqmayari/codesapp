@@ -4,6 +4,11 @@
 
 ---
 
+## 2026-12-31 — Two new roles: Employee and Performance marketer
+- **Employee:** attendance only (check in/out, leave, own payslips). No team chat, no business data. Owner, admin or HR can add one.
+- **Performance marketer:** Growth, Growth Lab and Competitors. Creates ads and changes budgets with no spend limit. Does not see chats, orders, product cost or profit; connections, Growth Lab limits, broadcasts and store edits stay with owner/admin.
+- Migration `20270112000000_roles_employee_marketer` (auto-applied). Tests: `npx jest -c jest.unit.config.js profit access roles-modules`.
+
 ## 2026-12-30 — Sending API
 - Any tenant's own website or app can send WhatsApp templates and one-time codes from its workspace's number, with its own key. First user: the Yummy Gummy quiz (`/api/public/otp`).
 - Settings → Sending API: keys, test send, last messages, developer guide. Granted per workspace in super-admin, off by default.

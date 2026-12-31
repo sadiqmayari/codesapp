@@ -121,11 +121,11 @@ export class TeamAccessService {
     const err = teamManageError(actor.role, target.role, newRole);
     if (err) throw new ForbiddenException(err);
     // Only the owner can hand out company money / team management / settings as extras.
-    const sensitive: Perm[] = ['team.manage', 'settings.manage', 'payroll.manage', 'pnl.view', 'money.view', 'finance.statements'];
+    const sensitive: Perm[] = ['team.manage', 'settings.manage', 'payroll.manage', 'pnl.view', 'money.view', 'finance.statements', 'growth.manage', 'growth.profit'];
     const prev = parseOverrides(target.permission_overrides);
     const newlySensitive = (input.add ?? []).filter((p) => sensitive.includes(p as Perm) && !(prev.add ?? []).includes(p));
     if (newlySensitive.length && actor.role !== 'owner' && actor.role !== 'admin') {
-      throw new ForbiddenException('Only the owner or an admin can add money, team or settings rights');
+      throw new ForbiddenException('Only the owner or an admin can add money, ads, team or settings rights');
     }
     const overrides = {
       add: input.add !== undefined ? (input.add.filter(isPerm).filter((p) => p !== 'billing.manage')) : (prev.add ?? []),
@@ -197,9 +197,9 @@ export class TeamAccessService {
     if (!role) throw new BadRequestException('Unknown role');
     const err = teamManageError(actor.role, null, role);
     if (err) throw new ForbiddenException(err);
-    const sensitive: Perm[] = ['team.manage', 'settings.manage', 'payroll.manage', 'pnl.view', 'money.view', 'finance.statements'];
+    const sensitive: Perm[] = ['team.manage', 'settings.manage', 'payroll.manage', 'pnl.view', 'money.view', 'finance.statements', 'growth.manage', 'growth.profit'];
     if ((input.add ?? []).some((p) => sensitive.includes(p as Perm)) && actor.role !== 'owner' && actor.role !== 'admin') {
-      throw new ForbiddenException('Only the owner or an admin can add money, team or settings rights');
+      throw new ForbiddenException('Only the owner or an admin can add money, ads, team or settings rights');
     }
     const overrides = {
       add: (input.add ?? []).filter(isPerm).filter((p) => p !== 'billing.manage'),

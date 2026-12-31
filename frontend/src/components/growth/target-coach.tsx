@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ArrowRight, Loader2, Pencil, RefreshCw, Sparkles, Target } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { isPrivileged } from '@/lib/roles';
+import { useAuth } from '@/context/auth-context';
 import { ApiError } from '@/lib/api';
 import { fullMoney, money } from '@/lib/format-number';
 import { growthApi, type TargetCoach } from '@/lib/growth';
@@ -24,6 +26,9 @@ const STATUS: Record<'on_track' | 'at_risk' | 'off_track', { label: string; cls:
  */
 export function TargetCoachCard({ month, compact = false }: { month: string; compact?: boolean }) {
   const { filters, mode, version } = useGrowth();
+  // Owner/admin set the target; the marketer works towards it.
+  const { user } = useAuth();
+  const canSet = isPrivileged(user?.role);
   const toast = useToast();
   const [data, setData] = useState<TargetCoach | null>(null);
   const [loading, setLoading] = useState(true);
@@ -45,14 +50,14 @@ export function TargetCoachCard({ month, compact = false }: { month: string; com
         if (!live) return;
         setData(r);
         setVal(r.target.netSalesTarget ? String(Math.round(r.target.netSalesTarget)) : '');
-        if (!r.target.netSalesTarget) setEditing(true);
+        if (!r.target.netSalesTarget && canSet) setEditing(true);
       })
       .catch(() => live && setData(null))
       .finally(() => live && setLoading(false));
     return () => {
       live = false;
     };
-  }, [month, storeId, version, nonce, compact]);
+  }, [month, storeId, version, nonce, compact, canSet]);
 
   const baseCur = useBaseCurrency();
   const cur = data?.currency ?? baseCur ?? null;
@@ -90,8 +95,8 @@ export function TargetCoachCard({ month, compact = false }: { month: string; com
         <div className="flex items-center gap-2">
           {st && <span className={cn('rounded-full px-2 py-0.5 text-xs font-bold', st.cls)}>{st.label}</span>}
           {!editing && data?.target.netSalesTarget != null && (
-            <button type="button" onClick={() => setEditing(true)} className="inline-flex items-center gap-1 rounded-lg border border-line px-2 py-1 text-xs font-semibold text-ink hover:bg-sunken">
-              <Pencil size={12} /> {fmt(data.target.netSalesTarget)}
+            <button type="button" disabled={!canSet} onClick={() => setEditing(true)} className="inline-flex items-center gap-1 rounded-lg border border-line px-2 py-1 text-xs font-semibold text-ink enabled:hover:bg-sunken">
+              {canSet && <Pencil size={12} />} {fmt(data.target.netSalesTarget)}
             </button>
           )}
         </div>

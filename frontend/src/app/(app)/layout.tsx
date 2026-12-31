@@ -27,7 +27,7 @@ import AppLockWarning from '@/components/app-lock-warning';
 import { InstallAppBanner } from '@/components/install-app-banner';
 import { NotificationGate } from '@/components/notification-gate';
 import { ModuleNotEnabled } from '@/components/module-not-enabled';
-import { blockedModuleFor, hasInbox, isOwnerOnlyPath, lockedAccessFor, navAllowed } from '@/components/app-shell/nav-config';
+import { blockedModuleFor, hasInbox, hasToday, isOwnerOnlyPath, lockedAccessFor, navAllowed } from '@/components/app-shell/nav-config';
 import { playNotification } from '@/lib/notification-sound';
 import {
   clearConversationNotification,
@@ -40,6 +40,7 @@ import {
   TeamMessageDrawer,
   type TeamDrawerMessage,
 } from '@/components/team-chat/message-drawer';
+import { runsGrowth } from '@/lib/roles';
 import type { AccountStatus } from '@/lib/crm-types';
 
 function FullScreenSpinner({ label }: { label?: string }) {
@@ -97,6 +98,8 @@ function Shell({ children }: { children: React.ReactNode }) {
   const blocked = blockedModuleFor(pathname, user?.company?.modules);
   const myRole = user?.role;
   const isAgent = myRole !== 'owner' && myRole !== 'admin';
+  // The attendance-only employee is not in the team chat (the API refuses it).
+  const noTeamChat = myRole === 'employee';
   const [sidebarOpen, setSidebarOpen] = useState(false);
   // Design the super-admin assigned to this workspace (lib/design.ts).
   const newDesign = useDesign() === 'new';
@@ -258,16 +261,18 @@ function Shell({ children }: { children: React.ReactNode }) {
 
   // ── Internal team-chat: unread badge + notifications ──
   const refreshTeamUnread = useCallback(() => {
+    if (noTeamChat) return;
     getTeamUnread()
       .then((r) => setTeamUnread(r.unread ?? 0))
       .catch(() => undefined);
-  }, []);
+  }, [noTeamChat]);
 
   useEffect(() => {
     refreshTeamUnread();
   }, [refreshTeamUnread]);
 
   useEffect(() => {
+    if (noTeamChat) return;
     const offMsg = on(
       'dm.message',
       (p: {
@@ -336,7 +341,7 @@ function Shell({ children }: { children: React.ReactNode }) {
       offMsg();
       offRead();
     };
-  }, [on, meId, isAgent, refreshTeamUnread]);
+  }, [on, meId, isAgent, noTeamChat, refreshTeamUnread]);
 
   // Opening a team chat clears its OS notification.
   useEffect(() => {
@@ -380,8 +385,8 @@ function Shell({ children }: { children: React.ReactNode }) {
         <AttendanceAdminToasts />
         {alertsRole && <AssignmentAlerts />}
         {(user?.role === 'owner' || user?.role === 'admin') && user?.company?.modules?.inventory && <StockAlertToasts />}
-        {(user?.role === 'owner' || user?.role === 'admin') && user?.company?.modules?.growth && <GrowthRuleAlerts />}
-        {(user?.role === 'owner' || user?.role === 'admin') && user?.company?.modules?.competitor_intel && <CompetitorAlerts />}
+        {runsGrowth(user?.role) && user?.company?.modules?.growth && <GrowthRuleAlerts />}
+        {runsGrowth(user?.role) && user?.company?.modules?.competitor_intel && <CompetitorAlerts />}
         <AppLockWarning />
         {/* New design, phone, inside a chat: the chat owns the whole screen
             (its own header has Back); the top bar returns on every other page. */}
@@ -574,7 +579,7 @@ export default function AppLayout({
     onboardingCheckedRef.current = true;
     setGateState('ok');
     const p = pathnameRef.current;
-    if (!locked.allowed(p) && !(todayForAll && p === '/dashboard')) router.replace(locked.home);
+    if (!locked.allowed(p) && !(todayForAll && p === '/dashboard' && hasToday(user.role))) router.replace(locked.home);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading, user, isLockedRole, pathname, todayForAll]);
 

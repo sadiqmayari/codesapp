@@ -40,6 +40,7 @@ export type Perm =
   // marketing & setup
   | 'growth.view'
   | 'growth.manage'
+  | 'growth.profit' // product cost + profit inside Growth
   | 'content.work' // assigned content tasks
   | 'content.manage'
   | 'pr.manage'
@@ -82,6 +83,7 @@ export const PERMISSIONS: PermDef[] = [
   { key: 'performance.manage', group: 'Team', label: 'Contests & targets', hint: 'Create contests, set targets' },
   { key: 'growth.view', group: 'Marketing & setup', label: 'Growth reports', hint: 'Ads, campaigns, attribution' },
   { key: 'growth.manage', group: 'Marketing & setup', label: 'Manage ads', hint: 'Edit budgets, create ads' },
+  { key: 'growth.profit', group: 'Marketing & setup', label: 'Profit in Growth', hint: 'For the performance marketer: show product cost and profit too. Owner and admins always see it.' },
   { key: 'content.work', group: 'Marketing & setup', label: 'Content tasks', hint: 'Assigned content uploads' },
   { key: 'content.manage', group: 'Marketing & setup', label: 'Content & posts', hint: 'Plan content, publish posts' },
   { key: 'pr.manage', group: 'Marketing & setup', label: 'PR', hint: 'Influencers and PR packages' },
@@ -96,7 +98,7 @@ export const isPerm = (k: unknown): k is Perm => typeof k === 'string' && (ALL_P
 export type BaseRole =
   | 'owner' | 'admin' | 'agent' | 'fulfillment' | 'finance' | 'hr_manager' | 'member'
   | 'content_manager' | 'pr_manager' | 'creative_executive' | 'social_media_executive'
-  | 'videographer' | 'graphic_designer';
+  | 'videographer' | 'graphic_designer' | 'employee' | 'marketer';
 
 export interface TemplateSettings {
   /** Performance board the person competes on. */
@@ -137,7 +139,7 @@ export const TEMPLATES: RoleTemplate[] = [
   { key: 'admin', name: 'Admin', baseRole: 'admin', description: 'Runs the workspace day to day: everything except changing the owner.', permissions: [...EVERYTHING], settings: S({ discountMax: null, require2fa: true, lockAfterShift: false }) },
   {
     key: 'manager', name: 'Manager (view only)', baseRole: 'admin', description: 'Sees everything, including money and reports. Cannot change, send, book or delete anything.',
-    permissions: ['chats.all', 'money.view', 'pnl.view', 'performance.view', 'performance.team', 'growth.view'],
+    permissions: ['chats.all', 'money.view', 'pnl.view', 'performance.view', 'performance.team', 'growth.view', 'growth.profit'],
     settings: S({ viewOnly: true, require2fa: true, lockAfterShift: false }),
   },
   {
@@ -190,6 +192,16 @@ export const TEMPLATES: RoleTemplate[] = [
     permissions: ['content.work'],
     settings: S({ home: '/content' }),
   },
+  {
+    key: 'marketer', name: 'Performance marketer', baseRole: 'marketer', description: 'Runs the ads: Growth, Growth Lab and Competitors. Creates ads and changes budgets. No chats, orders, product cost or profit.',
+    permissions: ['growth.view', 'growth.manage'],
+    settings: S({ home: '/growth', require2fa: true, lockAfterShift: false }),
+  },
+  {
+    key: 'employee', name: 'Employee', baseRole: 'employee', description: 'Attendance only: checks in and out, asks for leave, sees own payslips. No team chat, no business data.',
+    permissions: [],
+    settings: S({ home: '/team-chat?view=attendance' }),
+  },
 ];
 
 const BY_KEY = new Map(TEMPLATES.map((t) => [t.key, t]));
@@ -211,6 +223,8 @@ export function defaultTemplateKey(role: string): string {
     case 'pr_manager': return 'pr';
     case 'videographer':
     case 'graphic_designer': return 'uploader';
+    case 'employee': return 'employee';
+    case 'marketer': return 'marketer';
     default: return 'sales_agent';
   }
 }

@@ -3,6 +3,7 @@
 import {
   Send,
   Calculator,
+  CalendarCheck,
   LayoutDashboard,
   MessagesSquare,
   MessageCircle,
@@ -73,6 +74,15 @@ export function buildNav(user: AuthUser | null): NavSection[] {
   // Performance hub (module `leaderboard`): every per-person number in one place.
   const perf: NavItem[] = has('leaderboard') ? [{ href: '/performance', label: 'Performance', icon: Trophy }] : [];
   if (role === 'hr_manager') return flat([TEAM, ...perf]);
+  // Attendance only: same page, without the team chat.
+  if (role === 'employee') return flat([{ href: '/team-chat', label: 'Attendance', icon: CalendarCheck }]);
+  if (role === 'marketer')
+    return flat([
+      { href: '/growth', label: 'Growth', icon: TrendingUp },
+      ...(has('growth_lab') ? [{ href: '/growth-lab', label: 'Growth Lab', icon: FlaskConical }] : []),
+      ...(has('competitor_intel') ? [{ href: '/competitors', label: 'Competitors', icon: Radar }] : []),
+      TEAM,
+    ]);
   // Warehouse floor work (counts, transfers, receiving POs) when the tenant runs inventory.
   const stock: NavItem[] =
     user?.company?.inventoryEnabled && has('inventory') ? [{ href: '/inventory/counts', label: 'Stock', icon: Boxes }] : [];
@@ -297,11 +307,20 @@ export function lockedAccessFor(role: string | undefined): LockedAccess | null {
     case 'member':
       // Warehouse packers are often members.
       return { home: '/team-chat', allowed: (p) => self(p) || p === '/orders/pack' || warehouse(p) || perfPath(p) };
+    case 'employee':
+      return { home: '/team-chat?view=attendance', allowed: self };
+    case 'marketer':
+      return { home: '/growth', allowed: (p) => self(p) || under(p, '/growth') || under(p, '/growth-lab') || under(p, '/competitors') };
     case 'hr_manager':
       return { home: '/team-chat', allowed: (p) => self(p) || perfPath(p) };
     default:
       return null;
   }
+}
+
+/** New design: these two open straight on their one job, not on a Today screen. */
+export function hasToday(role: string | undefined): boolean {
+  return role !== 'employee' && role !== 'marketer';
 }
 
 /** Route prefix → the super-admin module grant it needs. */

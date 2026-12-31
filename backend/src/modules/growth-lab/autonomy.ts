@@ -41,3 +41,6 @@ export function resolveAutonomy(level: Autonomy, flags: RiskFlags = {}): GateRes
   if (level === 'approve') return { mode: 'ask', reason: 'This role is set to Approve' };
   return { mode: 'auto', reason: null };
 }
+
+/** Work only an owner or admin may approve, reject, undo or retry: messages to customers, store edits and launch steps (they rest on the founder's cost and price). */
+export const OWNER_DECIDES: ReadonlySet<string> = new Set(['broadcast', 'seo_product', 'seo_article', 'launch_step']);

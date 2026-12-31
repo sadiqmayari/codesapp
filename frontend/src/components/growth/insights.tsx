@@ -216,7 +216,7 @@ export function AskPanel() {
           <div ref={body} className="nka-askv-b">
             {turns.length === 0 && (
               <>
-                <p className="nka-say">Ask anything about spend, what comes back per rupee, profit, returns or customers.</p>
+                <p className="nka-say">Ask anything about spend, what comes back per rupee, returns or customers.</p>
                 <div className="nka-lbl" style={{ marginTop: 14 }}>Try one of these</div>
                 <ul className="nka-list">
                   {SUGGESTIONS.map((sg) => (
@@ -277,7 +277,7 @@ export function AskPanel() {
         <div ref={body} className="flex-1 space-y-3 overflow-y-auto px-4 py-4">
           {turns.length === 0 && (
             <div className="space-y-3">
-              <p className="text-sm text-muted">Ask anything about spend, ROAS, profit, returns or customers. Every number comes from your own data.</p>
+              <p className="text-sm text-muted">Ask anything about spend, ROAS, returns or customers. Every number comes from your own data.</p>
               <div className="flex flex-wrap gap-1.5">
                 {SUGGESTIONS.map((s) => (
                   <button key={s} type="button" onClick={() => ask(s)} className="rounded-full border border-line bg-surface px-3 py-1.5 text-left text-xs font-medium text-ink hover:border-violet-400">

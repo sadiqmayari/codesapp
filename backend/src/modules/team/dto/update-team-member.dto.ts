@@ -15,6 +15,8 @@ export class UpdateTeamMemberDto {
     'graphic_designer',
     'member',
     'hr_manager',
+    'employee',
+    'marketer',
   ])
   role?:
     | 'admin'
@@ -28,7 +30,9 @@ export class UpdateTeamMemberDto {
     | 'videographer'
     | 'graphic_designer'
     | 'member'
-    | 'hr_manager';
+    | 'hr_manager'
+    | 'employee'
+    | 'marketer';
 
   @IsOptional()
   @IsIn(['active', 'suspended'])
