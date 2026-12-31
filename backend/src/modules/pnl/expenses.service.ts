@@ -116,7 +116,6 @@ export class ExpensesService {
     try {
       const out = await this.prisma.expenseCategory.update({ where: { id }, data });
       await this.audit(companyId, userId, 'expense.category_updated', id, patch as Record<string, unknown>);
-      this.pnl.bump(companyId);
       return out;
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw new BadRequestException('A category with this name already exists');
@@ -203,7 +202,6 @@ export class ExpensesService {
       },
     });
     await this.audit(companyId, userId, 'expense.created', row.id, { amount: n(row.amount), category: c.name });
-    this.pnl.bump(companyId);
     return this.view(row, c.name);
   }
 
@@ -232,7 +230,6 @@ export class ExpensesService {
     if (i.receiptUrl !== undefined) data.receipt_url = this.safeReceipt(i.receiptUrl);
     const row = await this.prisma.expense.update({ where: { id }, data });
     await this.audit(companyId, userId, 'expense.updated', id, i as Record<string, unknown>);
-    this.pnl.bump(companyId);
     if (!catName) catName = (await this.prisma.expenseCategory.findUnique({ where: { id: row.category_id } }))?.name ?? '—';
     return this.view(row, catName);
   }
@@ -243,7 +240,6 @@ export class ExpensesService {
       data: { deleted_at: new Date() },
     });
     await this.audit(companyId, userId, 'expense.deleted', ids.length === 1 ? ids[0] : null, { ids: ids.slice(0, 500) });
-    this.pnl.bump(companyId);
     return { deleted: r.count };
   }
 
@@ -309,7 +305,6 @@ export class ExpensesService {
     }
     for (let i = 0; i < data.length; i += 500) await this.prisma.expense.createMany({ data: data.slice(i, i + 500) });
     await this.audit(companyId, userId, 'expense.imported', null, { rows: data.length, errors: errors.length });
-    this.pnl.bump(companyId);
     return { imported: data.length, errors };
   }
 
@@ -432,7 +427,6 @@ export class ExpensesService {
       await this.prisma.recurringExpense.update({ where: { id: r.id }, data: { last_generated_month: all[all.length - 1] } });
       made += res.count;
     }
-    if (made) this.pnl.bump(companyId);
     return made;
   }
 }

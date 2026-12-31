@@ -93,30 +93,48 @@ function PnlPage() {
   }, []);
 
   const seq = useRef(0);
-  const load = useCallback(async () => {
+  const loadedAt = useRef(0);
+  /** quiet = refresh behind what is on screen (no skeleton, no error toast). */
+  const load = useCallback(async (quiet = false) => {
     const id = ++seq.current;
     const alive = () => id === seq.current;
-    setLoading(true);
+    if (!quiet) setLoading(true);
     try {
       if (view === 'cash') {
         const c = await getPnlCash(query);
         if (alive()) setCash(c);
       } else {
-        const [r, m] = await Promise.all([getPnlReport(query), getPnlMonths({ month: query.month, storeId: query.storeId, count: 6 }).catch(() => null)]);
-        if (alive()) {
-          setReport(r);
-          setMonths(m?.months ?? null);
-        }
+        const r = await getPnlReport(query);
+        if (alive()) setReport(r);
       }
+      if (alive()) loadedAt.current = Date.now();
     } catch (e) {
-      if (alive()) toast.error(e instanceof ApiError ? e.userMessage : 'Could not load the profit & loss');
+      if (alive() && !quiet) toast.error(e instanceof ApiError ? e.userMessage : 'Could not load the profit & loss');
     } finally {
       if (alive()) setLoading(false);
     }
+    // The statement is on screen now; the six-month table follows on its own.
+    if (view === 'cash' || !alive()) return;
+    const m = await getPnlMonths({ month: query.month, storeId: query.storeId, count: 6 }).catch(() => null);
+    if (alive() && (m || !quiet)) setMonths(m?.months ?? null);
   }, [view, query, toast]);
 
   useEffect(() => {
     void load();
+  }, [load]);
+
+  // The table belongs to one store: don't show another store's months while the new ones load.
+  useEffect(() => {
+    setMonths(null);
+  }, [store]);
+
+  // Back on this tab after a change elsewhere (a statement, payroll, a cost): show the new figures.
+  useEffect(() => {
+    const onShow = () => {
+      if (document.visibilityState === 'visible' && loadedAt.current && Date.now() - loadedAt.current > 30_000) void load(true);
+    };
+    document.addEventListener('visibilitychange', onShow);
+    return () => document.removeEventListener('visibilitychange', onShow);
   }, [load]);
 
   const currency = (view === 'cash' ? cash?.currency : report?.currency) ?? 'PKR';
