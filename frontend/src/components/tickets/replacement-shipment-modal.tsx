@@ -266,7 +266,25 @@ export function ReplacementShipmentModal({
   const orderRef = `${context.ticket.linkedOrderName || `TICKET-${context.ticket.ticketNumber}`}-R${context.replacements.length + 1}`;
 
   return (
-    <Modal open onClose={onClose} size="xl" title={isExchange ? 'Replacement parcel' : 'Re-ship missing item'}>
+    <Modal
+      open
+      onClose={onClose}
+      size="xl"
+      title={isExchange ? 'Replacement parcel' : 'Re-ship missing item'}
+      footer={
+        <div className="flex w-full flex-wrap items-center gap-3" data-nkx-formfoot="">
+          <span className="min-w-[180px] flex-1 text-sm">
+            {reason ? <span className="font-semibold text-rose-600">{reason}</span> : <span className="text-muted">One parcel only — a second click is ignored.</span>}
+          </span>
+          <Button variant="secondary" onClick={onClose} disabled={busy}>
+            {booked ? 'Close' : 'Cancel'}
+          </Button>
+          <Button onClick={submit} disabled={!!reason || !!booked} loading={busy}>
+            {booked ? 'Booked' : `Book ${isExchange ? 'replacement' : 're-ship'} on ${selected?.label ?? 'courier'}`}
+          </Button>
+        </div>
+      }
+    >
       <div className="grid md:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]" data-nkx-form="">
         <div className="grid content-start gap-5 p-5">
           <p className="-mt-2 text-sm text-muted">
@@ -310,7 +328,7 @@ export function ReplacementShipmentModal({
 
               {/* Items */}
               {isExchange ? (
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2">
                   <ItemsLeg accent="send" label="Send new" items={sentItems} setItems={setSentItems} />
                   <ItemsLeg
                     accent="take"
@@ -350,7 +368,7 @@ export function ReplacementShipmentModal({
                   </ItemsLeg>
                 </div>
               ) : (
-                <div className="grid gap-2 rounded-xl border border-line p-3">
+                <div className="grid grid-cols-[minmax(0,1fr)] gap-2 rounded-xl border border-line p-3">
                   <FieldLabel required>Tick what was missing{context.ticket.linkedOrderName ? ` from ${context.ticket.linkedOrderName}` : ''}</FieldLabel>
                   {orderLines.length === 0 && <p className="text-sm text-muted">No items on record for this order — search below.</p>}
                   {orderLines.map((l) => {
@@ -373,7 +391,7 @@ export function ReplacementShipmentModal({
                         />
                         <Thumb src={l.image} title={l.title} size={36} />
                         <span className="min-w-0 flex-1 text-sm">
-                          <span className="block truncate font-semibold text-ink">{l.title}</span>
+                          <span className="line-clamp-2 break-words font-semibold text-ink">{l.title}</span>
                           {l.variantTitle && <span className="block truncate text-xs text-muted">{l.variantTitle}</span>}
                         </span>
                         {on && (
@@ -390,7 +408,7 @@ export function ReplacementShipmentModal({
                     <div key={l.key} className="flex items-center gap-3 rounded-lg border border-line bg-surface px-2.5 py-2">
                       <Thumb src={l.image} title={l.title} size={36} />
                       <span className="min-w-0 flex-1 text-sm">
-                        <span className="block truncate font-semibold text-ink">{l.title}</span>
+                        <span className="line-clamp-2 break-words font-semibold text-ink">{l.title}</span>
                         {l.variantTitle && <span className="block truncate text-xs text-muted">{l.variantTitle}</span>}
                       </span>
                       <Stepper
@@ -524,18 +542,6 @@ export function ReplacementShipmentModal({
           )}
         </div>
       </div>
-
-      <div className="sticky bottom-0 flex flex-wrap items-center gap-3 border-t border-line bg-surface px-5 py-3" data-nkx-formfoot="">
-        <span className="min-w-[180px] flex-1 text-sm">
-          {reason ? <span className="font-semibold text-rose-600">{reason}</span> : <span className="text-muted">One parcel only — a second click is ignored.</span>}
-        </span>
-        <Button variant="secondary" onClick={onClose} disabled={busy}>
-          {booked ? 'Close' : 'Cancel'}
-        </Button>
-        <Button onClick={submit} disabled={!!reason || !!booked} loading={busy}>
-          {booked ? 'Booked' : `Book ${isExchange ? 'replacement' : 're-ship'} on ${selected?.label ?? 'courier'}`}
-        </Button>
-      </div>
     </Modal>
   );
 }
@@ -583,7 +589,7 @@ function ProductSearch({ placeholder, onPick }: { placeholder: string; onPick: (
             setOpen(true);
           }}
           placeholder={placeholder}
-          className="flex-1 bg-transparent text-sm text-ink outline-none placeholder:text-muted"
+          className="min-w-0 flex-1 bg-transparent text-sm text-ink outline-none placeholder:text-muted"
           aria-label={placeholder}
         />
         {searching && <Loader2 size={13} className="animate-spin text-muted" />}
@@ -641,31 +647,34 @@ function ItemsLeg({
   return (
     <div
       className={cn(
-        'grid content-start gap-2 rounded-xl border p-3',
+        'grid grid-cols-[minmax(0,1fr)] content-start gap-2 rounded-xl border p-3',
         isTake ? 'border-amber-200 bg-amber-50/60 dark:border-amber-900' : 'border-line',
       )}
     >
-      <div className={cn('flex items-center gap-1.5 text-xs font-bold', isTake ? 'text-amber-800' : 'text-brand-700')}>
+      <div className={cn('flex flex-wrap items-center gap-1.5 text-xs font-bold', isTake ? 'text-amber-800' : 'text-brand-700')}>
         {isTake ? <Undo2 size={14} /> : <PackageCheck size={14} />} {label}
         {isTake && (required ? <span className="text-rose-600">* Trax</span> : <span className="font-semibold text-muted">(optional)</span>)}
         {sameAs && sameAs.length > 0 && (
           <button
             type="button"
             onClick={() => setItems(sameAs.map((i) => ({ ...i, key: `t-${i.key}` })))}
-            className="ml-auto inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2 py-0.5 text-xs font-semibold text-ink"
+            className="ml-auto inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-line bg-surface px-2 py-0.5 text-xs font-semibold text-ink"
           >
             <Copy size={11} /> Same as sending
           </button>
         )}
       </div>
       {items.map((it) => (
-        <div key={it.key} className="flex items-center gap-2 rounded-lg border border-line bg-surface px-2 py-1.5">
+        <div key={it.key} className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface px-2 py-1.5">
           <Thumb src={it.image} title={it.title} size={32} />
-          <span className="min-w-0 flex-1 text-sm">
-            <span className="block truncate font-semibold text-ink">{it.title}</span>
+          <span className="min-w-[110px] flex-1 text-sm">
+            <span className="line-clamp-2 break-words font-semibold text-ink">{it.title}</span>
             {it.variantTitle && <span className="block truncate text-xs text-muted">{it.variantTitle}</span>}
           </span>
-          <Stepper label={it.title} min={0} value={it.quantity} onChange={(n) => bump(it.key, n)} />
+          {/* Wraps under the name when the lane is too narrow for both. */}
+          <span className="ml-auto">
+            <Stepper label={it.title} min={0} value={it.quantity} onChange={(n) => bump(it.key, n)} />
+          </span>
         </div>
       ))}
       {items.length === 0 && (

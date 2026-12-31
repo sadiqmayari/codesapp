@@ -409,14 +409,13 @@ html[data-design='new'] [data-nkx='report'] h3 { font-size: 15px; font-weight: 7
 html[data-design='new'] [data-nkx='report'] > div:first-child > button { min-height: 44px; padding: 0 14px; font-size: 14px; border-radius: 10px; }
 
 /* new ticket and parcel dialogs: laid out for a bottom sheet, main button pinned */
-html[data-design='new'] [data-nkx-formfoot] { background: var(--nf-paper); border-color: var(--nf-line); }
 html[data-design='new'] [data-nkx-form] [role='radiogroup'] > *,
 html[data-design='new'] [data-nkx-form] .grid > button { min-height: 56px; }
 @media (max-width: 767px) {
   html[data-design='new'] [data-nkx-form] > div { padding: 16px; }
   html[data-design='new'] [data-nkx-form] .grid.sm\:grid-cols-2,
   html[data-design='new'] [data-nkx-form] .grid.sm\:grid-cols-3 { grid-template-columns: minmax(0, 1fr); }
-  html[data-design='new'] [data-nkx-formfoot] { padding: 10px 16px 14px; gap: 8px; }
+  html[data-design='new'] [data-nkx-formfoot] { gap: 8px; }
   html[data-design='new'] [data-nkx-formfoot] > span:first-child { flex: 1 1 100%; min-width: 0; font-size: 14px; }
   html[data-design='new'] [data-nkx-formfoot] > button { min-height: 52px; font-size: 16px; }
   html[data-design='new'] [data-nkx-formfoot] > button:last-child { flex: 1; }

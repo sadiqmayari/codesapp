@@ -5,6 +5,11 @@
 
 ---
 
+## [Tickets] Replacement form items spilled out of their box, content showed under the footer (2026-12-31)
+- Symptom: long product names pushed the quantity buttons and "Same as sending" out of sight; text scrolled past below the Book button.
+- Cause: (1) a Tailwind `grid` with no column template has an `auto` column, which grows to the longest `truncate` line; (2) a `sticky bottom-0` footer inside `Modal`'s padded scroll area stops at the padding, 16px above the edge.
+- Fix: `grid-cols-[minmax(0,1fr)]` on any grid holding truncated text, and `Modal`'s `footer` prop for dialog buttons (never a sticky bar in the body).
+
 ## [TikTok ads] Creating a TikTok ad was impossible; copies failed (2026-12-29)
 - Symptom: the builder showed no pixel, no TikTok account and no videos, with no reason; "Make a paused copy" failed with "Start time can't be earlier than the current time."; every TikTok budget was blank in Campaigns.
 - Cause: (1) the CodesApp TikTok app was approved without Creative management and Pixel management, and code 40001 (no permission) was logged as "token rejected" and hidden from the page; (2) the copy reused the old start time; (3) only BUDGET_MODE_DAY was read, TikTok's default is BUDGET_MODE_DYNAMIC_DAILY_BUDGET; (4) ads were created switched on inside a switched-off campaign; (5) TikTok dropped custom identities and never had city exclusion, both offered in the builder; (6) from 2027-01-01 TikTok refuses new Sales campaigns on the classic endpoints.

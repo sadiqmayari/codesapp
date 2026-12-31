@@ -4,6 +4,10 @@
 
 ---
 
+## 2026-12-31 — Replacement parcel form layout
+- Items in "Send new" / "Collect old" stay inside their box, so the quantity buttons and "Same as sending" can be used again. Full product names show.
+- New ticket and parcel forms: the buttons sit in the dialog's own footer, nothing scrolls out below them.
+
 ## 2026-12-31 — Absence cut per person for Relaxed and Flexible staff
 - Person form → Work hours → "Cut pay for absent and half days", shown only for Relaxed or Flexible hours. Off (default) = full pay. Unpaid leave is always cut.
 - Migration `20270113000000_member_cut_absence` (auto-applied). Replaces the two workspace switches that were live for a short time.

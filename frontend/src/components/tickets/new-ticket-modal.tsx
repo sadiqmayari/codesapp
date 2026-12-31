@@ -189,6 +189,25 @@ export function NewTicketModal({
       onClose={onClose}
       size="xl"
       title={customerName ? `New ticket · ${customerName}` : 'New ticket'}
+      footer={
+        <div className="flex w-full flex-wrap items-center gap-3" data-nkx-formfoot="">
+          <span className="min-w-[180px] flex-1 text-sm">
+            {reason ? (
+              <span className="font-semibold text-rose-600">{reason}</span>
+            ) : existing ? (
+              <span className="text-muted">Adds to {existing.ticket_number}.</span>
+            ) : (
+              <span className="text-muted">Creates a new ticket{notify ? ' and sends the number on WhatsApp' : ''}.</span>
+            )}
+          </span>
+          <Button variant="secondary" onClick={onClose} disabled={saving}>
+            Cancel
+          </Button>
+          <Button onClick={submit} disabled={!!reason} loading={saving}>
+            {existing ? 'Add to open ticket' : 'Create ticket'}
+          </Button>
+        </div>
+      }
     >
       <div className="grid md:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]" data-nkx-form="">
         <div className="grid content-start gap-4 p-5">
@@ -362,24 +381,6 @@ export function NewTicketModal({
             )}
           </div>
         </div>
-      </div>
-
-      <div className="sticky bottom-0 flex flex-wrap items-center gap-3 border-t border-line bg-surface px-5 py-3" data-nkx-formfoot="">
-        <span className="min-w-[180px] flex-1 text-sm">
-          {reason ? (
-            <span className="font-semibold text-rose-600">{reason}</span>
-          ) : existing ? (
-            <span className="text-muted">Adds to {existing.ticket_number}.</span>
-          ) : (
-            <span className="text-muted">Creates a new ticket{notify ? ' and sends the number on WhatsApp' : ''}.</span>
-          )}
-        </span>
-        <Button variant="secondary" onClick={onClose} disabled={saving}>
-          Cancel
-        </Button>
-        <Button onClick={submit} disabled={!!reason} loading={saving}>
-          {existing ? 'Add to open ticket' : 'Create ticket'}
-        </Button>
       </div>
     </Modal>
   );
