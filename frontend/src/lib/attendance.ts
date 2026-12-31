@@ -54,6 +54,9 @@ export interface PayrollPolicy {
   otOnlyAfterShiftEnd: boolean;
   otMonthlyCapMin: number;
   autoCheckoutPenalty: AutoCheckoutPenalty;
+  /** Cut pay for absent and half days of Relaxed / Flexible members. */
+  cutAbsenceRelaxed: boolean;
+  cutAbsenceFlexible: boolean;
   statutory: StatutoryDeduction[];
   currency: string;
 }

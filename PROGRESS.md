@@ -4,6 +4,9 @@
 
 ---
 
+## 2026-12-31 — Absence cut for Relaxed and Flexible staff is a workspace choice
+- Attendance → Settings → Payroll policy: one switch for Relaxed, one for Flexible. Off (default) = full pay as before, on = absent and half days are cut at the day rate. Unpaid leave is always cut.
+
 ## 2026-12-31 — Two new roles: Employee and Performance marketer
 - **Employee:** attendance only (check in/out, leave, own payslips). No team chat, no business data. Owner, admin or HR can add one.
 - **Performance marketer:** Growth, Growth Lab and Competitors. Creates ads and changes budgets with no spend limit. Does not see chats, orders, product cost or profit; connections, Growth Lab limits, broadcasts and store edits stay with owner/admin.

@@ -647,8 +647,8 @@ export function PersonForm({
                     {timing === 'fixed'
                       ? 'Fixed shift with a grace period. Late arrivals are marked.'
                       : timing === 'relaxed'
-                        ? 'Fixed shift and overtime, but never marked late. Absent and half days are paid in full.'
-                        : 'No fixed shift and never late. Works to a daily hours target. Absent and half days are paid in full.'}
+                        ? `Fixed shift and overtime, but never marked late. Absent and half days are ${attSettings.payrollPolicy.cutAbsenceRelaxed ? 'cut from pay' : 'paid in full'}.`
+                        : `No fixed shift and never late. Works to a daily hours target. Absent and half days are ${attSettings.payrollPolicy.cutAbsenceFlexible ? 'cut from pay' : 'paid in full'}.`}
                   </p>
                 </div>
                 {hours.exemptLate ? (

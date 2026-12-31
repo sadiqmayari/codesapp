@@ -499,6 +499,12 @@ export default function SettingsTab() {
               )}
             </div>
           </Row>
+          <Row title="Cut absent days: Relaxed staff" hint="Off = full pay. On = absent and half days are cut at the day rate.">
+            <Switch checked={!!p.cutAbsenceRelaxed} onChange={(v) => setP({ cutAbsenceRelaxed: v })} label="Cut absent and half days for Relaxed staff" />
+          </Row>
+          <Row title="Cut absent days: Flexible staff" hint="Off = full pay. Unpaid leave is always cut.">
+            <Switch checked={!!p.cutAbsenceFlexible} onChange={(v) => setP({ cutAbsenceFlexible: v })} label="Cut absent and half days for Flexible staff" />
+          </Row>
           <Row title="Overtime">
             <div className="flex items-center gap-2">
               <select aria-label="Overtime method" className={`${inputCls} w-56`} value={p.overtimeMethod} onChange={(e) => setP({ overtimeMethod: e.target.value as OvertimeMethod })}>

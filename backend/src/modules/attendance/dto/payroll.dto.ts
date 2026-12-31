@@ -84,6 +84,14 @@ export class PayrollPolicyDto {
   autoCheckoutPenalty?: string;
 
   @IsOptional()
+  @IsBoolean()
+  cutAbsenceRelaxed?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  cutAbsenceFlexible?: boolean;
+
+  @IsOptional()
   @IsArray()
   @ArrayMaxSize(10)
   @ValidateNested({ each: true })
