@@ -260,7 +260,7 @@ export class GrowthTargetService {
         userText:
           `Currency: ${cur ?? ''}. Month ${month}. Pacing (net sales; open orders counted at their usual delivery share): ${JSON.stringify(p)}.\n` +
           `Levers (impact = extra net sales by month end): ${JSON.stringify(levers.map(({ title, detail, impact }) => ({ title, detail, impact: impact == null ? null : Math.round(impact) })))}\n\n` +
-          'Write 2-3 sentences, max 70 words: where they will land, what the gap is, and the order to pull the levers in. Say "net sales", never "expected net". No bullet points, no markdown.',
+          'Write 2-3 sentences, max 70 words: where they will land, what the gap is, and the order to pull the levers in. The gap is only "gap" (projected month end against the target); 0 means the month is on course, so then say that and name what protects it. Never call target minus soFar a gap. Say "net sales", never "expected net". No bullet points, no markdown.',
         maxTokens: 220,
         temperature: 0.2,
       });

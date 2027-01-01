@@ -18,6 +18,10 @@ const FADE_DAYS = 7;
 const MIN_RUNS = 20;
 /** Only the newest runs count: a young store's first growth months say little about now. */
 const MAX_RUNS = 60;
+/** A run counts only while the store was at least this share of today's size: small days say nothing about big ones. */
+const SAME_SIZE = 0.4;
+/** The range never claims more than this, in either direction. */
+const WIDEST = 2.5;
 /** Range used until there are enough past runs to measure one. */
 const UNTESTED_RANGE = 0.4;
 
@@ -71,8 +75,10 @@ export function forecastSeries(history: Point[], horizon: string[], soFarToday =
 
   // ratios[k] = actual ÷ said for the first k+1 days, one per past run.
   const ratios: number[][] = Array.from({ length: n }, () => []);
+  const perDay = avg(mid);
   for (let i = Math.min(LONG, 28); i < hist.length; i++) {
     const said = projectDays(hist.slice(0, i), Math.min(n, hist.length - i));
+    if (avg(said) < perDay * SAME_SIZE) continue;
     let s = 0;
     let a = 0;
     said.forEach((v, k) => {
@@ -91,8 +97,11 @@ export function forecastSeries(history: Point[], horizon: string[], soFarToday =
     cum += mid[k];
     if (ratios[k].length >= MIN_RUNS) {
       const r = ratios[k].slice(-MAX_RUNS).sort((x, y) => x - y);
-      low = Math.min(1, quantile(r, 0.1));
-      high = Math.max(1, quantile(r, 0.9));
+      const up = Math.min(WIDEST, Math.max(1, quantile(r, 0.9)));
+      const down = Math.max(1 / WIDEST, Math.min(1, quantile(r, 0.1)));
+      // Every run on one side of the forecast (a store that only grew): the other side is unknown, not impossible.
+      low = down === 1 && up > 1 ? Math.min(1 - UNTESTED_RANGE, 1 / up) : down;
+      high = up === 1 && down < 1 ? 1 + UNTESTED_RANGE : up;
     }
     // A running total never falls, and never ends below what was sold today.
     const lo = Math.max(prevLo, Math.min(cum, Math.max(cum * low, soFarToday)));

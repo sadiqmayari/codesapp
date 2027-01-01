@@ -31,6 +31,13 @@ describe('month forecast', () => {
       expect(lo).toBeGreaterThanOrEqual(3000 - 1e-6);
     }
   });
+  it('a young store that grew fast gets a usable range, open to both sides', () => {
+    const h = series(110, (i) => (i < 60 ? 20 + i : 1000 + 60 * (i - 60)));
+    const fc = forecastSeries(h, Array.from({ length: 31 }, (_, i) => day(110 + i)));
+    const [lo, mid, hi] = (['lo', 'mid', 'hi'] as const).map((k) => sum(fc.map((d) => d[k])));
+    expect(lo).toBeLessThan(mid * 0.8);
+    expect(hi).toBeLessThanOrEqual(mid * 2.5 + 1);
+  });
   it('handles no history and ignores scattered first days', () => {
     expect(forecastSeries([], ['2026-11-01'])[0].mid).toBe(0);
     const h = [...series(10, (i) => (i % 3 ? 0 : 5)), ...series(40, () => 100).map((p, i) => ({ ...p, date: day(10 + i) }))];
