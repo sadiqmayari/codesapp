@@ -60,7 +60,7 @@ export function manualDiscountPct(
 
 /** Highest discount % in an order-items edit (`discountAmount` = absolute per line). */
 export function editDiscountPct(
-  lines: Array<{ variantId?: string | null; quantity: number; discountAmount?: number | null }>,
+  lines: Array<{ variantId?: string | null; quantity: number; discountAmount?: number | null; unitPrice?: number }>,
   prices: Map<string, number>,
 ): number {
   let pct = 0;
@@ -68,7 +68,7 @@ export function editDiscountPct(
   let off = 0;
   for (const l of lines) {
     const qty = Math.max(0, Number(l.quantity) || 0);
-    const unit = l.variantId ? prices.get(l.variantId) ?? 0 : 0;
+    const unit = l.unitPrice ?? (l.variantId ? prices.get(l.variantId) ?? 0 : 0);
     const line = unit * qty;
     gross += line;
     const amt = Number(l.discountAmount ?? 0);

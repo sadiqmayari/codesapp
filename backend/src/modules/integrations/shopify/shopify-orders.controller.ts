@@ -14,7 +14,7 @@ import {
 import type { Access } from '../../../common/auth/access';
 import { AuthGuard } from '@nestjs/passport';
 import { PrismaService } from '../../../prisma/prisma.service';
-import { ShopifyService } from './shopify.service';
+import { ShopifyService, type OrderItemChanges } from './shopify.service';
 import { ShopifyOrderSyncService } from './shopify-order-sync.service';
 import { WooCommerceService } from '../commerce/woocommerce.service';
 import { CommerceResolverService } from '../commerce/commerce-provider.resolver';
@@ -47,18 +47,7 @@ import {
 /** Body for edit-items / edit-preview. `discountAmount` is the ABSOLUTE target
  *  discount for a line (per-line + share of any whole-order discount, computed
  *  client-side). `shipping`: omitted = leave; null = no charge; {..} = set it. */
-type EditItemsBody = {
-  orderGid: string;
-  updates?: Array<{
-    lineItemId?: string | null;
-    variantId?: string | null;
-    title?: string | null;
-    quantity: number;
-    discountAmount?: number | null;
-  }>;
-  adds?: Array<{ variantId: string; quantity: number; discountAmount?: number | null }>;
-  shipping?: { title: string; amount: number } | null;
-};
+type EditItemsBody = OrderItemChanges & { orderGid: string };
 
 @Controller('shopify')
 @UseGuards(AuthGuard('jwt'), TenantGuard, RolesGuard)
@@ -438,7 +427,18 @@ export class ShopifyOrdersController {
     // compliant order, then edit the discount up).
     const max = user.access?.settings.discountMax;
     if (max != null) {
-      const lines = [...(body?.updates ?? []), ...(body?.adds ?? [])];
+      // A part of a bundle costs less than in the shop: that is the bundle's
+      // price, not a discount this person gave.
+      const inBundle = await this.shopifyService.bundleLinePrices(user.companyId, body.orderGid).catch(() => null);
+      const lines = [
+        ...(body?.updates ?? []).map((u) => {
+          const b = u.lineItemId ? inBundle?.get(u.lineItemId) : undefined;
+          return b && u.discountAmount != null
+            ? { ...u, unitPrice: b.net, discountAmount: Math.max(0, u.discountAmount - (b.price - b.net) * u.quantity) }
+            : u;
+        }),
+        ...(body?.adds ?? []),
+      ];
       const storeId = await this.shopifyService.orderStoreId(user.companyId, body.orderGid).catch(() => null);
       const ids = lines.map((l) => l.variantId ?? '');
       const prices = body.orderGid?.startsWith('woo://')
@@ -459,6 +459,19 @@ export class ShopifyOrdersController {
       added: (body?.adds?.length ?? 0),
     });
     return res;
+  }
+
+  /** What is inside each bundle variant (item editor: search hits + added bundles). */
+  @Post('bundle-parts')
+  bundleParts(
+    @CurrentUser() user: { companyId: number },
+    @Body() body: { variantIds?: string[]; storeId?: number },
+  ) {
+    return this.shopifyService.bundleParts(
+      user.companyId,
+      Array.isArray(body?.variantIds) ? body.variantIds.filter((v) => typeof v === 'string') : [],
+      this.intOrUndef(body?.storeId),
+    );
   }
 
   /** Live authoritative total for an in-progress items edit — stages it against

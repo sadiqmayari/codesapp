@@ -3041,6 +3041,9 @@ model ShopifyOrder {
   courier_invoice_courier String?            @db.VarChar(32)
   line_items              Json?
   line_items_summary      String?            @db.Text
+  // Bundles added by an item edit ({@link StoredBundle}[], order-edit.ts).
+  // CodesApp-owned: never written by webhooks/reconcile.
+  bundle_groups           Json?
   // Ad attribution (UTM) parsed from a WEB order's landing_site. Powers the Ad
   // Report: utm_campaign (= the Meta campaign name) ties an order's products to
   // the campaign that drove it, so spend is attributed to the products it sold.

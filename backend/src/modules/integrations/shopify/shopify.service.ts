@@ -1,4 +1,21 @@
 import { OrderAttributionService } from '../../../common/services/order-attribution.service';
+import {
+  bundlesOnOrder,
+  currentItemsMoney,
+  friendlyEditError,
+  isEditableDiscount,
+  matchAddedBundles,
+  parseStoredBundles,
+  perUnitDiscount,
+  planLineDiscount,
+  priceBundleParts,
+  productSearchTerms,
+  round2,
+  type AddedLine,
+  type EditorBundle,
+  type PricedPart,
+  type StoredBundle,
+} from './order-edit';
 import { netOrderSql, salesFromRow, salesSelectSql } from '../../../common/utils/sales';
 import { phoneVariants } from '../../../common/utils/contact-phone';
 import {
@@ -328,9 +345,26 @@ const DEFAULT_COUNTRY_CODE = '92';
  *    (a bundle whose components couldn't be resolved — Shopify rejects a raw
  *    bundle `orderEditAddVariant`, so this keeps the edit from failing).
  */
-type ExpandedAdd =
-  | { kind: 'variant'; variantId: string; quantity: number; discountAmount?: number | null }
-  | { kind: 'custom'; title: string; price: number; quantity: number; discountAmount?: number | null };
+type ExpandedAdd = { ref: string; quantity: number; discountAmount?: number | null } & (
+  | { kind: 'variant'; variantId: string; bundle?: AddedLine['bundle'] }
+  | { kind: 'custom'; title: string; price: number }
+);
+/** Item changes of an order edit. `discountAmount` = the LINE's total discount. */
+export type OrderItemChanges = {
+  updates?: Array<{
+    /** The ORIGINAL order LineItem id (preferred, exact match). */
+    lineItemId?: string | null;
+    variantId?: string | null;
+    title?: string | null;
+    quantity: number;
+    discountAmount?: number | null;
+  }>;
+  /** `less` = parts left out of an added bundle (variant id -> units). */
+  adds?: Array<{ variantId: string; quantity: number; discountAmount?: number | null; less?: Record<string, number> | null }>;
+  shipping?: { title: string; amount: number } | null;
+};
+/** A refused part of an edit. ref = order line id, `add:<index>` or null. */
+export type OrderEditIssue = { ref: string | null; message: string };
 /**
  * Max contacts that may share a name before it's considered too common to
  * identify a shopper (see `isDistinctiveName`). 2 — not 1 — because the very
@@ -4852,12 +4886,7 @@ export class ShopifyService implements OnModuleInit {
     // when active matches existed). Quotes/backslashes are stripped.
     const shopQ = [
       includeUnlisted ? '' : 'status:active',
-      q
-        .replace(/["\\]/g, ' ')
-        .split(/\s+/)
-        .filter(Boolean)
-        .map((t) => (/[:*]/.test(t) ? t : `${t}*`))
-        .join(' '),
+      productSearchTerms(q),
     ]
       .filter(Boolean)
       .join(' ');
@@ -7667,10 +7696,14 @@ export class ShopifyService implements OnModuleInit {
       quantity: number;
       /** GROSS per-unit price (pre-discount) — the discount is returned separately. */
       price: string | null;
-      /** Current total discount ON this line (originalUnit − discountedUnit) × qty. */
+      /** ALL discounts on the line (manual, coupon, whole-order share). */
       discountAmount: number;
+      /** The part of it that can't be changed here (coupon / whole-order discount). */
+      lockedDiscount?: number;
       image: string | null;
     }>;
+    /** Bundles on the order; their lines are also in `items`. */
+    bundles: EditorBundle[];
     /** The order's current shipping charge, if any (editable). */
     shipping: { title: string; amount: number } | null;
     /** Shipping destination, for the rate picker. */
@@ -7679,7 +7712,10 @@ export class ShopifyService implements OnModuleInit {
     blockedReason: string | null;
     /** The order's authoritative current total (incl. order-level discounts). */
     currentTotal: number | null;
+    /** What the courier collects now (after an advance kept in CodesApp). */
+    currentCollect: number | null;
   }> {
+    const ctx = await this.orderEditContext(companyId, orderGid);
     if (WooCommerceService.isWooGid(orderGid)) {
       const [blockedReason, o] = await Promise.all([
         this.getActiveShipmentStatus(companyId, orderGid),
@@ -7688,6 +7724,8 @@ export class ShopifyService implements OnModuleInit {
       const { status, ...rest } = o;
       return {
         ...rest,
+        bundles: [],
+        currentCollect: null,
         fulfillmentStatus: o.editable ? 'UNFULFILLED' : status.toUpperCase(),
         editable: o.editable && !blockedReason,
         blockedReason: blockedReason ?? (o.editable ? null : `This order is ${status} in WooCommerce, so its items can't be changed.`),
@@ -7697,148 +7735,145 @@ export class ShopifyService implements OnModuleInit {
     // would diverge) — surface it so the editor opens read-only with the reason.
     const bookedStatus = await this.getActiveShipmentStatus(companyId, orderGid);
     // Multi-Store: read from THIS order's own store, not the primary.
-    const api = await this.requireAdminApi(
-      companyId,
-      await this.storeIdForOrderGid(companyId, orderGid),
-    );
-    const query = `query($id: ID!) {
+    const api = await this.requireAdminApi(companyId, await this.storeIdForOrderGid(companyId, orderGid));
+    const query = (withGroups: boolean) => `query($id: ID!) {
       order(id: $id) {
-        id
         displayFulfillmentStatus
         currencyCode
         currentTotalPriceSet { shopMoney { amount } }
+        totalOutstandingSet { shopMoney { amount } }
         shippingLine { title discountedPriceSet { shopMoney { amount } } }
         shippingAddress { address1 city countryCodeV2 }
         billingAddress { address1 city countryCodeV2 }
         lineItems(first: 100) {
           edges { node {
-            id title quantity currentQuantity sku
-            variant { id title price image { url } }
+            id title variantTitle quantity currentQuantity
+            image { url(transform: { maxWidth: 240, maxHeight: 240, preferredContentType: JPG }) }
+            variant { id price }
             originalUnitPriceSet { shopMoney { amount } }
             discountedUnitPriceSet { shopMoney { amount } }
-            discountAllocations { allocatedAmountSet { shopMoney { amount } } }
+            discountAllocations {
+              allocatedAmountSet { shopMoney { amount } }
+              discountApplication { __typename targetSelection }
+            }
+            ${withGroups ? 'lineItemGroup { id title quantity variantId }' : ''}
           } }
         }
       }
     }`;
+    type Money = { shopMoney?: { amount?: string | null } } | null;
+    type Addr = { address1?: string | null; city?: string | null; countryCodeV2?: string | null } | null;
+    type Node = {
+      id: string;
+      title?: string | null;
+      variantTitle?: string | null;
+      quantity?: number | null;
+      currentQuantity?: number | null;
+      image?: { url?: string | null } | null;
+      variant?: { id?: string | null; price?: string | null } | null;
+      originalUnitPriceSet?: Money;
+      discountedUnitPriceSet?: Money;
+      discountAllocations?: Array<{
+        allocatedAmountSet?: Money;
+        discountApplication?: { __typename?: string; targetSelection?: string | null } | null;
+      }> | null;
+      lineItemGroup?: { id: string; title?: string | null; quantity?: number | null; variantId?: string | null } | null;
+    };
     type Res = {
       data?: {
         order?: {
           displayFulfillmentStatus?: string | null;
           currencyCode?: string | null;
-          currentTotalPriceSet?: { shopMoney?: { amount?: string | null } } | null;
-          shippingLine?: {
-            title?: string | null;
-            discountedPriceSet?: { shopMoney?: { amount?: string | null } } | null;
-          } | null;
-          shippingAddress?: {
-            address1?: string | null;
-            city?: string | null;
-            countryCodeV2?: string | null;
-          } | null;
-          billingAddress?: {
-            address1?: string | null;
-            city?: string | null;
-            countryCodeV2?: string | null;
-          } | null;
-          lineItems?: {
-            edges?: Array<{
-              node?: {
-                id: string;
-                title?: string | null;
-                quantity?: number | null;
-                currentQuantity?: number | null;
-                variant?: {
-                  id?: string | null;
-                  title?: string | null;
-                  price?: string | null;
-                  image?: { url?: string | null } | null;
-                } | null;
-                originalUnitPriceSet?: { shopMoney?: { amount?: string | null } } | null;
-                discountedUnitPriceSet?: { shopMoney?: { amount?: string | null } } | null;
-                discountAllocations?: Array<{
-                  allocatedAmountSet?: { shopMoney?: { amount?: string | null } } | null;
-                }> | null;
-              };
-            }>;
-          };
+          currentTotalPriceSet?: Money;
+          totalOutstandingSet?: Money;
+          shippingLine?: { title?: string | null; discountedPriceSet?: Money } | null;
+          shippingAddress?: Addr;
+          billingAddress?: Addr;
+          lineItems?: { edges?: Array<{ node?: Node }> };
         } | null;
       };
+      errors?: Array<{ message: string }>;
     };
-    const res = await this.shopifyGraphql<Res>(api.shopDomain, api.apiVersion, api.token, query, {
-      id: orderGid,
-    });
+    const ask = (withGroups: boolean) =>
+      this.shopifyGraphql<Res>(api.shopDomain, api.apiVersion, api.token, query(withGroups), { id: orderGid });
+    let res = await ask(true);
+    // A store on an older Shopify API version has no line item groups.
+    if (!res?.data?.order && res?.errors?.some((e) => /lineItemGroup/i.test(e.message))) res = await ask(false);
     const order = res?.data?.order;
     if (!order) throw new NotFoundException('Order not found in Shopify.');
     const disp = (order.displayFulfillmentStatus ?? '').toLowerCase();
-    const num = (s?: { shopMoney?: { amount?: string | null } } | null): number => {
+    const open = disp === '' || disp === 'unfulfilled';
+    const num = (s?: Money): number => {
       const n = s?.shopMoney?.amount != null ? parseFloat(s.shopMoney.amount) : NaN;
       return Number.isFinite(n) ? n : 0;
     };
-    const shipAmt = num(order.shippingLine?.discountedPriceSet);
     const addr = deliveryAddress(order.shippingAddress, order.billingAddress);
+    const nodes = (order.lineItems?.edges ?? []).map((e) => e.node!).filter((n) => !!n?.id);
+    const total = order.currentTotalPriceSet?.shopMoney?.amount != null ? num(order.currentTotalPriceSet) : null;
     return {
       fulfillmentStatus: disp || 'unfulfilled',
       // Editing a fulfilled order is refused by Shopify — only offer it while
       // still unfulfilled AND no courier shipment is booked yet.
-      editable: (disp === '' || disp === 'unfulfilled') && !bookedStatus,
-      blockedReason: bookedStatus
-        ? bookedStatus
-        : disp === '' || disp === 'unfulfilled'
-          ? null
-          : `Shopify shows this order as ${disp.replace(/_/g, ' ')} — only unfulfilled orders can be edited.`,
-      currentTotal: order.currentTotalPriceSet?.shopMoney?.amount != null
-        ? num(order.currentTotalPriceSet)
-        : null,
+      editable: open && !bookedStatus,
+      blockedReason:
+        bookedStatus ??
+        (open ? null : `Shopify shows this order as ${disp.replace(/_/g, ' ')} — only unfulfilled orders can be edited.`),
+      currentTotal: total,
+      currentCollect:
+        order.totalOutstandingSet?.shopMoney?.amount != null
+          ? codToCollect(num(order.totalOutstandingSet), total, ctx.advance)
+          : null,
       currency: order.currencyCode ?? 'PKR',
-      items: (order.lineItems?.edges ?? [])
-        .map((e) => {
-          const qty = e.node!.currentQuantity ?? e.node!.quantity ?? 0;
-          const orig = num(e.node!.originalUnitPriceSet);
-          const disc = num(e.node!.discountedUnitPriceSet);
-          // GROSS unit price (pre-discount) is the editor's base.
-          const grossUnit =
-            e.node!.originalUnitPriceSet?.shopMoney?.amount ??
-            e.node!.variant?.price ??
-            e.node!.discountedUnitPriceSet?.shopMoney?.amount ??
-            null;
-          // The line's TRUE total discount = sum of ALL discount allocations on
-          // the line. This INCLUDES order-level and code-based discounts, which
-          // `discountedUnitPriceSet` deliberately excludes (Shopify docs) — using
-          // (orig − discounted)×qty alone reported 0 for an order-level discount,
-          // so the editor showed the gross total and, worse, a qty edit sent
-          // discountAmount:0 and WIPED the real discount. Fall back to the
-          // unit-price delta only when no allocations are present.
-          const allocTotal = (e.node!.discountAllocations ?? []).reduce(
-            (s, a) => s + num(a?.allocatedAmountSet),
-            0,
-          );
-          const discountAmount =
-            allocTotal > 0
-              ? Math.round(allocTotal * 100) / 100
-              : Math.max(0, Math.round((orig - disc) * qty * 100) / 100);
+      bundles: bundlesOnOrder(
+        nodes.map((n) => ({
+          lineItemId: n.id,
+          variantId: n.variant?.id ?? null,
+          title: n.title ?? 'Item',
+          quantity: n.currentQuantity ?? n.quantity ?? 0,
+          originalQuantity: n.quantity ?? 0,
+          unitPrice: num(n.originalUnitPriceSet),
+          shopPrice: n.variant?.price != null ? parseFloat(n.variant.price) || null : null,
+          group: n.lineItemGroup?.id
+            ? {
+                id: n.lineItemGroup.id,
+                title: n.lineItemGroup.title ?? 'Bundle',
+                quantity: n.lineItemGroup.quantity ?? 1,
+                variantId: n.lineItemGroup.variantId ?? null,
+              }
+            : null,
+        })),
+        ctx.bundles,
+      ),
+      items: nodes
+        .map((n) => {
+          const qty = n.currentQuantity ?? n.quantity ?? 0;
+          // ALL allocations count: `discountedUnitPriceSet` leaves out coupons
+          // and whole-order discounts. Fall back to it only without allocations.
+          const sum = (only?: boolean) =>
+            (n.discountAllocations ?? [])
+              .filter((a) => !only || !isEditableDiscount(a.discountApplication?.__typename, a.discountApplication?.targetSelection))
+              .reduce((s, a) => s + num(a.allocatedAmountSet), 0);
+          const all = sum();
           return {
-            lineItemId: e.node!.id,
-            variantId: e.node!.variant?.id ?? null,
-            title: e.node!.title ?? 'Item',
-            variantTitle: e.node!.variant?.title ?? null,
+            lineItemId: n.id,
+            variantId: n.variant?.id ?? null,
+            title: n.title ?? 'Item',
+            variantTitle: n.variantTitle && n.variantTitle !== 'Default Title' ? n.variantTitle : null,
             quantity: qty,
-            price: grossUnit,
-            discountAmount,
-            image: e.node!.variant?.image?.url ?? null,
+            price: n.originalUnitPriceSet?.shopMoney?.amount ?? n.variant?.price ?? null,
+            discountAmount:
+              all > 0 ? round2(all) : Math.max(0, round2((num(n.originalUnitPriceSet) - num(n.discountedUnitPriceSet)) * qty)),
+            lockedDiscount: round2(sum(true)),
+            image: n.image?.url ?? null,
           };
         })
         // Drop lines a previous order-edit removed (currentQuantity 0).
         .filter((it) => it.quantity > 0),
       shipping: order.shippingLine
-        ? { title: order.shippingLine.title ?? 'Shipping', amount: shipAmt }
+        ? { title: order.shippingLine.title ?? 'Shipping', amount: num(order.shippingLine.discountedPriceSet) }
         : null,
       shippingAddress: addr
-        ? {
-            address1: addr.address1 ?? null,
-            city: addr.city ?? null,
-            countryCode: addr.countryCodeV2 ?? null,
-          }
+        ? { address1: addr.address1 ?? null, city: addr.city ?? null, countryCode: addr.countryCodeV2 ?? null }
         : null,
     };
   }
@@ -7863,245 +7898,201 @@ export class ShopifyService implements OnModuleInit {
    */
   private async expandBundleAdds(
     api: Awaited<ReturnType<ShopifyService['requireAdminApi']>>,
-    adds: Array<{ variantId: string; quantity: number; discountAmount?: number | null }>,
+    adds: NonNullable<OrderItemChanges['adds']>,
   ): Promise<ExpandedAdd[]> {
-    // Default routing = add each as a plain variant. Used as-is when there are
-    // no adds, and as the FAIL-SAFE when the bundle lookup throws (best effort).
-    const asVariants = (): ExpandedAdd[] =>
-      adds.map((a) => ({ kind: 'variant', variantId: a.variantId, quantity: a.quantity, discountAmount: a.discountAmount }));
     if (!adds.length) return [];
-    const ids = Array.from(new Set(adds.map((a) => a.variantId).filter(Boolean)));
-    if (!ids.length) return asVariants();
+    const info = await this.lookupBundles(api, adds.map((a) => a.variantId)).catch((e: unknown) => {
+      // Can't classify: add as plain variants. A real bundle is then refused by
+      // Shopify with a clear message, never a silent bad commit.
+      this.logger.warn(`Bundle lookup failed: ${e instanceof Error ? e.message : String(e)}. Adding as-is.`);
+      return new Map<string, { isBundle: boolean; price: number; title: string; parts: PricedPart[] }>();
+    });
+    const out: ExpandedAdd[] = [];
+    adds.forEach((a, i) => {
+      const ref = `add:${i}`;
+      const sets = Math.floor(a.quantity);
+      if (!(sets > 0) || !a.variantId) return;
+      const b = info.get(a.variantId);
+      if (!b?.isBundle) {
+        out.push({ ref, kind: 'variant', variantId: a.variantId, quantity: sets, discountAmount: a.discountAmount });
+        return;
+      }
+      if (!b.parts.length) {
+        // Unresolvable bundle: one priced custom line (no stock movement).
+        out.push({ ref, kind: 'custom', title: b.title, price: b.price, quantity: sets, discountAmount: a.discountAmount });
+        return;
+      }
+      const rows = b.parts
+        .map((p) => ({ p, quantity: Math.max(0, p.qty * sets - Math.max(0, Math.floor(Number(a.less?.[p.variantId]) || 0))) }))
+        .filter((r) => r.quantity > 0);
+      // The agent's own discount on the bundle is shared by value.
+      const value = rows.reduce((s, r) => s + r.p.net * r.quantity, 0);
+      const extra = Math.min(value, Math.max(0, a.discountAmount ?? 0));
+      for (const { p, quantity } of rows) {
+        const share = value > 0 ? (extra * p.net * quantity) / value : 0;
+        out.push({
+          ref,
+          kind: 'variant',
+          variantId: p.variantId,
+          quantity,
+          discountAmount: round2((p.price - p.net) * quantity + share),
+          bundle: { key: ref, variantId: a.variantId, title: b.title, price: b.price, part: p },
+        });
+      }
+    });
+    return out;
+  }
 
-    type Comp = { id: string; price: number; qty: number };
-    // Per looked-up variant: whether Shopify considers it a bundle, its own
-    // (bundle) unit price, a display title (for the custom-line fallback) and
-    // its resolved components (may be empty even for a bundle).
-    type NodeInfo = { isBundle: boolean; price: number; title: string; components: Comp[] };
-    const nodeInfo = new Map<string, NodeInfo>();
-    try {
-      const res = await this.shopifyGraphql<{
-        data?: {
-          nodes?: Array<
-            | {
-                id: string;
-                title?: string | null;
-                price?: string | null;
-                requiresComponents?: boolean | null;
-                product?: { title?: string | null } | null;
-                productVariantComponents?: {
-                  edges: Array<{ node: { quantity: number | null; productVariant: { id: string; price?: string | null } | null } }>;
-                } | null;
-              }
-            | null
-          >;
-        };
-      }>(
-        api.shopDomain,
-        api.apiVersion,
-        api.token,
-        `query($ids: [ID!]!) {
-          nodes(ids: $ids) {
-            ... on ProductVariant {
-              id title price requiresComponents
-              product { title }
-              productVariantComponents(first: 50) {
-                edges { node { quantity productVariant { id price } } }
-              }
+  /** Which variants are bundles, with their parts priced inside the bundle. */
+  private async lookupBundles(
+    api: Awaited<ReturnType<ShopifyService['requireAdminApi']>>,
+    variantIds: string[],
+  ): Promise<Map<string, { isBundle: boolean; price: number; title: string; parts: PricedPart[] }>> {
+    const out = new Map<string, { isBundle: boolean; price: number; title: string; parts: PricedPart[] }>();
+    const ids = [...new Set(variantIds.filter((v) => /^gid:\/\/shopify\/ProductVariant\/\d+$/.test(v ?? '')))].slice(0, 50);
+    if (!ids.length) return out;
+    type V = { id: string; title?: string | null; price?: string | null; product?: { title?: string | null } | null };
+    const nameOf = (v?: V | null) =>
+      [v?.product?.title?.trim(), v?.title && v.title !== 'Default Title' ? v.title : ''].filter(Boolean).join(' - ');
+    const res = await this.shopifyGraphql<{
+      data?: {
+        nodes?: Array<
+          | (V & {
+              requiresComponents?: boolean | null;
+              productVariantComponents?: { edges: Array<{ node: { quantity: number | null; productVariant: V | null } }> } | null;
+            })
+          | null
+        >;
+      };
+      errors?: Array<{ message: string }>;
+    }>(
+      api.shopDomain,
+      api.apiVersion,
+      api.token,
+      `query($ids: [ID!]!) {
+        nodes(ids: $ids) {
+          ... on ProductVariant {
+            id title price requiresComponents
+            product { title }
+            productVariantComponents(first: 20) {
+              edges { node { quantity productVariant { id title price product { title } } } }
             }
           }
-        }`,
-        { ids },
-      );
-      for (const n of res?.data?.nodes ?? []) {
-        if (!n?.id) continue;
-        const comps = (n.productVariantComponents?.edges ?? [])
-          .map((e) => ({
-            id: e.node.productVariant?.id ?? '',
-            price: parseFloat(e.node.productVariant?.price ?? '') || 0,
-            qty: Number(e.node.quantity ?? 1) || 1,
-          }))
-          .filter((c) => c.id);
-        // A bundle = Shopify says `requiresComponents`, OR it exposes components.
-        // Either way it CANNOT be added raw via orderEditAddVariant.
-        const isBundle = !!n.requiresComponents || comps.length > 0;
-        const variantTitle = n.title && n.title !== 'Default Title' ? n.title : '';
-        const title = [n.product?.title?.trim(), variantTitle].filter(Boolean).join(' - ') || 'Bundle';
-        nodeInfo.set(n.id, { isBundle, price: parseFloat(n.price ?? '') || 0, title, components: comps });
-      }
-    } catch (e) {
-      // Transient/lookup failure — we can't classify. Fall back to plain variant
-      // adds (no worse than before). A genuine bundle will still be rejected by
-      // Shopify and surfaced as a clear step error, never a silent bad commit.
-      this.logger.warn(
-        `Bundle expansion lookup failed (${ids.length} variant(s)): ${
-          e instanceof Error ? e.message : String(e)
-        }. Adding as-is.`,
-      );
-      return asVariants();
-    }
-
-    const out: ExpandedAdd[] = [];
-    for (const a of adds) {
-      const info = nodeInfo.get(a.variantId);
-      // Not a bundle (or unknown id) → plain variant add.
-      if (!info || !info.isBundle) {
-        out.push({ kind: 'variant', variantId: a.variantId, quantity: a.quantity, discountAmount: a.discountAmount });
-        continue;
-      }
-      const Q = Math.max(1, Math.floor(a.quantity));
-      // What the whole bundle add should net = bundle price × Q minus any
-      // discount the caller put on the bundle line (e.g. its share of a
-      // whole-order discount).
-      const bundleNet = Math.max(0, info.price * Q - Math.max(0, a.discountAmount ?? 0));
-
-      // A bundle whose components we CANNOT resolve (deleted/draft component,
-      // app-made "fixed" bundle, scope quirk) must NEVER be raw-added — Shopify
-      // rejects it ("Bundles can't be added to orders"). Add it as a priced
-      // CUSTOM line instead so the edit still succeeds (same as Shopify's own
-      // admin — it can't expand components during an order edit either). The
-      // trade-off: no per-component inventory deduction for this line.
-      if (!info.components.length) {
-        out.push({
-          kind: 'custom',
-          title: info.title,
-          price: info.price,
-          quantity: Q,
-          discountAmount: a.discountAmount ?? null,
-        });
-        continue;
-      }
-
-      // Resolvable native bundle → expand into component lines (keeps per-
-      // component inventory) and distribute the bundle net across them.
-      const comps = info.components.map((c) => ({
-        variantId: c.id,
-        quantity: c.qty * Q,
-        gross: c.price * c.qty * Q,
-      }));
-      const grossTotal = comps.reduce((s, c) => s + c.gross, 0);
-      // Allocate bundleNet across components proportionally to gross, then
-      // discount each line down to its allocated net. The rounding residual
-      // lands on the last line so the component nets sum EXACTLY to bundleNet.
-      let allocated = 0;
-      comps.forEach((c, i) => {
-        const last = i === comps.length - 1;
-        const net = last
-          ? Math.max(0, Math.round((bundleNet - allocated) * 100) / 100)
-          : grossTotal > 0
-            ? Math.round(bundleNet * (c.gross / grossTotal) * 100) / 100
-            : 0;
-        allocated += net;
-        const discount = Math.max(0, Math.round((c.gross - net) * 100) / 100);
-        out.push({ kind: 'variant', variantId: c.variantId, quantity: c.quantity, discountAmount: discount });
+        }
+      }`,
+      { ids },
+    );
+    if (!res?.data?.nodes) throw new Error(res?.errors?.map((e) => e.message).join('; ') || 'no answer');
+    for (const n of res.data.nodes) {
+      if (!n?.id) continue;
+      const price = parseFloat(n.price ?? '') || 0;
+      const parts = (n.productVariantComponents?.edges ?? [])
+        .filter((e) => e.node.productVariant?.id)
+        .map((e) => ({
+          variantId: e.node.productVariant!.id,
+          title: nameOf(e.node.productVariant) || 'Item',
+          qty: Math.max(1, Number(e.node.quantity ?? 1) || 1),
+          price: parseFloat(e.node.productVariant!.price ?? '') || 0,
+        }));
+      out.set(n.id, {
+        isBundle: !!n.requiresComponents || parts.length > 0,
+        price,
+        title: nameOf(n) || 'Bundle',
+        parts: priceBundleParts(price, parts),
       });
     }
     return out;
   }
 
+  /** What is inside each bundle, for the item editor ({variantId: {...}}). */
+  async bundleParts(companyId: number, variantIds: string[], storeId?: number) {
+    const api = await this.requireAdminApi(companyId, storeId);
+    const map = await this.lookupBundles(api, variantIds).catch(() => null);
+    return Object.fromEntries(
+      [...(map ?? [])]
+        .filter(([, b]) => b.isBundle && b.parts.length)
+        .map(([id, b]) => [id, { title: b.title, price: b.price, parts: b.parts }]),
+    );
+  }
+
   /**
-   * Stage an order-edit session (orderEditBegin → setQuantity / addVariant, the
-   * per-line discounts, and the shipping line) WITHOUT committing, and read back
-   * Shopify's authoritative calculated totals + per-step errors. Shared by
-   * {@link editOrderItems} (which commits) and {@link previewOrderItemsEdit}
-   * (which discards the session).
+   * Stage an order edit in Shopify WITHOUT committing and read back the totals
+   * it would give, plus every part Shopify refuses. {@link editOrderItems}
+   * commits the session, {@link previewOrderItemsEdit} drops it.
    *
-   * DISCOUNTS are per-line ABSOLUTE targets. Each line is reconciled to EXACTLY
-   * its target with orderEditUpdateDiscount (change an existing one),
-   * orderEditAddLineItemDiscount (first time) or orderEditRemoveDiscount (clear)
-   * — never additive, so re-saving can't stack. A whole-order discount is
-   * pre-distributed across the lines by the caller, so here it's just line targets.
-   *
-   * SHIPPING: `changes.shipping === undefined` leaves it untouched; `null` zeroes
-   * the charge; `{title, amount}` sets it (update the existing line, or add one).
-   *
-   * Existing lines match the calculated order via a consume-pool (only lines
-   * still on the order, quantity > 0) so duplicate + removed lines are safe.
+   * Discounts are absolute LINE targets; Shopify takes them PER UNIT (order-edit.ts).
+   * Shipping can only be ADDED: Shopify can't change the original charge.
+   * Steps are sent as a few combined requests (an order discount on 5 lines used
+   * to take 10 seconds, one request per step).
    */
   private async stageOrderEdit(
     api: Awaited<ReturnType<ShopifyService['requireAdminApi']>>,
     orderGid: string,
-    changes: {
-      updates?: Array<{
-        /** The ORIGINAL order LineItem id (preferred, exact match). */
-        lineItemId?: string | null;
-        variantId?: string | null;
-        title?: string | null;
-        quantity: number;
-        discountAmount?: number | null;
-      }>;
-      adds?: Array<{ variantId: string; quantity: number; discountAmount?: number | null }>;
-      shipping?: { title: string; amount: number } | null;
-    },
+    changes: OrderItemChanges,
+    bundles: StoredBundle[] = [],
   ): Promise<{
     calcId: string;
-    currencyCode: string;
-    stepErrors: string[];
+    issues: OrderEditIssue[];
+    added: AddedLine[];
+    lineIds: string[];
     totals: { subtotal: number | null; total: number | null; outstanding: number | null; currency: string };
   }> {
     const g = <T>(query: string, variables: Record<string, unknown>) =>
       this.shopifyGraphql<T>(api.shopDomain, api.apiVersion, api.token, query, variables);
-
-    const TOTALS = `subtotalPriceSet { shopMoney { amount currencyCode } }
-      totalPriceSet { shopMoney { amount currencyCode } }
-      totalOutstandingSet { shopMoney { amount } }`;
-    type CalcTotals = {
-      subtotalPriceSet?: { shopMoney?: { amount?: string | null; currencyCode?: string | null } } | null;
-      totalPriceSet?: { shopMoney?: { amount?: string | null; currencyCode?: string | null } } | null;
-      totalOutstandingSet?: { shopMoney?: { amount?: string | null } } | null;
-    };
-    const num = (s?: { shopMoney?: { amount?: string | null } } | null): number | null => {
-      const a = s?.shopMoney?.amount;
-      const n = a != null ? parseFloat(a) : NaN;
-      return Number.isFinite(n) ? n : null;
-    };
-    const capture = (
-      node?: { calculatedOrder?: CalcTotals | null; userErrors?: Array<{ message?: string | null }> } | null,
-    ) => {
-      if (node?.calculatedOrder) lastCalc = node.calculatedOrder;
-      for (const e of node?.userErrors ?? []) if (e?.message) stepErrors.push(e.message);
-    };
-
-    // 1. Begin — read line ids/qty + each line's current discount application id
-    //    (so it can be updated/removed) + the order's shipping line id.
+    type Money = { shopMoney?: { amount?: string | null; currencyCode?: string | null } } | null;
+    type CalcTotals = { subtotalPriceSet?: Money; totalPriceSet?: Money; totalOutstandingSet?: Money };
     type CalcLine = {
       id: string;
       title?: string | null;
       quantity?: number | null;
       variant?: { id?: string | null } | null;
-      calculatedDiscountAllocations?: Array<{ discountApplication?: { id?: string | null } | null }> | null;
+      calculatedDiscountAllocations?: Array<{
+        allocatedAmountSet?: Money;
+        discountApplication?: { __typename?: string; id?: string | null; targetSelection?: string | null } | null;
+      }> | null;
     };
-    type BeginRes = {
-      data?: {
-        orderEditBegin?: {
-          calculatedOrder?:
-            | ({
-                id: string;
-                lineItems?: { edges?: Array<{ node?: CalcLine }> };
-                shippingLines?: Array<{ id?: string | null; title?: string | null }> | null;
-              } & CalcTotals)
-            | null;
-          userErrors?: Array<{ message: string }>;
+    type OrderLine = { id: string; title?: string | null; variant?: { id?: string | null } | null };
+    const TOTALS = `subtotalPriceSet { shopMoney { amount currencyCode } }
+      totalPriceSet { shopMoney { amount currencyCode } }
+      totalOutstandingSet { shopMoney { amount } }`;
+    const num = (m?: Money): number | null => {
+      const n = m?.shopMoney?.amount != null ? parseFloat(m.shopMoney.amount) : NaN;
+      return Number.isFinite(n) ? n : null;
+    };
+
+    const [begin, orderRes, expanded] = await Promise.all([
+      g<{
+        data?: {
+          orderEditBegin?: {
+            calculatedOrder?: ({ id: string; lineItems?: { edges?: Array<{ node?: CalcLine }> } } & CalcTotals) | null;
+            userErrors?: Array<{ message: string }>;
+          };
         };
-      };
-    };
-    const begin = await g<BeginRes>(
-      `mutation($id: ID!) {
-        orderEditBegin(id: $id) {
-          calculatedOrder {
-            id
-            ${TOTALS}
-            shippingLines { id title price { shopMoney { amount } } }
-            lineItems(first: 100) { edges { node {
-              id title quantity variant { id }
-              calculatedDiscountAllocations { discountApplication { id } }
-            } } }
+      }>(
+        `mutation($id: ID!) {
+          orderEditBegin(id: $id) {
+            calculatedOrder {
+              id
+              ${TOTALS}
+              lineItems(first: 100) { edges { node {
+                id title quantity variant { id }
+                calculatedDiscountAllocations {
+                  allocatedAmountSet { shopMoney { amount } }
+                  discountApplication { __typename id targetSelection }
+                }
+              } } }
+            }
+            userErrors { field message }
           }
-          userErrors { field message }
-        }
-      }`,
-      { id: orderGid },
-    );
+        }`,
+        { id: orderGid },
+      ),
+      g<{ data?: { order?: { lineItems?: { edges?: Array<{ node?: OrderLine }> } } } }>(
+        `query($id: ID!) { order(id: $id) { lineItems(first: 100) { edges { node { id title variant { id } } } } } }`,
+        { id: orderGid },
+      ).catch(() => null),
+      this.expandBundleAdds(api, changes.adds ?? []),
+    ]);
     const co = begin?.data?.orderEditBegin?.calculatedOrder;
     if (!co?.id) {
       throw new BadRequestException(
@@ -8111,198 +8102,233 @@ export class ShopifyService implements OnModuleInit {
     }
     const calcId = co.id;
     let lastCalc: CalcTotals = co;
-    const currencyCode =
-      co.totalPriceSet?.shopMoney?.currencyCode ??
-      co.subtotalPriceSet?.shopMoney?.currencyCode ??
-      'PKR';
+    const currencyCode = co.totalPriceSet?.shopMoney?.currencyCode ?? co.subtotalPriceSet?.shopMoney?.currencyCode ?? 'PKR';
+    const issues: OrderEditIssue[] = [];
+
+    // The calculated order has no link back to the order's own line ids, but at
+    // the start both lists are in the same order: pair by position and verify.
+    // Any mismatch -> match by variant/title instead.
     const calcLines = (co.lineItems?.edges ?? []).map((e) => e.node!).filter(Boolean);
-    const stepErrors: string[] = [];
+    const orderLines = (orderRes?.data?.order?.lineItems?.edges ?? []).map((e) => e.node).filter((n): n is OrderLine => !!n?.id);
+    const byLineItemId = new Map<string, CalcLine>();
+    if (
+      orderLines.length === calcLines.length &&
+      calcLines.every((c, i) => (c.variant?.id ?? '') === (orderLines[i].variant?.id ?? '') && (c.title ?? '') === (orderLines[i].title ?? ''))
+    ) {
+      calcLines.forEach((c, i) => byLineItemId.set(orderLines[i].id, c));
+    }
     const pool = calcLines.filter((c) => (c.quantity ?? 1) > 0);
 
-    // Map each ORIGINAL order LineItem id → its CalculatedLineItem. The calculated
-    // order has NO backreference to the order line, but at begin (no staged
-    // changes yet) `calculatedOrder.lineItems` is in the same canonical order as
-    // `order.lineItems`, so we pair them by position and VERIFY by variant+title.
-    // This lets the editor target the exact line the agent sees (fixes editing
-    // the wrong line when two lines share a variant, or a custom line has none).
-    // Any position that disagrees leaves the map empty → safe consume-pool fallback.
-    const byLineItemId = new Map<string, CalcLine>();
-    try {
-      const orderLinesRes = await g<{
-        data?: { order?: { lineItems?: { edges?: Array<{ node?: { id: string; title?: string | null; variant?: { id?: string | null } | null } }> } } };
-      }>(
-        `query($id: ID!) {
-          order(id: $id) { lineItems(first: 100) { edges { node { id title variant { id } } } } }
-        }`,
-        { id: orderGid },
-      );
-      const orderLines = (orderLinesRes?.data?.order?.lineItems?.edges ?? [])
-        .map((e) => e.node)
-        .filter((n): n is { id: string; title?: string | null; variant?: { id?: string | null } | null } => !!n?.id);
-      if (orderLines.length === calcLines.length && orderLines.length > 0) {
-        const aligned = calcLines.every((c, i) => {
-          const o = orderLines[i];
-          return (c.variant?.id ?? '') === (o.variant?.id ?? '') && (c.title ?? '') === (o.title ?? '');
-        });
-        if (aligned) calcLines.forEach((c, i) => byLineItemId.set(orderLines[i].id, c));
-      }
-    } catch {
-      // Positional map unavailable — fall back to variant/title consume-pool.
-    }
-
-    // Set a line's discount to EXACTLY `amount` (0 = none). `existingAppId` is the
-    // line's current discount application (from begin), if any. update/add/remove
-    // — never additive, so no stacking.
-    const reconcileLineDiscount = async (
-      lineItemId: string,
-      existingAppId: string | null,
-      amount: number,
-    ) => {
-      const amt = Math.max(0, Math.round(amount * 100) / 100);
-      if (amt > 0) {
-        const discount = { fixedValue: { amount: amt.toFixed(2), currencyCode }, description: 'Discount' };
-        if (existingAppId) {
-          const r = await g<{ data?: { orderEditUpdateDiscount?: { calculatedOrder?: CalcTotals | null; userErrors?: Array<{ message?: string | null }> } } }>(
-            `mutation($id: ID!, $a: ID!, $d: OrderEditAppliedDiscountInput!) {
-              orderEditUpdateDiscount(id: $id, discountApplicationId: $a, discount: $d) {
-                calculatedOrder { ${TOTALS} } userErrors { field message }
-              }
-            }`,
-            { id: calcId, a: existingAppId, d: discount },
-          );
-          capture(r?.data?.orderEditUpdateDiscount);
-        } else {
-          const r = await g<{ data?: { orderEditAddLineItemDiscount?: { calculatedOrder?: CalcTotals | null; userErrors?: Array<{ message?: string | null }> } } }>(
-            `mutation($id: ID!, $li: ID!, $d: OrderEditAppliedDiscountInput!) {
-              orderEditAddLineItemDiscount(id: $id, lineItemId: $li, discount: $d) {
-                calculatedOrder { ${TOTALS} } userErrors { field message }
-              }
-            }`,
-            { id: calcId, li: lineItemId, d: discount },
-          );
-          capture(r?.data?.orderEditAddLineItemDiscount);
-        }
-      } else if (existingAppId) {
-        const r = await g<{ data?: { orderEditRemoveDiscount?: { calculatedOrder?: CalcTotals | null; userErrors?: Array<{ message?: string | null }> } } }>(
-          `mutation($id: ID!, $a: ID!) {
-            orderEditRemoveDiscount(id: $id, discountApplicationId: $a) {
-              calculatedOrder { ${TOTALS} } userErrors { field message }
-            }
-          }`,
-          { id: calcId, a: existingAppId },
-        );
-        capture(r?.data?.orderEditRemoveDiscount);
-      }
+    // One combined request per batch; aliases run in order.
+    type Op = { ref: string | null; name: string; args: Record<string, [type: string, value: unknown]>; line?: boolean };
+    type OpRes = {
+      calculatedOrder?: CalcTotals | null;
+      calculatedLineItem?: { id?: string | null } | null;
+      userErrors?: Array<{ message?: string | null }>;
     };
+    const run = async (ops: Op[]): Promise<Array<OpRes | null>> => {
+      const results: Array<OpRes | null> = [];
+      for (let at = 0; at < ops.length; at += 15) {
+        const batch = ops.slice(at, at + 15);
+        const decl: string[] = ['$id: ID!'];
+        const vars: Record<string, unknown> = { id: calcId };
+        const body = batch.map((op, i) => {
+          const args = Object.entries(op.args).map(([k, [type, value]], j) => {
+            decl.push(`$v${i}_${j}: ${type}`);
+            vars[`v${i}_${j}`] = value;
+            return `${k}: $v${i}_${j}`;
+          });
+          return `m${i}: ${op.name}(id: $id, ${args.join(', ')}) {
+            ${op.line ? 'calculatedLineItem { id }' : ''} calculatedOrder { ${TOTALS} } userErrors { message }
+          }`;
+        });
+        const r = await g<{ data?: Record<string, OpRes | null> | null; errors?: Array<{ message: string }> }>(
+          `mutation(${decl.join(', ')}) { ${body.join('\n')} }`,
+          vars,
+        );
+        batch.forEach((op, i) => {
+          const x = r?.data?.[`m${i}`] ?? null;
+          if (x?.calculatedOrder) lastCalc = x.calculatedOrder;
+          for (const e of x?.userErrors ?? []) if (e?.message) issues.push({ ref: op.ref, message: friendlyEditError(e.message) });
+          // No answer for a step = it did not happen: never commit past it.
+          if (!x) issues.push({ ref: op.ref, message: r?.errors?.[0]?.message ?? 'Shopify did not answer. Please try again.' });
+          results.push(x);
+        });
+      }
+      return results;
+    };
+    const discountOf = (perUnit: number, description: string) => ({
+      fixedValue: { amount: perUnit.toFixed(2), currencyCode },
+      description: description.slice(0, 200),
+    });
+    const bundleOfLine = new Map(bundles.flatMap((b) => b.parts.map((p) => [p.lineItemId, b.title] as const)));
 
-    // 2. Existing lines: qty (0 removes) + reconcile the line's discount target.
+    // 1. Existing lines, added lines and shipping.
+    const ops: Op[] = [];
     for (const u of changes.updates ?? []) {
-      // Prefer the exact original-line-id mapping; fall back to a variant/title
-      // consume-pool (which also prevents matching the same calc line twice).
-      let cl: CalcLine | undefined;
-      if (u.lineItemId && byLineItemId.has(u.lineItemId)) {
-        cl = byLineItemId.get(u.lineItemId)!;
-        const pidx = pool.findIndex((c) => c.id === cl!.id);
-        if (pidx >= 0) pool.splice(pidx, 1);
-      } else {
-        const idx = pool.findIndex((c) => (u.variantId ? c.variant?.id === u.variantId : c.title === u.title));
-        if (idx < 0) continue;
-        [cl] = pool.splice(idx, 1);
+      let cl = u.lineItemId ? byLineItemId.get(u.lineItemId) : undefined;
+      const at = pool.findIndex((c) => (cl ? c.id === cl.id : u.variantId ? c.variant?.id === u.variantId : c.title === u.title));
+      if (at >= 0) [cl] = pool.splice(at, 1);
+      const ref = u.lineItemId ?? null;
+      if (!cl) {
+        issues.push({ ref, message: 'This order changed in Shopify. Close the form and open it again.' });
+        continue;
       }
-      if (!cl) continue;
       const q = Math.max(0, Math.floor(u.quantity));
-      const r = await g<{ data?: { orderEditSetQuantity?: { calculatedOrder?: CalcTotals | null; userErrors?: Array<{ message?: string | null }> } } }>(
-        `mutation($id: ID!, $li: ID!, $q: Int!) {
-          orderEditSetQuantity(id: $id, lineItemId: $li, quantity: $q) {
-            calculatedOrder { ${TOTALS} } userErrors { message }
-          }
-        }`,
-        { id: calcId, li: cl.id, q },
-      );
-      capture(r?.data?.orderEditSetQuantity);
+      const was = cl.quantity ?? 0;
+      if (q !== was) ops.push({ ref, name: 'orderEditSetQuantity', args: { lineItemId: ['ID!', cl.id], quantity: ['Int!', q] } });
       if (q > 0 && u.discountAmount != null) {
-        const existingAppId = cl.calculatedDiscountAllocations?.[0]?.discountApplication?.id ?? null;
-        await reconcileLineDiscount(cl.id, existingAppId, u.discountAmount);
+        const plan = planLineDiscount(
+          u.discountAmount,
+          q,
+          was,
+          (cl.calculatedDiscountAllocations ?? []).map((a) => ({
+            applicationId: a.discountApplication?.id ?? null,
+            amount: num(a.allocatedAmountSet) ?? 0,
+            editable: isEditableDiscount(a.discountApplication?.__typename, a.discountApplication?.targetSelection),
+          })),
+        );
+        if (plan.problem) issues.push({ ref, message: plan.problem });
+        for (const id of plan.remove) ops.push({ ref, name: 'orderEditRemoveDiscount', args: { discountApplicationId: ['ID!', id] } });
+        if (plan.set > 0) {
+          const bundle = u.lineItemId ? bundleOfLine.get(u.lineItemId) : undefined;
+          const discount: [string, unknown] = [
+            'OrderEditAppliedDiscountInput!',
+            discountOf(plan.set, bundle ? `Bundle: ${bundle}` : 'Discount'),
+          ];
+          ops.push(
+            plan.update
+              ? { ref, name: 'orderEditUpdateDiscount', args: { discountApplicationId: ['ID!', plan.update], discount } }
+              : { ref, name: 'orderEditAddLineItemDiscount', args: { lineItemId: ['ID!', cl.id], discount } },
+          );
+        }
       }
     }
-
-    // 3. Added items (+ their discount). A native bundle variant can't be added
-    //    directly (Shopify rejects it), so `expandBundleAdds` turns each add into
-    //    either a real `variant` add (plain products + resolvable bundle
-    //    components) or a priced `custom` line (a bundle we couldn't expand) —
-    //    see {@link expandBundleAdds}. Both return a calculatedLineItem we can
-    //    then discount identically.
-    const expandedAdds = await this.expandBundleAdds(api, changes.adds ?? []);
-    for (const a of expandedAdds) {
-      if (a.quantity <= 0) continue;
-      let addedId: string | null | undefined;
-      if (a.kind === 'variant') {
-        if (!a.variantId) continue;
-        const added = await g<{ data?: { orderEditAddVariant?: { calculatedLineItem?: { id?: string | null } | null; calculatedOrder?: CalcTotals | null; userErrors?: Array<{ message?: string | null }> } } }>(
-          `mutation($id: ID!, $v: ID!, $q: Int!) {
-            orderEditAddVariant(id: $id, variantId: $v, quantity: $q) {
-              calculatedLineItem { id } calculatedOrder { ${TOTALS} } userErrors { message }
+    const firstAdd = ops.length;
+    for (const a of expanded) {
+      ops.push(
+        a.kind === 'variant'
+          ? {
+              ref: a.ref,
+              name: 'orderEditAddVariant',
+              line: true,
+              // The same product may sit in a bundle AND stand alone, so two
+              // lines of one variant are normal here.
+              args: { variantId: ['ID!', a.variantId], quantity: ['Int!', a.quantity], allowDuplicates: ['Boolean', true] },
             }
-          }`,
-          { id: calcId, v: a.variantId, q: Math.floor(a.quantity) },
-        );
-        capture(added?.data?.orderEditAddVariant);
-        addedId = added?.data?.orderEditAddVariant?.calculatedLineItem?.id;
-      } else {
-        // Custom line (unexpandable bundle) — priced at the bundle's own unit price.
-        const price = { amount: Math.max(0, a.price).toFixed(2), currencyCode };
-        const title = (a.title || 'Bundle').slice(0, 255);
-        const added = await g<{ data?: { orderEditAddCustomItem?: { calculatedLineItem?: { id?: string | null } | null; calculatedOrder?: CalcTotals | null; userErrors?: Array<{ message?: string | null }> } } }>(
-          `mutation($id: ID!, $t: String!, $q: Int!, $p: MoneyInput!) {
-            orderEditAddCustomItem(id: $id, title: $t, quantity: $q, price: $p, requiresShipping: true, taxable: true) {
-              calculatedLineItem { id } calculatedOrder { ${TOTALS} } userErrors { message }
-            }
-          }`,
-          { id: calcId, t: title, q: Math.floor(a.quantity), p: price },
-        );
-        capture(added?.data?.orderEditAddCustomItem);
-        addedId = added?.data?.orderEditAddCustomItem?.calculatedLineItem?.id;
-      }
-      if (addedId && a.discountAmount != null && a.discountAmount > 0) {
-        await reconcileLineDiscount(addedId, null, a.discountAmount);
-      }
-    }
-
-    // 4. Shipping — ADD a charge only. Shopify's order-edit API can't modify or
-    //    remove the ORIGINAL shipping line ("wasn't added during this edit"), only
-    //    add a new one. So we only support setting a charge on an order that has
-    //    none (the frontend only offers it then, avoiding a stacked charge).
-    //    `changes.shipping` truthy = add {title, amount}; null/undefined = leave.
-    if (changes.shipping) {
-      const price = { amount: Math.max(0, changes.shipping.amount).toFixed(2), currencyCode };
-      const title = (changes.shipping.title || 'Shipping').slice(0, 60);
-      const r = await g<{
-        data?: { orderEditAddShippingLine?: { calculatedOrder?: CalcTotals | null; userErrors?: Array<{ message?: string | null }> } };
-      }>(
-        `mutation($id: ID!, $s: OrderEditAddShippingLineInput!) {
-          orderEditAddShippingLine(id: $id, shippingLine: $s) {
-            calculatedOrder { ${TOTALS} } userErrors { field message }
-          }
-        }`,
-        { id: calcId, s: { title, price } },
+          : {
+              ref: a.ref,
+              name: 'orderEditAddCustomItem',
+              line: true,
+              args: {
+                title: ['String!', (a.title || 'Bundle').slice(0, 255)],
+                quantity: ['Int!', a.quantity],
+                price: ['MoneyInput!', { amount: Math.max(0, a.price).toFixed(2), currencyCode }],
+                requiresShipping: ['Boolean', true],
+                taxable: ['Boolean', true],
+              },
+            },
       );
-      capture(r?.data?.orderEditAddShippingLine);
     }
+    if (changes.shipping) {
+      ops.push({
+        ref: 'shipping',
+        name: 'orderEditAddShippingLine',
+        args: {
+          shippingLine: [
+            'OrderEditAddShippingLineInput!',
+            {
+              title: (changes.shipping.title || 'Shipping').slice(0, 60),
+              price: { amount: Math.max(0, changes.shipping.amount).toFixed(2), currencyCode },
+            },
+          ],
+        },
+      });
+    }
+    const results = await run(ops);
 
+    // 2. Discounts on the lines just added (their ids are only known now).
+    const discounts: Op[] = [];
+    expanded.forEach((a, i) => {
+      const id = results[firstAdd + i]?.calculatedLineItem?.id;
+      const perUnit = perUnitDiscount(a.discountAmount ?? 0, a.quantity);
+      if (!id || !(perUnit > 0)) return;
+      const label = a.kind === 'variant' && a.bundle ? `Bundle: ${a.bundle.title}` : 'Discount';
+      discounts.push({
+        ref: a.ref,
+        name: 'orderEditAddLineItemDiscount',
+        args: { lineItemId: ['ID!', id], discount: ['OrderEditAppliedDiscountInput!', discountOf(perUnit, label)] },
+      });
+    });
+    if (discounts.length) await run(discounts);
+
+    const seen = new Set<string>();
     return {
       calcId,
-      currencyCode,
-      stepErrors,
+      issues: issues.filter((x) => !seen.has(`${x.ref}|${x.message}`) && !!seen.add(`${x.ref}|${x.message}`)),
+      added: expanded.flatMap((a) => (a.kind === 'variant' ? [{ variantId: a.variantId, quantity: a.quantity, bundle: a.bundle }] : [])),
+      lineIds: orderLines.map((l) => l.id),
       totals: {
         subtotal: num(lastCalc.subtotalPriceSet),
         total: num(lastCalc.totalPriceSet),
         outstanding: num(lastCalc.totalOutstandingSet),
-        currency:
-          lastCalc.totalPriceSet?.shopMoney?.currencyCode ??
-          lastCalc.subtotalPriceSet?.shopMoney?.currencyCode ??
-          currencyCode,
+        currency: lastCalc.totalPriceSet?.shopMoney?.currencyCode ?? currencyCode,
       },
     };
+  }
+
+  /** What CodesApp remembers about an order for item edits. */
+  private async orderEditContext(companyId: number, orderGid: string) {
+    const row = await this.prisma.shopifyOrder.findUnique({
+      where: { company_id_shopify_order_gid: { company_id: companyId, shopify_order_gid: orderGid } },
+      select: { advance_amount: true, bundle_groups: true },
+    });
+    return {
+      advance: row?.advance_amount != null ? Number(row.advance_amount) : 0,
+      bundles: parseStoredBundles(row?.bundle_groups),
+    };
+  }
+
+  /**
+   * Bundle parts added by an edit carry the bundle saving as a line discount.
+   * That is the bundle's price, not a discount the agent gave, so the role's
+   * discount limit must not count it. lineItemId -> {shop price, price in bundle}.
+   */
+  async bundleLinePrices(companyId: number, orderGid: string): Promise<Map<string, { price: number; net: number }>> {
+    const { bundles } = await this.orderEditContext(companyId, orderGid);
+    return new Map(bundles.flatMap((b) => b.parts.map((p) => [p.lineItemId, { price: p.price, net: p.net }] as const)));
+  }
+
+  /** After a commit: remember which new lines form an added bundle. */
+  private async rememberBundles(
+    api: Awaited<ReturnType<ShopifyService['requireAdminApi']>>,
+    companyId: number,
+    orderGid: string,
+    staged: { added: AddedLine[]; lineIds: string[] },
+    existing: StoredBundle[],
+  ): Promise<void> {
+    if (!staged.added.some((a) => a.bundle) || !staged.lineIds.length) return;
+    const res = await this.shopifyGraphql<{
+      data?: { order?: { lineItems?: { edges?: Array<{ node?: { id: string; currentQuantity?: number | null; variant?: { id?: string | null } | null } }> } } };
+    }>(
+      api.shopDomain,
+      api.apiVersion,
+      api.token,
+      `query($id: ID!) { order(id: $id) { lineItems(first: 100) { edges { node { id currentQuantity variant { id } } } } } }`,
+      { id: orderGid },
+    );
+    const before = new Set(staged.lineIds);
+    const fresh = (res?.data?.order?.lineItems?.edges ?? [])
+      .map((e) => e.node)
+      .filter((n): n is NonNullable<typeof n> => !!n?.id && !before.has(n.id))
+      .map((n) => ({ id: n.id, variantId: n.variant?.id ?? null, quantity: n.currentQuantity ?? 0 }));
+    const stamp = Date.now().toString(36);
+    const groups = matchAddedBundles(staged.added, fresh).map((b) => ({ ...b, key: `${stamp}-${b.key}` }));
+    if (!groups.length) return;
+    await this.prisma.shopifyOrder.updateMany({
+      where: { company_id: companyId, shopify_order_gid: orderGid },
+      data: { bundle_groups: [...existing, ...groups] as unknown as Prisma.InputJsonValue },
+    });
   }
 
   /**
@@ -8314,38 +8340,35 @@ export class ShopifyService implements OnModuleInit {
   async previewOrderItemsEdit(
     companyId: number,
     orderGid: string,
-    changes: {
-      updates?: Array<{
-        lineItemId?: string | null;
-        variantId?: string | null;
-        title?: string | null;
-        quantity: number;
-        discountAmount?: number | null;
-      }>;
-      adds?: Array<{ variantId: string; quantity: number; discountAmount?: number | null }>;
-      shipping?: { title: string; amount: number } | null;
-    },
+    changes: OrderItemChanges,
   ): Promise<{
     subtotal: number | null;
     total: number | null;
     outstanding: number | null;
+    /** What the courier will collect (after an advance kept in CodesApp). */
+    collect: number | null;
     currency: string;
     warnings: string[];
+    issues: OrderEditIssue[];
   }> {
+    const ctx = await this.orderEditContext(companyId, orderGid);
+    const belowAdvance = (total: number | null): OrderEditIssue[] =>
+      ctx.advance > 0 && total != null && total < ctx.advance - 0.004
+        ? [{ ref: null, message: `The new total is below the advance already paid (${ctx.advance}). Lower the advance first.` }]
+        : [];
     if (WooCommerceService.isWooGid(orderGid)) {
-      return this.woo.editItems(companyId, orderGid, changes, { save: false });
+      const w = await this.woo.editItems(companyId, orderGid, changes, { save: false });
+      const issues = [...w.warnings.map((message) => ({ ref: null, message })), ...belowAdvance(w.total)];
+      return { ...w, collect: codToCollect(w.outstanding, w.total, ctx.advance), warnings: issues.map((x) => x.message), issues };
     }
-    const api = await this.requireAdminApi(
-      companyId,
-      await this.storeIdForOrderGid(companyId, orderGid),
-    );
-    const staged = await this.stageOrderEdit(api, orderGid, changes);
+    const api = await this.requireAdminApi(companyId, await this.storeIdForOrderGid(companyId, orderGid));
+    const { totals, issues: found } = await this.stageOrderEdit(api, orderGid, changes, ctx.bundles);
+    const issues = [...found, ...belowAdvance(totals.total)];
     return {
-      subtotal: staged.totals.subtotal,
-      total: staged.totals.total,
-      outstanding: staged.totals.outstanding,
-      currency: staged.totals.currency,
-      warnings: Array.from(new Set(staged.stepErrors)),
+      ...totals,
+      collect: codToCollect(totals.outstanding, totals.total, ctx.advance),
+      warnings: [...new Set(issues.map((x) => x.message))],
+      issues,
     };
   }
 
@@ -8355,57 +8378,30 @@ export class ShopifyService implements OnModuleInit {
    * If any staged step was rejected, ABORTS before commit (atomic — the
    * uncommitted session is discarded, nothing changes). Customer NOT notified.
    */
-  async editOrderItems(
-    companyId: number,
-    orderGid: string,
-    changes: {
-      updates?: Array<{
-        lineItemId?: string | null;
-        variantId?: string | null;
-        title?: string | null;
-        quantity: number;
-        discountAmount?: number | null;
-      }>;
-      adds?: Array<{ variantId: string; quantity: number; discountAmount?: number | null }>;
-      shipping?: { title: string; amount: number } | null;
-    },
-  ): Promise<{ ok: true }> {
+  async editOrderItems(companyId: number, orderGid: string, changes: OrderItemChanges): Promise<{ ok: true }> {
     // A booked courier shipment already holds this order's item list + COD amount;
     // editing the order afterwards can't reliably correct the courier's
     // consignment, so the physical slip would silently diverge. Block until the
     // shipment is voided/cancelled (keeps the slip and the order in lock-step).
     await this.assertOrderNotBooked(companyId, orderGid);
+    const ctx = await this.orderEditContext(companyId, orderGid);
     if (WooCommerceService.isWooGid(orderGid)) {
-      const row = await this.prisma.shopifyOrder.findUnique({
-        where: { company_id_shopify_order_gid: { company_id: companyId, shopify_order_gid: orderGid } },
-        select: { advance_amount: true },
-      });
-      await this.woo.editItems(companyId, orderGid, changes, { save: true, advance: Number(row?.advance_amount ?? 0) });
+      await this.woo.editItems(companyId, orderGid, changes, { save: true, advance: ctx.advance });
       this.afterOrderMutated(companyId, orderGid);
       return { ok: true };
     }
-    const api = await this.requireAdminApi(
-      companyId,
-      await this.storeIdForOrderGid(companyId, orderGid),
-    );
-    const staged = await this.stageOrderEdit(api, orderGid, changes);
-    if (staged.stepErrors.length) {
+    const api = await this.requireAdminApi(companyId, await this.storeIdForOrderGid(companyId, orderGid));
+    const staged = await this.stageOrderEdit(api, orderGid, changes, ctx.bundles);
+    if (staged.issues.length) {
       throw new BadRequestException(
-        `Shopify rejected part of the edit: ${Array.from(new Set(staged.stepErrors)).join(
-          '; ',
-        )}. No changes were saved.`,
+        `${[...new Set(staged.issues.map((x) => x.message))].join(' ')} No changes were saved.`,
       );
     }
     // Advance order: the new total must still cover the advance already paid
     // (the courier collects total - advance). Staged-only, so nothing is saved.
-    const adv = await this.prisma.shopifyOrder.findUnique({
-      where: { company_id_shopify_order_gid: { company_id: companyId, shopify_order_gid: orderGid } },
-      select: { advance_amount: true },
-    });
-    const advance = adv?.advance_amount != null ? Number(adv.advance_amount) : 0;
-    if (advance > 0 && staged.totals.total != null && staged.totals.total < advance - 0.004) {
+    if (ctx.advance > 0 && staged.totals.total != null && staged.totals.total < ctx.advance - 0.004) {
       throw new BadRequestException(
-        `The new total (${staged.totals.total}) is below the advance the customer already paid (${advance}). Lower the advance first (order drawer → Edit advance). No changes were saved.`,
+        `The new total (${staged.totals.total}) is below the advance the customer already paid (${ctx.advance}). Lower the advance first (order drawer → Edit advance). No changes were saved.`,
       );
     }
 
@@ -8437,6 +8433,10 @@ export class ShopifyService implements OnModuleInit {
           'Shopify rejected the order edit.',
       );
     }
+
+    await this.rememberBundles(api, companyId, orderGid, staged, ctx.bundles).catch((e: unknown) =>
+      this.logger.warn(`Bundle grouping not saved (company ${companyId}, ${orderGid}): ${e instanceof Error ? e.message : String(e)}`),
+    );
 
     // Refresh the mirror's line items + totals (COD/value change with items) so
     // the orders list AND the courier slip reflect the edit. The commit already
@@ -9668,6 +9668,9 @@ export class ShopifyService implements OnModuleInit {
         'codesapp',
         storeId,
       )
+      // The note typed on the order form is the team's note here too (it used
+      // to reach Shopify only and looked lost in CodesApp).
+      .then(() => (dto.note?.trim() ? this.updateInternalNote(companyId, order.id, dto.note).then(() => undefined) : undefined))
       .catch(() => undefined);
     // Remember the store for this chat so the next order pre-selects it and the
     // AI auto-order uses it (per-conversation default-store resolution).
@@ -12058,9 +12061,12 @@ export class ShopifyService implements OnModuleInit {
 
     const query = `query($id: ID!) {
       order(id: $id) {
-        name processedAt tags
+        name processedAt tags cancelledAt
         displayFinancialStatus displayFulfillmentStatus
         totalPriceSet { shopMoney { amount currencyCode } }
+        currentTotalPriceSet { shopMoney { amount } }
+        currentSubtotalPriceSet { shopMoney { amount } }
+        currentTotalTaxSet { shopMoney { amount } }
         subtotalPriceSet { shopMoney { amount } }
         totalDiscountsSet { shopMoney { amount } }
         totalShippingPriceSet { shopMoney { amount } }
@@ -12096,7 +12102,15 @@ export class ShopifyService implements OnModuleInit {
             originalUnitPriceSet { shopMoney { amount } }
             discountedUnitPriceSet { shopMoney { amount } }
             discountedTotalSet { shopMoney { amount } }
-            discountAllocations { allocatedAmountSet { shopMoney { amount } } }
+            discountAllocations {
+              allocatedAmountSet { shopMoney { amount } }
+              discountApplication {
+                ... on DiscountCodeApplication { code }
+                ... on ManualDiscountApplication { title description }
+                ... on ScriptDiscountApplication { title }
+                ... on AutomaticDiscountApplication { title }
+              }
+            }
             image { url }
           } }
         }
@@ -12117,6 +12131,10 @@ export class ShopifyService implements OnModuleInit {
             tags?: string[] | null;
             displayFinancialStatus?: string | null;
             displayFulfillmentStatus?: string | null;
+            cancelledAt?: string | null;
+            currentTotalPriceSet?: Money;
+            currentSubtotalPriceSet?: Money;
+            currentTotalTaxSet?: Money;
             totalPriceSet?: Money;
             subtotalPriceSet?: Money;
             totalShippingPriceSet?: Money;
@@ -12161,6 +12179,7 @@ export class ShopifyService implements OnModuleInit {
                   discountedTotalSet?: Money;
                   discountAllocations?: Array<{
                     allocatedAmountSet?: Money;
+                    discountApplication?: { code?: string; title?: string; description?: string | null } | null;
                   }>;
                   image?: { url?: string } | null;
                 };
@@ -12182,6 +12201,28 @@ export class ShopifyService implements OnModuleInit {
       if (!ord) return { ok: false, reason: 'not_found' };
       const amt = (m?: Money) => (m?.shopMoney?.amount != null ? Number(m.shopMoney.amount) : null);
       const strip = (s?: string | null) => (s ?? '').replace(/<[^>]+>/g, '').trim();
+      // Open order: its money as it is NOW (after item edits). A cancelled one
+      // has current = 0, so it keeps its original value.
+      const now = !ord.cancelledAt;
+      const subtotalNow = now ? amt(ord.currentSubtotalPriceSet) : null;
+      const itemsNow =
+        subtotalNow == null
+          ? null
+          : currentItemsMoney(
+              (ord.lineItems?.edges ?? []).map((e) => ({
+                quantity: e.node?.currentQuantity ?? e.node?.quantity ?? 0,
+                unitPrice: amt(e.node?.originalUnitPriceSet ?? null) ?? 0,
+                discounts: (e.node?.discountAllocations ?? []).map((a) => ({
+                  label:
+                    a.discountApplication?.code ||
+                    a.discountApplication?.title ||
+                    a.discountApplication?.description ||
+                    'Discount',
+                  amount: amt(a.allocatedAmountSet ?? null) ?? 0,
+                })),
+              })),
+              subtotalNow,
+            );
 
       return {
         ok: true,
@@ -12192,16 +12233,17 @@ export class ShopifyService implements OnModuleInit {
         financialStatus: ord.displayFinancialStatus ?? null,
         fulfillmentStatus: ord.displayFulfillmentStatus ?? null,
         currency: ord.totalPriceSet?.shopMoney?.currencyCode ?? null,
-        totalPrice: amt(ord.totalPriceSet),
+        totalPrice: (now ? amt(ord.currentTotalPriceSet) : null) ?? amt(ord.totalPriceSet),
         // NOTE: Shopify's subtotal is AFTER discounts (before shipping/tax).
-        subtotalPrice: amt(ord.subtotalPriceSet),
+        subtotalPrice: subtotalNow ?? amt(ord.subtotalPriceSet),
+        itemsGross: itemsNow?.gross ?? null,
         totalShipping: amt(ord.totalShippingPriceSet),
-        totalTax: amt(ord.totalTaxSet),
-        // Order-level discount total + the codes/titles applied, for the ITEMS
-        // discount breakdown. (These *Set totals can go stale after a Shopify
-        // order-edit, same caveat as line totals — informational display only.)
-        totalDiscounts: amt(ord.totalDiscountsSet),
-        discountApplications: (ord.discountApplications?.edges ?? [])
+        totalTax: (now ? amt(ord.currentTotalTaxSet) : null) ?? amt(ord.totalTaxSet),
+        // Discounts per code/title. They always add up to totalDiscounts.
+        totalDiscounts: itemsNow?.discountTotal ?? amt(ord.totalDiscountsSet),
+        discountApplications: itemsNow
+          ? itemsNow.discounts.map((d) => ({ label: d.label as string | null, type: null as string | null, percentage: null as number | null, amount: d.amount as number | null }))
+          : (ord.discountApplications?.edges ?? [])
           .map((e) => {
             const v = e.node?.value;
             return {
