@@ -1,4 +1,4 @@
-import { Body, Controller, Get, ParseIntPipe, Put, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Put, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsOptional, IsString, MaxLength, ValidateNested } from 'class-validator';
@@ -64,10 +64,13 @@ export class DashboardController {
     @CurrentUser() u: Actor,
     @Query('from') from?: string,
     @Query('to') to?: string,
-    @Query('storeId', new ParseIntPipe({ optional: true })) storeId?: number,
+    // Text on purpose: typed as a number, the app's ValidationPipe turns a MISSING value
+    // into NaN before any optional pipe sees it, and every request without a store got a 400.
+    @Query('storeId') storeId?: string,
   ) {
     const { f, t } = range(from, to);
-    return this.dashboard.manager(u.companyId, f, t, storeId);
+    const store = Number(storeId);
+    return this.dashboard.manager(u.companyId, f, t, Number.isInteger(store) && store > 0 ? store : undefined);
   }
 
   /** Delivery, courier cash and ad spend per store, for the "Your stores" card. */
