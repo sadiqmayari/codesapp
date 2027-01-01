@@ -39,6 +39,17 @@ export function orderedQty(line: QtyLine | null | undefined): number {
 }
 
 /**
+ * Shopify's `discountAllocations` also cover units that were REMOVED from the
+ * line (4 ordered, 1 taken out: still the discount of 4). This is the part that
+ * belongs to the `qty` units counted now. Never sum allocations without it.
+ */
+export function discountOnUnits(line: QtyLine | null | undefined, allocated: number, qty: number): number {
+  const ordered = orderedQty(line);
+  const share = ordered > qty ? Math.max(0, qty) / ordered : 1;
+  return Math.round((allocated * share + Number.EPSILON) * 100) / 100;
+}
+
+/**
  * The lines to mirror, each with the quantity to store.
  *
  * Normally = the lines still on the order at their CURRENT quantity (removed

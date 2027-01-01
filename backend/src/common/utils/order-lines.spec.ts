@@ -1,4 +1,4 @@
-import { currentOrOriginal, effectiveQty, liveLines, mirrorLines } from './order-lines';
+import { currentOrOriginal, discountOnUnits, effectiveQty, liveLines, mirrorLines } from './order-lines';
 
 describe('order lines — effective quantity', () => {
   it('uses currentQuantity (GraphQL) over the original quantity', () => {
@@ -13,6 +13,14 @@ describe('order lines — effective quantity', () => {
     expect(effectiveQty({ quantity: 4 })).toBe(4);
     expect(effectiveQty({})).toBe(1);
     expect(effectiveQty(null)).toBe(0);
+  });
+  it('a discount counts only the units still on the line (live #3002709)', () => {
+    // 4 ordered, 1 taken out: Shopify still reports the discount of all 4.
+    expect(discountOnUnits({ quantity: 4, currentQuantity: 3 }, 916.88, 3)).toBe(687.66);
+    expect(discountOnUnits({ quantity: 2, currentQuantity: 2 }, 363.32, 2)).toBe(363.32);
+    expect(discountOnUnits({ quantity: 2, currentQuantity: 0 }, 300, 0)).toBe(0);
+    // Cancelled order mirrored at its ordered quantity keeps the whole discount.
+    expect(discountOnUnits({ quantity: 2, currentQuantity: 0 }, 300, 2)).toBe(300);
   });
   it('liveLines drops removed lines (edited order)', () => {
     const lines = [

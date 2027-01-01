@@ -52,7 +52,7 @@ import { AiKnowledgeService } from '../../ai/ai-knowledge.service';
 import { AiRagService, RagItem } from '../../ai/ai-rag.service';
 import { COURIER_DISPLAY_NAME, courierTrackingUrl } from '../../couriers/couriers.constants';
 import { formatLineItemsSummary } from '../../../common/utils/line-items-summary';
-import { mirrorLines } from '../../../common/utils/order-lines';
+import { discountOnUnits, effectiveQty, mirrorLines } from '../../../common/utils/order-lines';
 import { deliveryAddress } from '../../../common/utils/order-address';
 import { runsBackground } from '../../../common/utils/process-role';
 import { classifySearch, likeContains } from '../../../common/utils/search';
@@ -7850,9 +7850,13 @@ export class ShopifyService implements OnModuleInit {
           // ALL allocations count: `discountedUnitPriceSet` leaves out coupons
           // and whole-order discounts. Fall back to it only without allocations.
           const sum = (only?: boolean) =>
-            (n.discountAllocations ?? [])
-              .filter((a) => !only || !isEditableDiscount(a.discountApplication?.__typename, a.discountApplication?.targetSelection))
-              .reduce((s, a) => s + num(a.allocatedAmountSet), 0);
+            discountOnUnits(
+              n,
+              (n.discountAllocations ?? [])
+                .filter((a) => !only || !isEditableDiscount(a.discountApplication?.__typename, a.discountApplication?.targetSelection))
+                .reduce((s, a) => s + num(a.allocatedAmountSet), 0),
+              qty,
+            );
           const all = sum();
           return {
             lineItemId: n.id,
@@ -8591,9 +8595,10 @@ export class ShopifyService implements OnModuleInit {
         variantId: n.variant?.id ?? null,
         // Order-time unit price (before discount), not today's catalogue price.
         price: amt(n.originalUnitPriceSet) ?? n.variant?.price ?? null,
-        lineDiscount: (n.discountAllocations ?? []).reduce(
-          (acc, d) => acc + (Number(amt(d.allocatedAmountSet)) || 0),
-          0,
+        lineDiscount: discountOnUnits(
+          n,
+          (n.discountAllocations ?? []).reduce((acc, d) => acc + (Number(amt(d.allocatedAmountSet)) || 0), 0),
+          qty,
         ),
       }),
     );
@@ -12218,7 +12223,7 @@ export class ShopifyService implements OnModuleInit {
                     a.discountApplication?.title ||
                     a.discountApplication?.description ||
                     'Discount',
-                  amount: amt(a.allocatedAmountSet ?? null) ?? 0,
+                  amount: discountOnUnits(e.node, amt(a.allocatedAmountSet ?? null) ?? 0, effectiveQty(e.node)),
                 })),
               })),
               subtotalNow,
@@ -12297,9 +12302,10 @@ export class ShopifyService implements OnModuleInit {
             // True per-line discount = sum of all discountAllocations (captures
             // BOTH line-level and order-level/code discounts allocated to the
             // line); discountedUnitPriceSet alone misses order-level codes.
-            const allocDiscount = (e.node?.discountAllocations ?? []).reduce(
-              (s, a) => s + (amt(a.allocatedAmountSet ?? null) ?? 0),
-              0,
+            const allocDiscount = discountOnUnits(
+              e.node,
+              (e.node?.discountAllocations ?? []).reduce((s, a) => s + (amt(a.allocatedAmountSet ?? null) ?? 0), 0),
+              qty,
             );
             return {
               title: e.node?.title ?? '',

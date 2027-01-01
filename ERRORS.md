@@ -14,6 +14,7 @@
 - Cause: Shopify's order-edit `fixedValue` discount is per unit, CodesApp sent the whole line's amount. Quantity 1 was right, which hid it.
 - Fix: `perUnitDiscount` in `order-edit.ts`. Edits saved before this date keep their wrong amounts in Shopify.
 - Follow-up, same day (found live on #3002709): raising a bundle that already had a discount gave the added set a share of that old discount, so the total was too low. `buildChanges` in `lib/order-edit.ts` now keeps an untouched discount on its own units; only a discount typed in the form covers the added units.
+- Second follow-up: Shopify's `discountAllocations` also cover units already REMOVED from a line, so after taking an item out the form, the order page and the order mirror showed too much discount (and a new discount would have been built on it). `discountOnUnits` in `common/utils/order-lines.ts` keeps only the share of the units still there.
 
 ## [Orders] A bundle could not be added when one of its products was on the order (2027-01-01)
 - Symptom: "... was not added because it's already on the order", also after removing the product in the same edit.

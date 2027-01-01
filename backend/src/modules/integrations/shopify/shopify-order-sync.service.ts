@@ -5,7 +5,7 @@ import { EncryptionService } from '../../../common/services/encryption.service';
 import { ShopifyTokenService } from './shopify-token.service';
 import { JobQueueService } from '../../../common/services/job-queue.service';
 import { formatLineItemsSummary } from '../../../common/utils/line-items-summary';
-import { currentOrOriginal, mirrorLines } from '../../../common/utils/order-lines';
+import { currentOrOriginal, discountOnUnits, mirrorLines } from '../../../common/utils/order-lines';
 import { deliveryAddress } from '../../../common/utils/order-address';
 import { CustomerRegistryService } from '../../../common/services/customer-registry.service';
 import { classify } from '../../growth/attribution/attribution';
@@ -1381,9 +1381,10 @@ export class ShopifyOrderSyncService implements OnModuleInit {
               variantTitle: e.node.variantTitle ?? null,
               // Price AT ORDER TIME (before discounts), not today's catalogue price.
               price: e.node.originalUnitPriceSet?.shopMoney?.amount ?? e.node.variant?.price ?? null,
-              lineDiscount: (e.node.discountAllocations ?? []).reduce(
-                (s, d) => s + (this.num(d.allocatedAmountSet?.shopMoney?.amount) ?? 0),
-                0,
+              lineDiscount: discountOnUnits(
+                e.node,
+                (e.node.discountAllocations ?? []).reduce((s, d) => s + (this.num(d.allocatedAmountSet?.shopMoney?.amount) ?? 0), 0),
+                e.qty,
               ),
             })),
             lineItemsSummary: formatLineItemsSummary(
@@ -1814,14 +1815,18 @@ export class ShopifyOrderSyncService implements OnModuleInit {
         let lines: string | null = null;
         // Same live-lines rule as every mirror writer (removed lines dropped), so the
         // positional merge lines up with the stored (current-only) list.
-        const edges = mirrorLines((node.lineItems?.edges ?? []).map((e) => e.node)).map((x) => ({ node: x.line }));
+        const edges = mirrorLines((node.lineItems?.edges ?? []).map((e) => e.node)).map((x) => ({ node: x.line, qty: x.qty }));
         const stored = Array.isArray(r.line_items) ? (r.line_items as Array<Record<string, unknown>>) : null;
         if (stored && stored.length === edges.length) {
           lines = JSON.stringify(
             stored.map((l, i) => {
               const e = edges[i].node;
               const price = amt(e.originalUnitPriceSet);
-              const disc = (e.discountAllocations ?? []).reduce((acc, d) => acc + (amt(d.allocatedAmountSet) ?? 0), 0);
+              const disc = discountOnUnits(
+                e,
+                (e.discountAllocations ?? []).reduce((acc, d) => acc + (amt(d.allocatedAmountSet) ?? 0), 0),
+                edges[i].qty,
+              );
               return { ...l, ...(price != null ? { price: String(price) } : {}), lineDiscount: disc };
             }),
           );
