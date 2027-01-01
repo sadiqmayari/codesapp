@@ -1,24 +1,23 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
-import { Archive, Ban, Loader2, MapPin, Package, StickyNote, Tag, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Loader2, Tag, X } from 'lucide-react';
 import { ApiError } from '@/lib/api';
 import { Modal, ConfirmDialog } from '@/components/ui/modal';
 import { CityAutocomplete } from '@/components/ui/city-autocomplete';
 import { useToast } from '@/components/toast';
 import { cn } from '@/lib/utils';
-import { archiveOrders, bulkCancelShipments, updateOrderAddress } from '@/lib/couriers';
+import { updateOrderAddress } from '@/lib/couriers';
 import { setOrderTags, updateOrderNote } from '@/lib/orders';
 import { COUNTRIES } from '@/lib/countries';
-import { OrderItemsEditor } from './order-items-editor';
 import { isWooGid, platformOf } from '@/lib/platform';
+import { useItemEdit } from './edit/use-item-edit';
+import { ItemsTab, fmtNum } from './edit/items-tab';
 
 /**
- * The single "Edit order" sheet for the detail drawer — Items, Customer &
- * address, and Note & tags in one tabbed modal, replacing the old dropdown that
- * opened two separate modals. Each tab saves independently to its own endpoint;
- * the footer shows a live diff on the Items tab so an agent sees exactly what
- * will change on Shopify before saving.
+ * "Edit order": items, customer & address, note & tags. ONE Save for all tabs,
+ * with the new total and the list of changes always in view. Also opened by the
+ * Orders board with items only (edit-items-modal).
  */
 
 type Tab = 'items' | 'addr' | 'note';
@@ -33,6 +32,29 @@ export interface EditOrderInitial {
   countryCode: string | null;
   note: string | null;
 }
+type Form = Record<keyof EditOrderInitial, string>;
+const formOf = (i?: EditOrderInitial): Form => ({
+  name: i?.name ?? '',
+  phone: i?.phone ?? '',
+  email: i?.email ?? '',
+  address1: i?.address1 ?? '',
+  address2: i?.address2 ?? '',
+  city: i?.city ?? '',
+  countryCode: (i?.countryCode ?? 'PK').toUpperCase().slice(0, 2) || 'PK',
+  note: i?.note ?? '',
+});
+const LABELS: Record<keyof Form, string> = {
+  name: 'Customer name',
+  phone: 'Phone',
+  email: 'Email',
+  address1: 'Address',
+  address2: 'Address line 2',
+  city: 'City',
+  countryCode: 'Country',
+  note: 'Note',
+};
+const ADDRESS: Array<keyof Form> = ['name', 'phone', 'email', 'address1', 'address2', 'city', 'countryCode'];
+const inputCls = 'min-h-[44px] w-full rounded-lg border bg-surface px-3 py-2 text-base text-ink outline-none focus:border-brand-600 disabled:opacity-60';
 
 export function EditOrderModal({
   orderGid,
@@ -44,6 +66,7 @@ export function EditOrderModal({
   prepaid = false,
   initial,
   tags,
+  itemsOnly = false,
   onClose,
   onSaved,
 }: {
@@ -56,9 +79,10 @@ export function EditOrderModal({
   lockedReason?: string | null;
   /** Order already paid (outstanding 0) — item edits create a balance/refund. */
   prepaid?: boolean;
-  initial: EditOrderInitial;
+  initial?: EditOrderInitial;
   /** Current Shopify tags from the live fetch; undefined = live not available. */
   tags?: string[];
+  itemsOnly?: boolean;
   onClose: () => void;
   /** addressChanged lets the drawer clear an address_issue flag after a fix. */
   onSaved: (opts?: { addressChanged?: boolean }) => void;
@@ -66,258 +90,270 @@ export function EditOrderModal({
   const platform = platformOf(orderGid);
   const woo = isWooGid(orderGid); // Woo orders have no tags
   const toast = useToast();
+  const itemsOn = canEditItems && !lockedReason;
+  const edit = useItemEdit(orderGid, itemsOn);
+  const cur = edit.order?.currency || currency;
+
   // Booked → items/address locked; open on Note & tags (still editable).
-  const [tab, setTab] = useState<Tab>(
-    lockedReason ? 'note' : canEditItems ? 'items' : canEditAddress ? 'addr' : 'note',
-  );
-  const [itemsDirty, setItemsDirty] = useState(false);
+  const [tab, setTab] = useState<Tab>(lockedReason ? 'note' : canEditItems ? 'items' : canEditAddress ? 'addr' : 'note');
+  const [showList, setShowList] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const wrap = useRef<HTMLDivElement>(null);
 
-  /* ── Address state ───────────────────────────────────────────────────── */
-  const [name, setName] = useState(initial.name ?? '');
-  const [phone, setPhone] = useState(initial.phone ?? '');
-  const [email, setEmail] = useState(initial.email ?? '');
-  // Line 1 and line 2 are separate (they used to be merged into line 1 while
-  // Shopify kept the old line 2 → "A, B, B").
-  const [address1, setAddress1] = useState(initial.address1 ?? '');
-  const [address2, setAddress2] = useState(initial.address2 ?? '');
-  const [city, setCity] = useState(initial.city ?? '');
-  const [countryCode, setCountryCode] = useState(
-    (initial.countryCode ?? 'PK').toUpperCase().slice(0, 2) || 'PK',
-  );
-  const addrDirty =
-    name !== (initial.name ?? '') ||
-    phone !== (initial.phone ?? '') ||
-    email !== (initial.email ?? '') ||
-    address1 !== (initial.address1 ?? '') ||
-    address2 !== (initial.address2 ?? '') ||
-    city !== (initial.city ?? '') ||
-    countryCode !== ((initial.countryCode ?? 'PK').toUpperCase().slice(0, 2) || 'PK');
-
-  const [savingAddr, setSavingAddr] = useState(false);
-  const saveAddress = async () => {
-    if (!address1.trim() || !city.trim()) {
-      toast.error('Address and city are required');
-      return;
-    }
-    setSavingAddr(true);
-    try {
-      await updateOrderAddress({
-        orderGid,
-        name: name.trim() || undefined,
-        phone: phone.trim() || undefined,
-        email: email.trim() || undefined,
-        address1: address1.trim(),
-        // '' clears line 2 in Shopify (undefined would leave the old one).
-        address2: address2.trim(),
-        city: city.trim(),
-        countryCode,
-      });
-      toast.success(`Customer & address updated in ${platform} & CodesApp`);
-      onSaved({ addressChanged: true });
-    } catch (e) {
-      toast.error(e instanceof ApiError ? e.userMessage : 'Failed to update address');
-    } finally {
-      setSavingAddr(false);
-    }
-  };
-
-  /* ── Note & tags state ───────────────────────────────────────────────── */
-  const [note, setNote] = useState(initial.note ?? '');
-  const noteDirty = note.trim() !== (initial.note ?? '').trim();
+  const saved = useMemo(() => formOf(initial), [initial]);
+  const [form, setForm] = useState<Form>(saved);
+  const set = (k: keyof Form) => (v: string) => setForm((p) => ({ ...p, [k]: v }));
+  const changed = (k: keyof Form) => form[k].trim() !== saved[k].trim();
+  const addrDirty = !lockedReason && canEditAddress && ADDRESS.some(changed);
+  const noteDirty = !itemsOnly && changed('note');
 
   const initialTags = useMemo(() => (Array.isArray(tags) ? tags.filter(Boolean) : []), [tags]);
   const [tagList, setTagList] = useState<string[]>(initialTags);
   const [tagDraft, setTagDraft] = useState('');
+  // Live tags can arrive after the form opened.
   useEffect(() => setTagList(initialTags), [initialTags]);
-  const tagsDirty =
-    tags !== undefined &&
-    (tagList.length !== initialTags.length ||
-      tagList.some((t) => !initialTags.includes(t)) ||
-      initialTags.some((t) => !tagList.includes(t)));
-
+  const tagAdds = tags === undefined ? [] : tagList.filter((t) => !initialTags.includes(t));
+  const tagRemoves = tags === undefined ? [] : initialTags.filter((t) => !tagList.includes(t));
+  const tagsDirty = tagAdds.length + tagRemoves.length > 0;
   const addTag = () => {
     const t = tagDraft.trim();
-    if (!t) return;
-    if (!tagList.some((x) => x.toLowerCase() === t.toLowerCase())) setTagList((p) => [...p, t]);
+    if (t && !tagList.some((x) => x.toLowerCase() === t.toLowerCase())) setTagList((p) => [...p, t]);
     setTagDraft('');
   };
-  const removeTag = (t: string) => setTagList((p) => p.filter((x) => x !== t));
 
-  const [savingNote, setSavingNote] = useState(false);
-  const saveNoteTags = async () => {
-    setSavingNote(true);
+  /* ── what will change ── */
+  const list: Array<{ text: string; tab: Tab; undo: () => void }> = [
+    ...(itemsOn
+      ? edit.describe((n) => `${cur} ${fmtNum(n)}`).map((x) => ({
+          text: x.text,
+          tab: 'items' as Tab,
+          undo: () => {
+            if (x.undo.card) edit.restore(x.undo.card);
+            if (x.undo.orderDisc) edit.setOrderDisc({ value: '', type: 'percentage' });
+            if (x.undo.shipping) edit.setShipping(null);
+          },
+        }))
+      : []),
+    ...(addrDirty ? ADDRESS.filter(changed) : []).map((k) => ({
+      text: `${LABELS[k]} changed`,
+      tab: 'addr' as Tab,
+      undo: () => set(k)(saved[k]),
+    })),
+    ...(noteDirty ? [{ text: 'Note changed', tab: 'note' as Tab, undo: () => set('note')(saved.note) }] : []),
+    ...(tagsDirty ? [{ text: 'Tags changed', tab: 'note' as Tab, undo: () => setTagList(initialTags) }] : []),
+  ];
+  const itemsDirty = itemsOn && edit.dirty;
+  const dirty = itemsDirty || addrDirty || noteDirty || tagsDirty;
+
+  const problems = itemsOn ? Object.keys(edit.problems).length + edit.general.length : 0;
+  const addressGap = addrDirty && (!form.address1.trim() || !form.city.trim());
+  const blocked = itemsDirty && edit.empty
+    ? 'An order needs at least one item. To stop it, cancel the order.'
+    : problems > 0
+      ? `${problems} ${problems > 1 ? 'things need' : 'thing needs'} fixing (marked red)`
+      : addressGap
+        ? 'Address and city are required'
+        : null;
+  const waiting = itemsDirty && edit.checking;
+
+  const goToProblem = () => {
+    setTab(addressGap && !problems ? 'addr' : 'items');
+    setTimeout(
+      () => wrap.current?.querySelector('[data-edit-card="problem"],[role="alert"]')?.scrollIntoView({ block: 'center', behavior: 'smooth' }),
+      30,
+    );
+  };
+
+  /* ── one Save ── */
+  const save = async () => {
+    setSaving(true);
+    let step = 'items';
+    let any = false;
     try {
-      if (noteDirty) await updateOrderNote(orderGid, note);
-      if (tagsDirty) {
-        const add = tagList.filter((t) => !initialTags.includes(t));
-        const remove = initialTags.filter((t) => !tagList.includes(t));
-        await setOrderTags(orderGid, add, remove);
+      if (itemsDirty) {
+        await edit.save();
+        any = true;
       }
-      toast.success('Saved');
-      onSaved();
-    } catch (e) {
-      toast.error(e instanceof ApiError ? e.userMessage : 'Could not save');
-    } finally {
-      setSavingNote(false);
-    }
-  };
-
-  /* ── Archive ─────────────────────────────────────────────────────────── */
-  const [confirmArchive, setConfirmArchive] = useState(false);
-  const [archiving, setArchiving] = useState(false);
-  const doArchive = async () => {
-    setArchiving(true);
-    try {
-      await archiveOrders([orderGid], true);
-      toast.success('Order archived');
-      onSaved();
+      if (addrDirty) {
+        step = 'address';
+        await updateOrderAddress({
+          orderGid,
+          name: form.name.trim() || undefined,
+          phone: form.phone.trim() || undefined,
+          email: form.email.trim() || undefined,
+          address1: form.address1.trim(),
+          // '' clears line 2 in the store (undefined would leave the old one).
+          address2: form.address2.trim(),
+          city: form.city.trim(),
+          countryCode: form.countryCode,
+        });
+        any = true;
+      }
+      step = 'note and tags';
+      if (noteDirty) await updateOrderNote(orderGid, form.note);
+      if (tagsDirty) await setOrderTags(orderGid, tagAdds, tagRemoves);
+      toast.success(`${orderName ?? 'Order'} saved`);
+      onSaved({ addressChanged: addrDirty });
       onClose();
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.userMessage : 'Could not archive');
+      const why = e instanceof ApiError ? e.userMessage : 'Please try again.';
+      toast.error(any ? `The ${step} did not save. What came before it did. ${why}` : why);
+      if (any) {
+        // Fresh start from the store: a second Save must never add items twice.
+        onSaved({ addressChanged: addrDirty && step === 'note and tags' });
+        if (itemsDirty) void edit.load();
+      }
     } finally {
-      setArchiving(false);
-      setConfirmArchive(false);
+      setSaving(false);
     }
   };
 
-  /* ── Cancel (reuses the tables' bulk-cancel: fully cancels + archives) ── */
-  const [confirmCancel, setConfirmCancel] = useState(false);
-  const [cancelling, setCancelling] = useState(false);
-  const doCancel = async () => {
-    setCancelling(true);
-    try {
-      await bulkCancelShipments({ mode: 'cancel', orderGids: [orderGid] });
-      toast.success('Cancelling order — it will drop out of the queue shortly');
-      onSaved();
-      onClose();
-    } catch (e) {
-      toast.error(e instanceof ApiError ? e.userMessage : 'Could not cancel');
-    } finally {
-      setCancelling(false);
-      setConfirmCancel(false);
-    }
-  };
-
-  /* ── Close guard: never drop unsaved edits silently ─────────────────── */
-  const anyDirty = itemsDirty || addrDirty || noteDirty || tagsDirty;
   const requestClose = () => {
-    if (anyDirty) setConfirmDiscard(true);
+    if (saving || confirmDiscard) return;
+    if (dirty) setConfirmDiscard(true);
     else onClose();
   };
 
-  /* ── Footer (per tab) ────────────────────────────────────────────────── */
-  const footer =
-    tab === 'items' ? null : tab === 'addr' ? (
-      <div className="flex w-full items-center justify-end gap-2">
-        <button onClick={requestClose} className="rounded-lg border border-gray-200 px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-50">
-          Close
-        </button>
-        <button
-          onClick={saveAddress}
-          disabled={savingAddr || !addrDirty || !!lockedReason}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-green-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-green-700 disabled:opacity-50"
-        >
-          {savingAddr && <Loader2 size={14} className="animate-spin" />}
-          Save customer &amp; address
-        </button>
-      </div>
-    ) : (
-      <div className="flex w-full items-center justify-end gap-2">
-        <button onClick={requestClose} className="rounded-lg border border-gray-200 px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-50">
-          Close
-        </button>
-        <button
-          onClick={saveNoteTags}
-          disabled={savingNote || (!noteDirty && !tagsDirty)}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-green-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-green-700 disabled:opacity-50"
-        >
-          {savingNote && <Loader2 size={14} className="animate-spin" />}
-          {woo ? 'Save note' : 'Save note & tags'}
-        </button>
-      </div>
-    );
-
-  const TabBtn = ({ id, icon, label }: { id: Tab; icon: React.ReactNode; label: string }) => (
-    <button
-      onClick={() => setTab(id)}
-      className={cn(
-        'relative inline-flex items-center gap-1.5 px-3 pb-2.5 pt-1 text-sm font-medium',
-        tab === id ? 'text-gray-900' : 'text-gray-500 hover:text-gray-700',
+  /* ── footer ── */
+  const m = edit.money;
+  const showMoney = itemsOn && !edit.loading && !edit.loadError && edit.canEdit;
+  const collecting = (m.collect ?? 0) > 0 || (m.collectNow ?? 0) > 0;
+  const before = collecting ? m.collectNow ?? 0 : m.totalNow;
+  const after = collecting ? m.collect ?? 0 : m.total;
+  const footer = (
+    <div className="w-full">
+      {showList && list.length > 0 && (
+        <ul className="mb-2 max-h-44 overflow-y-auto border-b border-line pb-1">
+          {list.map((x, i) => (
+            <li key={`${x.text}-${i}`} className="flex items-center gap-3 text-sm text-ink">
+              <span className="min-w-0 flex-1 break-words">{x.text}</span>
+              <button type="button" onClick={x.undo} className="min-h-[40px] px-1 font-semibold text-muted underline underline-offset-4">
+                Undo
+              </button>
+            </li>
+          ))}
+        </ul>
       )}
-    >
-      {icon} {label}
-      {tab === id && <span className="absolute inset-x-2 -bottom-px h-0.5 rounded bg-indigo-600" />}
-    </button>
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
+        <div className="min-w-0 flex-1">
+          {showMoney && (
+            <p className="flex flex-wrap items-baseline gap-x-2 tabular-nums">
+              {Math.abs(after - before) > 0.009 && <s className="nf-code text-base text-muted">{fmtNum(before)}</s>}
+              <b className="nf-code text-2xl leading-none text-ink">
+                {cur} {fmtNum(after)}
+              </b>
+              <span className="text-sm text-muted">{collecting ? 'to collect' : 'order total'}</span>
+            </p>
+          )}
+          <div className="mt-0.5 min-h-[20px] text-sm text-muted" aria-live="polite">
+            {blocked ? (
+              <button type="button" onClick={goToProblem} className="text-left font-semibold text-red-700 underline underline-offset-4">
+                {blocked}
+              </button>
+            ) : waiting ? (
+              <span className="inline-flex items-center gap-1.5">
+                <Loader2 size={13} className="animate-spin" /> Checking with {platform}…
+              </span>
+            ) : list.length > 0 ? (
+              <>
+                <button type="button" onClick={() => setShowList(!showList)} aria-expanded={showList} className="font-semibold text-brand-700 underline underline-offset-4">
+                  {list.length} {list.length > 1 ? 'changes' : 'change'}, {showList ? 'hide list' : 'see list'}
+                </button>
+                {itemsDirty && edit.offline && ` · estimate, ${platform} checks again when you save`}
+              </>
+            ) : (
+              'No changes yet'
+            )}
+          </div>
+        </div>
+        <div className="flex gap-2">
+          <button type="button" onClick={requestClose} className="hidden h-11 rounded-lg border border-line bg-surface px-4 text-sm font-semibold text-ink hover:bg-sunken sm:block">
+            Close
+          </button>
+          <button
+            type="button"
+            data-ui="btn"
+            data-variant="primary"
+            onClick={() => void save()}
+            disabled={saving || !dirty || waiting || !!blocked}
+            className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-lg bg-brand-600 px-5 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50 sm:h-11 sm:flex-none"
+          >
+            {saving && <Loader2 size={15} className="animate-spin" />}
+            Save changes
+          </button>
+        </div>
+      </div>
+    </div>
   );
 
+  const tabs: Array<{ id: Tab; short: string; long: string }> = [
+    ...(canEditItems ? [{ id: 'items' as Tab, short: 'Items', long: 'Items' }] : []),
+    ...(canEditAddress ? [{ id: 'addr' as Tab, short: 'Address', long: 'Customer & address' }] : []),
+    ...(itemsOnly ? [] : [{ id: 'note' as Tab, short: 'Note', long: woo ? 'Note' : 'Note & tags' }]),
+  ];
+  const cls = (k: keyof Form) => cn(inputCls, changed(k) ? 'border-amber-500' : 'border-line');
+
   return (
-    <Modal open onClose={requestClose} title={`Edit order — ${orderName ?? 'order'}`} size="lg" footer={footer}>
-      <div className="-mt-1 mb-3 flex gap-1 border-b border-gray-200">
-        {canEditItems && <TabBtn id="items" icon={<Package size={14} />} label="Items" />}
-        {canEditAddress && <TabBtn id="addr" icon={<MapPin size={14} />} label="Customer & address" />}
-        <TabBtn id="note" icon={<StickyNote size={14} />} label={woo ? 'Note' : 'Note & tags'} />
-      </div>
+    <Modal open onClose={requestClose} title={`Edit order ${orderName ?? ''}`.trim()} size="lg" footer={footer}>
+      <div ref={wrap}>
+        {tabs.length > 1 && (
+          <div role="tablist" className="sticky -top-4 z-30 -mx-5 -mt-4 mb-3 flex gap-1 border-b border-line bg-surface px-5 pt-1">
+            {tabs.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={tab === t.id}
+                onClick={() => setTab(t.id)}
+                className={cn(
+                  'min-h-[44px] flex-1 whitespace-nowrap border-b-[3px] px-2 text-sm font-semibold sm:flex-none sm:px-3',
+                  tab === t.id ? 'border-brand-600 text-ink' : 'border-transparent text-muted hover:text-ink',
+                )}
+              >
+                <span className="sm:hidden">{t.short}</span>
+                <span className="hidden sm:inline">{t.long}</span>
+                {list.some((x) => x.tab === t.id) && (
+                  <span className="ml-1.5 inline-block h-2 w-2 rounded-full bg-amber-500 align-[2px]" title="Not saved yet" />
+                )}
+              </button>
+            ))}
+          </div>
+        )}
 
-      {lockedReason && (tab === 'items' || tab === 'addr') && (
-        <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2.5 text-sm text-amber-800">{lockedReason}</p>
-      )}
+        {lockedReason && tab !== 'note' && (
+          <p className="mb-3 rounded-xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800">{lockedReason}</p>
+        )}
 
-      {/* ITEMS — shared editor (also used by the fulfillment queue). Kept MOUNTED
-          while another tab is open so switching tabs never drops item edits. */}
-      {canEditItems && !lockedReason && (
-        <div className={tab === 'items' ? undefined : 'hidden'}>
-          <OrderItemsEditor
-            orderGid={orderGid}
-            currency={currency}
-            prepaid={prepaid}
-            onClose={requestClose}
-            onDirtyChange={setItemsDirty}
-            onSaved={() => {
-              // Close after a successful save: re-saving the same changes used to
-              // re-add the added products a second time.
-              onSaved();
-              onClose();
-            }}
-          />
-        </div>
-      )}
+        {/* Kept mounted so switching tabs keeps what is open. */}
+        {itemsOn && (
+          <div className={tab === 'items' ? undefined : 'hidden'}>
+            <ItemsTab edit={edit} currency={cur} prepaid={prepaid} />
+          </div>
+        )}
 
-      {/* ADDRESS */}
-      {tab === 'addr' && !lockedReason && (
-        <div className="space-y-3">
-          <p className="text-xs text-gray-500">
-            Saving updates the shipping address on the {platform} order and here, so the courier books to the
-            corrected address.
-          </p>
-          <Field label="Customer name">
-            <input value={name} onChange={(e) => setName(e.target.value)} className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
-          </Field>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {tab === 'addr' && !lockedReason && (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Customer name" wide>
+              <input value={form.name} onChange={(e) => set('name')(e.target.value)} className={cls('name')} />
+            </Field>
             <Field label="Phone">
-              <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+92…" className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+              <input value={form.phone} onChange={(e) => set('phone')(e.target.value)} placeholder="+92…" inputMode="tel" className={cls('phone')} />
             </Field>
             <Field label="Email">
-              <input
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder={`Add email — links the ${platform} customer`}
-                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
-              />
+              <input value={form.email} onChange={(e) => set('email')(e.target.value)} type="email" className={cls('email')} />
             </Field>
-          </div>
-          <Field label="Address line 1">
-            <textarea value={address1} onChange={(e) => setAddress1(e.target.value)} rows={2} className="w-full rounded-lg border border-gray-300 px-3 py-2 text-base" />
-          </Field>
-          <Field label="Address line 2 (area, landmark — optional)">
-            <input value={address2} onChange={(e) => setAddress2(e.target.value)} className="w-full rounded-lg border border-gray-300 px-3 py-2 text-base" />
-          </Field>
-          <div className="grid grid-cols-2 gap-3">
+            <Field label="Address" wide>
+              <textarea value={form.address1} onChange={(e) => set('address1')(e.target.value)} rows={2} className={cls('address1')} />
+            </Field>
+            <Field label="Address line 2 (area, landmark)" wide>
+              <input value={form.address2} onChange={(e) => set('address2')(e.target.value)} className={cls('address2')} />
+            </Field>
             <Field label="City">
-              <CityAutocomplete value={city} onChange={setCity} inputClassName="text-base" />
+              <CityAutocomplete value={form.city} onChange={set('city')} inputClassName="text-base" />
             </Field>
             <Field label="Country">
-              <select value={countryCode} onChange={(e) => setCountryCode(e.target.value)} className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
+              <select value={form.countryCode} onChange={(e) => set('countryCode')(e.target.value)} className={cls('countryCode')}>
                 {COUNTRIES.map((c) => (
                   <option key={c.code} value={c.code}>
                     {c.name}
@@ -326,102 +362,65 @@ export function EditOrderModal({
               </select>
             </Field>
           </div>
-        </div>
-      )}
+        )}
 
-      {/* NOTE & TAGS */}
-      {tab === 'note' && (
-        <div className="space-y-4">
-          <Field label={`Internal note (CodesApp only — never sent to ${platform} or the customer)`}>
-            <textarea
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              rows={3}
-              placeholder="Visible to your team only."
-              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
-            />
-          </Field>
-
-          <div className={woo ? 'hidden' : undefined}>
-            <label className="mb-1 block text-xs text-gray-500">Shopify tags</label>
-            {tags === undefined ? (
-              <p className="rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-400">
-                Live Shopify data isn&apos;t available right now — reopen once the order&apos;s live panel has
-                loaded to edit tags.
-              </p>
-            ) : (
-              <>
-                <div className="flex flex-wrap gap-2">
-                  {tagList.length === 0 && <span className="text-xs text-gray-400">No tags yet.</span>}
-                  {tagList.map((t) => (
-                    <span key={t} className="inline-flex items-center gap-1 rounded-full bg-indigo-50 py-1 pl-3 pr-1.5 text-xs font-medium text-indigo-700">
-                      <Tag size={11} /> {t}
-                      <button onClick={() => removeTag(t)} className="rounded-full p-0.5 hover:bg-indigo-100" aria-label={`Remove ${t}`}>
-                        <X size={12} />
+        {tab === 'note' && (
+          <div className="space-y-4">
+            <Field label="Note for your team (the customer never sees it)">
+              <textarea value={form.note} onChange={(e) => set('note')(e.target.value)} rows={3} className={cls('note')} />
+            </Field>
+            {!woo && (
+              <div>
+                <p className="mb-1.5 text-sm font-semibold text-ink">{platform} tags</p>
+                {tags === undefined ? (
+                  <p className="text-sm text-muted">Tags are still loading from {platform}. Close the form and open it again in a moment.</p>
+                ) : (
+                  <>
+                    <div className="flex flex-wrap gap-2">
+                      {tagList.length === 0 && <span className="text-sm text-muted">No tags yet.</span>}
+                      {tagList.map((t) => (
+                        <span key={t} className="inline-flex items-center gap-1 rounded-lg bg-sunken pl-2.5 text-sm font-semibold text-ink">
+                          <Tag size={12} className="text-muted" /> {t}
+                          <button type="button" onClick={() => setTagList((p) => p.filter((x) => x !== t))} className="grid h-9 w-8 place-items-center" aria-label={`Remove tag ${t}`}>
+                            <X size={13} />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                    <div className="mt-2 flex gap-2">
+                      <input
+                        value={tagDraft}
+                        onChange={(e) => setTagDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            addTag();
+                          }
+                        }}
+                        placeholder="Add a tag"
+                        aria-label="Add a tag"
+                        className={cn(inputCls, 'flex-1 border-line')}
+                      />
+                      <button type="button" onClick={addTag} disabled={!tagDraft.trim()} className="h-11 rounded-lg border border-line px-4 text-sm font-semibold text-ink hover:bg-sunken disabled:opacity-50">
+                        Add
                       </button>
-                    </span>
-                  ))}
-                </div>
-                <div className="mt-2 flex gap-2">
-                  <input
-                    value={tagDraft}
-                    onChange={(e) => setTagDraft(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        addTag();
-                      }
-                    }}
-                    placeholder="Add a tag…"
-                    className="flex-1 rounded-lg border border-gray-300 px-3 py-2 text-sm"
-                  />
-                  <button
-                    onClick={addTag}
-                    disabled={!tagDraft.trim()}
-                    className="rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-700 hover:bg-gray-50 disabled:opacity-50"
-                  >
-                    Add
-                  </button>
-                </div>
-                <p className="mt-1.5 text-xs text-gray-400">
-                  The automatic confirm / cancel / no-response tags keep working — these are extra tags you set by
-                  hand. Other tags on the order are left untouched.
-                </p>
-              </>
+                    </div>
+                  </>
+                )}
+              </div>
             )}
           </div>
-
-          <div className="border-t border-gray-200 pt-3">
-            <div className="flex flex-wrap gap-2">
-              <button
-                onClick={() => setConfirmCancel(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
-              >
-                <Ban size={13} /> Cancel order
-              </button>
-              <button
-                onClick={() => setConfirmArchive(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
-              >
-                <Archive size={13} /> Archive
-              </button>
-            </div>
-            <p className="mt-1.5 text-xs text-gray-400">
-              <b className="font-semibold text-gray-500">Cancel</b> voids the order in {platform} and archives it (the
-              same as the Orders board&apos;s cancel). <b className="font-semibold text-gray-500">Archive</b> just
-              hides it from the active queue — it doesn&apos;t cancel or refund.
-            </p>
-          </div>
-        </div>
-      )}
+        )}
+      </div>
 
       {confirmDiscard && (
         <ConfirmDialog
           open
           danger
-          title="Discard unsaved changes?"
-          message={`You have edits on this order that aren't saved to ${platform} yet.`}
-          confirmLabel="Discard"
+          title="You have unsaved changes"
+          message={list.map((x) => x.text).join(' · ')}
+          confirmLabel="Discard changes"
+          cancelLabel="Keep editing"
           onConfirm={() => {
             setConfirmDiscard(false);
             onClose();
@@ -429,38 +428,14 @@ export function EditOrderModal({
           onCancel={() => setConfirmDiscard(false)}
         />
       )}
-      {confirmArchive && (
-        <ConfirmDialog
-          open
-          danger
-          busy={archiving}
-          title="Archive this order?"
-          message={`This hides ${orderName ?? 'the order'} from the active queue in ${platform} and CodesApp. It does not cancel or refund it — you can un-archive it from ${platform} later.`}
-          confirmLabel={archiving ? 'Archiving…' : 'Archive'}
-          onConfirm={doArchive}
-          onCancel={() => setConfirmArchive(false)}
-        />
-      )}
-      {confirmCancel && (
-        <ConfirmDialog
-          open
-          danger
-          busy={cancelling}
-          title="Cancel this order?"
-          message={`This voids ${orderName ?? 'the order'} in ${platform} and archives it. If it's already booked with a courier, that booking is cancelled too. This can't be undone from here.`}
-          confirmLabel={cancelling ? 'Cancelling…' : 'Cancel order'}
-          onConfirm={doCancel}
-          onCancel={() => setConfirmCancel(false)}
-        />
-      )}
     </Modal>
   );
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+function Field({ label, wide, children }: { label: string; wide?: boolean; children: React.ReactNode }) {
   return (
-    <div>
-      <label className="mb-1 block text-xs text-gray-500">{label}</label>
+    <div className={wide ? 'sm:col-span-2' : undefined}>
+      <span className="mb-1 block text-sm font-semibold text-ink">{label}</span>
       {children}
     </div>
   );

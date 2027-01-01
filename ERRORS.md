@@ -5,6 +5,16 @@
 
 ---
 
+## [Orders] Item edits gave too much discount and undercharged bundles (2027-01-01)
+- Symptom: 10% on a line of 2 took off 20%; a Rs 500 order discount took off 1,000; Kids Duo was added at 4,300 instead of 4,649. Found on live test order #3002709.
+- Cause: Shopify's order-edit `fixedValue` discount is per unit, CodesApp sent the whole line's amount. Quantity 1 was right, which hid it.
+- Fix: `perUnitDiscount` in `order-edit.ts`. Edits saved before this date keep their wrong amounts in Shopify.
+
+## [Orders] A bundle could not be added when one of its products was on the order (2027-01-01)
+- Symptom: "... was not added because it's already on the order", also after removing the product in the same edit.
+- Cause: `orderEditAddVariant` refuses a second line of a variant unless `allowDuplicates` is true.
+- Fix: always sent.
+
 ## [Tickets] Replacement form items spilled out of their box, content showed under the footer (2026-12-31)
 - Symptom: long product names pushed the quantity buttons and "Same as sending" out of sight; text scrolled past below the Book button.
 - Cause: (1) a Tailwind `grid` with no column template has an `auto` column, which grows to the longest `truncate` line; (2) a `sticky bottom-0` footer inside `Modal`'s padded scroll area stops at the padding, 16px above the edge.

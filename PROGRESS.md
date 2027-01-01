@@ -4,6 +4,14 @@
 
 ---
 
+## 2027-01-01 — Edit order: money fixes and a new form
+- Discounts and added bundles in an item edit now charge the right amount (see ERRORS).
+- New "Edit order" form, also used by the Orders board: one card per product or bundle, take an item out of a bundle, line totals, problems shown on the item, new total always in view, one Save for items, address, note and tags.
+- Bundles can be added, raised and re-added. Cancel and Archive moved to the order page's ⋯ menu.
+- Order page totals add up after an edit. Product search accepts full names with "-" or "|".
+- Migration `20270114000000_order_bundle_groups` (auto-applied). Tests: `npx jest -c jest.unit.config.js order-edit`.
+- Not live-verified yet: editing an order that has a coupon or a whole-order discount.
+
 ## 2027-01-01 — Dashboard per store, second round
 - Dashboard cards (courier cash, target, ads, delivery) no longer wait for the stock calculation, which went from 13-17 s to 0.3 s with identical results.
 - The sales strip on the Orders page follows the store filter.

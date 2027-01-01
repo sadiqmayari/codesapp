@@ -1,4 +1,5 @@
 import { apiFetch, postMultipart } from '@/lib/api';
+import type { BundlePartInfo } from '@/lib/order-edit';
 
 // 'manual' = a Shopify-style manual fulfilment (no courier booking). It's a real
 // shipment courier_type but is NOT in COURIER_TYPES (never offered as a bookable
@@ -1279,8 +1280,10 @@ export interface EditableLineItem {
   quantity: number;
   /** GROSS per-unit price (pre-discount). */
   price: string | null;
-  /** Current total discount on this line (editable). */
+  /** ALL discounts on this line now. */
   discountAmount: number;
+  /** The coupon / whole-order share, which can't be changed here. */
+  lockedDiscount?: number;
   image: string | null;
 }
 export interface EditableOrder {
@@ -1288,12 +1291,30 @@ export interface EditableOrder {
   editable: boolean;
   currency: string;
   items: EditableLineItem[];
+  /** Bundles on the order; their lines are also in `items`. */
+  bundles?: Array<{
+    key: string;
+    variantId: string | null;
+    title: string;
+    price: number;
+    parts: Array<BundlePartInfo & { lines: Array<{ lineItemId: string; quantity: number; unitPrice: number }> }>;
+  }>;
   shipping: { title: string; amount: number } | null;
   shippingAddress: { address1: string | null; city: string | null; countryCode: string | null } | null;
   /** Set when editing is blocked (e.g. a booked shipment) — shown in the editor. */
   blockedReason?: string | null;
   /** Authoritative current order total (incl. order-level discounts). */
   currentTotal?: number | null;
+  /** What the courier collects now (after an advance kept in CodesApp). */
+  currentCollect?: number | null;
+}
+
+/** What is inside each bundle variant, priced inside the bundle. */
+export function getBundleParts(variantIds: string[], storeId?: number | null) {
+  return apiFetch<Record<string, { title: string; price: number; parts: BundlePartInfo[] }>>('/shopify/bundle-parts', {
+    method: 'POST',
+    body: { variantIds, ...(storeId ? { storeId } : {}) },
+  });
 }
 
 /** Fetch an order's current line items + shipping for the in-app editor. */
@@ -1315,7 +1336,8 @@ export type OrderEditChanges = {
     quantity: number;
     discountAmount?: number | null;
   }>;
-  adds?: Array<{ variantId: string; quantity: number; discountAmount?: number | null }>;
+  /** `less` = parts left out of an added bundle (variant id -> units). */
+  adds?: Array<{ variantId: string; quantity: number; discountAmount?: number | null; less?: Record<string, number> | null }>;
   shipping?: { title: string; amount: number } | null;
 };
 export function editOrderItems(orderGid: string, body: OrderEditChanges) {
@@ -1332,8 +1354,12 @@ export function previewOrderEdit(orderGid: string, body: OrderEditChanges) {
     subtotal: number | null;
     total: number | null;
     outstanding: number | null;
+    /** What the courier will collect. */
+    collect?: number | null;
     currency: string;
     warnings: string[];
+    /** Refused parts; ref = order line id, `add:<index>` or null. */
+    issues?: Array<{ ref: string | null; message: string }>;
   }>('/shopify/orders/edit-preview', { method: 'POST', body: { orderGid, ...body } });
 }
 

@@ -1,21 +1,9 @@
 'use client';
 
-import { Modal } from '@/components/ui/modal';
-import { OrderItemsEditor } from './order-items-editor';
+import { EditOrderModal } from './edit-order-modal';
 
-/**
- * Fulfillment-queue "Edit items" modal — a thin Modal shell around the shared
- * {@link OrderItemsEditor}. All the editing logic lives in the shared editor so
- * the queue and the order-drawer's Items tab can never drift apart again.
- */
-export function EditItemsModal({
-  orderGid,
-  orderName,
-  currency = 'Rs',
-  prepaid = false,
-  onClose,
-  onSaved,
-}: {
+/** Orders board "Edit items": the same form as the order page, items only. */
+export function EditItemsModal(props: {
   orderGid: string;
   orderName: string | null;
   currency?: string;
@@ -23,15 +11,5 @@ export function EditItemsModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  return (
-    <Modal open onClose={onClose} title={`Edit items — ${orderName ?? 'order'}`} size="lg">
-      <OrderItemsEditor
-        orderGid={orderGid}
-        currency={currency}
-        prepaid={prepaid}
-        onClose={onClose}
-        onSaved={onSaved}
-      />
-    </Modal>
-  );
+  return <EditOrderModal {...props} itemsOnly canEditItems canEditAddress={false} onSaved={() => props.onSaved()} />;
 }

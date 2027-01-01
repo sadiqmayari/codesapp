@@ -53,6 +53,7 @@ import {
 import { logOrderContact } from '@/lib/agents-report';
 import { StorePill } from '@/components/store-pill';
 import { EditOrderModal } from './edit-order-modal';
+import { useCancelArchive } from './drawer/cancel-archive';
 import { DrawerChatPanel } from './drawer-chat-panel';
 import { CopyButton, timeAgo } from './drawer/shared';
 import { OrderProgress } from './drawer/progress';
@@ -462,6 +463,8 @@ export function OrderDetailContent({
     onChanged?.();
   };
 
+  const cancelArchive = useCancelArchive(d?.order.orderGid, d?.order.orderName, () => void afterEdit());
+
   if (err && !d)
     return (
       <div className="space-y-3 p-10 text-center text-sm text-muted">
@@ -745,6 +748,7 @@ export function OrderDetailContent({
         ]
       : []),
     { key: 'refresh', label: `Refresh from ${platform}`, icon: RefreshCw, onSelect: loadLive, disabled: refreshing },
+    ...(!readOnly && editable ? cancelArchive.items : []),
   ];
 
   const manualPanel = manualOpen ? (
@@ -1113,6 +1117,7 @@ export function OrderDetailContent({
           onSaved={afterEdit}
         />
       )}
+      {cancelArchive.dialogs}
     </div>
   );
 }
