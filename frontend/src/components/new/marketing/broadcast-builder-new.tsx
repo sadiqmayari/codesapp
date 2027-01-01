@@ -6,6 +6,7 @@
 // owns every piece of state and every request; this file only draws.
 
 import { useState } from 'react';
+import { QuietDayNote } from '@/components/marketing-plan/quiet-day';
 import { ArrowLeft, Check, Loader2, Search } from 'lucide-react';
 import { AudienceBuilder, type AudienceValue } from '@/components/broadcasts/audience-builder';
 import { parseToken, tokenFor, type FieldKind } from '@/lib/broadcast-utils';
@@ -504,6 +505,7 @@ export function BroadcastBuilderNew(p: BuilderNewProps) {
                     value={p.scheduleAt}
                     onChange={(e) => p.setScheduleAt(e.target.value)}
                   />
+                  <QuietDayNote at={p.scheduleAt} />
                 </label>
               )}
               <button type="button" className="nkg-btn" onClick={p.onSaveDraft} disabled={p.saving}>

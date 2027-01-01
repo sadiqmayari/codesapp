@@ -90,7 +90,7 @@ export class InventoryV3Controller {
     const { rows, settings } = await this.planner.plan(u.companyId, { supplierId: toInt(supplierId), locationId: toInt(locationId) });
     return {
       settings: { safetyDays: settings.safetyDays, serviceLevel: settings.serviceLevel, targetCoverDays: settings.targetCoverDays, reorderBudget: settings.reorderBudget, autoDraftPOs: settings.autoDraftPOs },
-      rows,
+      rows: await this.planner.withTargets(u.companyId, rows),
     };
   }
 

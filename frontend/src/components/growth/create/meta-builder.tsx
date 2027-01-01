@@ -125,6 +125,9 @@ export function useMetaBuilder({ accounts: list, store, preferAccountId }: Build
     const fromDraft = saved?.accountId;
     setAccountId(startAccount(list, preferAccountId, fromDraft));
     if (saved?.draft) setD({ ...EMPTY, ...saved.draft });
+    // Opened from a campaign in the marketing calendar.
+    const name = new URLSearchParams(window.location.search).get('name');
+    if (name) setD((x) => ({ ...x, name: name.slice(0, 120) }));
     hydrated.current = true;
     // hydrate once per mount
     // eslint-disable-next-line react-hooks/exhaustive-deps

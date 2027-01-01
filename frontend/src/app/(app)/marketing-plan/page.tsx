@@ -9,6 +9,7 @@ import { marketingPlanApi, type Scorecard } from '@/lib/marketing-plan';
 import { ActiveMarker } from '@/components/motion/active-marker';
 import { Seg } from '@/components/growth/targets/parts';
 import { ErrorNote } from '@/components/growth/ui';
+import { CalendarView } from '@/components/marketing-plan/calendar';
 import { LearningsView } from '@/components/marketing-plan/learnings';
 import { ScorecardView } from '@/components/marketing-plan/scorecard';
 import { SettingsSheet } from '@/components/marketing-plan/settings-sheet';
@@ -16,12 +17,14 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { SkeletonCards } from '@/components/ui/skeleton';
 
-type Tab = 'scorecard' | 'learnings';
+type Tab = 'scorecard' | 'calendar' | 'learnings';
+const TABS: Array<[Tab, string]> = [['scorecard', 'Scorecard'], ['calendar', 'Calendar'], ['learnings', 'Learnings']];
 
-/** Marketing plan: how the year's goals stand, and what the team learned. */
+/** Marketing plan: how the year's goals stand, what runs when, and what the team learned. */
 export default function MarketingPlanPage() {
   const q = useSearchParams();
-  const [tab, setTab] = useState<Tab>(q.get('tab') === 'learnings' ? 'learnings' : 'scorecard');
+  const [tab, setTab] = useState<Tab>(() => TABS.find(([k]) => k === q.get('tab'))?.[0] ?? (q.get('event') ? 'calendar' : 'scorecard'));
+  const [eventId, setEventId] = useState<number | null>(() => Number(q.get('event')) || null);
   const [month, setMonth] = useState(() => zonedMonthString());
   const year = Number(month.slice(0, 4));
   const [brandId, setBrandId] = useState(0);
@@ -40,6 +43,10 @@ export default function MarketingPlanPage() {
     setTab(t);
     window.history.replaceState(null, '', t === 'scorecard' ? '/marketing-plan' : `/marketing-plan?tab=${t}`);
   };
+  const openEvent = (id: number | null) => {
+    setEventId(id);
+    window.history.replaceState(null, '', `/marketing-plan?tab=calendar${id ? `&event=${id}` : ''}`);
+  };
   const cur = zonedMonthString();
   const fresh = d && d.year === year && d.brandId === brandId ? d : null;
   const empty = fresh && !fresh.brands.length;
@@ -54,7 +61,7 @@ export default function MarketingPlanPage() {
         {d?.can.settings && <Button size="sm" variant="secondary" onClick={() => setSheet(true)}>Settings</Button>}
       </div>
       <nav aria-label="Marketing plan sections" className="mt-3 flex gap-1 overflow-x-auto border-b border-line">
-        {([['scorecard', 'Scorecard'], ['learnings', 'Learnings']] as Array<[Tab, string]>).map(([k, label]) => (
+        {TABS.map(([k, label]) => (
           <button key={k} type="button" aria-current={tab === k ? 'page' : undefined} onClick={() => pick(k)} className={cn('relative -mb-px whitespace-nowrap border-b-2 border-transparent px-3 py-2.5 text-sm font-semibold', tab === k ? 'text-ink' : 'text-muted hover:text-ink')}>{label}{tab === k && <ActiveMarker id="mplan-tab" className="-bottom-0.5" />}</button>
         ))}
         {d?.can.targets && <Link href="/growth/targets" className="-mb-px whitespace-nowrap px-3 py-2.5 text-sm font-semibold text-muted hover:text-ink">Targets</Link>}
@@ -82,6 +89,8 @@ export default function MarketingPlanPage() {
             )}
             {fresh && !empty && <ScorecardView d={fresh} month={month} onMonth={setMonth} onChanged={again} onLearnings={() => pick('learnings')} />}
           </>
+        ) : tab === 'calendar' ? (
+          <CalendarView month={month} onMonth={setMonth} openId={eventId} onOpen={openEvent} />
         ) : (
           <LearningsView month={month > cur ? cur : month} months={Array.from({ length: 12 }, (_, i) => `${year}-${String(12 - i).padStart(2, '0')}`).filter((m) => m <= cur)} onMonth={setMonth} onChanged={again} canSetUp={!!d?.can.settings} onSetUp={() => setSheet(true)} />
         )}

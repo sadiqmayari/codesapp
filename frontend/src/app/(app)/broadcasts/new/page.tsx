@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { QuietDayNote } from '@/components/marketing-plan/quiet-day';
 import { useRouter } from 'next/navigation';
 import {
   ArrowLeft,
@@ -671,6 +672,7 @@ export default function BroadcastWizardPage() {
                   onChange={(e) => setScheduleAt(e.target.value)}
                   className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
                 />
+                <QuietDayNote at={scheduleAt} />
                 <p className="text-xs text-gray-400 mt-1">
                   Leave empty to send immediately. Uses your local timezone.
                 </p>

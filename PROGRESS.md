@@ -4,6 +4,13 @@
 
 ---
 
+## 2027-01-02 — Marketing plan, stage 3: calendar and campaigns
+- New Calendar tab: campaigns beside Pakistan's 2027 occasions, as a year and as a month with planned content, broadcasts, posts and office days off.
+- One campaign shows six steps (plan, brief, content, stock, live, result), what belongs to it, suggestions to add, and sales on its days against the days before.
+- Extra sales typed on a campaign change the daily pace of the target. Broadcast and post forms warn on quiet days. Reorder shows unit targets.
+- Migration `20270117000000_marketing_calendar` (auto-applied). Tests: `npx jest -c jest.unit.config.js marketing-plan`; the service was also run against a throwaway database.
+- The agency's 22 campaigns are not loaded: the owner checks them first. Next: stage 4 (reasons, actions, Monday review).
+
 ## 2027-01-02 — Marketing plan, stage 2: scorecard and learnings
 - New module "Marketing plan" (super-admin switch, off by default): six weighted goals a month with Hit / Close / Miss, month and year score, details per brand, learnings per person, settings for weights, limits, owners and the sales figure.
 - Months close on the 5th of the next month; owner or admin can open them again.

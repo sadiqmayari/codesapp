@@ -45,6 +45,29 @@ export class ReorderPlannerService {
     private readonly cache: CacheService,
   ) {}
 
+  /**
+   * Unit targets from Growth → Targets, said beside the planner's own reason.
+   * They never change the suggested quantity: the buyer decides which to follow.
+   */
+  async withTargets(companyId: number, rows: PlanRow[]): Promise<PlanRow[]> {
+    const now = new Date();
+    const months = [0, 1].map((k) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + k, 1)).toISOString().slice(0, 7));
+    const targets = await this.prisma.productTarget.findMany({ where: { company_id: companyId, month: { in: months } }, select: { month: true, units: true, product_keys: true } });
+    if (!targets.length) return rows;
+    const gids = [...new Set(targets.flatMap((t) => (Array.isArray(t.product_keys) ? t.product_keys.map(String) : [])))];
+    const variants = await this.prisma.inventoryVariant.findMany({ where: { company_id: companyId, item_id: { not: null }, product: { shopify_product_gid: { in: gids } } }, select: { item_id: true, product: { select: { shopify_product_gid: true } } } });
+    const items = new Map<string, Set<number>>();
+    for (const v of variants) items.set(v.product.shopify_product_gid, (items.get(v.product.shopify_product_gid) ?? new Set()).add(v.item_id as number));
+    const said = new Map<number, string[]>();
+    for (const t of targets.sort((a, b) => a.month.localeCompare(b.month))) {
+      const own = new Set((Array.isArray(t.product_keys) ? t.product_keys.map(String) : []).flatMap((k) => [...(items.get(k) ?? [])]));
+      // Several sizes share one product target: the number belongs to all of them together.
+      const label = `${t.units.toLocaleString('en-US')} in ${new Date(`${t.month}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', timeZone: 'UTC' })}${own.size > 1 ? ' over all sizes' : ''}`;
+      for (const id of own) said.set(id, [...(said.get(id) ?? []), label]);
+    }
+    return rows.map((r) => (said.has(r.itemId) ? { ...r, why: `${r.why} Sales target: ${(said.get(r.itemId) as string[]).join(', ')}.` } : r));
+  }
+
   async plan(companyId: number, f: { supplierId?: number; locationId?: number; itemIds?: number[] } = {}): Promise<{ rows: PlanRow[]; settings: ReturnType<typeof resolveInventorySettings> }> {
     const key = `reorder:${companyId}:${f.supplierId ?? 0}:${f.locationId ?? 0}:${(f.itemIds ?? []).slice(0, 50).join(',')}`;
     const hit = this.cache.get<{ rows: PlanRow[]; settings: ReturnType<typeof resolveInventorySettings> }>(key);

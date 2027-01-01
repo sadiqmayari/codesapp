@@ -4,6 +4,7 @@
    (components/social/post-composer.tsx keeps the state and the requests). */
 
 import { useRef } from 'react';
+import { QuietDayNote } from '@/components/marketing-plan/quiet-day';
 import { Check, ImagePlus, Loader2, X } from 'lucide-react';
 import { BrandMark } from '@/components/icons/brand-logo';
 import {
@@ -291,6 +292,7 @@ export function ComposerFootNew({
             onChange={(e) => onAt(e.target.value)}
           />
         )}
+        {when === 'schedule' && <QuietDayNote at={at} />}
       </div>
       <button
         type="button"

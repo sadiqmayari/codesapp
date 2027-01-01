@@ -4,6 +4,8 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { CacheService } from '../../../common/services/cache.service';
 import { afterDiscountSql, keptOrderSql } from '../../../common/utils/sales';
 import { dayBounds, monthDays } from '../../../common/utils/sales-by-ship';
+import { FeatureService } from '../../../common/services/feature.service';
+import { dayBoosts } from '../../marketing-plan/calendar-math';
 import { GrowthVersionService } from '../services/growth-version.service';
 import { AdAccountsService } from '../services/ad-accounts.service';
 import { addDays, chunk, dayList, localYmd, n, offsetMinutes, zoneOffset } from '../growth.util';
@@ -74,6 +76,7 @@ export class GrowthPlanService {
     private readonly cache: CacheService,
     private readonly version: GrowthVersionService,
     private readonly accounts: AdAccountsService,
+    private readonly features: FeatureService,
   ) {}
 
   // ── brands + products ──────────────────────────────────────────────────────
@@ -396,6 +399,62 @@ export class GrowthPlanService {
     });
   }
 
+  /** Campaign days from the marketing calendar carry more (or less) of the month, by what the person typed. */
+  private async boosts(c: Ctx, from: string, to: string, days: string[], brandId?: number): Promise<Record<string, number>> {
+    if (!(await this.features.enabled(c.companyId, 'marketing_plan'))) return {};
+    const rows = await this.prisma.marketingEvent.findMany({
+      where: { company_id: c.companyId, kind: 'campaign', uplift: { not: null }, starts_on: { lte: new Date(to) }, ends_on: { gte: new Date(from) }, ...(brandId ? { brand_id: { in: [0, brandId] } } : {}) },
+      select: { starts_on: true, ends_on: true, uplift: true },
+    });
+    return dayBoosts(rows.map((e) => ({ from: e.starts_on.toISOString().slice(0, 10), to: e.ends_on.toISOString().slice(0, 10), uplift: Number(e.uplift) })), days);
+  }
+
+  /** What some days sold: everything, one brand, or a list of products. */
+  async rangeTotals(companyId: number, from: string, to: string, brandId = 0, productKeys: string[] = []) {
+    const c = await this.ctx(companyId);
+    const months: string[] = [];
+    for (let m = from.slice(0, 7); m <= to.slice(0, 7); m = shiftMonth(m, 1)) months.push(m);
+    const keys = this.groupKeys(c, productKeys);
+    const rows = (await this.sales(c, months)).filter((r) => r.day >= from && r.day <= to && (!brandId || r.brandId === brandId) && (!keys.size || keys.has(r.key)));
+    return { gross: Math.round(sum(rows, (r) => r.gross)), units: Math.round(sum(rows, (r) => r.units)), orders: Math.round(sum(rows, (r) => r.orders)) };
+  }
+
+  private groupKeys(c: Ctx, productKeys: string[]): Set<string> {
+    return new Set(productKeys.map((k) => c.cat.groupOf.get(k)?.key ?? k));
+  }
+
+  /** First-ever buyers among the orders of some days that contain the brand or products. */
+  async newCustomers(companyId: number, from: string, to: string, brandId = 0, productKeys: string[] = []): Promise<number> {
+    const c = await this.ctx(companyId);
+    const first = await this.prisma.growthOrderFact.findMany({ where: { company_id: companyId, is_new: true, order_date: { gte: new Date(from), lte: new Date(to) } }, select: { order_gid: true } });
+    if (!brandId && !productKeys.length) return first.length;
+    const keys = this.groupKeys(c, productKeys);
+    let count = 0;
+    for (const part of chunk(first.map((f) => f.order_gid), 500)) {
+      const orders = await this.prisma.shopifyOrder.findMany({ where: { company_id: companyId, shopify_order_gid: { in: part } }, select: { shopify_store_id: true, line_items: true } });
+      for (const o of orders) {
+        const lines = (Array.isArray(o.line_items) ? o.line_items : []) as Array<Record<string, unknown>>;
+        const rows = openBundles(lines.map((l) => ({ day: '', storeId: o.shopify_store_id ?? 0, variant: l.variantId ? String(l.variantId) : null, title: String(l.title ?? ''), units: 1, keptUnits: 0, gross: 0, net: 0, orders: 0 })), c.cat.variants);
+        const hit = rows.some((r) => {
+          const g = r.variant ? c.cat.groupOf.get(c.cat.variants.get(r.variant)?.product ?? '') : undefined;
+          const key = g?.key ?? titleKey(r.title);
+          return (!brandId || brandOf(c.brands, c.owned, g?.keys ?? [key], r.storeId) === brandId) && (!keys.size || keys.has(key));
+        });
+        if (hit) count++;
+      }
+    }
+    return count;
+  }
+
+  /** Names and stock items of some products. */
+  async productInfo(companyId: number, productKeys: string[]): Promise<Array<{ key: string; title: string; itemIds: number[] }>> {
+    const c = await this.ctx(companyId);
+    return [...this.groupKeys(c, productKeys)].map((k) => {
+      const g = c.cat.groupOf.get(k);
+      return { key: k, title: g?.title ?? k.replace(/^t:/, ''), itemIds: [...new Set((g?.keys ?? [k]).flatMap((x) => c.cat.items.get(x) ?? []))] };
+    });
+  }
+
   /** Everything the marketing scorecard needs for a year: targets, sales and ad spend per brand and month. */
   async scoreInputs(companyId: number, year: number, ship: boolean) {
     return this.memo(companyId, `score:${year}:${ship ? 1 : 0}`, async () => {
@@ -443,6 +502,15 @@ export class GrowthPlanService {
         unlinkedAds: (month: string) => unlinked.get(month) ?? 0,
       };
     });
+  }
+
+  /** A campaign that changes the daily pace was added, moved or removed. */
+  paceChanged(companyId: number) {
+    void this.version.bump(companyId, 'target');
+  }
+
+  currency(companyId: number) {
+    return this.accounts.baseCurrency(companyId);
   }
 
   /** Brand names only, for people outside Growth. */
@@ -493,7 +561,7 @@ export class GrowthPlanService {
       for (const r of rows) grossDay.set(r.day, (grossDay.get(r.day) ?? 0) + r.gross);
       const firstDay = `${shiftMonth(cur, -6)}-01`;
       const history = dayList(firstDay, addDays(c.today, -1)).map((date) => ({ date, value: grossDay.get(date) ?? 0 }));
-      const shares = dayShares(days, weekdayIndex(history));
+      const shares = dayShares(days, weekdayIndex(history), await this.boosts(c, span.from, span.to, days, brandId));
       const doneDays = state === 'done' ? days.length : state === 'ahead' ? 0 : days.filter((d) => d < c.today).length;
       const shareDone = sum(shares.slice(0, doneDays), (x) => x);
       const soFar = sum(inMonth, valueOf);

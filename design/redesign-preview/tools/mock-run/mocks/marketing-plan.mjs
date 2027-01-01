@@ -6,10 +6,39 @@ const TOL = { sales: 0.1, reach: 0.15, content: 0.15, ratio: 0.1, budget: 0.1, l
 const res = (a, t) => (a == null ? null : a >= 1 - t ? 'hit' : a >= 1 - t - 0.15 ? 'close' : 'miss');
 const BR = [{ id: 1, name: 'Lumi Gummies' }, { id: 2, name: 'Meher Lane' }];
 const hist = [1.02, 0.94, 0.81, 0.97, 0.7, 1.05, 0.88, 0.92, 1.01, 0.79, 1.1, 0.83];
+// Calendar: a full invented year, one campaign opened with everything filled in.
+const Y = now.getUTCFullYear();
+const today = now.toISOString().slice(0, 10);
+const shift = (n) => new Date(Date.parse(`${today}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+const ev = (id, type, title, from, to, o = {}) => ({ id, brandId: 0, type, title, from: `${Y}-${from}`, to: `${Y}-${to}`, datesOpen: false, quiet: false, offer: null, brief: null, uplift: null, productKeys: [], ...o });
+const EV = [
+  { ...ev(1, 'sale', 'New Year Sale', '01-01', '01-07', { offer: 'Up to 25% off, one week', brief: 'Start the year with better sleep.\nLead with the sleep gummies.', uplift: 0.4, brandId: 1, productKeys: ['P1', 'P2'] }), from: shift(-1), to: shift(5) },
+  ev(2, 'campaign', 'Back to School 2.0', '01-11', '01-17', { datesOpen: true }), ev(3, 'campaign', 'Ramadan Bundles', '02-08', '02-14', { datesOpen: true }), ev(4, 'gift', 'Eidi Campaign', '03-06', '03-12'),
+  ev(5, 'macro', 'Kids vitamin launch', '03-15', '03-21', { datesOpen: true, brandId: 1 }), ev(6, 'sale', 'Pakistan Day Sale', '03-23', '03-23', { offer: 'One day, 23% off' }), ev(7, 'sale', 'Azadi Sale', '08-12', '08-14'), ev(8, 'sale', '11.11', '11-01', '11-14'),
+];
+const OCC = [['ramadan', 'Ramadan', '02-09', '03-09', 1], ['eid', 'Eid ul Fitr', '03-10', '03-12', 1], ['pkday', 'Pakistan Day', '03-23', '03-23'], ['ashura', 'Ashura', '06-15', '06-16', 1, 1], ['ny', 'New Year', '01-01', '01-01'], ['kash', 'Kashmir Day', '02-05', '02-05', 0, 1], ['ind', 'Independence Day', '08-14', '08-14']]
+  .map(([k, title, a, b, moon, quiet]) => ({ key: `${Y}:${k}`, title, type: 'public', from: `${Y}-${a}`, to: `${Y}-${b}`, moon: !!moon, quiet: !!quiet, hidden: false, changed: false }));
+function calendar(p, u, money) {
+  if (p === '') return { year: Number(u.searchParams.get('year')) || Y, today, brands: BR, canEdit: money, events: EV, occasions: OCC, notes: Array.from({ length: 12 }, (_, i) => ({ month: `${Y}-${String(i + 1).padStart(2, '0')}`, note: 'Wedding season and New Year health goals. Cold, flu and dry skin.', own: false })) };
+  if (p === '/month') return { month: u.searchParams.get('month'), daysOff: [{ day: shift(3), title: 'Stock day' }], items: [{ kind: 'content', id: 1, day: shift(1), title: 'Sleep reel, first cut', status: 'approved', brandId: 1 }, { kind: 'broadcast', id: 2, day: today, title: 'New year offer to repeat buyers', status: 'scheduled', brandId: null }, { kind: 'social_post', id: 3, day: shift(2), title: 'Three habits for better sleep', status: 'scheduled', brandId: null }] };
+  if (p === '/day') return { quiet: u.searchParams.get('date').endsWith('5') ? ['Kashmir Day'] : [], campaigns: [{ id: 1, title: 'New Year Sale' }] };
+  if (p.endsWith('/suggestions')) return [{ kind: 'post', ref: '9', name: 'Your new year starts tonight', why: 'Posted on these days' }, { kind: 'pr', ref: '2', name: 'New year creators', why: 'Same name' }];
+  const e = EV.find((x) => x.id === Number(p.split('/')[2]));
+  if (!e) return undefined;
+  if (e.id !== 1) return { ...e, canEdit: money, currency: 'PKR', products: [], content: null, stock: null, links: [], result: null, upliftSeen: null, steps: [['plan', e.datesOpen ? 'warn' : 'done', e.datesOpen ? 'The days are not fixed yet' : '7 days'], ['brief', 'todo', 'Not written yet'], ['content', 'todo', 'No content linked'], ['stock', 'todo', 'Not known'], ['live', 'todo', 'Starts in 9 days'], ['result', 'todo', 'After the last day']].map(([key, state, text]) => ({ key, state, text })) };
+  return {
+    ...e, canEdit: money, currency: 'PKR', products: [{ key: 'P1', title: 'Sleep gummies' }, { key: 'P2', title: 'Calm gummies' }], content: { ready: 6, total: 8 },
+    stock: [{ title: 'Sleep gummies', ready: 410, incoming: 1200, days: 4, short: true }, { title: 'Calm gummies', ready: 1900, incoming: 0, days: 31, short: false }],
+    links: [{ id: 1, kind: 'ad_campaign', ref: 'c1', name: 'New Year Sale, sleep', state: 'Running', href: '/growth/campaigns' }, { id: 2, kind: 'content', ref: '7', name: 'New Year Sale', state: 'Content folder', href: '/content' }, { id: 3, kind: 'broadcast', ref: '2', name: 'New year offer to repeat buyers', state: 'scheduled', href: '/broadcasts' }],
+    result: { days: 2, over: false, prev: { from: shift(-3), to: shift(-2) }, orders: 212, ordersWas: 148, units: 318, unitsWas: 201, newCustomers: 96, newCustomersWas: 101, salesChange: 0.38, sales: money ? 1_480_000 : null, salesWas: money ? 1_070_000 : null, ads: { spend: money ? 310_000 : null, orders: 88, sales: money ? 602_000 : null } }, upliftSeen: null,
+    steps: [['plan', 'done', '7 days'], ['brief', 'done', 'Written'], ['content', 'warn', '6 of 8 approved'], ['stock', 'warn', 'Sleep gummies: 4 of 7 days'], ['live', 'done', 'Running'], ['result', 'todo', 'After the last day']].map(([key, state, text]) => ({ key, state, text })),
+  };
+}
 export default (u, ctx) => {
   const p = u.pathname.replace(/^\/api/, '');
   const money = ['owner', 'admin', 'marketer'].includes(ctx.role);
   if (p === '/marketing-plan/brands') return BR;
+  if (p.startsWith('/marketing-plan/calendar')) return calendar(p.slice('/marketing-plan/calendar'.length), u, money);
   if (p === '/marketing-plan/unbranded') return [{ id: 5, title: 'Winter reel, second cut' }, { id: 6, title: 'Price card' }];
   if (p === '/marketing-plan/settings') return { settings: { basis: 'gross', weights: W, tolerance: TOL, close: 0.15, prRatio: 0.02, creativeRatio: 0.005, prCategoryId: 3, creativeCategoryId: null, learners: [1, 2], perLearner: 1, owners: { sales: 1 } }, people: [{ id: 1, name: 'Bilal Ahmed', role: 'marketer' }, { id: 2, name: 'Hira Khan', role: 'content_manager' }, { id: 3, name: 'Omar Siddiqui', role: 'graphic_designer' }], categories: [{ id: 3, name: 'PR & gifts' }, { id: 4, name: 'Rent' }] };
   if (p === '/marketing-plan/learnings') return { month: u.searchParams.get('month'), closed: false, perLearner: 1, owes: true, mayWrite: true, people: [{ id: 1, name: 'Bilal Ahmed', done: 1 }, { id: 2, name: 'Hira Khan', done: 0 }], rows: [{ id: 1, by: 'Bilal Ahmed', learned: 'Videos that show the product in the first second are watched twice as long.', applied: 'New opening rule for every video from this month.', at: now.toISOString(), mine: true, mayEdit: true }] };

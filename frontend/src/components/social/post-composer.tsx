@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { QuietDayNote } from '@/components/marketing-plan/quiet-day';
 import { ImagePlus, Loader2, X } from 'lucide-react';
 import { ApiError } from '@/lib/api';
 import { cn } from '@/lib/utils';
@@ -221,6 +222,7 @@ export function PostComposer({
               className="h-9 rounded-lg border border-line bg-surface px-2 text-sm text-ink"
             />
           )}
+          {when === 'schedule' && <QuietDayNote at={at} />}
           <Button className="ml-auto" onClick={submit} loading={busy} disabled={!!problems.length || uploading}>
             {when === 'schedule' ? 'Schedule post' : `Publish to ${targets.length || ''} account${targets.length === 1 ? '' : 's'}`}
           </Button>

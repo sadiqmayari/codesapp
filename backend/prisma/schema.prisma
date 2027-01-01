@@ -5179,3 +5179,66 @@ model KpiMonthLock {
   @@unique([company_id, month])
   @@map("kpi_month_locks")
 }
+
+// ── Marketing plan: calendar (module marketing_plan) ───────────────────────
+// kind campaign (type macro | micro | sale | gift | campaign) or occasion.
+// template_key = a ready-made occasion (modules/marketing-plan/occasions.ts)
+// this workspace moved, hid or marked quiet. brand_id 0 = every brand.
+model MarketingEvent {
+  id           Int      @id @default(autoincrement())
+  company_id   Int
+  brand_id     Int      @default(0)
+  kind         String   @default("campaign") @db.VarChar(10)
+  type         String   @default("campaign") @db.VarChar(10)
+  title        String   @db.VarChar(160)
+  starts_on    DateTime @db.Date
+  ends_on      DateTime @db.Date
+  /// Days still to be decided (only the week is known).
+  dates_open   Boolean  @default(false)
+  quiet        Boolean  @default(false)
+  offer        String?  @db.VarChar(255)
+  brief        String?  @db.Text
+  /// These days usually sell this much more than normal ones (0.5 = 50% more).
+  uplift       Decimal? @db.Decimal(5, 2)
+  product_keys Json?
+  template_key String?  @db.VarChar(60)
+  hidden       Boolean  @default(false)
+  created_by   Int?
+  created_at   DateTime @default(now())
+  updated_at   DateTime @updatedAt
+
+  links MarketingEventLink[]
+
+  @@unique([company_id, template_key])
+  @@index([company_id, starts_on])
+  @@map("marketing_events")
+}
+
+// kind: ad_campaign | content | post | social_post | broadcast | pr
+model MarketingEventLink {
+  id         Int      @id @default(autoincrement())
+  company_id Int
+  event_id   Int
+  kind       String   @db.VarChar(12)
+  ref        String   @db.VarChar(64)
+  name       String?  @db.VarChar(255)
+  created_by Int?
+  created_at DateTime @default(now())
+
+  event MarketingEvent @relation(fields: [event_id], references: [id], onDelete: Cascade)
+
+  @@unique([event_id, kind, ref])
+  @@index([company_id, kind, ref])
+  @@map("marketing_event_links")
+}
+
+model MarketingMonthNote {
+  id         Int      @id @default(autoincrement())
+  company_id Int
+  month      String   @db.VarChar(7)
+  note       String   @db.Text
+  updated_at DateTime @updatedAt
+
+  @@unique([company_id, month])
+  @@map("marketing_month_notes")
+}
