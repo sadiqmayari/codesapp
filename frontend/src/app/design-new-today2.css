@@ -67,6 +67,7 @@
 .nkt-sdot { flex: none; width: 10px; height: 10px; border-radius: 50%; }
 .nkt-ssel { min-height: 44px; max-width: 240px; padding: 0 12px; border-radius: 10px; background: var(--nf-inset); color: var(--nf-ink); font-size: 16px; font-weight: 700; }
 .nkt-stores { display: grid; gap: 12px; }
+@media (max-width: 639px) { .nkt-stores.nkt-wide { display: none; } }
 @media (min-width: 640px) { .nkt-stores { grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); } }
 .nkt-store { display: flex; flex-direction: column; min-width: 0; padding: 14px; border-radius: 10px; background: var(--nf-inset); }
 .nkt-store h3 { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 17px; font-weight: 800; }

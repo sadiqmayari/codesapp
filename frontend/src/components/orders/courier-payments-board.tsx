@@ -85,6 +85,7 @@ import { Modal, ConfirmDialog } from '@/components/ui/modal';
 import { PeriodSelect } from '@/components/orders/period-select';
 import { periodRange, PeriodKey } from '@/lib/date-period';
 import { useDesign } from '@/lib/design';
+import { StoreFilterSelect, useStoreFilter } from '@/components/orders/store-filter';
 import { OwedNew, ShortPaidNew, StatementsNew } from '@/components/new/money/courier-cash-new';
 import {
   courierInvoicePdf,
@@ -1839,13 +1840,14 @@ async function fetchAllPendingPayments(
   bucket: 'receivable' | 'transit',
   sort: 'oldest' | 'value',
   search = '',
+  storeId: number | null = null,
 ): Promise<{ rows: PendingPaymentRow[]; total: number }> {
   const CHUNK = 200;
   const all: PendingPaymentRow[] = [];
   let page = 1;
   let total = 0;
   for (;;) {
-    const res = await listPendingPayments({ courierType, bucket, page, pageSize: CHUNK, sort, search });
+    const res = await listPendingPayments({ courierType, bucket, page, pageSize: CHUNK, sort, search, store: storeId ?? undefined });
     total = res.total;
     all.push(...res.rows);
     if (all.length >= total || res.rows.length < CHUNK || all.length >= PENDING_ALL_CAP) break;
@@ -1855,6 +1857,22 @@ async function fetchAllPendingPayments(
 }
 
 function PendingPaymentsPanel({ toast }: { toast: ReturnType<typeof useToast> }) {
+  const picked = useStoreFilter();
+  const { storeId } = picked;
+  // Another store: drop the old figures, rows and ticks at once, so nothing of one store
+  // can be read, or marked paid, under another's name.
+  const storeFilter = {
+    ...picked,
+    setStoreId: ((id: number | null) => {
+      listSeq.current++;
+      setSummary(null);
+      setLoading(true);
+      setRows([]);
+      setSelected(new Set());
+      picked.setStoreId(id);
+    }) as typeof picked.setStoreId,
+  };
+  const sumSeq = useRef(0);
   const isNew = useDesign() === 'new';
   const [summary, setSummary] = useState<PendingPaymentsSummary | null>(null);
   const [loading, setLoading] = useState(true);
@@ -1894,10 +1912,13 @@ function PendingPaymentsPanel({ toast }: { toast: ReturnType<typeof useToast> })
   }, [loadInvoices]);
 
   const loadSummary = useCallback(async () => {
+    const my = ++sumSeq.current;
     setLoading(true);
     try {
-      setSummary(await getCourierPendingPayments());
+      const s = await getCourierPendingPayments(storeId);
+      if (my === sumSeq.current) setSummary(s);
     } catch (e) {
+      if (my !== sumSeq.current) return;
       toast.error(e instanceof ApiError ? e.userMessage : 'Failed to load payments');
       setSummary({
         couriers: [],
@@ -1913,9 +1934,9 @@ function PendingPaymentsPanel({ toast }: { toast: ReturnType<typeof useToast> })
         currency: null,
       });
     } finally {
-      setLoading(false);
+      if (my === sumSeq.current) setLoading(false);
     }
-  }, [toast]);
+  }, [toast, storeId]);
 
   useEffect(() => {
     loadSummary();
@@ -1929,7 +1950,7 @@ function PendingPaymentsPanel({ toast }: { toast: ReturnType<typeof useToast> })
     setListLoading(true);
     try {
       if (pageSize === 'all') {
-        const res = await fetchAllPendingPayments(courier, bucket, sort, ppSearch);
+        const res = await fetchAllPendingPayments(courier, bucket, sort, ppSearch, storeId);
         if (my !== listSeq.current) return;
         setRows(res.rows);
         setTotal(res.total);
@@ -1941,6 +1962,7 @@ function PendingPaymentsPanel({ toast }: { toast: ReturnType<typeof useToast> })
           pageSize,
           sort,
           search: ppSearch,
+          store: storeId ?? undefined,
         });
         if (my !== listSeq.current) return;
         setRows(res.rows);
@@ -1953,7 +1975,7 @@ function PendingPaymentsPanel({ toast }: { toast: ReturnType<typeof useToast> })
     } finally {
       if (my === listSeq.current) setListLoading(false);
     }
-  }, [courier, bucket, page, pageSize, sort, ppSearch, toast]);
+  }, [courier, bucket, page, pageSize, sort, ppSearch, storeId, toast]);
 
   useEffect(() => {
     if (courier) loadList();
@@ -1962,7 +1984,7 @@ function PendingPaymentsPanel({ toast }: { toast: ReturnType<typeof useToast> })
   // A new search starts from page 1.
   useEffect(() => {
     setPage(1);
-  }, [ppSearch]);
+  }, [ppSearch, storeId]);
 
   const cur = summary?.currency ?? null;
   const lastPage = pageSize === 'all' ? 1 : Math.max(1, Math.ceil(total / pageSize));
@@ -2058,7 +2080,7 @@ function PendingPaymentsPanel({ toast }: { toast: ReturnType<typeof useToast> })
       allRows =
         pageSize === 'all'
           ? rows
-          : (await fetchAllPendingPayments(courier, bucket, sort)).rows;
+          : (await fetchAllPendingPayments(courier, bucket, sort, undefined, storeId)).rows;
     } catch (e) {
       toast.error(e instanceof ApiError ? e.userMessage : 'Failed to export');
       setExporting(false);
@@ -2130,8 +2152,9 @@ function PendingPaymentsPanel({ toast }: { toast: ReturnType<typeof useToast> })
           >
             ← All couriers
           </button>
-          <span className="text-sm font-semibold text-gray-800">
+          <span className="flex items-center gap-3 text-sm font-semibold text-gray-800">
             {COURIER_LABELS[courier]}
+            <StoreFilterSelect {...storeFilter} />
           </span>
         </div>
 
@@ -2165,7 +2188,9 @@ function PendingPaymentsPanel({ toast }: { toast: ReturnType<typeof useToast> })
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="max-w-md text-xs text-gray-500">
             {bucket === 'receivable'
-              ? "Delivered parcels the courier owes you. Tick the ones they've remitted, or settle the whole courier at once."
+              ? storeId != null
+                ? "Delivered parcels of this store that the courier owes you. Tick the ones they've remitted."
+                : "Delivered parcels the courier owes you. Tick the ones they've remitted, or settle the whole courier at once."
               : 'Parcels still with the courier — expected COD once delivered. Nothing to reconcile yet.'}
           </p>
           <div className="flex flex-wrap items-center gap-2">
@@ -2218,7 +2243,8 @@ function PendingPaymentsPanel({ toast }: { toast: ReturnType<typeof useToast> })
               )}
               {exporting ? 'Exporting…' : 'Export CSV'}
             </button>
-            {bucket === 'receivable' && (
+            {/* Settles the courier's parcels of EVERY store, so never while one store is picked. */}
+            {bucket === 'receivable' && storeId == null && (
               <button
                 onClick={settleAll}
                 disabled={busy}
@@ -2509,9 +2535,11 @@ function PendingPaymentsPanel({ toast }: { toast: ReturnType<typeof useToast> })
 
   return (
     <div className="space-y-4">
+      <StoreFilterSelect {...storeFilter} />
       {isNew ? (
         <OwedNew
-          summary={summary}
+          // "Stamp as settled" works on every store, so it is offered on All only.
+          summary={summary && storeId != null ? { ...summary, unstampedCount: 0 } : summary}
           busy={busy}
           onUpload={() => setInvoiceOpen(true)}
           onRefresh={() => void loadSummary()}
@@ -2676,7 +2704,7 @@ function PendingPaymentsPanel({ toast }: { toast: ReturnType<typeof useToast> })
       {/* Housekeeping: delivered parcels that owe nothing are never stamped
           settled. They're already excluded from every figure above — this just
           closes them off so they stop accumulating. */}
-      {(summary?.unstampedCount ?? 0) > 0 && (
+      {storeId == null && (summary?.unstampedCount ?? 0) > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-gray-300 bg-gray-50 px-4 py-3 text-sm text-gray-600">
           <span>
             <span className="font-semibold tabular-nums text-gray-800">

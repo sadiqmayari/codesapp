@@ -232,8 +232,8 @@ export class ShipmentsController {
   @Get('pending-payments')
   @UseGuards(RolesGuard)
   @Roles('owner', 'admin', 'finance') // courier money: not agents
-  pendingPayments(@CurrentUser() user: { companyId: number }) {
-    return this.shipments.courierPendingPayments(user.companyId);
+  pendingPayments(@CurrentUser() user: { companyId: number }, @Query('store') store?: string) {
+    return this.shipments.courierPendingPayments(user.companyId, asStore(store));
   }
 
   /** Drill-down list per bucket ('receivable' delivered COD, or 'transit'). */
@@ -702,6 +702,7 @@ export class ShipmentsController {
     @CurrentUser() user: { companyId: number },
     @Query('from') from?: string,
     @Query('to') to?: string,
+    @Query('store') store?: string,
   ) {
     const now = new Date();
     const parse = (v: string | undefined, fallback: Date) => {
@@ -713,6 +714,7 @@ export class ShipmentsController {
       user.companyId,
       parse(from, defFrom),
       parse(to, now),
+      asStore(store),
     );
   }
 
@@ -731,6 +733,7 @@ export class ShipmentsController {
     @Query('bucket') bucket?: string,
     @Query('from') from?: string,
     @Query('to') to?: string,
+    @Query('store') store?: string,
   ) {
     const now = new Date();
     const parse = (v: string | undefined, fallback: Date) => {
@@ -745,6 +748,7 @@ export class ShipmentsController {
       bucket: b,
       from: parse(from, defFrom),
       to: parse(to, now),
+      store: asStore(store),
     });
   }
 

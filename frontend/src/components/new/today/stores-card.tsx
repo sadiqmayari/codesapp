@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { deltaPct } from '@/lib/dashboard';
 import { storeColor } from '@/lib/store-colors';
 import { withStore, type DashboardStore } from '@/lib/use-dashboard-store';
+import { PHONE_TABLE_MAX, StoresTable } from '@/components/dashboard/stores-table';
 import type { StoreCompareRow } from '@/components/dashboard/use-store-compare';
 import { BOARD, Card, Money, num, sym } from './today-parts';
 
@@ -78,9 +79,11 @@ export function StoresCard({
 }) {
   const rs = (n: number) => `${sym(cur)} ${num(n)}`;
   const top = Math.max(1, ...rows.map((r) => r.net ?? 0));
+  const table = rows.length <= PHONE_TABLE_MAX;
   return (
     <Card title={`Your stores ${long}`}>
-      <div className="nkt-stores">
+      {table && <StoresTable rows={rows} showAds={showAds} couriers={couriers} money={sym(cur)} chip={chip} onOpen={onOpen} />}
+      <div className={`nkt-stores ${table ? 'nkt-wide' : ''}`}>
         {rows.map((r) => {
           const d = deltaPct(r.net, r.netPrev);
           return (

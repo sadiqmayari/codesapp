@@ -3678,7 +3678,7 @@ function FulfillmentQueue({
         </button>
       </OrdersHeaderActions>
 
-      {showMetrics && user?.role !== 'fulfillment' && <OrdersKpiStrip />}
+      {showMetrics && user?.role !== 'fulfillment' && <OrdersKpiStrip storeId={storeFilter === 'all' ? null : storeFilter} />}
 
       {/* ── The order lifecycle as one pipeline — the board's primary nav. ── */}
       <PipelineLanes

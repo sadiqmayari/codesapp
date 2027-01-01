@@ -120,7 +120,7 @@ function Tile({
  * AnalyticsService.orderKpis), so "Delivered / Shipped" reflect what actually
  * happened in the period, not just orders placed in it.
  */
-export function OrdersKpiStrip() {
+export function OrdersKpiStrip({ storeId = null }: { /** The board's store filter. */ storeId?: number | null }) {
   const [preset, setPreset] = useState<PresetKey>('today');
   const [data, setData] = useState<OrdersAnalytics | null>(null);
   const [loading, setLoading] = useState(true);
@@ -139,23 +139,31 @@ export function OrdersKpiStrip() {
     }
   }, [preset]);
 
+  // Only the newest request may fill the tiles (the store filter arrives from the URL
+  // just after the first load has started).
+  const seq = useRef(0);
   const load = useCallback(
     async (silent = false) => {
+      const my = ++seq.current;
       if (!silent) setLoading(true);
       try {
         const d = await apiFetch<OrdersAnalytics>('/analytics/orders', {
-          params: { ...params, compare: 'true' },
+          params: { ...params, compare: 'true', ...(storeId ? { storeId } : {}) },
         });
-        setData(d);
+        if (my === seq.current) setData(d);
       } catch {
-        if (!silent) setData(null);
+        if (!silent && my === seq.current) setData(null);
       } finally {
-        if (!silent) setLoading(false);
+        if (my === seq.current) setLoading(false);
       }
     },
-    [params],
+    [params, storeId],
   );
 
+  // Never leave one store's figures up under another's name.
+  useEffect(() => {
+    setData(null);
+  }, [storeId]);
   useEffect(() => {
     load();
   }, [load]);

@@ -927,8 +927,8 @@ export function syncCourierStatuses() {
 }
 
 /** Per-courier receivable (delivered COD owed) + in-transit buckets. */
-export function getCourierPendingPayments() {
-  return apiFetch<PendingPaymentsSummary>('/shipments/pending-payments');
+export function getCourierPendingPayments(store?: number | null) {
+  return apiFetch<PendingPaymentsSummary>(`/shipments/pending-payments${store ? `?store=${store}` : ''}`);
 }
 
 /** Drill-down list for one bucket: 'receivable' (delivered COD) or 'transit'. */
@@ -2011,8 +2011,9 @@ export interface CourierPerformance {
   cities: CourierPerfCity[];
 }
 
-export function getCourierPerformance(params: { from?: string; to?: string } = {}) {
+export function getCourierPerformance(params: { from?: string; to?: string; store?: number | null } = {}) {
   const q = new URLSearchParams();
+  if (params.store) q.set('store', String(params.store));
   if (params.from) q.set('from', params.from);
   if (params.to) q.set('to', params.to);
   const qs = q.toString();
@@ -2038,8 +2039,10 @@ export function getCourierPerformanceParcels(params: {
   bucket: CourierPerfBucket;
   from?: string;
   to?: string;
+  store?: number | null;
 }) {
   const q = new URLSearchParams();
+  if (params.store) q.set('store', String(params.store));
   q.set('courier', params.courier);
   q.set('bucket', params.bucket);
   if (params.from) q.set('from', params.from);

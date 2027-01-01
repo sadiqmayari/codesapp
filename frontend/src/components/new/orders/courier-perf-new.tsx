@@ -91,7 +91,7 @@ function CityLine({ city }: { city: CourierPerfCity }) {
 }
 
 export function CourierPerfNew({
-  data, ranked: every, loading, days, setDays, onRefresh, opportunities, cities, cityQuery, setCityQuery, onDrill,
+  data, ranked: every, loading, days, setDays, onRefresh, storeSelect, opportunities, cities, cityQuery, setCityQuery, onDrill,
 }: {
   data: CourierPerformance | null;
   ranked: CourierPerfRow[];
@@ -99,6 +99,7 @@ export function CourierPerfNew({
   days: number;
   setDays: (d: number) => void;
   onRefresh: () => void;
+  storeSelect?: React.ReactNode;
   opportunities: RoutingOpportunity[];
   cities: CourierPerfCity[];
   cityQuery: string;
@@ -128,6 +129,7 @@ export function CourierPerfNew({
         <div className="nko-seg" role="group" aria-label="Period">
           {PERIODS.map(([d, l]) => <button key={d} type="button" aria-pressed={days === d} onClick={() => setDays(d)}>{l}</button>)}
         </div>
+        {storeSelect}
         <button type="button" className="nko-btn sm" onClick={onRefresh} disabled={loading}>
           <RefreshCw size={17} className={loading ? 'animate-spin' : ''} /> Refresh
         </button>

@@ -170,15 +170,25 @@ export class ReorderPlannerService {
     const key = `demand:${companyId}`;
     const hit = this.cache.get<Array<[number, Array<[string, number]>]>>(key);
     if (hit) return new Map(hit.map(([k, v]) => [k, new Map(v)]));
-    const rows = await this.prisma.$queryRaw<Array<{ d: Date | string; item_id: number; u: unknown }>>`
-      SELECT DATE(o.created_at) AS d, v.item_id, SUM(li.qty) AS u
+    // The listings are matched in memory: joining them to the unpacked order lines in SQL
+    // compares every line with every listing (no index can serve it) and took 17 s on
+    // 8,000 orders a month.
+    const lines = await this.prisma.$queryRaw<Array<{ d: Date | string; sid: number; gid: string; u: unknown }>>`
+      SELECT DATE(o.created_at) AS d, o.shopify_store_id AS sid, li.variantId AS gid, SUM(li.qty) AS u
       FROM shopify_orders o
       JOIN JSON_TABLE(o.line_items, '$[*]' COLUMNS(qty INT PATH '$.quantity', variantId VARCHAR(120) PATH '$.variantId')) li
-      JOIN inventory_variants v ON v.company_id = o.company_id AND v.shopify_store_id = o.shopify_store_id
-        AND v.shopify_variant_gid COLLATE utf8mb4_general_ci = li.variantId COLLATE utf8mb4_general_ci
       WHERE o.company_id = ${companyId} AND o.created_at >= NOW() - INTERVAL 90 DAY AND o.cancelled_at IS NULL
-        AND v.item_id IS NOT NULL AND li.qty > 0
-      GROUP BY DATE(o.created_at), v.item_id`;
+        AND o.shopify_store_id IS NOT NULL AND li.variantId IS NOT NULL AND li.qty > 0
+      GROUP BY DATE(o.created_at), o.shopify_store_id, li.variantId`;
+    const listings = await this.prisma.inventoryVariant.findMany({
+      where: { company_id: companyId, item_id: { not: null } },
+      select: { shopify_store_id: true, shopify_variant_gid: true, item_id: true },
+    });
+    const itemOf = new Map(listings.map((v) => [`${v.shopify_store_id}|${v.shopify_variant_gid.toLowerCase()}`, v.item_id!]));
+    const rows = lines.flatMap((l) => {
+      const item_id = itemOf.get(`${l.sid}|${l.gid.toLowerCase()}`);
+      return item_id == null ? [] : [{ d: l.d, item_id, u: l.u }];
+    });
     const bundles = await this.prisma.inventoryItem.findMany({
       where: { company_id: companyId, is_bundle: true },
       select: { id: true, bundle_components: true },

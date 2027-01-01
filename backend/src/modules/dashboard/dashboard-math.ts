@@ -189,7 +189,7 @@ export function buildBrief(s: BriefSignals): BriefItem[] {
       text: `Delivery rate fell to ${s.deliveryRate}% (was ${s.deliveryRatePrev}%).`,
       why: 'Settled parcels, last 30 days vs the 30 before.',
       cta: 'Courier scorecard',
-      href: '/orders/fulfillment?view=performance',
+      href: at('/orders/fulfillment?view=performance'),
       weight: 35 + (s.deliveryRatePrev - s.deliveryRate),
     });
   }

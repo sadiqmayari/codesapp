@@ -184,6 +184,7 @@ import {
   type PrepaidPaymentRow,
 } from '@/lib/couriers';
 import { useDesign } from '@/lib/design';
+import { StoreFilterSelect, useStoreFilter } from '@/components/orders/store-filter';
 import { CourierPerfNew } from '@/components/new/orders/courier-perf-new';
 
 // Courier performance panel + drill-down, moved out of orders/fulfillment/page.tsx
@@ -281,6 +282,8 @@ function findRoutingOpportunities(
 }
 
 export function CourierPerformancePanel({ toast }: { toast: ReturnType<typeof useToast> }) {
+  const storeFilter = useStoreFilter();
+  const { storeId } = storeFilter;
   const design = useDesign();
   const [data, setData] = useState<CourierPerformance | null>(null);
   const [loading, setLoading] = useState(true);
@@ -301,7 +304,7 @@ export function CourierPerformancePanel({ toast }: { toast: ReturnType<typeof us
     let cancelled = false;
     setLoading(true);
     const from = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
-    getCourierPerformance({ from })
+    getCourierPerformance({ from, store: storeId })
       .then((d) => !cancelled && setData(d))
       .catch((e) => {
         if (!cancelled) {
@@ -313,7 +316,7 @@ export function CourierPerformancePanel({ toast }: { toast: ReturnType<typeof us
     return () => {
       cancelled = true;
     };
-  }, [days, reloadKey, toast]);
+  }, [days, reloadKey, storeId, toast]);
 
   // Rank couriers: delivery rate first, speed as the tie-break. This is the
   // order the scorecard shows, so "best overall" is unambiguous.
@@ -354,6 +357,7 @@ export function CourierPerformancePanel({ toast }: { toast: ReturnType<typeof us
       courierName={drill.courierName}
       bucket={drill.bucket}
       from={fromIso}
+      storeId={storeId}
       onClose={() => setDrill(null)}
       toast={toast}
     />
@@ -370,6 +374,7 @@ export function CourierPerformancePanel({ toast }: { toast: ReturnType<typeof us
           days={days}
           setDays={setDays}
           onRefresh={() => setReloadKey((k) => k + 1)}
+          storeSelect={<StoreFilterSelect {...storeFilter} />}
           opportunities={opportunities}
           cities={visibleCities}
           cityQuery={cityQuery}
@@ -388,7 +393,8 @@ export function CourierPerformancePanel({ toast }: { toast: ReturnType<typeof us
           Delivery performance by courier — orders placed in the window, from
           courier tracking (covers every order).
         </p>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <StoreFilterSelect {...storeFilter} />
           <div className="flex overflow-hidden rounded-lg border border-line bg-surface">
             {PERF_RANGES.map(([label, d]) => (
               <button
@@ -677,6 +683,7 @@ function CourierParcelsModal({
   courierName,
   bucket,
   from,
+  storeId,
   onClose,
   toast,
 }: {
@@ -684,6 +691,7 @@ function CourierParcelsModal({
   courierName: string;
   bucket: CourierPerfBucket;
   from: string;
+  storeId: number | null;
   onClose: () => void;
   toast: ReturnType<typeof useToast>;
 }) {
@@ -695,7 +703,7 @@ function CourierParcelsModal({
     let cancelled = false;
     setRows(null);
     setPage(1);
-    getCourierPerformanceParcels({ courier: courierType, bucket, from })
+    getCourierPerformanceParcels({ courier: courierType, bucket, from, store: storeId })
       .then((r) => !cancelled && setRows(r))
       .catch((e) => {
         if (!cancelled) {
@@ -706,7 +714,7 @@ function CourierParcelsModal({
     return () => {
       cancelled = true;
     };
-  }, [courierType, bucket, from, toast]);
+  }, [courierType, bucket, from, storeId, toast]);
 
   const fmtAmt = (p: CourierPerfParcel) =>
     p.amount == null ? '—' : `${p.currency || 'PKR'} ${Math.round(p.amount).toLocaleString()}`;

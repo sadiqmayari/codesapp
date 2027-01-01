@@ -72,6 +72,24 @@ export class DashboardService {
     return v;
   }
 
+  /**
+   * Stock is the one heavy section: wait at most 1.5 s for it, so the other cards never
+   * do. A late result is kept for 5 minutes and shows on the next refresh.
+   */
+  private async stockSoon(companyId: number) {
+    const work = this.cached(`dash:${companyId}:stock`, () => this.stockInsights.summary(companyId), 300);
+    work.catch(() => undefined); // a failure after the wait must not crash the process
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<null>((done) => {
+      timer = setTimeout(() => done(null), 1500);
+    });
+    try {
+      return await Promise.race([work, late]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   private async company(companyId: number) {
     return this.prisma.company.findUnique({
       where: { id: companyId },
@@ -113,7 +131,7 @@ export class DashboardService {
           this.safe('cod', () => this.codReceivable(companyId, storeId)),
           this.safe('convo', () => this.conversations(companyId, from, to, prevFrom, prevTo)),
           this.safe('unconfirmed', () => this.unconfirmedOlderThan(companyId, DAY, storeId)),
-          mods.inventory ? this.safe('stock', () => this.cached(`dash:${companyId}:stock`, () => this.stockInsights.summary(companyId))) : Promise.resolve(null),
+          mods.inventory ? this.safe('stock', () => this.stockSoon(companyId)) : Promise.resolve(null),
         ]);
       const curRow = await this.safe('cur', () =>
         this.prisma.shopifyOrder.findFirst({

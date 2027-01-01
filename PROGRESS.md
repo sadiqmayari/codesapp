@@ -4,6 +4,12 @@
 
 ---
 
+## 2027-01-01 — Dashboard per store, second round
+- Dashboard cards (courier cash, target, ads, delivery) no longer wait for the stock calculation, which went from 13-17 s to 0.3 s with identical results.
+- The sales strip on the Orders page follows the store filter.
+- Courier payments (Couriers owe) and courier performance have a store filter and keep the store picked on the dashboard. Actions that touch every store are hidden while one store is picked.
+- Phones show "Your stores" as a side-by-side table for 2 or 3 stores.
+
 ## 2027-01-01 — Dashboard per store
 - Workspaces with 2 or more stores get a store switch on the dashboard (All, or one store) and a "Your stores" card that puts the stores side by side: net sales and change, orders, to confirm, ready to book, delivered %, cash with couriers, ad spend. Both designs.
 - One store picked: sales, parcels, courier cash, delivery, target and ads are that store's, and the links open Orders filtered to it. Chats, tickets, stock and team stay for the whole workspace and say "All stores".

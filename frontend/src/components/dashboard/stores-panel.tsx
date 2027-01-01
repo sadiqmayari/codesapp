@@ -7,6 +7,8 @@ import { count, fullMoney, money, useNumberMode } from '@/lib/format-number';
 import { deltaPct } from '@/lib/dashboard';
 import { storeColor } from '@/lib/store-colors';
 import { withStore, type DashboardStore } from '@/lib/use-dashboard-store';
+import { currencySymbol } from '@/lib/money';
+import { PHONE_TABLE_MAX, StoresTable } from './stores-table';
 import type { StoreCompareRow } from './use-store-compare';
 import { Chip, Delta, Panel } from './kit';
 
@@ -102,7 +104,10 @@ export function StoresPanel({
   const top = Math.max(1, ...rows.map((r) => r.net ?? 0));
   return (
     <Panel title="Your stores" description={`Net sales ${periodLabel}, and the work waiting in each store`}>
-      <div className="grid gap-3 sm:grid-cols-[repeat(auto-fit,minmax(250px,1fr))]">
+      {rows.length <= PHONE_TABLE_MAX && (
+        <StoresTable rows={rows} showAds={showAds} couriers={couriers} money={currencySymbol(currency ?? 'PKR')} chip={compareChip} onOpen={onOpen} />
+      )}
+      <div className={cn('gap-3 sm:grid-cols-[repeat(auto-fit,minmax(250px,1fr))]', rows.length <= PHONE_TABLE_MAX ? 'hidden sm:grid' : 'grid')}>
         {rows.map((r) => (
           <div key={r.id} className="flex min-w-0 flex-col rounded-xl bg-sunken p-4">
             <div className="flex items-center gap-2">

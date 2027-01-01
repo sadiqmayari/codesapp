@@ -1959,7 +1959,8 @@ export class ShipmentService implements OnModuleInit {
    * the store's `tracking_company` label. Also a per-city breakdown so the
    * tenant can see which courier delivers best where.
    */
-  async courierPerformance(companyId: number, from: Date, to: Date) {
+  async courierPerformance(companyId: number, from: Date, to: Date, store?: number) {
+    const storeClause = store ? Prisma.sql`AND o.shopify_store_id = ${store}` : Prisma.empty;
     const n = (v: bigint | number | null): number => (v == null ? 0 : Number(v));
     // Performance reads the SHIPMENTS table — the SAME authoritative source as
     // the Courier-payments tab (kept current by the courier status-sync +
@@ -2022,6 +2023,7 @@ export class ShipmentService implements OnModuleInit {
         ON o.company_id = s.company_id AND o.shopify_order_gid = s.shopify_order_gid
       WHERE s.company_id = ${companyId} AND ${POP}
         AND o.shopify_created_at BETWEEN ${from} AND ${to}
+        ${storeClause}
       GROUP BY s.courier_type
     `);
 
@@ -2076,6 +2078,7 @@ export class ShipmentService implements OnModuleInit {
       WHERE s.company_id = ${companyId} AND ${POP}
         AND o.city IS NOT NULL AND o.city <> ''
         AND o.shopify_created_at BETWEEN ${from} AND ${to}
+        ${storeClause}
       GROUP BY o.city, s.courier_type
     `);
     // City is customer-typed free text ("North Karachi", "karachi pakistan",
@@ -2155,7 +2158,7 @@ export class ShipmentService implements OnModuleInit {
    */
   async courierPerformanceParcels(
     companyId: number,
-    opts: { courier: string; bucket: 'received' | 'in_return' | 'delivered'; from: Date; to: Date },
+    opts: { courier: string; bucket: 'received' | 'in_return' | 'delivered'; from: Date; to: Date; store?: number },
   ) {
     const RECEIVED = `(s.received_at IS NOT NULL)`;
     // 'address_issue' is EXCLUDED — never-dispatched, unfulfilled orders are not
@@ -2193,6 +2196,7 @@ export class ShipmentService implements OnModuleInit {
         AND s.courier_type = ${opts.courier}
         AND ${Prisma.raw(bucketSql)}
         AND o.shopify_created_at BETWEEN ${opts.from} AND ${opts.to}
+        ${opts.store ? Prisma.sql`AND o.shopify_store_id = ${opts.store}` : Prisma.empty}
       ORDER BY COALESCE(s.received_at, s.delivered_at, s.booked_at) DESC
       LIMIT 1000
     `);
@@ -2394,7 +2398,8 @@ export class ShipmentService implements OnModuleInit {
    *    the COD expected once they deliver. Returned/cancelled are excluded.
    * Everything is scoped to `courier_settled_at IS NULL` (unreconciled).
    */
-  async courierPendingPayments(companyId: number) {
+  async courierPendingPayments(companyId: number, store?: number) {
+    const storeClause = store ? Prisma.sql`AND o.shopify_store_id = ${store}` : Prisma.empty;
     const n = (v: bigint | number | string | null): number =>
       v == null ? 0 : Number(v);
     // Aging is measured from delivery (falling back to the row's last update if
@@ -2440,6 +2445,7 @@ export class ShipmentService implements OnModuleInit {
         AND s.courier_settled_at IS NULL
         AND s.status IN (${Prisma.join(PAYMENT_ACTIVE_STATUSES)})
         AND ${PAYMENT_DEAD_EXCLUSION}
+        ${storeClause}
       GROUP BY s.courier_type
     `);
     const couriers = rows
@@ -2477,6 +2483,7 @@ export class ShipmentService implements OnModuleInit {
           AND s.status = 'delivered'
           AND s.courier_settled_at IS NULL
           AND COALESCE(o.total_outstanding,0) = 0
+          ${storeClause}
       `,
     );
 

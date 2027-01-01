@@ -392,7 +392,7 @@ function OwnerToday() {
           {see('flow') && <Flow lanes={lanes} link={at} />}
 
           {see('couriers') && has('couriers') && mgr?.cod && (
-            <Card title="Cash with couriers" link={<A href={`${BOARD}?view=payments`}>See all</A>}>
+            <Card title="Cash with couriers" link={<A href={at(`${BOARD}?view=payments`)}>See all</A>}>
               <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10 }}>
                 <Money v={mgr.cod.amount} cur={cur} size={42} />
                 <span className="nk-muted nk-sm">{num(mgr.cod.parcels)} parcels</span>
@@ -462,7 +462,7 @@ function OwnerToday() {
           )}
 
           {see('couriers') && mgr?.quality?.deliveryRate != null && (
-            <Card title="Delivery" link={<A href={`${BOARD}?view=performance`}>Couriers</A>}>
+            <Card title="Delivery" link={<A href={at(`${BOARD}?view=performance`)}>Couriers</A>}>
               <div className="nk-pair">
                 <span>
                   <small>Delivered</small>
