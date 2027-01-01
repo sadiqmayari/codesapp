@@ -31,7 +31,13 @@ import {
   SaveDraftDto,
   SetTargetDto,
   TargetQueryDto,
+  PlanAdLinkDto,
+  PlanUndoDto,
+  SavePlanBrandsDto,
+  SavePlanProductsDto,
+  SavePlanTargetsDto,
 } from './dtos/ad-manage.dto';
+import { GrowthPlanService } from './targets/growth-plan.service';
 import { GrowthTargetService } from './services/growth-target.service';
 import { GrowthPostsService } from './services/growth-posts.service';
 import { GrowthDrivePostsService } from './services/growth-drive-posts.service';
@@ -83,7 +89,7 @@ type U = { companyId: number; userId: number; role?: string; access?: Access };
  *
  * Owner/admin + the performance marketer. For the marketer: cost and profit are
  * taken out of every answer (HideProfitInterceptor + the checks below), and
- * connections, tokens, the sales target and data rebuilds are owner/admin only
+ * connections, tokens, the brand list and data rebuilds are owner/admin only
  * (`@Roles(...PRIVILEGED)` on the route). Changing anything needs `growth.manage`.
  */
 @Controller('growth')
@@ -109,6 +115,7 @@ export class GrowthController {
     private readonly tiktokPosts: GrowthTikTokPostsService,
     private readonly youtubePosts: GrowthYoutubePostsService,
     private readonly drivePosts: GrowthDrivePostsService,
+    private readonly plan: GrowthPlanService,
   ) {}
 
   /** Refuse a question, rule or playbook on cost or profit from someone whose role hides them. */
@@ -141,6 +148,75 @@ export class GrowthController {
   @Get('targets/coach')
   coach(@CurrentUser() u: U, @Query() q: TargetQueryDto) {
     return this.targets.coach(u.companyId, q.month, q.storeId);
+  }
+
+  // ── Targets per brand and product (owner/admin + marketer; brands themselves owner/admin) ──
+  @Get('plan')
+  planYear(@CurrentUser() u: U, @Query('year') year: string) {
+    return this.plan.year(u.companyId, Number(year));
+  }
+
+  @Get('plan/history')
+  planHistory(@CurrentUser() u: U, @Query('year') year: string) {
+    return this.plan.history(u.companyId, Number(year));
+  }
+
+  @Get('plan/month')
+  planMonth(@CurrentUser() u: U, @Query('month') month: string, @Query('brandId') brandId?: string) {
+    const id = Number(brandId);
+    return this.plan.month(u.companyId, String(month ?? ''), Number.isInteger(id) && id > 0 ? id : undefined);
+  }
+
+  @Get('plan/brands')
+  planBrands(@CurrentUser() u: U) {
+    return this.plan.brands(u.companyId);
+  }
+
+  @Put('plan/brands')
+  @Roles(...PRIVILEGED)
+  @Can('growth.manage')
+  savePlanBrands(@CurrentUser() u: U, @Body() dto: SavePlanBrandsDto) {
+    return this.plan.saveBrands(u.companyId, u.userId, dto.brands);
+  }
+
+  @Put('plan/targets')
+  @Can('growth.manage')
+  savePlanTargets(@CurrentUser() u: U, @Body() dto: SavePlanTargetsDto) {
+    return this.plan.setTargets(u.companyId, u.userId, dto.items, !!dto.replaceTotals);
+  }
+
+  @Put('plan/products')
+  @Can('growth.manage')
+  savePlanProducts(@CurrentUser() u: U, @Body() dto: SavePlanProductsDto) {
+    return this.plan.setProducts(u.companyId, u.userId, dto.month, dto.items);
+  }
+
+  @Get('plan/changes')
+  planChanges(@CurrentUser() u: U) {
+    return this.plan.changes(u.companyId);
+  }
+
+  @Post('plan/changes/:id/undo')
+  @Can('growth.manage')
+  undoPlanChange(@CurrentUser() u: U, @Param('id', ParseIntPipe) id: number, @Body() dto: PlanUndoDto) {
+    return this.plan.undo(u.companyId, u.userId, id, !!dto.replaceTotals);
+  }
+
+  @Get('plan/ad-links')
+  planAdLinks(@CurrentUser() u: U) {
+    return this.plan.adLinks(u.companyId);
+  }
+
+  @Post('plan/ad-links')
+  @Can('growth.manage')
+  linkAd(@CurrentUser() u: U, @Body() dto: PlanAdLinkDto) {
+    return this.plan.linkAd(u.companyId, u.userId, dto);
+  }
+
+  @Delete('plan/ad-links/:id')
+  @Can('growth.manage')
+  unlinkAd(@CurrentUser() u: U, @Param('id', ParseIntPipe) id: number) {
+    return this.plan.unlinkAd(u.companyId, id);
   }
 
   @Get('catalog')

@@ -4,6 +4,13 @@
 
 ---
 
+## 2027-01-02 — Marketing plan, stage 1: targets per brand and per product
+- New page Growth → Targets for owner, admin and marketer: a 12-month grid per brand (gross or net), ad budget, reach and content targets, a fair share per day, unit targets and ad budgets per product, stock shortfalls, changes with undo.
+- Brands are product lists over one or more stores. The brands' net sum is the workspace's one sales target, which Growth and Dashboard already read.
+- Ads that open no product page get a suggestion from the orders they brought; a person confirms.
+- Migration `20270115000000_brand_targets` (auto-applied). Tests: `npx jest -c jest.unit.config.js target-plan`; the service was also run against a throwaway database.
+- Next: stage 2 scorecard + learnings, stage 3 calendar + campaigns, stage 4 weekly review. Waiting on the owner: is Rs 850M gross or net, product targets, content split per brand.
+
 ## 2027-01-01 — Growth Forecast: simulator, forecast and coach fixed
 - "Try a budget" lists running campaigns only, at their real spend over the last 7 days. Stopped campaigns moved to a closed list with why, when they last spent and what they brought back. Follows the store filter; shows the ad account; profit counts product cost, delivery and fees.
 - Month forecast: new formula without a trend line, a measured range, and the real error of past months on the page. One net figure, same as the target card.

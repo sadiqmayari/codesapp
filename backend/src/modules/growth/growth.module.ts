@@ -44,6 +44,7 @@ import { GrowthYoutubePostsService } from './services/growth-youtube-posts.servi
 import { GooglePosts } from './platforms/google/google.posts';
 import { GrowthDrivePostsService } from './services/growth-drive-posts.service';
 import { GrowthLooksService } from './services/growth-looks.service';
+import { GrowthPlanService } from './targets/growth-plan.service';
 import { ContentModule } from '../content/content.module';
 
 /**
@@ -87,6 +88,7 @@ import { ContentModule } from '../content/content.module';
     AdManageService,
     AdCreateService,
     GrowthTargetService,
+    GrowthPlanService,
     GrowthPostsService,
     GrowthTikTokPostsService,
     TikTokPosts,
@@ -95,6 +97,6 @@ import { ContentModule } from '../content/content.module';
     GrowthLooksService, GrowthDrivePostsService,
   ],
   // Growth Lab (modules/growth-lab) reads numbers and changes ads through these.
-  exports: [GrowthExploreService, GrowthRulesService, GrowthPlaybooksService, GrowthQueryService, GrowthOpportunityService, GrowthTargetService, AdManageService, AdCreateService, AdAccountsService],
+  exports: [GrowthExploreService, GrowthRulesService, GrowthPlaybooksService, GrowthQueryService, GrowthOpportunityService, GrowthTargetService, GrowthPlanService, AdManageService, AdCreateService, AdAccountsService],
 })
 export class GrowthModule {}

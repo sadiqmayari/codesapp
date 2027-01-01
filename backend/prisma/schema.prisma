@@ -3666,11 +3666,116 @@ model SalesTarget {
   orders_target    Int?
   ad_budget        Decimal? @db.Decimal(14, 2)
   updated_by       Int?
+  /// Written from the brand targets (their net sum), not typed in Growth.
+  from_plan        Boolean  @default(false)
   created_at       DateTime @default(now())
   updated_at       DateTime @updatedAt
 
   @@unique([company_id, month, store_id])
   @@map("sales_targets")
+}
+
+// ── Targets per brand and per product (Growth → Targets) ───────────────────
+// kind: 'store' = everything sold in store_id · 'products' = the ticked products
+// over every store · 'rest' = whatever no other brand takes.
+model PlanBrand {
+  id          Int       @id @default(autoincrement())
+  company_id  Int
+  name        String    @db.VarChar(80)
+  kind        String    @default("products") @db.VarChar(10)
+  store_id    Int       @default(0)
+  position    Int       @default(0)
+  archived_at DateTime?
+  created_at  DateTime  @default(now())
+
+  @@unique([company_id, name])
+  @@map("plan_brands")
+}
+
+// product_key = the store product gid (or "t:<title>" for an unknown line), as in customer_products.
+model PlanBrandProduct {
+  id          Int    @id @default(autoincrement())
+  company_id  Int
+  brand_id    Int
+  product_key String @db.VarChar(191)
+
+  @@unique([company_id, product_key])
+  @@index([brand_id])
+  @@map("plan_brand_products")
+}
+
+// amount is in `basis` (gross | net); keep_rate (net / gross) is frozen when saved.
+model BrandTarget {
+  id             Int      @id @default(autoincrement())
+  company_id     Int
+  brand_id       Int
+  month          String   @db.VarChar(7)
+  basis          String   @default("net") @db.VarChar(5)
+  amount         Decimal? @db.Decimal(14, 2)
+  keep_rate      Decimal? @db.Decimal(6, 4)
+  ad_ratio       Decimal? @db.Decimal(6, 4)
+  reach_target   BigInt?
+  content_target Int?
+  updated_by     Int?
+  updated_at     DateTime @updatedAt
+
+  @@unique([company_id, brand_id, month])
+  @@index([company_id, month])
+  @@map("brand_targets")
+}
+
+// product_keys = the same product in every store; product_key = the first of them.
+model ProductTarget {
+  id           Int      @id @default(autoincrement())
+  company_id   Int
+  brand_id     Int
+  month        String   @db.VarChar(7)
+  product_key  String   @db.VarChar(191)
+  product_keys Json
+  title        String   @db.VarChar(255)
+  units        Int
+  ad_budget    Decimal? @db.Decimal(14, 2)
+  avg_price    Decimal  @default(0) @db.Decimal(14, 2)
+  sizes        Json? // [{label, units}]
+  updated_by   Int?
+  updated_at   DateTime @updatedAt
+
+  @@unique([company_id, month, product_key])
+  @@map("product_targets")
+}
+
+model TargetChange {
+  id         Int       @id @default(autoincrement())
+  company_id Int
+  user_id    Int?
+  kind       String    @db.VarChar(10) // brand | product
+  ref        String    @db.VarChar(191)
+  brand_id   Int
+  month      String    @db.VarChar(7)
+  label      String    @db.VarChar(255)
+  old_value  Json?
+  new_value  Json?
+  undone_at  DateTime?
+  created_at DateTime  @default(now())
+
+  @@index([company_id, id])
+  @@map("target_changes")
+}
+
+model AdProductLink {
+  id          Int      @id @default(autoincrement())
+  company_id  Int
+  level       String   @db.VarChar(8) // ad | campaign
+  external_id String   @db.VarChar(64)
+  name        String?  @db.VarChar(255)
+  product_key String?  @db.VarChar(191)
+  title       String?  @db.VarChar(255)
+  brand_id    Int?
+  created_by  Int?
+  created_at  DateTime @default(now())
+
+  @@unique([company_id, level, external_id])
+  @@map("ad_product_links")
 }
 
 // ── AI Agent v2 (Nov-2026) ─────────────────────────────────────────────────

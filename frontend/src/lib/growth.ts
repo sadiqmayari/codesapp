@@ -526,8 +526,6 @@ export const growthApi = {
   syncCogs: () => apiFetch('/growth/cogs/sync', { method: 'POST' }),
   target: (month: string, storeId?: number | null) =>
     apiFetch<TargetStatus>('/growth/targets', { params: { month, ...(storeId ? { storeId } : {}) } }),
-  setTarget: (body: { month: string; storeId?: number | null; netSalesTarget: number | null }) =>
-    apiFetch<TargetStatus>('/growth/targets', { method: 'PUT', body }),
   coach: (month: string, storeId?: number | null) =>
     apiFetch<TargetCoach>('/growth/targets/coach', { params: { month, ...(storeId ? { storeId } : {}) } }),
   financialsCoverage: () => apiFetch<{ total: number; missing: number; pct: number }>('/growth/backfill/financials'),

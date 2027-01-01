@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 
 /** A change list: [{kind:'patch',level,entityId,patch}] | [{kind:'scale',campaignId,pct}]. Shape is checked in AdManageService. */
 export class ManageChangesDto {
@@ -353,4 +353,54 @@ export class SetTargetDto extends TargetQueryDto {
   @Type(() => Number)
   @Min(0)
   adBudget?: number | null;
+}
+
+// ── Targets per brand and per product ───────────────────────────────────────
+export class PlanBrandDto {
+  @IsOptional() @IsInt() id?: number;
+  @IsString() @MaxLength(80) name!: string;
+  @IsIn(['store', 'products', 'rest']) kind!: 'store' | 'products' | 'rest';
+  @IsOptional() @IsInt() storeId?: number;
+  @IsOptional() @IsArray() @ArrayMaxSize(3000) @IsString({ each: true }) @MaxLength(191, { each: true }) productKeys?: string[];
+}
+export class SavePlanBrandsDto {
+  @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => PlanBrandDto) brands!: PlanBrandDto[];
+}
+export class PlanTargetItemDto {
+  @IsInt() brandId!: number;
+  @IsString() @MaxLength(7) month!: string;
+  @IsOptional() @IsIn(['gross', 'net']) basis?: 'gross' | 'net';
+  @IsOptional() @IsNumber() @Min(0) @Max(1e12) amount?: number | null;
+  @IsOptional() @IsNumber() @Min(0.05) @Max(1) keepRate?: number | null;
+  @IsOptional() @IsNumber() @Min(0) @Max(2) adRatio?: number | null;
+  @IsOptional() @IsInt() @Min(0) @Max(1e12) reach?: number | null;
+  @IsOptional() @IsInt() @Min(0) @Max(1e6) content?: number | null;
+}
+export class SavePlanTargetsDto {
+  @IsArray() @ArrayMaxSize(240) @ValidateNested({ each: true }) @Type(() => PlanTargetItemDto) items!: PlanTargetItemDto[];
+  /** The person saw that an earlier whole-workspace target is replaced. */
+  @IsOptional() @IsBoolean() replaceTotals?: boolean;
+}
+export class PlanSizeDto {
+  @IsString() @MaxLength(120) label!: string;
+  @IsInt() @Min(0) @Max(1e8) units!: number;
+}
+export class PlanProductItemDto {
+  @IsString() @MaxLength(191) key!: string;
+  @IsOptional() @IsInt() @Min(0) @Max(1e8) units!: number | null;
+  @IsOptional() @IsNumber() @Min(0) @Max(1e12) adBudget?: number | null;
+  @IsOptional() @IsArray() @ArrayMaxSize(60) @ValidateNested({ each: true }) @Type(() => PlanSizeDto) sizes?: PlanSizeDto[] | null;
+}
+export class SavePlanProductsDto {
+  @IsString() @MaxLength(7) month!: string;
+  @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => PlanProductItemDto) items!: PlanProductItemDto[];
+}
+export class PlanUndoDto {
+  @IsOptional() @IsBoolean() replaceTotals?: boolean;
+}
+export class PlanAdLinkDto {
+  @IsIn(['ad', 'campaign']) level!: 'ad' | 'campaign';
+  @IsString() @MaxLength(64) externalId!: string;
+  @IsOptional() @IsString() @MaxLength(191) productKey?: string | null;
+  @IsOptional() @IsInt() brandId?: number | null;
 }

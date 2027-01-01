@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { CacheService } from '../../../common/services/cache.service';
 import { LlmService } from '../../ai/llm.service';
@@ -71,6 +71,10 @@ export class GrowthTargetService {
 
   async set(companyId: number, userId: number, dto: TargetInput) {
     if (!/^\d{4}-\d{2}$/.test(dto.month)) throw new BadRequestException('month must be YYYY-MM');
+    // Once a workspace plans per brand, this number is the brands' sum: one place to type it.
+    if (await this.prisma.planBrand.count({ where: { company_id: companyId } })) {
+      throw new ConflictException({ code: 'USE_TARGETS', message: 'Targets are set in Growth → Targets now.' });
+    }
     const key = { company_id: companyId, month: dto.month, store_id: dto.storeId ?? 0 };
     if (dto.netSalesTarget == null || dto.netSalesTarget <= 0) {
       await this.prisma.salesTarget.deleteMany({ where: key });
@@ -78,8 +82,9 @@ export class GrowthTargetService {
       if (dto.netSalesTarget > 1e12) throw new BadRequestException('Target too large');
       const data = {
         net_sales_target: dto.netSalesTarget,
-        orders_target: dto.ordersTarget ?? null,
-        ad_budget: dto.adBudget ?? null,
+        // A field that was not sent keeps its value.
+        orders_target: dto.ordersTarget,
+        ad_budget: dto.adBudget,
         updated_by: userId,
       };
       await this.prisma.salesTarget.upsert({

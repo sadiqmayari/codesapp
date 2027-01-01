@@ -2,14 +2,12 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ArrowRight, Loader2, Pencil, RefreshCw, Sparkles, Target } from 'lucide-react';
+import { ArrowRight, Loader2, RefreshCw, Sparkles, Target } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { isPrivileged } from '@/lib/roles';
+import { can } from '@/lib/access';
 import { useAuth } from '@/context/auth-context';
-import { ApiError } from '@/lib/api';
 import { fullMoney, money } from '@/lib/format-number';
 import { growthApi, type TargetCoach } from '@/lib/growth';
-import { useToast } from '@/components/toast';
 import { useGrowth } from '@/components/growth/growth-filters';
 import { useBaseCurrency } from '@/components/growth/insights';
 
@@ -20,21 +18,16 @@ const STATUS: Record<'on_track' | 'at_risk' | 'off_track', { label: string; cls:
 };
 
 /**
- * Monthly NET sales target: set it, see where the month lands (expected net —
+ * Monthly NET sales target (set in Growth → Targets): see where the month lands (expected net —
  * in-flight orders priced for cancellations and returns) and what to do.
  * `compact` = Overview card (no coach details).
  */
 export function TargetCoachCard({ month, compact = false }: { month: string; compact?: boolean }) {
   const { filters, mode, version } = useGrowth();
-  // Owner/admin set the target; the marketer works towards it.
   const { user } = useAuth();
-  const canSet = isPrivileged(user?.role);
-  const toast = useToast();
+  const canSet = can(user, 'growth.manage');
   const [data, setData] = useState<TargetCoach | null>(null);
   const [loading, setLoading] = useState(true);
-  const [editing, setEditing] = useState(false);
-  const [val, setVal] = useState('');
-  const [saving, setSaving] = useState(false);
   const [nonce, setNonce] = useState(0);
   const storeId = filters.storeId ?? null;
 
@@ -49,34 +42,17 @@ export function TargetCoachCard({ month, compact = false }: { month: string; com
       .then((r) => {
         if (!live) return;
         setData(r);
-        setVal(r.target.netSalesTarget ? String(Math.round(r.target.netSalesTarget)) : '');
-        if (!r.target.netSalesTarget && canSet) setEditing(true);
       })
       .catch(() => live && setData(null))
       .finally(() => live && setLoading(false));
     return () => {
       live = false;
     };
-  }, [month, storeId, version, nonce, compact, canSet]);
+  }, [month, storeId, version, nonce, compact]);
 
   const baseCur = useBaseCurrency();
   const cur = data?.currency ?? baseCur ?? null;
   const fmt = (v: number | null | undefined) => money(v ?? null, cur, mode);
-
-  const save = async () => {
-    const n = Number(val.replace(/[^\d.]/g, ''));
-    setSaving(true);
-    try {
-      await growthApi.setTarget({ month, storeId, netSalesTarget: n > 0 ? n : null });
-      setEditing(false);
-      setNonce((x) => x + 1);
-      toast.success(n > 0 ? 'Target saved' : 'Target cleared');
-    } catch (e) {
-      toast.error(e instanceof ApiError ? e.userMessage : 'Could not save the target.');
-    } finally {
-      setSaving(false);
-    }
-  };
 
   const p = data?.pacing ?? null;
   const max = p ? Math.max(p.target, p.projected.p90) * 1.05 : 1;
@@ -94,27 +70,14 @@ export function TargetCoachCard({ month, compact = false }: { month: string; com
         </div>
         <div className="flex items-center gap-2">
           {st && <span className={cn('rounded-full px-2 py-0.5 text-xs font-bold', st.cls)}>{st.label}</span>}
-          {!editing && data?.target.netSalesTarget != null && (
-            <button type="button" disabled={!canSet} onClick={() => setEditing(true)} className="inline-flex items-center gap-1 rounded-lg border border-line px-2 py-1 text-xs font-semibold text-ink enabled:hover:bg-sunken">
-              {canSet && <Pencil size={12} />} {fmt(data.target.netSalesTarget)}
-            </button>
-          )}
+          <Link href="/growth/targets" className="inline-flex items-center gap-1 rounded-lg border border-line px-2 py-1 text-xs font-semibold text-ink hover:bg-sunken">
+            {data?.target.netSalesTarget != null ? fmt(data.target.netSalesTarget) : canSet ? 'Set a target' : 'Targets'} <ArrowRight size={12} />
+          </Link>
         </div>
       </header>
 
-      {editing && (
-        <form className="mt-3 flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-          <label htmlFor="net-target" className="text-xs font-semibold text-muted">Target for {month}</label>
-          <input id="net-target" inputMode="numeric" value={val} onChange={(e) => setVal(e.target.value.replace(/[^\d.]/g, ''))} placeholder="e.g. 30000000"
-            className="w-44 rounded-lg border border-line bg-surface px-3 py-1.5 text-sm font-bold tabular-nums text-ink outline-none focus:border-brand-400" />
-          <button type="submit" disabled={saving} className="inline-flex items-center gap-1.5 rounded-lg bg-ink px-3 py-1.5 text-xs font-bold text-surface disabled:opacity-50">
-            {saving && <Loader2 size={12} className="animate-spin" />} Save
-          </button>
-          {data?.target.netSalesTarget != null && (
-            <button type="button" onClick={() => setEditing(false)} className="text-xs font-semibold text-muted hover:text-ink">Cancel</button>
-          )}
-          {data?.actual && <span className="text-xs text-muted">Net so far {fmt(data.actual.expected)}</span>}
-        </form>
+      {data && data.target.netSalesTarget == null && !loading && (
+        <p className="mt-3 text-sm text-muted">{storeId ? 'This store has no target of its own for this month.' : 'No target for this month yet, or not every brand has one.'}{data.actual ? ` Net so far ${fmt(data.actual.expected)}.` : ''}</p>
       )}
 
       {loading && !data && <div className="mt-4 flex items-center gap-2 text-sm text-muted"><Loader2 size={14} className="animate-spin" /> Working out the month…</div>}

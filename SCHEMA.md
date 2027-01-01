@@ -970,3 +970,10 @@ Platform-level prospecting tables — CodesApp's own data, NO `company_id` (like
 ## Sending API (Dec-2026, migration `20270111000000_send_api`)
 - `api_keys`: `id, company_id, name VARCHAR(80), secret_encrypted TEXT (AES-GCM, never returned), whatsapp_number_id INT NULL (NULL = the main number), template_ids JSON, countries JSON NULL (ISO-2; NULL = the workspace's own country), enabled, last_used_at, created_by_user_id, created_at`. Index `(company_id)`.
 - `api_sends` (kept 30 days): `id, company_id, api_key_id, phone_masked, template_name, is_code, is_test, meta_message_id, status VARCHAR(16) (accepted|sent|delivered|read|failed), error VARCHAR(300), created_at`. Never a code or a full number. Indexes `(company_id, id)`, `(meta_message_id)`, `(created_at)`.
+
+## Targets per brand and product (Jan-2027, migration `20270115000000_brand_targets`)
+- `plan_brands` (company, name unique; kind store | products | rest; store_id 0 unless kind = store; archived_at) + `plan_brand_products` (a product is in one brand only).
+- `brand_targets` (company + brand + month unique): amount in `basis` gross | net, `keep_rate` (net ÷ gross, frozen when saved), ad_ratio, reach_target, content_target.
+- `product_targets` (company + month + product_key unique): product_keys (the same product in every store), units, ad_budget, avg_price, sizes.
+- `target_changes` = every edit with old/new JSON and undone_at. `ad_product_links` = what an ad or campaign sells, set by a person.
+- `sales_targets.from_plan` = the row is the brands' net sum, not typed.

@@ -20,6 +20,7 @@ const TABS: Array<[string, string]> = [
   ['/growth/youtube', 'YouTube'],
   ['/growth/attribution', 'Attribution'],
   ['/growth/customers', 'Customers'],
+  ['/growth/targets', 'Targets'],
   ['/growth/forecast', 'Forecast'],
   ['/growth/rules', 'Rules'],
   ['/growth/playbooks', 'Playbooks'],
@@ -103,7 +104,7 @@ export default function GrowthLayout({ children }: { children: React.ReactNode }
             );
           })}
         </nav>
-        {!pathname.startsWith('/growth/connections') && pathname !== '/growth/activity' && pathname !== '/growth/campaigns/new' && pathname !== '/growth/creatives' && <GrowthControlBar showAttribution={!NO_ATTRIBUTION.has(pathname)} />}
+        {!pathname.startsWith('/growth/connections') && pathname !== '/growth/activity' && pathname !== '/growth/targets' && pathname !== '/growth/campaigns/new' && pathname !== '/growth/creatives' && <GrowthControlBar showAttribution={!NO_ATTRIBUTION.has(pathname)} />}
         <div className="pb-24 pt-4">
           {locked ? <EmptyState icon={TrendingUp} title="An owner or admin connects ad accounts" description="Ask them to connect the account or fix the data here. You can keep working with the accounts already connected." /> : children}
         </div>
