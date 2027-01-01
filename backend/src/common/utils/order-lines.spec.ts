@@ -21,6 +21,10 @@ describe('order lines — effective quantity', () => {
     expect(discountOnUnits({ quantity: 2, currentQuantity: 0 }, 300, 0)).toBe(0);
     // Cancelled order mirrored at its ordered quantity keeps the whole discount.
     expect(discountOnUnits({ quantity: 2, currentQuantity: 0 }, 300, 2)).toBe(300);
+    // Discount changed AFTER two units were removed: the removed ones keep the old one.
+    const money = (amount: string) => ({ shopMoney: { amount } });
+    const kids = { quantity: 4, originalUnitPriceSet: money('2499.0'), discountedUnitPriceAfterAllDiscountsSet: money('2092.05') };
+    expect(discountOnUnits(kids, 1272.34, 2)).toBe(813.9);
   });
   it('liveLines drops removed lines (edited order)', () => {
     const lines = [

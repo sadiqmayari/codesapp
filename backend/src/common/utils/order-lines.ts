@@ -42,11 +42,24 @@ export function orderedQty(line: QtyLine | null | undefined): number {
  * Shopify's `discountAllocations` also cover units that were REMOVED from the
  * line (4 ordered, 1 taken out: still the discount of 4). This is the part that
  * belongs to the `qty` units counted now. Never sum allocations without it.
+ *
+ * A plain share is only right while every unit has the same discount: removed
+ * units keep their OLD discount when it is changed later. So pass the line's
+ * `originalUnitPriceSet` + `discountedUnitPriceAfterAllDiscountsSet` when known;
+ * they describe the units still there.
  */
-export function discountOnUnits(line: QtyLine | null | undefined, allocated: number, qty: number): number {
+export function discountOnUnits(
+  line: (QtyLine & { originalUnitPriceSet?: unknown; discountedUnitPriceAfterAllDiscountsSet?: unknown }) | null | undefined,
+  allocated: number,
+  qty: number,
+): number {
+  const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
   const ordered = orderedQty(line);
-  const share = ordered > qty ? Math.max(0, qty) / ordered : 1;
-  return Math.round((allocated * share + Number.EPSILON) * 100) / 100;
+  if (ordered <= qty) return r2(allocated);
+  if (!(qty > 0)) return 0;
+  const amount = (m: unknown): number => parseFloat((m as { shopMoney?: { amount?: string } } | null)?.shopMoney?.amount ?? '');
+  const off = amount(line?.originalUnitPriceSet) - amount(line?.discountedUnitPriceAfterAllDiscountsSet);
+  return r2(Number.isFinite(off) ? Math.max(0, off) * qty : (allocated * qty) / ordered);
 }
 
 /**

@@ -7752,6 +7752,7 @@ export class ShopifyService implements OnModuleInit {
             variant { id price }
             originalUnitPriceSet { shopMoney { amount } }
             discountedUnitPriceSet { shopMoney { amount } }
+            discountedUnitPriceAfterAllDiscountsSet { shopMoney { amount } }
             discountAllocations {
               allocatedAmountSet { shopMoney { amount } }
               discountApplication { __typename targetSelection }
@@ -7773,6 +7774,7 @@ export class ShopifyService implements OnModuleInit {
       variant?: { id?: string | null; price?: string | null } | null;
       originalUnitPriceSet?: Money;
       discountedUnitPriceSet?: Money;
+      discountedUnitPriceAfterAllDiscountsSet?: Money;
       discountAllocations?: Array<{
         allocatedAmountSet?: Money;
         discountApplication?: { __typename?: string; targetSelection?: string | null } | null;
@@ -7851,7 +7853,8 @@ export class ShopifyService implements OnModuleInit {
           // and whole-order discounts. Fall back to it only without allocations.
           const sum = (only?: boolean) =>
             discountOnUnits(
-              n,
+              // The coupon part is a plain share; only the whole discount has an exact figure.
+              only ? { quantity: n.quantity } : n,
               (n.discountAllocations ?? [])
                 .filter((a) => !only || !isEditableDiscount(a.discountApplication?.__typename, a.discountApplication?.targetSelection))
                 .reduce((s, a) => s + num(a.allocatedAmountSet), 0),
@@ -8542,6 +8545,7 @@ export class ShopifyService implements OnModuleInit {
             title quantity currentQuantity variantTitle sku
             variant { id title price }
             originalUnitPriceSet { shopMoney { amount } }
+            discountedUnitPriceAfterAllDiscountsSet { shopMoney { amount } }
             discountAllocations { allocatedAmountSet { shopMoney { amount } } }
           } }
         }
@@ -8569,6 +8573,7 @@ export class ShopifyService implements OnModuleInit {
                 sku?: string | null;
                 variant?: { id?: string | null; title?: string | null; price?: string | null } | null;
                 originalUnitPriceSet?: Money;
+                discountedUnitPriceAfterAllDiscountsSet?: Money;
                 discountAllocations?: Array<{ allocatedAmountSet?: Money }> | null;
               };
             }>;
@@ -12106,6 +12111,7 @@ export class ShopifyService implements OnModuleInit {
             title quantity currentQuantity variantTitle
             originalUnitPriceSet { shopMoney { amount } }
             discountedUnitPriceSet { shopMoney { amount } }
+            discountedUnitPriceAfterAllDiscountsSet { shopMoney { amount } }
             discountedTotalSet { shopMoney { amount } }
             discountAllocations {
               allocatedAmountSet { shopMoney { amount } }
@@ -12181,6 +12187,7 @@ export class ShopifyService implements OnModuleInit {
                   variantTitle?: string | null;
                   originalUnitPriceSet?: Money;
                   discountedUnitPriceSet?: Money;
+                  discountedUnitPriceAfterAllDiscountsSet?: Money;
                   discountedTotalSet?: Money;
                   discountAllocations?: Array<{
                     allocatedAmountSet?: Money;
@@ -12223,7 +12230,7 @@ export class ShopifyService implements OnModuleInit {
                     a.discountApplication?.title ||
                     a.discountApplication?.description ||
                     'Discount',
-                  amount: discountOnUnits(e.node, amt(a.allocatedAmountSet ?? null) ?? 0, effectiveQty(e.node)),
+                  amount: discountOnUnits({ quantity: e.node?.quantity }, amt(a.allocatedAmountSet ?? null) ?? 0, effectiveQty(e.node)),
                 })),
               })),
               subtotalNow,
