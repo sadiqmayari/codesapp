@@ -41,6 +41,20 @@ describe('order item editor', () => {
     expect(cardOf['add:0']).toBe('pro');
     expect(cardMoney(pro({ quantity: 3 })).net).toBe(10497);
   });
+  it('a set added to a discounted bundle gets no share of the old discount (live #3002709)', () => {
+    const duo: Card = {
+      ...base, id: 'duo', variantId: 'v-duo', title: 'Ashwagandha Duo', unit: 4799, quantity: 2, line: null,
+      parts: [{ variantId: 'v-ash', title: 'Ashwagandha', qty: 2, price: 3199, net: 2399.5, lines: [line('L1', 2, 2399.5, 112.98)] }],
+    };
+    const { changes } = buildChanges(st([duo]));
+    expect(changes).toEqual({ updates: [], adds: [{ variantId: 'v-duo', quantity: 1 }] });
+    expect(cardMoney(duo).net).toBe(9485.02);
+    // A discount typed now covers the whole card; an order discount still reaches the new set.
+    const typed = buildChanges(st([{ ...duo, disc: { value: '100', type: 'fixed' } }])).changes;
+    expect([typed.updates[0].discountAmount, typed.adds[0].discountAmount]).toEqual([50, 50]);
+    const order = buildChanges(st([duo], { orderDisc: { value: '100', type: 'fixed' } })).changes;
+    expect([order.updates[0].discountAmount, order.adds[0].discountAmount]).toEqual([162.98, 50]);
+  });
   it('a part taken out at the bundle price', () => {
     const c = pro({ less: { 'v-ash': 1 } });
     expect(cardMoney(c).net).toBe(4665.09);

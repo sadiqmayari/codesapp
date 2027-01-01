@@ -187,11 +187,13 @@ export function buildChanges(s: EditState): { changes: ItemChanges; cardOf: Reco
   for (const c of s.cards) {
     const m = cardMoney(c);
     const share = items > 0 ? orderDiscount * (m.net / items) : 0;
-    const given = m.discount + share;
     const ps = pieces(c);
     const base = ps.reduce((a, x) => a + x.value, 0);
     for (const pc of ps) {
-      const part = base > 0 ? (given * pc.value) / base : 0;
+      // A discount typed on the card covers the whole card. One that was already
+      // there stays on its own units: a set added now must not get a share of it.
+      const own = c.disc ? (base > 0 ? (m.discount * pc.value) / base : 0) : givenUnit(pc) * pc.quantity;
+      const part = own + (base > 0 ? (share * pc.value) / base : 0);
       if (pc.add) {
         cardOf[`add:${changes.adds.length}`] = c.id;
         changes.adds.push({
