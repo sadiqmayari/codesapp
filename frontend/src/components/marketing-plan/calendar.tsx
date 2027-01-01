@@ -6,6 +6,7 @@ import { ChevronLeft, ChevronRight, Pencil, Plus } from 'lucide-react';
 import { useAuth } from '@/context/auth-context';
 import { blockedModuleFor, lockedAccessFor } from '@/components/app-shell/nav-config';
 import { ApiError } from '@/lib/api';
+import { downloadCsv } from '@/lib/csv';
 import { cn } from '@/lib/utils';
 import { monthLabel } from '@/lib/growth-plan';
 import { calendarApi, dayText, rangeText, TYPE_DOT, TYPE_LABEL, type CalendarMonth, type CalendarYear, type CampaignType, type Occasion, type PlanEvent } from '@/lib/marketing-calendar';
@@ -24,6 +25,15 @@ const last = (m: string) => new Date(Date.UTC(Number(m.slice(0, 4)), Number(m.sl
 const inMonth = (x: { from: string; to: string }, m: string) => x.from.slice(0, 7) <= m && x.to.slice(0, 7) >= m;
 /** Long spans (Ramadan, a league) are background, not a mark on one day. */
 const long = (o: Occasion) => Date.parse(o.to) - Date.parse(o.from) > 6 * 86_400_000;
+
+function exportCalendar(d: CalendarYear) {
+  const brand = (id: number) => d.brands.find((b) => b.id === id)?.name ?? 'All brands';
+  const rows = [
+    ...d.events.map((e) => [e.from, e.to, 'Campaign', TYPE_LABEL[e.type], e.title, brand(e.brandId), e.offer, e.quiet ? 'yes' : '', e.datesOpen ? 'days not fixed' : '']),
+    ...d.occasions.filter((o) => !o.hidden).map((o) => [o.from, o.to, 'Occasion', o.type, o.title, '', '', o.quiet ? 'yes' : '', o.moon ? 'moon date, may move' : '']),
+  ].sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+  downloadCsv(`calendar-${d.year}.csv`, [['First day', 'Last day', 'Kind', 'Type', 'Name', 'Brand', 'Offer', 'Quiet', 'Note'], ...rows]);
+}
 
 /** Campaigns of the year beside occasions, and one month day by day. */
 export function CalendarView({ month, onMonth, openId, onOpen }: { month: string; onMonth: (m: string) => void; openId: number | null; onOpen: (id: number | null) => void }) {
@@ -65,7 +75,10 @@ export function CalendarView({ month, onMonth, openId, onOpen }: { month: string
             <select aria-label="Brand" value={brand} onChange={(e) => setBrand(Number(e.target.value))} className="h-11 rounded-lg border border-line bg-surface px-3 text-sm font-semibold text-ink"><option value={0}>All brands</option>{d.brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
           )}
         </div>
+        <div className="flex items-center gap-2">
+        <Button variant="secondary" onClick={() => exportCalendar(d)}>Download CSV</Button>
         {d.canEdit && <Button onClick={() => setForm('new')}><Plus size={16} /> Add campaign</Button>}
+        </div>
       </div>
 
       {view === 'year' ? (

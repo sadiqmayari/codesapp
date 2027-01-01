@@ -21,7 +21,11 @@ export default function GrowthRuleAlerts() {
         action: { label: 'Open', onClick: () => router.push('/growth/playbooks') },
       });
     });
+    const offReview = on<{ summary: string }>('plan.review', (e) => {
+      toast.info(`Marketing review: ${e.summary}`, { action: { label: 'Open', onClick: () => router.push('/marketing-plan?tab=review') } });
+    });
     return () => {
+      offReview?.();
       offRule?.();
       offPlaybook?.();
     };

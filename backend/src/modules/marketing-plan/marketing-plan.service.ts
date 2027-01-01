@@ -56,6 +56,10 @@ export class MarketingPlanService implements OnModuleInit, OnModuleDestroy {
     return resolvePlanSettings(c?.marketing_plan_settings);
   }
 
+  async weeklyOn(companyId: number): Promise<boolean> {
+    return (await this.settingsOf(companyId)).weekly;
+  }
+
   /** Every month of the year, live, for the workspace and each brand. */
   private async build(companyId: number, year: number, s: PlanSettings) {
     const inp = await this.plan.scoreInputs(companyId, year, s.basis === 'ship');

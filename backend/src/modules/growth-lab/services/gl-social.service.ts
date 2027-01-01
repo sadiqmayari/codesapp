@@ -7,6 +7,7 @@ import { GlActionsService, type ActionRow, type Actor } from './gl-actions.servi
 import { GlContextService, type GlContext } from './gl-context.service';
 import { GlBrainService } from './gl-brain.service';
 import { GlGenMeteringService } from './gl-gen-metering.service';
+import { PlanBriefService } from '../../growth/targets/plan-brief.service';
 import { nextSlot } from '../gl-time';
 import { normAngle } from '../memory';
 
@@ -33,6 +34,7 @@ export class GlSocialService implements OnModuleInit {
     private readonly ctxSvc: GlContextService,
     private readonly brain: GlBrainService,
     private readonly gen: GlGenMeteringService,
+    private readonly planBrief: PlanBriefService,
   ) {}
 
   onModuleInit() {
@@ -77,7 +79,7 @@ export class GlSocialService implements OnModuleInit {
     checks.ok = checks.problems.length === 0;
 
     const taken = await this.takenSlots(companyId);
-    const at = nextSlot(new Date(), ctx.profile.timezone, ctx.profile.settings.postTimes, taken, ctx.profile.settings.guardrails.maxPostsPerDay);
+    const at = nextSlot(new Date(), ctx.profile.timezone, ctx.profile.settings.postTimes, taken, ctx.profile.settings.guardrails.maxPostsPerDay, 60, 21, (await this.planBrief.ahead(companyId, 21)).quiet);
     const targets = accounts.map((a) => ({ metaPageId: a.metaPageId, platform: a.platform }));
     return this.actions.propose({
       companyId,

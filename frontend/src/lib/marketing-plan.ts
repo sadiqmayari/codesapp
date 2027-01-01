@@ -50,6 +50,7 @@ export interface PlanSettings {
   learners: number[];
   perLearner: number;
   owners: Partial<Record<Kpi, number>>;
+  weekly: boolean;
 }
 export interface PlanSettingsView { settings: PlanSettings; people: Array<{ id: number; name: string; role: string }>; categories: Array<{ id: number; name: string }> }
 export interface Learnings {

@@ -11,14 +11,15 @@ import { Seg } from '@/components/growth/targets/parts';
 import { ErrorNote } from '@/components/growth/ui';
 import { CalendarView } from '@/components/marketing-plan/calendar';
 import { LearningsView } from '@/components/marketing-plan/learnings';
+import { ReviewView } from '@/components/marketing-plan/review';
 import { ScorecardView } from '@/components/marketing-plan/scorecard';
 import { SettingsSheet } from '@/components/marketing-plan/settings-sheet';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { SkeletonCards } from '@/components/ui/skeleton';
 
-type Tab = 'scorecard' | 'calendar' | 'learnings';
-const TABS: Array<[Tab, string]> = [['scorecard', 'Scorecard'], ['calendar', 'Calendar'], ['learnings', 'Learnings']];
+type Tab = 'scorecard' | 'review' | 'calendar' | 'learnings';
+const TABS: Array<[Tab, string]> = [['scorecard', 'Scorecard'], ['review', 'Review'], ['calendar', 'Calendar'], ['learnings', 'Learnings']];
 
 /** Marketing plan: how the year's goals stand, what runs when, and what the team learned. */
 export default function MarketingPlanPage() {
@@ -47,6 +48,12 @@ export default function MarketingPlanPage() {
     setEventId(id);
     window.history.replaceState(null, '', `/marketing-plan?tab=calendar${id ? `&event=${id}` : ''}`);
   };
+  // Links on this page (a campaign, the review) only change the address.
+  const linkTab = q.get('tab');
+  const linkEvent = Number(q.get('event')) || null;
+  useEffect(() => {
+    if (linkEvent) { setTab('calendar'); setEventId(linkEvent); } else if (TABS.some(([k]) => k === linkTab)) setTab(linkTab as Tab);
+  }, [linkTab, linkEvent]);
   const cur = zonedMonthString();
   const fresh = d && d.year === year && d.brandId === brandId ? d : null;
   const empty = fresh && !fresh.brands.length;
@@ -89,6 +96,8 @@ export default function MarketingPlanPage() {
             )}
             {fresh && !empty && <ScorecardView d={fresh} month={month} onMonth={setMonth} onChanged={again} onLearnings={() => pick('learnings')} />}
           </>
+        ) : tab === 'review' ? (
+          <ReviewView />
         ) : tab === 'calendar' ? (
           <CalendarView month={month} onMonth={setMonth} openId={eventId} onOpen={openEvent} />
         ) : (

@@ -21,6 +21,9 @@ export interface SaleRow {
   gross: number;
   /** After discounts, cancelled and returned orders left out. */
   net: number;
+  /** After-discount value of cancelled and of returned orders. */
+  cancelled?: number;
+  returned?: number;
   /** Share of each order this line is worth, added up: whole orders when a product sells alone. */
   orders: number;
 }
@@ -127,6 +130,8 @@ export function openBundles(rows: SaleRow[], byVariant: Map<string, CatalogVaria
         keptUnits: r.keptUnits * p.quantity,
         gross: r.gross * share,
         net: r.net * share,
+        ...(r.cancelled ? { cancelled: r.cancelled * share } : {}),
+        ...(r.returned ? { returned: r.returned * share } : {}),
         orders: r.orders * share,
       });
     });

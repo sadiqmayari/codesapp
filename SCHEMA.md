@@ -982,4 +982,5 @@ Platform-level prospecting tables — CodesApp's own data, NO `company_id` (like
 - `companies.marketing_plan_settings` JSON (read only through `resolvePlanSettings`).
 - `kpi_results` (company + month + brand_id + line unique; brand_id 0 = workspace): a typed result. `kpi_learnings` (month, user, learned, applied). `kpi_month_locks` (company + month unique): frozen numbers, `reopened_at` = open again.
 - `marketing_events`: `kind` campaign (brand_id 0 = all, type, dates, `dates_open`, `quiet`, offer, brief, `uplift` 0.5 = +50%, product_keys) or occasion (a correction of a ready-made day, `template_key` unique per company, `hidden`). `marketing_event_links` (event + kind + ref unique, goes with the event). `marketing_month_notes` (company + month unique).
+- `plan_actions` (text, reason, source_key, user_id, due_on, done_at). `plan_reviews` (company + week unique, week = the Monday; `data` = the review with amounts, hide them before sending).
 - `content_items.brand_id` (plan_brands.id) and `first_approved_at` (set once).

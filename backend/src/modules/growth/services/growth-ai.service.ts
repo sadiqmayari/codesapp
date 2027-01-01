@@ -1,6 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, Logger } from '@nestjs/common';
 import { CacheService } from '../../../common/services/cache.service';
 import { LlmService } from '../../ai/llm.service';
+import { PlanBriefService } from '../targets/plan-brief.service';
 import { AiMeteringService } from '../../ai/ai-metering.service';
 import { AgentMessage, ToolDef } from '../../ai/providers/llm-provider.interface';
 import { GrowthQueryService, RangeQuery } from './growth-query.service';
@@ -81,6 +82,7 @@ export class GrowthAiService {
     private readonly version: GrowthVersionService,
     private readonly explore: GrowthExploreService,
     private readonly manage: AdManageService,
+    private readonly planBrief: PlanBriefService,
   ) {}
 
   private async facts(companyId: number, q: RangeQuery) {
@@ -213,6 +215,8 @@ export class GrowthAiService {
           win: { type: 'number', enum: [1, 7, 28], description: 'Attribution window days (default 28)' },
           compare: { type: 'string', enum: ['prev', 'none'] },
         }, required: ['from', 'to', 'metrics'] } },
+      { name: 'get_marketing_plan', description: 'Sales target of a month: due by now, sold so far, why it is off (parts add up to the gap), unit targets and ad budgets per product, and the next 30 days of campaigns, occasions and quiet days.',
+        inputSchema: { type: 'object', properties: { month: { type: 'string', description: 'YYYY-MM, default this month' } } } },
       { name: 'get_ad_settings', description: 'Current settings of one campaign / ad set / ad: status, budget (and which level owns it), bid strategy, goal, end date.',
         inputSchema: { type: 'object', properties: { level: { type: 'string', enum: ['campaign', 'adset', 'ad'] }, entityId: { type: 'string' } }, required: ['level', 'entityId'] } },
       { name: 'propose_ad_change',
@@ -241,6 +245,8 @@ export class GrowthAiService {
           total: res.total, matched: res.matched, truncated: res.truncated, notes: res.notes,
         };
       }
+      case 'get_marketing_plan':
+        return this.planBrief.tool(companyId, input.month ? String(input.month) : undefined);
       case 'get_ad_settings':
         return this.manage.settings(companyId, String(input.level) as 'campaign' | 'adset' | 'ad', String(input.entityId ?? ''));
       case 'propose_ad_change': {

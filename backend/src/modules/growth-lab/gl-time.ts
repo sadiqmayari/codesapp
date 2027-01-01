@@ -31,6 +31,8 @@ export function nextSlot(
   maxPerDay: number,
   leadMin = 60,
   horizonDays = 21,
+  /** Days to leave out (YYYY-MM-DD), e.g. quiet days. */
+  avoid: string[] = [],
 ): Date | null {
   const slots = [...times].filter((t) => /^\d{2}:\d{2}$/.test(t)).sort();
   if (!slots.length) return null;
@@ -43,7 +45,7 @@ export function nextSlot(
     const d = new Date(`${today}T00:00:00Z`);
     d.setUTCDate(d.getUTCDate() + i);
     const ymd = d.toISOString().slice(0, 10);
-    if ((used.get(ymd) ?? 0) >= maxPerDay) continue;
+    if ((used.get(ymd) ?? 0) >= maxPerDay || avoid.includes(ymd)) continue;
     for (const t of slots) {
       const at = localToUtc(ymd, t, tz);
       if (at.getTime() < now.getTime() + leadMin * 60_000) continue;

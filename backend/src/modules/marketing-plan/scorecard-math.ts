@@ -31,6 +31,8 @@ export interface PlanSettings {
   learners: number[];
   perLearner: number;
   owners: Partial<Record<Kpi, number>>;
+  /** Monday review: stored and mailed to owners and admins. */
+  weekly: boolean;
 }
 
 export const DEFAULT_PLAN_SETTINGS: PlanSettings = {
@@ -45,6 +47,7 @@ export const DEFAULT_PLAN_SETTINGS: PlanSettings = {
   learners: [],
   perLearner: 1,
   owners: {},
+  weekly: true,
 };
 
 const num = (v: unknown, lo: number, hi: number, d: number) => {
@@ -74,6 +77,7 @@ export function resolvePlanSettings(raw: unknown): PlanSettings {
     learners: Array.isArray(r.learners) ? [...new Set(r.learners.map(id).filter((x): x is number => x != null))].slice(0, 100) : d.learners,
     perLearner: Math.round(num(r.perLearner, 1, 20, d.perLearner)),
     owners: Object.fromEntries(KPIS.flatMap((k) => { const v = id(owners[k]); return v ? [[k, v]] : []; })),
+    weekly: r.weekly !== false,
   };
 }
 

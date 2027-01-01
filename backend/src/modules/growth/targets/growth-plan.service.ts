@@ -2,10 +2,11 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { CacheService } from '../../../common/services/cache.service';
-import { afterDiscountSql, keptOrderSql } from '../../../common/utils/sales';
+import { afterDiscountSql, keptOrderSql, returnedOrderSql } from '../../../common/utils/sales';
 import { dayBounds, monthDays } from '../../../common/utils/sales-by-ship';
 import { FeatureService } from '../../../common/services/feature.service';
 import { dayBoosts } from '../../marketing-plan/calendar-math';
+import { gapParts, PlanGap } from './plan-gap';
 import { GrowthVersionService } from '../services/growth-version.service';
 import { AdAccountsService } from '../services/ad-accounts.service';
 import { addDays, chunk, dayList, localYmd, n, offsetMinutes, zoneOffset } from '../growth.util';
@@ -241,12 +242,13 @@ export class GrowthPlanService {
     const b = dayBounds(from, to, c.offMin);
     const rows = await this.prisma.$queryRawUnsafe<Array<Record<string, unknown>>>(
       `SELECT d, s, v, MAX(t) t, SUM(q) q, SUM(IF(kept = 1, q, 0)) kq, SUM(g) g, SUM(IF(kept = 1, COALESCE(aft * w / NULLIF(tw, 0), 0), 0)) nt,
+              SUM(IF(back = 1, COALESCE(aft * w / NULLIF(tw, 0), 0), 0)) rt, SUM(IF(kept = 0 AND back = 0, COALESCE(aft * w / NULLIF(tw, 0), 0), 0)) cx,
               SUM(COALESCE(g / NULLIF(tg, 0), 0)) ord
          FROM (SELECT DATE_FORMAT(CONVERT_TZ(o.shopify_created_at, '+00:00', ?), '%Y-%m-%d') d, COALESCE(o.shopify_store_id, 0) s, li.v, li.t, li.q,
                       li.q * li.p g, GREATEST(0, li.q * li.p - COALESCE(li.disc, 0)) w,
                       SUM(GREATEST(0, li.q * li.p - COALESCE(li.disc, 0))) OVER (PARTITION BY o.id) tw,
                       SUM(li.q * li.p) OVER (PARTITION BY o.id) tg,
-                      ${afterDiscountSql('o')} aft, ${keptOrderSql('o')} kept
+                      ${afterDiscountSql('o')} aft, ${keptOrderSql('o')} kept, ${returnedOrderSql('o')} back
                  FROM shopify_orders o
                  JOIN JSON_TABLE(o.line_items, '$[*]' COLUMNS(
                         v VARCHAR(120) PATH '$.variantId', t VARCHAR(255) PATH '$.title', q INT PATH '$.quantity',
@@ -256,7 +258,7 @@ export class GrowthPlanService {
       c.offset, c.companyId, b.from, b.to,
     );
     const out: SaleRow[] = rows.map((r) => ({
-      day: String(r.d), storeId: n(r.s), variant: r.v ? String(r.v) : null, title: String(r.t ?? ''), units: n(r.q), keptUnits: n(r.kq), gross: n(r.g), net: n(r.nt), orders: n(r.ord),
+      day: String(r.d), storeId: n(r.s), variant: r.v ? String(r.v) : null, title: String(r.t ?? ''), units: n(r.q), keptUnits: n(r.kq), gross: n(r.g), net: n(r.nt), cancelled: n(r.cx), returned: n(r.rt), orders: n(r.ord),
     }));
     // Returns keep changing a month for some weeks; after that it is as good as final.
     const age = (Date.parse(`${c.today}T00:00:00Z`) - Date.parse(`${to}T00:00:00Z`)) / 86_400_000;
@@ -446,12 +448,67 @@ export class GrowthPlanService {
     return count;
   }
 
+  /** Every store's id of some products, by the key they are shown under. */
+  async productAliases(companyId: number, productKeys: string[]): Promise<Map<string, string[]>> {
+    const c = await this.ctx(companyId);
+    return new Map(productKeys.map((k) => [k, c.cat.groupOf.get(k)?.keys ?? [k]]));
+  }
+
   /** Names and stock items of some products. */
   async productInfo(companyId: number, productKeys: string[]): Promise<Array<{ key: string; title: string; itemIds: number[] }>> {
     const c = await this.ctx(companyId);
     return [...this.groupKeys(c, productKeys)].map((k) => {
       const g = c.cat.groupOf.get(k);
       return { key: k, title: g?.title ?? k.replace(/^t:/, ''), itemIds: [...new Set((g?.keys ?? [k]).flatMap((x) => c.cat.items.get(x) ?? []))] };
+    });
+  }
+
+  /** Sales against what the target needed so far, per brand with a target and for all of them, and why. */
+  async gaps(companyId: number, month: string): Promise<PlanGap[]> {
+    if (!MONTH.test(month)) throw new BadRequestException('month must be YYYY-MM');
+    return this.memo(companyId, `gaps:${month}`, async () => {
+      const c = await this.ctx(companyId);
+      const cur = c.today.slice(0, 7);
+      if (month > cur) return [];
+      const settled = [-4, -3, -2].map((k) => shiftMonth(cur, k));
+      const rows = await this.sales(c, [...new Set([...settled, month])]);
+      const views = [];
+      for (const b of c.brands) {
+        const v = await this.month(companyId, month, b.id);
+        if (v.target) views.push({ b, v });
+      }
+      if (!views.length) return [];
+      const shares = (list: Placed[]) => {
+        const g = sum(list, (r) => r.gross);
+        const cancelled = sum(list, (r) => r.cancelled ?? 0);
+        const returned = sum(list, (r) => r.returned ?? 0);
+        return { gross: g, orders: sum(list, (r) => r.orders), lost: { discounts: g - sum(list, (r) => r.net) - cancelled - returned, cancelled, returned } };
+      };
+      const one = (brandId: number, name: string, ids: number[], v: Awaited<ReturnType<GrowthPlanService['month']>>): PlanGap => {
+        const mine = rows.filter((r) => r.brandId != null && ids.includes(r.brandId));
+        const past = shares(mine.filter((r) => settled.includes(r.day.slice(0, 7)) && r.day.slice(0, 7) !== month));
+        const now = shares(mine.filter((r) => r.day.startsWith(month) && (v.state === 'done' || r.day < c.today)));
+        // Under 30 settled orders there is no "usual" to compare with.
+        const known = past.orders >= 30;
+        const part = (x: number) => (known ? x / past.gross : 0);
+        const usual = { discounts: part(past.lost.discounts), cancelled: part(past.lost.cancelled), returned: part(past.lost.returned), perOrder: known ? past.gross / past.orders : v.needs.perOrder ?? 0 };
+        const expected = v.expectedByNow ?? 0;
+        const actual = v.upToYesterday;
+        const loss = (k: 'discounts' | 'cancelled' | 'returned') => ({ now: now.gross > 0 ? now.lost[k] / now.gross : 0, usual: known ? usual[k] : now.gross > 0 ? now.lost[k] / now.gross : 0 });
+        return {
+          brandId, name, basis: v.basis, expected, actual, gap: actual - expected, orders: now.orders, gross: now.gross,
+          parts: gapParts({ expected, actual, ...now, usual, settledNet: known && v.basis === 'net' && v.state === 'done' }),
+          losses: { discounts: loss('discounts'), cancelled: loss('cancelled'), returned: loss('returned') },
+        };
+      };
+      const list = views.map(({ b, v }) => one(b.id, b.name, [b.id], v));
+      // The whole is the sum of its brands when they share a figure; otherwise all brands in net.
+      const whole = views.length === c.brands.length ? await this.month(companyId, month) : null;
+      const all = whole ? one(0, 'All brands', c.brands.map((b) => b.id), whole) : list.length === 1 ? { ...list[0], brandId: 0 } : null;
+      const same = list.every((g) => g.basis === list[0].basis);
+      const total = (f: (g: PlanGap) => number) => sum(list, f);
+      const added: PlanGap | null = all ?? (same ? one(0, 'All brands', views.map((x) => x.b.id), { ...views[0].v, expectedByNow: total((g) => g.expected), upToYesterday: total((g) => g.actual) }) : null);
+      return [...(added ? [added] : []), ...list];
     });
   }
 

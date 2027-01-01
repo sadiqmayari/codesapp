@@ -18,6 +18,25 @@ const EV = [
 ];
 const OCC = [['ramadan', 'Ramadan', '02-09', '03-09', 1], ['eid', 'Eid ul Fitr', '03-10', '03-12', 1], ['pkday', 'Pakistan Day', '03-23', '03-23'], ['ashura', 'Ashura', '06-15', '06-16', 1, 1], ['ny', 'New Year', '01-01', '01-01'], ['kash', 'Kashmir Day', '02-05', '02-05', 0, 1], ['ind', 'Independence Day', '08-14', '08-14']]
   .map(([k, title, a, b, moon, quiet]) => ({ key: `${Y}:${k}`, title, type: 'public', from: `${Y}-${a}`, to: `${Y}-${b}`, moon: !!moon, quiet: !!quiet, hidden: false, changed: false }));
+function review(money, week) {
+  const g = (brandId, name, expected, actual, parts) => ({ brandId, name, basis: 'gross', expected: money ? expected : 1, actual: money ? actual : actual / expected, gap: money ? actual - expected : 0, parts: parts.map(([key, v]) => ({ key, value: money ? v : v / expected })) });
+  const a = (v) => (money ? v : null);
+  return {
+    at: now.toISOString(), today, month: today.slice(0, 7), running: true, currency: 'PKR', seesMoney: money, week: { from: shift(-8), to: shift(-2) },
+    summary: 'This month is at 84% of where it should be by now. The main reason: fewer orders than planned. 4 things need attention.', score: null,
+    gaps: [g(0, 'All brands', 21.4e6, 18.0e6, [['orders', -3.9e6], ['aov', 0.5e6]]), g(1, 'Lumi Gummies', 18.8e6, 15.1e6, [['orders', -4.0e6], ['aov', 0.3e6]]), g(2, 'Meher Lane', 2.6e6, 2.9e6, [['orders', 0.1e6], ['aov', 0.2e6]])],
+    numbers: { sales: money ? 8.6e6 : 0, salesWas: money ? 9.4e6 : 0, orders: 2068, ordersWas: 2241, newCustomers: 1516, newCustomersWas: 1372, ads: money ? 3.1e6 : 0, adsWas: money ? 2.9e6 : 0 },
+    reasons: [
+      { key: 'gap:1', tone: 'bad', text: 'Lumi Gummies is 20% behind the daily pace, mostly fewer orders than planned.', amount: a(-3.7e6), links: [{ label: 'Targets', href: '/growth/targets' }] },
+      { key: 'stock:P1', tone: 'bad', text: 'Sleep gummies: 410 in stock, 1,140 still to sell this month.', amount: null, links: [{ label: 'Reorder', href: '/inventory/reorder' }] },
+      { key: 'product:P1', tone: 'warn', text: 'Sleep gummies: 412 sold, 560 due by now.', amount: null, links: [{ label: 'Targets', href: '/growth/targets' }, { label: 'Message "Bought Sleep gummies"', href: '/broadcasts/new?segment=4' }] },
+      { key: 'event:2', tone: 'warn', text: 'Back to School 2.0 starts in 5 days. Brief: not written yet. Content: no content linked.', amount: null, links: [{ label: 'Campaign', href: '/marketing-plan?event=2' }] },
+      ...(money ? [{ key: 'opp:cut', tone: 'info', text: 'Cut “Spring video, broad”.', amount: 210000, links: [{ label: 'Growth', href: '/growth' }] }] : []),
+    ],
+    next: [{ id: 1, title: 'New Year Sale', from: shift(-1), to: shift(5), inDays: -1 }, { id: 2, title: 'Back to School 2.0', from: shift(5), to: shift(11), inDays: 5 }],
+    rivals: [{ name: 'Nurture Foods', title: 'Advertising up to 30% off' }], past: [shift(-4), shift(-11)], stored: week || null,
+  };
+}
 function calendar(p, u, money) {
   if (p === '') return { year: Number(u.searchParams.get('year')) || Y, today, brands: BR, canEdit: money, events: EV, occasions: OCC, notes: Array.from({ length: 12 }, (_, i) => ({ month: `${Y}-${String(i + 1).padStart(2, '0')}`, note: 'Wedding season and New Year health goals. Cold, flu and dry skin.', own: false })) };
   if (p === '/month') return { month: u.searchParams.get('month'), daysOff: [{ day: shift(3), title: 'Stock day' }], items: [{ kind: 'content', id: 1, day: shift(1), title: 'Sleep reel, first cut', status: 'approved', brandId: 1 }, { kind: 'broadcast', id: 2, day: today, title: 'New year offer to repeat buyers', status: 'scheduled', brandId: null }, { kind: 'social_post', id: 3, day: shift(2), title: 'Three habits for better sleep', status: 'scheduled', brandId: null }] };
@@ -38,9 +57,14 @@ export default (u, ctx) => {
   const p = u.pathname.replace(/^\/api/, '');
   const money = ['owner', 'admin', 'marketer'].includes(ctx.role);
   if (p === '/marketing-plan/brands') return BR;
+  if (p === '/marketing-plan/review') return review(money, u.searchParams.get('week'));
+  if (p === '/marketing-plan/actions') return { today, canEdit: money, people: money ? [{ id: 1, name: 'Bilal Ahmed' }, { id: 2, name: 'Hira Khan' }] : [], rows: [
+    { id: 1, text: 'Film two new opening shots for the sleep gummies', reason: 'Sleep gummies: 412 sold, 560 due by now.', sourceKey: 'product:P1', userId: 2, by: 'Hira Khan', dueOn: shift(-1), doneAt: null, mayTick: true },
+    { id: 2, text: 'Ask the supplier for an earlier delivery', reason: null, sourceKey: null, userId: null, by: null, dueOn: shift(4), doneAt: null, mayTick: money },
+    { id: 3, text: 'Pause the spring video', reason: null, sourceKey: null, userId: 1, by: 'Bilal Ahmed', dueOn: shift(-6), doneAt: now.toISOString(), mayTick: money }] };
   if (p.startsWith('/marketing-plan/calendar')) return calendar(p.slice('/marketing-plan/calendar'.length), u, money);
   if (p === '/marketing-plan/unbranded') return [{ id: 5, title: 'Winter reel, second cut' }, { id: 6, title: 'Price card' }];
-  if (p === '/marketing-plan/settings') return { settings: { basis: 'gross', weights: W, tolerance: TOL, close: 0.15, prRatio: 0.02, creativeRatio: 0.005, prCategoryId: 3, creativeCategoryId: null, learners: [1, 2], perLearner: 1, owners: { sales: 1 } }, people: [{ id: 1, name: 'Bilal Ahmed', role: 'marketer' }, { id: 2, name: 'Hira Khan', role: 'content_manager' }, { id: 3, name: 'Omar Siddiqui', role: 'graphic_designer' }], categories: [{ id: 3, name: 'PR & gifts' }, { id: 4, name: 'Rent' }] };
+  if (p === '/marketing-plan/settings') return { settings: { basis: 'gross', weights: W, tolerance: TOL, close: 0.15, prRatio: 0.02, creativeRatio: 0.005, prCategoryId: 3, creativeCategoryId: null, learners: [1, 2], perLearner: 1, owners: { sales: 1 }, weekly: true }, people: [{ id: 1, name: 'Bilal Ahmed', role: 'marketer' }, { id: 2, name: 'Hira Khan', role: 'content_manager' }, { id: 3, name: 'Omar Siddiqui', role: 'graphic_designer' }], categories: [{ id: 3, name: 'PR & gifts' }, { id: 4, name: 'Rent' }] };
   if (p === '/marketing-plan/learnings') return { month: u.searchParams.get('month'), closed: false, perLearner: 1, owes: true, mayWrite: true, people: [{ id: 1, name: 'Bilal Ahmed', done: 1 }, { id: 2, name: 'Hira Khan', done: 0 }], rows: [{ id: 1, by: 'Bilal Ahmed', learned: 'Videos that show the product in the first second are watched twice as long.', applied: 'New opening rule for every video from this month.', at: now.toISOString(), mine: true, mayEdit: true }] };
   if (p !== '/marketing-plan/scorecard') return undefined;
   const year = Number(u.searchParams.get('year'));

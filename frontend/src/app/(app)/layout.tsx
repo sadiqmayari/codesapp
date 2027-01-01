@@ -22,6 +22,7 @@ import AttendanceAdminToasts from '@/components/attendance-admin-toasts';
 import { AssignmentAlerts } from '@/components/inbox/assignment-alerts';
 import StockAlertToasts from '@/components/inventory/stock-alert-toasts';
 import GrowthRuleAlerts from '@/components/growth/rule-alerts';
+import PlanActionAlerts from '@/components/marketing-plan/action-alerts';
 import CompetitorAlerts from '@/components/competitors/competitor-alerts';
 import AppLockWarning from '@/components/app-lock-warning';
 import { InstallAppBanner } from '@/components/install-app-banner';
@@ -386,6 +387,7 @@ function Shell({ children }: { children: React.ReactNode }) {
         {alertsRole && <AssignmentAlerts />}
         {(user?.role === 'owner' || user?.role === 'admin') && user?.company?.modules?.inventory && <StockAlertToasts />}
         {runsGrowth(user?.role) && user?.company?.modules?.growth && <GrowthRuleAlerts />}
+        {user?.company?.modules?.marketing_plan && <PlanActionAlerts />}
         {runsGrowth(user?.role) && user?.company?.modules?.competitor_intel && <CompetitorAlerts />}
         <AppLockWarning />
         {/* New design, phone, inside a chat: the chat owns the whole screen

@@ -8,6 +8,7 @@ import { GrowthQueryService } from '../growth/services/growth-query.service';
 import { GrowthOpportunityService } from '../growth/services/growth-opportunity.service';
 import { GrowthRulesService } from '../growth/services/growth-rules.service';
 import { GrowthPlaybooksService } from '../growth/services/growth-playbooks.service';
+import { PlanBriefService } from '../growth/targets/plan-brief.service';
 import { AdManageService } from '../growth/services/ad-manage.service';
 import { AdAccountsService } from '../growth/services/ad-accounts.service';
 import { buildProposal } from '../growth/services/proposal-preview';
@@ -73,6 +74,7 @@ export class McpService {
     private readonly playbooks: GrowthPlaybooksService,
     private readonly manage: AdManageService,
     private readonly accounts: AdAccountsService,
+    private readonly planBrief: PlanBriefService,
   ) {}
 
   private async competitors(co: number, competitorId?: number) {
@@ -243,6 +245,11 @@ export class McpService {
         inputSchema: { type: 'object', properties: { ...range, ...store }, required: ['from', 'to'] },
       },
       {
+        name: 'get_marketing_plan', title: 'Marketing plan', readOnly: true,
+        description: 'Sales target of a month: due by now, sold so far, why it is off (parts add up to the gap), unit targets and ad budgets per product, and the next 30 days of campaigns, occasions and quiet days (calendar needs the Marketing plan module).',
+        inputSchema: { type: 'object', properties: { month: { type: 'string', description: 'YYYY-MM, default this month' } } },
+      },
+      {
         name: 'get_ad_settings', title: 'Ad settings', readOnly: true,
         description: 'Current settings of one campaign / ad set / ad: status, budget (and which level owns it), bid strategy, goal, end date.',
         inputSchema: { type: 'object', properties: { level: { type: 'string', enum: ['campaign', 'adset', 'ad'] }, entityId: { type: 'string' } }, required: ['level', 'entityId'] },
@@ -337,6 +344,8 @@ export class McpService {
       }
       case 'get_opportunities':
         return this.opps.list(co, { ...checkRange(a.from, a.to), storeId: this.storeIdOf(a) });
+      case 'get_marketing_plan':
+        return this.planBrief.tool(co, a.month ? String(a.month) : undefined);
       case 'get_ad_settings':
         return this.manage.settings(co, String(a.level) as 'campaign' | 'adset' | 'ad', String(a.entityId ?? ''));
       case 'preview_ad_change': {

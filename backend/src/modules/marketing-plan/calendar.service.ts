@@ -3,12 +3,12 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { FeatureService } from '../../common/services/feature.service';
 import { GROWTH_ROLES } from '../../common/auth/roles';
-import { countryIsoOf } from '../../common/utils/registry-phone';
-import { dayBounds, monthDays, tzOffsetOf } from '../../common/utils/sales-by-ship';
+import { dayBounds, monthDays } from '../../common/utils/sales-by-ship';
 import { ContentService } from '../content/content.service';
 import { GrowthPlanService } from '../growth/targets/growth-plan.service';
+import { PlanBriefService } from '../growth/targets/plan-brief.service';
 import { ReorderPlannerService } from '../inventory/reorder-planner.service';
-import { CAMPAIGN_TYPES, CampaignType, coverDays, daysOf, LinkKind, mergeOccasions, nameMatch, rangeProblem, shiftDay, steps } from './calendar-math';
+import { CAMPAIGN_TYPES, CampaignType, coverDays, daysOf, LinkKind, nameMatch, rangeProblem, shiftDay, steps } from './calendar-math';
 import { moodOf, occasionsOf } from './occasions';
 
 export interface EventInput {
@@ -48,12 +48,11 @@ export class CalendarService {
     private readonly plan: GrowthPlanService,
     private readonly planner: ReorderPlannerService,
     private readonly content: ContentService,
+    private readonly brief: PlanBriefService,
   ) {}
 
-  private async clock(companyId: number) {
-    const c = await this.prisma.company.findUnique({ where: { id: companyId }, select: { timezone: true, default_country_code: true } });
-    const off = tzOffsetOf(c?.timezone).min;
-    return { off, country: countryIsoOf(c?.default_country_code ?? null), today: new Date(Date.now() + off * 60_000).toISOString().slice(0, 10) };
+  private clock(companyId: number) {
+    return this.brief.clock(companyId);
   }
 
   private view(e: Row) {
@@ -63,9 +62,8 @@ export class CalendarService {
     };
   }
 
-  private async occasions(companyId: number, country: string, year: number) {
-    const own = await this.prisma.marketingEvent.findMany({ where: { company_id: companyId, kind: 'occasion', template_key: { startsWith: `${year}:` } } });
-    return mergeOccasions(occasionsOf(country, year), own.map((e) => ({ template_key: e.template_key, from: ymd(e.starts_on), to: ymd(e.ends_on), quiet: e.quiet, hidden: e.hidden })));
+  private occasions(companyId: number, country: string, year: number) {
+    return this.brief.occasions(companyId, country, year);
   }
 
   async year(companyId: number, year: number, viewer: Viewer) {

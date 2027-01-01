@@ -4,6 +4,7 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { GrowthQueryService } from '../../growth/services/growth-query.service';
 import { GrowthOpportunityService } from '../../growth/services/growth-opportunity.service';
 import { GrowthTargetService } from '../../growth/services/growth-target.service';
+import { PlanBriefService } from '../../growth/targets/plan-brief.service';
 import { ShopifyService } from '../../integrations/shopify/shopify.service';
 import { InventoryLedgerService } from '../../inventory/core/inventory-ledger.service';
 
@@ -35,6 +36,8 @@ export interface GlFacts {
   store: { chargesDelivery: boolean; offersCod: boolean; orders60: number; hasStore: boolean };
   channels: { metaPages: number; instagram: number; adAccounts: number; marketingTemplates: number; whatsapp: boolean };
   competitors: number;
+  /** Marketing plan: coming campaigns, occasions, unit targets, learnings. Absent in older snapshots. */
+  plan?: string[];
 }
 
 @Injectable()
@@ -48,6 +51,7 @@ export class GlFactsService {
     private readonly targets: GrowthTargetService,
     private readonly shopify: ShopifyService,
     private readonly ledger: InventoryLedgerService,
+    private readonly planBrief: PlanBriefService,
   ) {}
 
   /** Tenant-local today (YYYY-MM-DD) and the Monday of its week. */
@@ -93,7 +97,7 @@ export class GlFactsService {
       }
     };
 
-    const [overview, opportunities, target, products, segments, store, channels, competitors] = await Promise.all([
+    const [overview, opportunities, target, products, segments, store, channels, competitors, plan] = await Promise.all([
       safe('overview', () => this.query.overview(companyId, q) as Promise<{ currency: string; kpis: GlFacts['kpis'] }>, null),
       safe('opps', () => this.opps.list(companyId, q), []),
       safe('target', () => this.targets.status(companyId, today.slice(0, 7)), null),
@@ -102,6 +106,7 @@ export class GlFactsService {
       safe('store', () => this.storeFacts(companyId), { chargesDelivery: true, offersCod: true, orders60: 0, hasStore: false }),
       safe('channels', () => this.channels(companyId), { metaPages: 0, instagram: 0, adAccounts: 0, marketingTemplates: 0, whatsapp: false }),
       safe('competitors', () => this.prisma.glCompetitor.count({ where: { company_id: companyId, active: true } }), 0),
+      safe('plan', () => this.planBrief.lines(companyId), [] as string[]),
     ]);
 
     const t = target as null | { target: { netSalesTarget: number | null }; actual: { expected: number } | null; pacing: { chance?: number; status?: string } | null };
@@ -126,6 +131,7 @@ export class GlFactsService {
       store,
       channels,
       competitors,
+      plan,
     };
   }
 
@@ -239,6 +245,7 @@ export function factLines(f: GlFacts): string {
     'opportunities spotted by the data:',
     ...f.opportunities.map((o) => `- [${o.kind}] ${o.title}: ${o.detail}`),
     `channels: ${f.channels.metaPages} Facebook pages, ${f.channels.instagram} Instagram, ${f.channels.adAccounts} ad accounts, ${f.channels.marketingTemplates} approved WhatsApp marketing templates`,
+    ...(f.plan?.length ? ['the marketing plan (follow it: work for the coming campaigns, nothing that sells on quiet days):', ...f.plan.map((l) => `- ${l}`)] : []),
   ];
   return lines.join('\n');
 }

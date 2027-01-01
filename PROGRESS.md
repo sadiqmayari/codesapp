@@ -4,6 +4,14 @@
 
 ---
 
+## 2027-01-02 — Marketing plan, stage 4: weekly review, reasons, actions
+- New Review tab: sales against the daily pace, split into parts that add up to the difference; products behind, ad cost over plan, short stock, stopped campaigns, unprepared campaigns, posts on quiet days, missing reach and learnings; competitor changes.
+- Actions with a person and a date, made from a reason or by hand.
+- Every Monday at 9:00 the review is stored and mailed to owners and admins (can be switched off).
+- Growth Lab, Ask Growth and the Claude connector read the plan. Scorecard and calendar download as CSV.
+- Migration `20270118000000_marketing_review` (auto-applied). Tests: `npx jest -c jest.unit.config.js "marketing-plan|plan-gap"`; the services were also run against a throwaway database.
+- Not built: AI rewording of the summary (rules text is used), plan card on the Dashboard. Next: stage 5 (automatic organic reach).
+
 ## 2027-01-02 — Marketing plan, stage 3: calendar and campaigns
 - New Calendar tab: campaigns beside Pakistan's 2027 occasions, as a year and as a month with planned content, broadcasts, posts and office days off.
 - One campaign shows six steps (plan, brief, content, stock, live, result), what belongs to it, suggestions to add, and sales on its days against the days before.

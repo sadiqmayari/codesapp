@@ -3,6 +3,7 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { BroadcastsService } from '../../broadcasts/broadcasts.service';
 import { templateNeeds } from '../../inbox/template-components';
 import { checkBroadcast, mergeChecks } from '../marketing-rules';
+import { PlanBriefService } from '../../growth/targets/plan-brief.service';
 import { nextSlot } from '../gl-time';
 import { GlActionsService, type ActionRow } from './gl-actions.service';
 import { GlContextService, type GlContext } from './gl-context.service';
@@ -26,6 +27,7 @@ export class GlCrmService implements OnModuleInit {
     private readonly actions: GlActionsService,
     private readonly ctxSvc: GlContextService,
     private readonly brain: GlBrainService,
+    private readonly planBrief: PlanBriefService,
   ) {}
 
   onModuleInit() {
@@ -115,7 +117,7 @@ export class GlCrmService implements OnModuleInit {
       { ok: !Object.values(variables).some((v) => !v.trim()), problems: Object.values(variables).some((v) => !v.trim()) ? ['A template blank is empty'] : [] },
     );
     const before = await this.prisma.glAction.count({ where: { company_id: companyId, kind: 'broadcast', status: 'done', fingerprint: { startsWith: `broadcast|${segment.id}|` } } });
-    const runAt = nextSlot(new Date(), ctx.profile.timezone, ['11:00', '19:30'], [], 1, 120);
+    const runAt = nextSlot(new Date(), ctx.profile.timezone, ['11:00', '19:30'], [], 1, 120, 21, (await this.planBrief.ahead(companyId, 21)).quiet);
     return this.actions.propose({
       companyId,
       role: 'crm',

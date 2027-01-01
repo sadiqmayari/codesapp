@@ -4,6 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { ChevronDown, Lock } from 'lucide-react';
 import { ApiError } from '@/lib/api';
+import { downloadCsv } from '@/lib/csv';
 import { cn, fmtDate } from '@/lib/utils';
 import { fullMoney, money, useNumberMode } from '@/lib/format-number';
 import { monthLabel } from '@/lib/growth-plan';
@@ -27,6 +28,14 @@ const SOURCE: Record<Kpi, string> = {
 };
 
 /** One year of the scorecard: month strip, the six goals of the picked month and their details. */
+function exportYear(d: Scorecard) {
+  const n = (v: number | null) => (v == null ? null : Math.round(v * 10_000) / 10_000);
+  downloadCsv(`scorecard-${d.year}.csv`, [
+    ['Month', 'State', 'Goal', 'Weight', 'Target', 'Result', 'Achieved', 'Hit / Close / Miss', 'Month score'],
+    ...d.months.flatMap((m) => m.kpis.map((k) => [m.month, m.state === 'done' ? (m.locked ? 'closed' : 'finished') : m.state, KPI_LABEL[k.kpi], d.weights[k.kpi], n(k.target), n(k.actual), n(k.achieved), k.result, n(m.score)])),
+  ]);
+}
+
 export function ScorecardView({ d, month, onMonth, onChanged, onLearnings }: { d: Scorecard; month: string; onMonth: (m: string) => void; onChanged: () => void; onLearnings: () => void }) {
   const [open, setOpen] = useState<Kpi | null>(null);
   const [askOpen, setAskOpen] = useState(false);
@@ -102,7 +111,7 @@ export function ScorecardView({ d, month, onMonth, onChanged, onLearnings }: { d
       </Card>
       <p className="text-xs text-muted">
         Sales are {PLAN_BASIS_LABEL[d.basis].toLowerCase()}. A goal without data stays out of the score.
-        {d.can.targets && <> <Link href="/growth/targets" className="font-semibold underline">Change targets</Link></>}
+        {d.can.targets && <> <Link href="/growth/targets" className="font-semibold underline">Change targets</Link></>} <button type="button" onClick={() => exportYear(d)} className="min-h-[32px] font-semibold underline">Download the year (CSV)</button>
       </p>
 
       <ConfirmDialog open={askOpen} title={`Open ${monthLabel(m.month, true)} again?`} message="Results can change again and the score is worked out from today's numbers until you close the month." confirmLabel="Open again" busy={busy} onCancel={() => setAskOpen(false)} onConfirm={() => void setMonthOpen(true)} />

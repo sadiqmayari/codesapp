@@ -110,6 +110,7 @@ export function SettingsSheet({ open, onClose, onSaved }: { open: boolean; onClo
             </ul>
             <div className="mt-3 flex items-center gap-2 text-sm text-ink">Each writes <span className="w-20"><NumCell id="per" label="Learnings a month" narrow value={s.perLearner} onChange={(x) => setS({ ...s, perLearner: Math.max(1, Math.round(x ?? 1)) })} /></span> a month.</div>
           </section>
+          <label className="flex min-h-[44px] cursor-pointer items-center gap-3 text-sm text-ink"><input type="checkbox" checked={s.weekly} onChange={(e) => setS({ ...s, weekly: e.target.checked })} className="h-5 w-5 accent-brand-600" />Send the review to owners and admins by email, Mondays at 9:00</label>
         </div>
       )}
     </SideSheet>

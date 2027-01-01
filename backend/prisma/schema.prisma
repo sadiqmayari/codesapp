@@ -5242,3 +5242,34 @@ model MarketingMonthNote {
   @@unique([company_id, month])
   @@map("marketing_month_notes")
 }
+
+/// Marketing plan: something a person should do, often made from a reason in the review.
+model PlanAction {
+  id         Int       @id @default(autoincrement())
+  company_id Int
+  text       String    @db.VarChar(500)
+  /// The reason it came from, as it read then.
+  reason     String?   @db.VarChar(255)
+  source_key String?   @db.VarChar(120)
+  user_id    Int?
+  due_on     DateTime? @db.Date
+  done_at    DateTime?
+  done_by    Int?
+  created_by Int?
+  created_at DateTime  @default(now())
+
+  @@index([company_id, done_at])
+  @@map("plan_actions")
+}
+
+/// Marketing plan: the Monday review as it was sent. week = the Monday.
+model PlanReview {
+  id         Int      @id @default(autoincrement())
+  company_id Int
+  week       DateTime @db.Date
+  data       Json
+  created_at DateTime @default(now())
+
+  @@unique([company_id, week])
+  @@map("plan_reviews")
+}

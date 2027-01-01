@@ -7,6 +7,8 @@ import { claimLooksWrong } from '../attribution/reconcile';
 import { n } from '../growth.util';
 import { ReorderPlannerService } from '../../inventory/reorder-planner.service';
 import { resolveInventorySettings } from '../../inventory/core/settings';
+import { GrowthPlanService } from '../targets/growth-plan.service';
+import { costOver } from '../targets/plan-gap';
 import { FeatureService } from '../../../common/services/feature.service';
 
 export interface Opportunity {
@@ -55,6 +57,7 @@ export class GrowthOpportunityService {
     private readonly accounts: AdAccountsService,
     private readonly planner: ReorderPlannerService,
     private readonly features: FeatureService,
+    private readonly plan: GrowthPlanService,
   ) {}
 
   async list(companyId: number, q: RangeQuery): Promise<Opportunity[]> {
@@ -182,6 +185,7 @@ export class GrowthOpportunityService {
     }
 
     out.push(...(await this.stockRules(companyId).catch(() => [])));
+    out.push(...(await this.planRules(companyId).catch(() => [])));
 
     const rank = { bad: 0, good: 1, warn: 2, info: 3 } as const;
     return out.sort((a, b) => (b.impact ?? -1) - (a.impact ?? -1) || rank[a.severity] - rank[b.severity]);
@@ -227,6 +231,21 @@ export class GrowthOpportunityService {
   }
 
   /** Cities whose RTO rate on ad-driven orders is far above the store average. */
+  /** Products whose ads cost more per sold unit than their own target allows (Growth → Targets). */
+  private async planRules(companyId: number): Promise<Opportunity[]> {
+    const month = new Date().toISOString().slice(0, 7);
+    if (!(await this.prisma.productTarget.count({ where: { company_id: companyId, month, ad_budget: { not: null } } }))) return [];
+    const v = await this.plan.month(companyId, month);
+    return v.products.flatMap((p) => {
+      const over = costOver(p);
+      if (over == null) return [];
+      const allowed = (p.adBudget as number) / p.units;
+      return [{ id: `plan:cost:${p.key}`, kind: 'cut' as const, severity: 'warn' as const, title: `${p.title}: ads cost ${Math.round(over * 100)}% more per unit than planned`,
+        detail: `${Math.round(p.spend / p.sold).toLocaleString('en-US')} per unit sold this month, the target allows ${Math.round(allowed).toLocaleString('en-US')}.`,
+        impact: Math.round(p.spend - allowed * p.sold), impactLabel: 'over plan so far' }];
+    });
+  }
+
   private async geoRules(companyId: number, q: RangeQuery, monthly: (v: number) => number): Promise<Opportunity[]> {
     const rows = await this.mirror.query(companyId,
       `SELECT lt_campaign_id c, city, COUNT(*) o, SUM(lifecycle = 'rto') r, SUM(lifecycle = 'delivered') d, SUM(net) v

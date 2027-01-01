@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
-import { ArrayMaxSize, IsArray, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import { TenantGuard } from '../../common/guards/tenant.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { ModuleGuard } from '../../common/guards/module.guard';
@@ -25,6 +25,7 @@ class SettingsDto {
   @IsOptional() @IsArray() @ArrayMaxSize(100) @IsInt({ each: true }) learners?: number[];
   @IsOptional() @IsInt() perLearner?: number;
   @IsOptional() @IsObject() owners?: Record<string, number | null>;
+  @IsOptional() @IsBoolean() weekly?: boolean;
 }
 class ResultDto {
   @IsString() @MaxLength(7) month!: string;
