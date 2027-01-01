@@ -27,6 +27,7 @@ import {
   type CiProduct,
   type CiProfile,
   type Momentum,
+  NOISY_SALES_NOTE,
 } from '@/lib/competitors';
 import { AdCard, CompetitorAvatar, CompetitorSheet, EventLine, MomentumBadge, ago, money, useProductHistory } from '@/components/competitors/shared';
 import { useDesign } from '@/lib/design';
@@ -194,6 +195,9 @@ export default function CompetitorProfilePage() {
         ))}
       </div>
 
+      {tab === 'products' && data.salesSignal === 'noisy' && (
+        <p role="note" className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">{NOISY_SALES_NOTE}</p>
+      )}
       {tab === 'products' && <ProductsTab products={data.products} currency={data.currency} />}
       {tab === 'ads' && <AdsTab ads={data.ads} />}
       {tab === 'social' && <SocialTab data={data} />}

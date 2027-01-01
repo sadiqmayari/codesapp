@@ -186,6 +186,8 @@ export interface CiProfile {
   };
   currency: string | null;
   latest: { store?: StoreStats; offers?: Offers; tech?: Tech; social?: Social; ads?: AdStats };
+  /** 'noisy' = the store touches every product on each read, so sales can't be estimated. */
+  salesSignal?: 'ok' | 'noisy';
   history: Array<{
     day: string;
     products: number | null;
@@ -387,3 +389,7 @@ export const SPEND_BAND: Record<string, string> = { none: 'No ads', low: 'Low', 
 
 export const num = (v: number | null | undefined) => (v == null ? '—' : Math.round(v).toLocaleString('en-US'));
 export const pct = (v: number | null | undefined, digits = 0) => (v == null ? '—' : `${(v * 100).toFixed(digits)}%`);
+
+/** Shown when a store's data can't give a sales estimate. */
+export const NOISY_SALES_NOTE =
+  'This store updates all its products at the same time (usually a stock or price sync app), so sales can\u2019t be estimated from its data. Prices, sales, new products and stock-outs are still tracked.';

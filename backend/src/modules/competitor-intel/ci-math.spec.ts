@@ -7,6 +7,8 @@ import {
   diffProduct,
   discountPct,
   estUnits7,
+  isStoreWideBump,
+  salesSignalNoisy,
   hookOf,
   hostOf,
   keywordsFromTitles,
@@ -198,5 +200,20 @@ describe('matching + market', () => {
     expect(keywordsFromTitles(['Lawn Suit Blue', 'Lawn Suit Red', 'Silk Scarf'], 2)).toEqual(['lawn', 'suit']);
     expect(hostOf('https://www.Example.pk/products/x')).toBe('example.pk');
     expect(hostOf('not a host')).toBeNull();
+  });
+});
+
+describe('store-wide touches', () => {
+  it('treats most products moving together as noise, not sales', () => {
+    expect(isStoreWideBump(148, 148)).toBe(true);
+    expect(isStoreWideBump(90, 148)).toBe(true);
+    expect(isStoreWideBump(20, 148)).toBe(false);
+    expect(isStoreWideBump(5, 6)).toBe(false); // too few products to tell
+  });
+  it('calls the sales signal noisy when half the week was store-wide touches', () => {
+    expect(salesSignalNoisy(15, 15)).toBe(true);
+    expect(salesSignalNoisy(8, 16)).toBe(true);
+    expect(salesSignalNoisy(2, 16)).toBe(false);
+    expect(salesSignalNoisy(2, 2)).toBe(false);
   });
 });

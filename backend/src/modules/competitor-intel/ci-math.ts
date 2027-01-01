@@ -303,6 +303,21 @@ export function activityOf(points: ActivityPoint[], now: Date, readings7Known?: 
   return { bumps7, bumpsPrev7, invDrop7: invDrop, soldOut30, readings7: readings7Known != null ? Math.max(readings7Known, readings7) : readings7 };
 }
 
+/**
+ * Some stores (sync apps, bulk price edits, ERP links) touch EVERY product's
+ * updated_at on each read. Then "updated_at moved" says nothing about sales:
+ * a reading where most products moved together is noise, not 148 sales.
+ */
+export const STORE_WIDE_SHARE = 0.6;
+export function isStoreWideBump(bumped: number, total: number): boolean {
+  return total >= 10 && bumped / total >= STORE_WIDE_SHARE;
+}
+
+/** The sales signal is unusable when at least half of the week's readings were store-wide touches. */
+export function salesSignalNoisy(noisyReadings7: number, readings7: number): boolean {
+  return readings7 >= 3 && noisyReadings7 * 2 >= readings7;
+}
+
 export type Momentum = 'hot' | 'rising' | 'steady' | 'slow' | 'dead' | 'new' | 'unknown';
 
 /**

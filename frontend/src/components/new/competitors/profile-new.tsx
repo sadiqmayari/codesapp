@@ -6,7 +6,7 @@ import { ArrowLeft, ExternalLink, Pencil, RefreshCw, Search, Trash2 } from 'luci
 import { SideSheet } from '@/components/ui/side-sheet';
 import { EChart, useChartTheme } from '@/components/growth/echart';
 import { fmtDate, fmtDateTime } from '@/lib/utils';
-import { MOMENTUM_META, num, SPEND_BAND, type CiAd, type CiProduct, type CiProfile, type Momentum } from '@/lib/competitors';
+import { MOMENTUM_META, NOISY_SALES_NOTE, num, SPEND_BAND, type CiAd, type CiProduct, type CiProfile, type Momentum } from '@/lib/competitors';
 import { AdCard, ago, money, useProductHistory } from '@/components/competitors/shared';
 import { EventRow, Fig, Kv, Logo, MomentumTag, Tag, linesOption } from './parts';
 
@@ -124,6 +124,9 @@ export function ProfileNew({
         ))}
       </div>
 
+      {tab === 'products' && data.salesSignal === 'noisy' && (
+        <p role="note" className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">{NOISY_SALES_NOTE}</p>
+      )}
       {tab === 'products' && <ProductsNew products={data.products} currency={data.currency} />}
       {tab === 'ads' && <AdsNew ads={data.ads} />}
       {tab === 'social' && <SocialNew data={data} />}

@@ -20,6 +20,7 @@ import {
   matchProducts,
   quartiles,
   resolveCiSettings,
+  salesSignalNoisy,
   type CiSettings,
   type OwnProduct,
 } from './ci-math';
@@ -173,10 +174,21 @@ export class CiInsightsService {
     for (const r of [...daily].reverse())
       for (const k of ['store', 'offers', 'tech', 'social', 'ads'] as DailyPart[]) if (latest[k] == null && r[k]) latest[k] = r[k];
     const now = new Date();
+    // Sales estimate unusable when the store touches every product on each read (see isStoreWideBump).
+    const week = new Date(Date.now() - 7 * DAY).toISOString().slice(0, 10);
+    let polls7 = 0;
+    let noisy7 = 0;
+    for (const d of daily)
+      if (d.day >= week) {
+        const st = (d.store ?? {}) as Record<string, unknown>;
+        polls7 += n(st.polls) ?? 0;
+        noisy7 += n(st.noisyPolls) ?? 0;
+      }
     return {
       competitor: c,
       currency,
       latest,
+      salesSignal: salesSignalNoisy(noisy7, polls7) ? 'noisy' : 'ok',
       history: daily.map((d) => {
         const st = (d.store ?? {}) as Record<string, unknown>;
         const ad = (d.ads ?? {}) as Record<string, unknown>;

@@ -11,6 +11,8 @@ import {
   diffProduct,
   discountPct,
   estUnits7,
+  isStoreWideBump,
+  salesSignalNoisy,
   hostOf,
   momentumOf,
   parseShopifyProducts,
@@ -188,14 +190,21 @@ export class CiTrackerService {
     return { products: all, platform: 'woo', complete: false, error: null };
   }
 
-  /** How many store reads happened in the last 7 days (from ci_daily.store.polls). */
-  private async readings7(companyId: number, competitorId: number): Promise<number> {
+  /** Store reads in the last 7 days (ci_daily.store.polls) and how many of them touched every product at once (noisyPolls). */
+  private async readings7(companyId: number, competitorId: number): Promise<{ polls: number; noisy: number }> {
     const since = new Date(Date.now() - 7 * DAY).toISOString().slice(0, 10);
     const rows = await this.prisma.ciDaily.findMany({
       where: { company_id: companyId, competitor_id: competitorId, day: { gte: since } },
       select: { store: true },
     });
-    return rows.reduce((a, r) => a + (Number((r.store as Record<string, unknown> | null)?.polls) || 0), 0);
+    let polls = 0;
+    let noisy = 0;
+    for (const r of rows) {
+      const st = (r.store as Record<string, unknown> | null) ?? {};
+      polls += Number(st.polls) || 0;
+      noisy += Number(st.noisyPolls) || 0;
+    }
+    return { polls, noisy };
   }
 
   async checkStore(
@@ -242,6 +251,13 @@ export class CiTrackerService {
       }
     };
 
+    // A read where most products' updated_at moved together is a store-wide touch (sync app, bulk edit), not sales.
+    const movedNow = (p: { handle: string; updatedAt: string | null }) => {
+      const prev = byHandle.get(p.handle);
+      return !!(prev?.shop_updated_at && p.updatedAt && new Date(p.updatedAt).getTime() > prev.shop_updated_at.getTime());
+    };
+    const storeWide = !baseline && isStoreWideBump(read.products.filter(movedNow).length, read.products.length);
+
     for (const p of read.products) {
       if (seen.has(p.handle)) continue;
       seen.add(p.handle);
@@ -260,7 +276,7 @@ export class CiTrackerService {
         cur,
       );
       const updatedAt = p.updatedAt ? new Date(p.updatedAt) : null;
-      const bumped = !!(prev && prev.shop_updated_at && updatedAt && updatedAt.getTime() > prev.shop_updated_at.getTime());
+      const bumped = !storeWide && movedNow(p);
       const data = {
         title: p.title,
         product_type: p.productType,
@@ -326,7 +342,9 @@ export class CiTrackerService {
       .sort((a, b) => a - b);
     const day = today();
     const prevDaily = await this.prisma.ciDaily.findUnique({ where: { company_id_competitor_id_day: { company_id: companyId, competitor_id: c.id, day } } });
-    const polls = (Number((prevDaily?.store as Record<string, unknown> | null)?.polls) || 0) + 1;
+    const prevStore = (prevDaily?.store as Record<string, unknown> | null) ?? {};
+    const polls = (Number(prevStore.polls) || 0) + 1;
+    const noisyPolls = (Number(prevStore.noisyPolls) || 0) + (storeWide ? 1 : 0);
     const store = {
       platform: read.platform,
       products: read.products.length,
@@ -338,6 +356,7 @@ export class CiTrackerService {
       maxPrice: prices[prices.length - 1] ?? null,
       new7d: read.products.filter((p) => p.createdAt && now.getTime() - Date.parse(p.createdAt) <= 7 * DAY).length,
       polls,
+      noisyPolls,
       complete: read.complete,
     };
     await this.prisma.ciDaily.upsert({
@@ -388,7 +407,8 @@ export class CiTrackerService {
     });
     const byProduct = new Map<number, typeof pts>();
     for (const p of pts) byProduct.set(p.product_id, [...(byProduct.get(p.product_id) ?? []), p]);
-    const readings = await this.readings7(companyId, competitorId);
+    const { polls: readings, noisy } = await this.readings7(companyId, competitorId);
+    const noisySignal = salesSignalNoisy(noisy, readings);
     const now = new Date();
     const pollsPerDay = Math.max(1, Math.round(24 / Math.max(1, everyHours)));
     const turnedHot: Array<{ id: number; title: string; image: string | null }> = [];
@@ -400,12 +420,15 @@ export class CiTrackerService {
       );
       const born = p.shop_created_at ?? p.first_seen;
       const ageDays = (now.getTime() - born.getTime()) / DAY;
-      const momentum = momentumOf(a, { ageDays, pollsPerDay });
-      const est = estUnits7(a);
-      if (momentum === p.momentum && a.bumps7 === p.bumps_7d && est.low === p.est_low_7d && est.high === p.est_high_7d && est.basis === p.est_basis) continue;
+      // Store touches every product on each read → sales can't be read from it (unless it shows stock).
+      const blind = noisySignal && a.invDrop7 == null;
+      const momentum = blind ? 'unknown' : momentumOf(a, { ageDays, pollsPerDay });
+      const est = blind ? { low: 0, high: 0, basis: 'activity' as const } : estUnits7(a);
+      const bumps7 = blind ? 0 : a.bumps7;
+      if (momentum === p.momentum && bumps7 === p.bumps_7d && est.low === p.est_low_7d && est.high === p.est_high_7d && est.basis === p.est_basis) continue;
       await this.prisma.ciProduct.update({
         where: { id: p.id },
-        data: { momentum, bumps_7d: a.bumps7, est_low_7d: est.low, est_high_7d: est.high, est_basis: est.basis },
+        data: { momentum, bumps_7d: bumps7, est_low_7d: est.low, est_high_7d: est.high, est_basis: est.basis },
       });
       if (!quiet && momentum === 'hot' && p.momentum !== 'hot' && p.momentum !== 'unknown') turnedHot.push({ id: p.id, title: p.title, image: p.image });
     }
