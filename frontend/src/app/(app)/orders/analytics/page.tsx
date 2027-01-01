@@ -57,6 +57,11 @@ export default function OrdersAnalyticsPage() {
   const [stores, setStores] = useState<{ id: number; label: string; isPrimary: boolean }[]>([]);
   const [storeFilter, setStoreFilter] = useState<number | 'all'>('all');
   const [basis] = useSalesBasis();
+  // ?store= from the dashboard's store view.
+  useEffect(() => {
+    const s = Number(new URLSearchParams(window.location.search).get('store'));
+    if (Number.isInteger(s) && s > 0) setStoreFilter(s);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;

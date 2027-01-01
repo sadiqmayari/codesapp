@@ -9,6 +9,8 @@ import { cn, getActiveTimeZone } from '@/lib/utils';
 import { ManagerHome, PERIODS, type PeriodKey } from '@/components/dashboard/manager-home';
 import { AgentHome } from '@/components/dashboard/agent-home';
 import { TodayNew } from '@/components/new/today/today-new';
+import { StoreSwitch } from '@/components/dashboard/stores-panel';
+import { useDashboardStore } from '@/lib/use-dashboard-store';
 import { useDesign } from '@/lib/design';
 
 function greeting(): string {
@@ -44,6 +46,7 @@ function LegacyDashboard() {
   const { status } = useSocket();
   const palette = useCommandPalette();
   const isManager = user?.role === 'owner' || user?.role === 'admin';
+  const store = useDashboardStore(isManager);
   const [period, setPeriod] = useState<PeriodKey>('today');
   const [customize, setCustomize] = useState(false);
   const [clock, setClock] = useState('');
@@ -71,7 +74,7 @@ function LegacyDashboard() {
 
   return (
     <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-5 p-4 sm:p-6">
-      <header className="flex flex-wrap items-end justify-between gap-4">
+      <header id="dash-top" className="flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] font-semibold text-muted">
             <span className={cn('inline-flex items-center gap-1.5 font-extrabold', live ? 'text-emerald-700 dark:text-emerald-300' : 'text-amber-700 dark:text-amber-300')}>
@@ -104,6 +107,7 @@ function LegacyDashboard() {
           </button>
           {isManager && (
             <>
+              <StoreSwitch store={store} />
               <div role="group" aria-label="Period" className="inline-flex gap-0.5 rounded-xl border border-line bg-surface p-1">
                 {PERIODS.map((p) => (
                   <button
@@ -134,7 +138,7 @@ function LegacyDashboard() {
       </header>
 
       {isManager ? (
-        <ManagerHome period={period} customizeOpen={customize} onCloseCustomize={() => setCustomize(false)} />
+        <ManagerHome period={period} customizeOpen={customize} onCloseCustomize={() => setCustomize(false)} store={store} />
       ) : (
         <AgentHome />
       )}

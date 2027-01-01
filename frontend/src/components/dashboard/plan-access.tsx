@@ -26,7 +26,7 @@ export function CodesAppNotice({ plan }: { plan: PlanAccess | null }) {
 
 const usd = (cents: number | null | undefined) => (cents == null ? '—' : `$${(cents / 100).toFixed(2)}`);
 
-export function PlanAccessPanel({ plan }: { plan: PlanAccess | null }) {
+export function PlanAccessPanel({ plan, allStores = false }: { plan: PlanAccess | null; allStores?: boolean }) {
   if (!plan) return null;
   const off = plan.modules.filter((m) => !m.on);
   const on = plan.modules.filter((m) => m.on).length;
@@ -35,7 +35,7 @@ export function PlanAccessPanel({ plan }: { plan: PlanAccess | null }) {
   return (
     <Panel
       id="dash-plan"
-      title="Plan & access"
+      title={<>Plan &amp; access{allStores && <Chip className="ml-2 align-middle">All stores</Chip>}</>}
       description={
         <>
           {plan.plan ?? 'No plan'} · <span className="capitalize">{plan.status}</span>
@@ -166,7 +166,10 @@ export function CustomisePanel({
   onReset,
   canTeam,
   saving,
+  manyStores = false,
 }: {
+  /** The store card exists only with 2 or more stores. */
+  manyStores?: boolean;
   hidden: Set<string>;
   onToggle: (id: WidgetId, show: boolean) => void;
   onClose: () => void;
@@ -197,7 +200,7 @@ export function CustomisePanel({
         </div>
       </div>
       <div className="mt-2 grid gap-x-7 sm:grid-cols-2 lg:grid-cols-3">
-        {WIDGETS.map((w) => {
+        {WIDGETS.filter((w) => w.id !== 'stores' || manyStores).map((w) => {
           const show = !hidden.has(w.id);
           return (
             <div key={w.id} className="flex items-center justify-between gap-3 border-b border-line py-2.5 text-sm font-semibold text-ink">

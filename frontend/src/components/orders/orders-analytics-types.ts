@@ -38,6 +38,8 @@ export interface StoreSplitRow {
   sales: number;
   gross?: number;
   net?: number;
+  netPrev?: number | null;
+  ordersPrev?: number | null;
   shipped: number;
   delivered: number;
   deliveryRate: number | null;

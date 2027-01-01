@@ -516,7 +516,13 @@ export class AnalyticsService {
         stores.length > 1
           ? await Promise.all(
               stores.map(async (s) => {
-                const k = await this.orderKpis(companyId, from, to, s.id, basis);
+                const [k, prev] = await Promise.all([
+                  this.orderKpis(companyId, from, to, s.id, basis),
+                  // The stores side by side (dashboard); not needed once one store is picked.
+                  compare && !storeId
+                    ? this.orderKpis(companyId, prevFrom, prevTo, s.id, basis)
+                    : Promise.resolve(null),
+                ]);
                 return {
                   storeId: s.id,
                   label: s.label || s.shop_domain || s.base_url || 'Store',
@@ -525,6 +531,8 @@ export class AnalyticsService {
                   sales: k.sales,
                   gross: k.gross,
                   net: k.net,
+                  netPrev: prev ? prev.net : null,
+                  ordersPrev: prev ? prev.orders : null,
                   shipped: k.shipped,
                   delivered: k.delivered,
                   deliveryRate:

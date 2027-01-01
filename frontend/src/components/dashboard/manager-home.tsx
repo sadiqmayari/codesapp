@@ -26,6 +26,9 @@ import { ChatHeatmap, CourierScorecard, LiveActivity, OrderFlow, ReturnHotspots,
 import { CodesAppNotice, CustomisePanel, PlanAccessPanel } from './plan-access';
 import { SetupChecklist, setupSteps } from './setup-checklist';
 import { SectionTitle } from './kit';
+import { StoresPanel } from './stores-panel';
+import { useStoreCompare, type StoreSales } from './use-store-compare';
+import { withStore, type DashboardStore } from '@/lib/use-dashboard-store';
 
 export type PeriodKey = 'today' | 'yesterday' | '7d' | '30d' | 'mtd';
 export const PERIODS: { key: PeriodKey; label: string; long: string }[] = [
@@ -89,16 +92,19 @@ interface OrdersAnalytics {
   currency: string | null;
   kpis: { gross: Kpi; net: Kpi; orders: Kpi; ordersNet: Kpi };
   trend: TrendPoint[];
+  storeSplit?: StoreSales[];
 }
 
 export function ManagerHome({
   period,
   customizeOpen,
   onCloseCustomize,
+  store,
 }: {
   period: PeriodKey;
   customizeOpen: boolean;
   onCloseCustomize: () => void;
+  store: DashboardStore;
 }) {
   const { user } = useAuth();
   const mods = useMemo(() => user?.company?.modules ?? {}, [user?.company?.modules]);
@@ -118,41 +124,58 @@ export function ManagerHome({
   const [couriers, setCouriers] = useState<CourierPerfRow[] | null>(null);
   // Which period each period-dependent payload belongs to. A section whose
   // data is for another period shows a skeleton, never the old figures.
-  const [ordersFor, setOrdersFor] = useState<PeriodKey | null>(null);
-  const [mgrFor, setMgrFor] = useState<PeriodKey | null>(null);
+  const [ordersFor, setOrdersFor] = useState<string | null>(null);
+  const [mgrFor, setMgrFor] = useState<string | null>(null);
   const [agentsFor, setAgentsFor] = useState<PeriodKey | null>(null);
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [savingLayout, setSavingLayout] = useState(false);
   const seq = useRef(0);
+  const { storeId, ready: storeReady } = store;
+  const viewKey = `${period}|${storeId ?? 'all'}`;
+  // Another store: drop the figures at once, so one store's numbers never show under another's name.
+  const storeNow = useRef(storeId);
+  storeNow.current = storeId;
+  const [shownStore, setShownStore] = useState(storeId);
+  if (shownStore !== storeId) {
+    setShownStore(storeId);
+    setOrders(null);
+    setOrdersFor(null);
+    setYesterday(null);
+    setMgr(null);
+    setMgrFor(null);
+    setLanes(null);
+  }
 
   const range = useMemo(() => rangeFor(period), [period]);
   const cmpRange = useMemo(() => compareRangeFor(period, range), [period, range]);
 
   const loadPeriod = useCallback(
     async (silent = false) => {
+      if (!storeReady) return;
       const id = ++seq.current;
       void silent;
       // Each section fills in as soon as ITS data lands (the 30-day agent report
       // can take ~6 s; the hero shouldn't wait for it). A newer period wins.
-      const fresh = () => id === seq.current;
-      const mark = (setFor: (p: PeriodKey) => void) => () => {
-        if (fresh()) setFor(period);
+      const fresh = () => id === seq.current && storeNow.current === storeId;
+      const byStore = storeId ? { storeId } : {};
+      const mark = (setFor: (k: string) => void) => () => {
+        if (fresh()) setFor(viewKey);
       };
       const tasks: Promise<unknown>[] = [
         apiFetch<OrdersAnalytics>('/analytics/orders', {
-          params: { ...range, ...cmpRange, compare: 'true', basis, ...(period === 'today' || period === 'yesterday' ? { granularity: 'hour' } : {}) },
+          params: { ...range, ...cmpRange, ...byStore, compare: 'true', basis, ...(period === 'today' || period === 'yesterday' ? { granularity: 'hour' } : {}) },
         })
           .then((o) => fresh() && setOrders(o))
           .catch(() => undefined)
           .finally(mark(setOrdersFor)),
-        getManager(range)
+        getManager(range, storeId)
           .then((m) => fresh() && setMgr(m))
           .catch(() => undefined)
           .finally(mark(setMgrFor)),
         getAgentsReport(range)
           .then((a) => fresh() && setAgents(a.rows))
           .catch(() => undefined)
-          .finally(mark(setAgentsFor)),
+          .finally(() => fresh() && setAgentsFor(period)),
       ];
       // The chart's dashed line: all of yesterday (hourly) for Today, else the
       // comparison window by day.
@@ -161,33 +184,34 @@ export function ManagerHome({
         apiFetch<OrdersAnalytics>('/analytics/orders', {
           params:
             period === 'today'
-              ? { ...zonedYesterdayRange(), compare: 'false', granularity: 'hour', basis }
+              ? { ...zonedYesterdayRange(), ...byStore, compare: 'false', granularity: 'hour', basis }
               : period === 'yesterday'
-              ? { from: cmpRange.prevFrom, to: cmpRange.prevTo, compare: 'false', granularity: 'hour', basis }
-              : { from: cmpRange.prevFrom, to: cmpRange.prevTo, compare: 'false', granularity: 'day', basis },
+              ? { from: cmpRange.prevFrom, to: cmpRange.prevTo, compare: 'false', granularity: 'hour', basis, ...byStore }
+              : { from: cmpRange.prevFrom, to: cmpRange.prevTo, compare: 'false', granularity: 'day', basis, ...byStore },
         })
           .then((y) => fresh() && setYesterday(y.trend))
           .catch(() => undefined),
       );
       await Promise.allSettled(tasks);
     },
-    [range, cmpRange, period, basis],
+    [range, cmpRange, period, basis, storeId, storeReady, viewKey],
   );
 
   const loadLive = useCallback(async () => {
+    if (!storeReady) return;
     const [p, e, l, t, c] = await Promise.allSettled([
       getPlanAccess(),
       getActivity(),
-      fulfillmentLaneCounts(),
+      fulfillmentLaneCounts(storeId ? { store: storeId } : {}),
       has('attendance') ? getTodaySummary() : Promise.resolve(null),
       has('couriers') ? getCourierPerformance() : Promise.resolve(null),
     ]);
     if (p.status === 'fulfilled') setPlan(p.value);
     if (e.status === 'fulfilled') setEvents(e.value.events);
-    if (l.status === 'fulfilled') setLanes(l.value);
+    if (l.status === 'fulfilled' && storeNow.current === storeId) setLanes(l.value);
     if (t.status === 'fulfilled') setAtt(t.value);
     if (c.status === 'fulfilled') setCouriers(c.value?.couriers ?? null);
-  }, [has]);
+  }, [has, storeId, storeReady]);
 
   useEffect(() => {
     loadPeriod();
@@ -252,8 +276,8 @@ export function ManagerHome({
   };
 
   const show = (id: WidgetId) => !hidden.has(id);
-  const ordersStale = ordersFor !== period;
-  const mgrStale = mgrFor !== period;
+  const ordersStale = ordersFor !== viewKey;
+  const mgrStale = mgrFor !== viewKey;
   const agentsStale = agentsFor !== period;
   const loading = ordersStale || mgrStale;
   const periodLong = PERIODS.find((p) => p.key === period)?.long ?? '';
@@ -275,6 +299,16 @@ export function ManagerHome({
       }
     : null;
   const currency = orders?.currency ?? null;
+  const many = store.stores.length > 1;
+  const one = storeId != null;
+  const compare = useStoreCompare({
+    enabled: many && !one && show('stores'),
+    stores: store.stores,
+    split: ordersStale || !orders ? null : orders.storeSplit ?? [],
+    total: k ? { net: k.net.value, orders: k.orders.value } : null,
+    range: () => range,
+    periodKey: period,
+  });
 
   const steps = setupSteps(plan);
   const coreOpen = steps.slice(0, 4).filter((s) => !s.done).length;
@@ -287,6 +321,7 @@ export function ManagerHome({
       {customizeOpen && (
         <CustomisePanel
           hidden={hidden}
+          manyStores={many}
           onToggle={toggle}
           onClose={onCloseCustomize}
           canTeam={user?.role === 'owner' || user?.role === 'admin'}
@@ -314,7 +349,7 @@ export function ManagerHome({
       {show('hero') && (
         <Hero
           periodKey={period}
-          periodLabel={periodLong}
+          periodLabel={one ? `${periodLong} · ${store.stores.find((x) => x.id === storeId)?.label ?? ''}` : periodLong}
           sales={heroSales}
           trend={ordersStale ? [] : orders?.trend ?? []}
           yesterday={yesterday}
@@ -323,13 +358,30 @@ export function ManagerHome({
           target={mgr?.target ?? null}
           brief={mgrStale ? [] : mgr?.brief ?? []}
           loading={loading}
+          targetHref={withStore('/growth/forecast', storeId)}
+        />
+      )}
+
+      {many && !one && show('stores') && (
+        <StoresPanel
+          rows={compare.rows}
+          unlinked={compare.unlinked}
+          showAds={compare.showAds}
+          couriers={has('couriers')}
+          currency={currency}
+          periodLabel={periodLong}
+          compareChip={COMPARE_LABEL[period].chip}
+          onOpen={(id) => {
+            store.setStoreId(id);
+            document.getElementById('dash-top')?.scrollIntoView({ block: 'start' });
+          }}
         />
       )}
 
       {show('needs') && (
         <section aria-labelledby="dash-needs">
           <SectionTitle id="dash-needs" title="Needs you now" aside={<span className="text-[13px] text-muted">Live · clears as your team works</span>} />
-          <TaskTiles tiles={buildNeedTiles(mgr, lanes, { couriers: has('couriers'), tickets: has('tickets'), inventory: has('inventory') })} loading={!mgr || !lanes} />
+          <TaskTiles tiles={buildNeedTiles(mgr, lanes, { couriers: has('couriers'), tickets: has('tickets'), inventory: has('inventory') }, storeId)} loading={!mgr || !lanes} />
         </section>
       )}
 
@@ -337,26 +389,26 @@ export function ManagerHome({
 
       {(show('flow') || show('feed')) && (
         <div className="grid gap-4 xl:grid-cols-2">
-          {show('flow') && <OrderFlow flow={mgr?.flow ?? null} currency={currency} />}
-          {show('feed') && <LiveActivity events={events} loading={!events} />}
+          {show('flow') && (one && !mgr && mgrStale ? <div className="h-[320px] animate-pulse rounded-2xl border border-line bg-sunken" aria-busy="true" /> : <OrderFlow flow={mgr?.flow ?? null} currency={currency} storeId={storeId} />)}
+          {show('feed') && <LiveActivity events={events} loading={!events} allStores={one} />}
         </div>
       )}
 
       {(show('heat') || show('team')) && (
         <div className="grid gap-4 xl:grid-cols-2">
-          {show('heat') && <ChatHeatmap heat={mgr?.heat ?? null} convo={mgr?.conversations ?? null} />}
-          {show('team') && <TeamToday attendance={att} agents={agentsStale ? null : agents} loading={agentsStale} currency={currency} showAttendance={has('attendance')} />}
+          {show('heat') && <ChatHeatmap heat={mgr?.heat ?? null} convo={mgr?.conversations ?? null} allStores={one} />}
+          {show('team') && <TeamToday attendance={att} agents={agentsStale ? null : agents} loading={agentsStale} currency={currency} showAttendance={has('attendance')} allStores={one} />}
         </div>
       )}
 
       {show('couriers') && has('couriers') && (
         <div className="grid gap-4 xl:grid-cols-2">
-          <CourierScorecard rows={couriers} />
+          <CourierScorecard rows={couriers} allStores={one} />
           <ReturnHotspots hot={mgr?.hotspots ?? null} />
         </div>
       )}
 
-      {show('plan') && <PlanAccessPanel plan={plan} />}
+      {show('plan') && <PlanAccessPanel plan={plan} allStores={one} />}
     </div>
   );
 }

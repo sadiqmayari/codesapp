@@ -9,11 +9,13 @@ import type { CourierPerfRow } from '@/lib/couriers';
 import type { AgentReportRow } from '@/lib/agents-report';
 import type { TodaySummary } from '@/lib/attendance';
 import { Avatar, Chip, Delta, Panel, PanelLink } from './kit';
+import { AllStoresChip } from './stores-panel';
+import { withStore } from '@/lib/use-dashboard-store';
 import { EmptyState } from '@/components/ui/empty-state';
 
 // ───────────────────────── Order flow ─────────────────────────
 
-export function OrderFlow({ flow, currency }: { flow: ManagerData['flow']; currency: string | null }) {
+export function OrderFlow({ flow, currency, storeId = null }: { flow: ManagerData['flow']; currency: string | null; storeId?: number | null }) {
   const [mode] = useNumberMode();
   if (!flow) return <Panel title="Order flow" description="Orders placed in the last 30 days and where they ended up"><EmptyState compact title="No orders yet" description="Orders appear here once your store is connected." /></Panel>;
   const steps = [
@@ -27,7 +29,7 @@ export function OrderFlow({ flow, currency }: { flow: ManagerData['flow']; curre
     <Panel title="Order flow" description="Orders placed in the last 30 days and where they ended up" action={<Chip>30 days</Chip>}>
       <div className="grid grid-cols-4 items-end gap-2.5">
         {steps.map((s, i) => (
-          <Link key={s.label} href={s.href} className="group flex min-w-0 flex-col gap-2 text-ink">
+          <Link key={s.label} href={withStore(s.href, storeId)} className="group flex min-w-0 flex-col gap-2 text-ink">
             <span className="text-[11.5px] font-bold uppercase tracking-[.06em] text-muted">{s.label}</span>
             <span className="text-xl font-extrabold tabular-nums sm:text-[22px]">{count(s.value, mode)}</span>
             <span
@@ -63,10 +65,10 @@ function ago(iso: string): string {
   return `${Math.floor(s / 86400)}d`;
 }
 
-export function LiveActivity({ events, loading }: { events: ActivityEvent[] | null; loading: boolean }) {
+export function LiveActivity({ events, loading, allStores = false }: { events: ActivityEvent[] | null; loading: boolean; allStores?: boolean }) {
   return (
     <Panel
-      title="Live activity"
+      title={<>Live activity<AllStoresChip on={allStores} /></>}
       description="What is happening across the business right now"
       action={
         <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-emerald-700 dark:text-emerald-300">
@@ -107,7 +109,7 @@ export function LiveActivity({ events, loading }: { events: ActivityEvent[] | nu
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const hourLabel = (h: number) => (h === 0 ? '12 am' : h < 12 ? `${h} am` : h === 12 ? '12 pm' : `${h - 12} pm`);
 
-export function ChatHeatmap({ heat, convo }: { heat: ManagerData['heat']; convo: ManagerData['conversations'] }) {
+export function ChatHeatmap({ heat, convo, allStores = false }: { heat: ManagerData['heat']; convo: ManagerData['conversations']; allStores?: boolean }) {
   const [mode] = useNumberMode();
   const peak = heat?.peak;
   const frtDelta =
@@ -116,7 +118,7 @@ export function ChatHeatmap({ heat, convo }: { heat: ManagerData['heat']; convo:
       : null;
   return (
     <Panel
-      title="When customers message"
+      title={<>When customers message<AllStoresChip on={allStores} /></>}
       description={`Customer messages by hour, last ${heat?.weeks ?? 4} weeks · staff your peaks`}
       action={peak ? <Chip tone="warn">Peak: {DAYS[peak.d]} {hourLabel(peak.h)}</Chip> : undefined}
     >
@@ -178,8 +180,10 @@ export function TeamToday({
   currency,
   showAttendance,
   loading,
+  allStores = false,
 }: {
   loading?: boolean;
+  allStores?: boolean;
   attendance: TodaySummary | null;
   agents: AgentReportRow[] | null;
   currency: string | null;
@@ -190,7 +194,7 @@ export function TeamToday({
   const maxConf = Math.max(1, ...top.map((a) => a.confirmed));
   return (
     <Panel
-      title="Team today"
+      title={<>Team today<AllStoresChip on={allStores} /></>}
       description={showAttendance ? "Attendance and who's moving orders" : "Who's moving orders"}
       action={
         showAttendance && attendance ? (
@@ -247,10 +251,10 @@ export function TeamToday({
 
 // ───────────────────────── Couriers ─────────────────────────
 
-export function CourierScorecard({ rows }: { rows: CourierPerfRow[] | null }) {
+export function CourierScorecard({ rows, allStores = false }: { rows: CourierPerfRow[] | null; allStores?: boolean }) {
   const list = (rows ?? []).filter((r) => r.total > 0 && r.courierType !== 'manual').sort((a, b) => b.total - a.total).slice(0, 6);
   return (
-    <Panel title="Courier scorecard" description="Delivery rate, parcels booked in the last 30 days" action={<PanelLink href="/orders/fulfillment?view=performance">Performance</PanelLink>}>
+    <Panel title={<>Courier scorecard<AllStoresChip on={allStores} /></>} description="Delivery rate, parcels booked in the last 30 days" action={<PanelLink href="/orders/fulfillment?view=performance">Performance</PanelLink>}>
       {list.length === 0 ? (
         <EmptyState compact title="No parcels yet" description="Book parcels with a courier to compare them here." />
       ) : (

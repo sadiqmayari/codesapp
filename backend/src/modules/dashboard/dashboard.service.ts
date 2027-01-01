@@ -1,5 +1,5 @@
 import { resolveTicketSettings } from '../tickets/ticket-rules';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AgentPerformanceService } from '../../common/services/agent-performance.service';
@@ -13,6 +13,7 @@ import { InvoiceGeneratorService } from '../billing/invoice-generator.service';
 import { resolveEffectiveLimits } from '../../common/utils/effective-limits';
 import { MODULE_REGISTRY } from '../../common/features/feature.constants';
 import { afterDiscountSql, keptOrderSql, salesSelectSql, salesFromRow } from '../../common/utils/sales';
+import { adAccountScope, adAccountScopeSql } from '../../common/utils/ad-account-scope';
 import { rtoSql } from '../../common/utils/shipment-outcome';
 import { currencySymbol } from '../../common/utils/money';
 import { buildBrief, median, tenantDay, tenantUtcOffset, type BriefSignals } from './dashboard-math';
@@ -80,8 +81,14 @@ export class DashboardService {
 
   // ───────────────────────── manager ─────────────────────────
 
-  async manager(companyId: number, from: Date, to: Date) {
-    const key = `dash:${companyId}:mgr:${from.toISOString()}:${to.toISOString()}`;
+  /**
+   * `storeId` = one connected store: everything about orders, parcels, money and ads
+   * is that store's. Chats, tickets, stock and the heatmap have no store and stay the
+   * whole workspace's (the screens label them "All stores").
+   */
+  async manager(companyId: number, from: Date, to: Date, storeId?: number) {
+    if (storeId) await this.assertStore(companyId, storeId);
+    const key = `dash:${companyId}:mgr:${storeId ?? 'all'}:${from.toISOString()}:${to.toISOString()}`;
     return this.cached(key, async () => {
       const co = await this.prisma.company.findUnique({
         where: { id: companyId },
@@ -96,21 +103,21 @@ export class DashboardService {
       const [needs, sparks, ads, quality, flow, heat, target, hotspots, cod, convo, unconfirmedOld, stock] =
         await Promise.all([
           this.safe('needs', () => this.needs(companyId, mods.tickets)),
-          this.safe('sparks', () => this.sparks(companyId, off)),
-          mods.growth ? this.safe('ads', () => this.adSpend(companyId, co?.timezone ?? null, from, to, prevFrom, prevTo)): Promise.resolve(null),
-          this.safe('quality', () => this.deliveryQuality(companyId)),
-          this.safe('flow', () => this.orderFlow(companyId)),
-          this.safe('heat', () => this.heatmap(companyId, off)),
-          this.safe('target', () => this.monthTarget(companyId, co?.timezone ?? null)),
-          this.safe('hotspots', () => this.returnHotspots(companyId)),
-          this.safe('cod', () => this.codReceivable(companyId)),
+          this.safe('sparks', () => this.sparks(companyId, off, storeId)),
+          mods.growth ? this.safe('ads', () => this.adSpend(companyId, co?.timezone ?? null, from, to, prevFrom, prevTo, storeId)) : Promise.resolve(null),
+          this.safe('quality', () => this.deliveryQuality(companyId, storeId)),
+          this.safe('flow', () => this.orderFlow(companyId, storeId)),
+          this.safe('heat', () => this.cached(`dash:${companyId}:heat`, () => this.heatmap(companyId, off))),
+          this.safe('target', () => this.monthTarget(companyId, co?.timezone ?? null, storeId)),
+          this.safe('hotspots', () => this.returnHotspots(companyId, storeId)),
+          this.safe('cod', () => this.codReceivable(companyId, storeId)),
           this.safe('convo', () => this.conversations(companyId, from, to, prevFrom, prevTo)),
-          this.safe('unconfirmed', () => this.unconfirmedOlderThan(companyId, DAY)),
-          mods.inventory ? this.safe('stock', () => this.stockInsights.summary(companyId)) : Promise.resolve(null),
+          this.safe('unconfirmed', () => this.unconfirmedOlderThan(companyId, DAY, storeId)),
+          mods.inventory ? this.safe('stock', () => this.cached(`dash:${companyId}:stock`, () => this.stockInsights.summary(companyId))) : Promise.resolve(null),
         ]);
       const curRow = await this.safe('cur', () =>
         this.prisma.shopifyOrder.findFirst({
-          where: { company_id: companyId, currency: { not: null } },
+          where: { company_id: companyId, currency: { not: null }, ...(storeId ? { shopify_store_id: storeId } : {}) },
           orderBy: { id: 'desc' },
           select: { currency: true },
         }),
@@ -127,6 +134,7 @@ export class DashboardService {
         deliveryRate: quality?.deliveryRate ?? null,
         deliveryRatePrev: quality?.deliveryRatePrev ?? null,
         money: currencySymbol(curRow?.currency ?? null),
+        storeId: storeId ?? null,
         stockRunOut: stock?.runOutBeforeDelivery?.map((r) => ({ title: r.title, stockoutOn: r.stockoutOn })) ?? [],
       };
 
@@ -146,6 +154,103 @@ export class DashboardService {
         modules: mods,
       };
     });
+  }
+
+  /** Another workspace's store (or a removed one) is a 404, never an empty dashboard. */
+  private async assertStore(companyId: number, storeId: number) {
+    const s = await this.prisma.shopifyStore.findFirst({
+      where: { id: storeId, company_id: companyId, status: 'active' },
+      select: { id: true },
+    });
+    if (!s) throw new NotFoundException('This store is not connected to your workspace.');
+  }
+
+  /**
+   * Per store: delivery on settled parcels, courier cash and ad spend, one grouped query
+   * each. Sales per store come from /analytics/orders `storeSplit`.
+   */
+  async stores(companyId: number, from: Date, to: Date) {
+    const key = `dash:${companyId}:stores:${from.toISOString()}:${to.toISOString()}`;
+    return this.cached(key, async () => {
+      const list = await this.prisma.shopifyStore.findMany({
+        where: { company_id: companyId, status: 'active' },
+        orderBy: [{ is_primary: 'desc' }, { id: 'asc' }],
+        select: { id: true },
+      });
+      if (list.length < 2) return [];
+      const mods = await this.features.modules(companyId);
+      const [quality, cod, ads] = await Promise.all([
+        this.safe('stores quality', () =>
+          this.prisma.$queryRawUnsafe<{ sid: number | null; delivered: bigint; rto: bigint }[]>(
+            `SELECT o.shopify_store_id sid,
+                    SUM(s.status = 'delivered' AND s.received_at IS NULL) delivered,
+                    SUM(${rtoSql('s')}) rto
+               FROM shipments s
+               JOIN shopify_orders o ON o.company_id = s.company_id AND o.shopify_order_gid = s.shopify_order_gid
+              WHERE s.company_id = ? AND s.courier_type <> 'manual'
+                AND s.booked_at >= ? AND s.booked_at < ?
+                AND (s.status NOT IN ('cancelled','address_issue') OR s.received_at IS NOT NULL)
+              GROUP BY o.shopify_store_id`,
+            companyId,
+            new Date(Date.now() - (SETTLE_DAYS + 30) * DAY),
+            new Date(Date.now() - SETTLE_DAYS * DAY),
+          ),
+        ),
+        this.safe('stores cod', () =>
+          this.prisma.$queryRawUnsafe<{ sid: number | null; amt: unknown; c: bigint }[]>(
+            `SELECT o.shopify_store_id sid, COALESCE(SUM(o.total_outstanding),0) amt, COUNT(*) c
+               FROM shipments s
+               JOIN shopify_orders o ON o.company_id = s.company_id AND o.shopify_order_gid = s.shopify_order_gid
+              WHERE s.company_id = ? AND s.status = 'delivered' AND s.received_at IS NULL
+                AND s.courier_settled_at IS NULL AND s.courier_type <> 'manual' AND o.total_outstanding > 0
+              GROUP BY o.shopify_store_id`,
+            companyId,
+          ),
+        ),
+        mods.growth ? this.safe('stores ads', () => this.adSpendByStore(companyId, from, to)) : Promise.resolve(null),
+      ]);
+      return list.map(({ id }) => {
+        const q = quality?.find((r) => Number(r.sid) === id);
+        const c = cod?.find((r) => Number(r.sid) === id);
+        const parcels = n(q?.delivered) + n(q?.rto);
+        return {
+          storeId: id,
+          deliveryRate: parcels > 0 ? Math.round((n(q?.delivered) / parcels) * 1000) / 10 : null,
+          parcels: quality ? parcels : null,
+          cod: cod ? { amount: Math.round(n(c?.amt)), parcels: n(c?.c) } : null,
+          adSpend: ads?.get(id) ?? null,
+        };
+      });
+    });
+  }
+
+  /** Spend of ad accounts LINKED to a store. A store without a linked account is absent. */
+  private async adSpendByStore(companyId: number, from: Date, to: Date) {
+    const [co, accounts] = await Promise.all([
+      this.prisma.company.findUnique({ where: { id: companyId }, select: { timezone: true } }),
+      this.prisma.adAccount.findMany({
+        where: { company_id: companyId, status: 'active', store_id: { not: null } },
+        select: { id: true, store_id: true },
+      }),
+    ]);
+    const out = new Map<number, number>();
+    if (!accounts.length) return out;
+    for (const a of accounts) out.set(a.store_id!, 0);
+    const ids = accounts.map((a) => Number(a.id)).filter(Number.isInteger);
+    const rows = await this.prisma.$queryRawUnsafe<{ aid: number | bigint; spend: unknown }[]>(
+      `SELECT account_id aid, COALESCE(SUM(spend_base),0) spend FROM ad_insights_daily
+        WHERE company_id = ? AND date >= ? AND date <= ?${adAccountScopeSql({ ids, shared: false })}
+        GROUP BY account_id`,
+      companyId,
+      tenantDay(from, co?.timezone ?? null),
+      tenantDay(to, co?.timezone ?? null),
+    );
+    for (const r of rows) {
+      const a = accounts.find((x) => Number(x.id) === Number(r.aid));
+      if (a) out.set(a.store_id!, (out.get(a.store_id!) ?? 0) + n(r.spend));
+    }
+    for (const [k, v] of out) out.set(k, Math.round(v));
+    return out;
   }
 
   private async needs(companyId: number, ticketsOn: boolean) {
@@ -183,7 +288,7 @@ export class DashboardService {
   }
 
   /** Placed & not confirmed, not cancelled, never booked, older than `ageMs` (last 14 days). */
-  private async unconfirmedOlderThan(companyId: number, ageMs: number) {
+  private async unconfirmedOlderThan(companyId: number, ageMs: number, storeId?: number) {
     const [r] = await this.prisma.$queryRawUnsafe<{ c: bigint }[]>(
       `SELECT COUNT(*) c FROM shopify_orders o
         WHERE o.company_id = ? AND o.cancelled_at IS NULL AND o.archived_at IS NULL
@@ -193,24 +298,26 @@ export class DashboardService {
           AND o.shopify_order_gid NOT IN (SELECT m.shopify_order_gid FROM shopify_order_messages m
                 WHERE m.company_id = o.company_id AND m.status IN ('confirmed','cancelled'))
           AND NOT EXISTS (SELECT 1 FROM shipments s WHERE s.company_id = o.company_id
-                AND s.shopify_order_gid = o.shopify_order_gid)`,
+                AND s.shopify_order_gid = o.shopify_order_gid)${storeId ? ' AND o.shopify_store_id = ?' : ''}`,
       companyId,
       new Date(Date.now() - 14 * DAY),
       new Date(Date.now() - ageMs),
+      ...(storeId ? [storeId] : []),
     );
     return n(r?.c);
   }
 
   /** Last 14 tenant days: gross, net, orders, AOV per day (oldest first). */
-  private async sparks(companyId: number, off: string) {
+  private async sparks(companyId: number, off: string, storeId?: number) {
     const since = new Date(Date.now() - 14 * DAY);
     const rows = await this.prisma.$queryRawUnsafe<Record<string, unknown>[]>(
       `SELECT DATE(CONVERT_TZ(o.shopify_created_at,'+00:00','${off}')) d, ${salesSelectSql('o')}
          FROM shopify_orders o
-        WHERE o.company_id = ? AND o.shopify_created_at >= ?
+        WHERE o.company_id = ? AND o.shopify_created_at >= ?${storeId ? ' AND o.shopify_store_id = ?' : ''}
         GROUP BY d ORDER BY d`,
       companyId,
       since,
+      ...(storeId ? [storeId] : []),
     );
     return rows.map((r) => {
       const s = salesFromRow(r);
@@ -232,14 +339,25 @@ export class DashboardService {
     to: Date,
     prevFrom: Date,
     prevTo: Date,
+    storeId?: number,
   ) {
+    const scope = adAccountScope(
+      storeId
+        ? await this.prisma.adAccount.findMany({
+            where: { company_id: companyId, status: 'active' },
+            select: { id: true, store_id: true },
+          })
+        : [],
+      storeId,
+    );
+    const acc = adAccountScopeSql(scope);
     // ad_insights_daily.date is a TENANT-local day — never the UTC slice (that
     // pulled in the previous day's spend for UTC+ tenants).
     const day = (d: Date) => tenantDay(d, tz);
     const sum = async (a: Date, b: Date) => {
       const [r] = await this.prisma.$queryRawUnsafe<{ spend: unknown; c: bigint }[]>(
         `SELECT COALESCE(SUM(spend_base),0) spend, COUNT(*) c FROM ad_insights_daily
-          WHERE company_id = ? AND date >= ? AND date <= ?`,
+          WHERE company_id = ? AND date >= ? AND date <= ?${acc}`,
         companyId,
         day(a),
         day(b),
@@ -249,10 +367,11 @@ export class DashboardService {
     const net = async (a: Date, b: Date) => {
       const [r] = await this.prisma.$queryRawUnsafe<Record<string, unknown>[]>(
         `SELECT ${salesSelectSql('o')} FROM shopify_orders o
-          WHERE o.company_id = ? AND o.shopify_created_at >= ? AND o.shopify_created_at <= ?`,
+          WHERE o.company_id = ? AND o.shopify_created_at >= ? AND o.shopify_created_at <= ?${storeId ? ' AND o.shopify_store_id = ?' : ''}`,
         companyId,
         a,
         b,
+        ...(storeId ? [storeId] : []),
       );
       return salesFromRow(r).net;
     };
@@ -262,7 +381,7 @@ export class DashboardService {
       net(from, to),
       this.prisma.$queryRawUnsafe<{ d: Date; spend: unknown }[]>(
         `SELECT date d, COALESCE(SUM(spend_base),0) spend FROM ad_insights_daily
-          WHERE company_id = ? AND date >= ? GROUP BY date ORDER BY date`,
+          WHERE company_id = ? AND date >= ?${acc} GROUP BY date ORDER BY date`,
         companyId,
         day(new Date(Date.now() - 14 * DAY)),
       ),
@@ -271,24 +390,28 @@ export class DashboardService {
     return {
       spend: Math.round(cur.spend),
       spendPrev: Math.round(prev.spend),
-      roas: cur.spend > 0 ? Math.round((netCur / cur.spend) * 100) / 100 : null,
+      // One store's sales over spend shared with other stores is not a real ratio.
+      roas: cur.spend > 0 && !scope.shared ? Math.round((netCur / cur.spend) * 100) / 100 : null,
+      sharedSpend: scope.shared,
       daily: daily.map((r) => Math.round(n(r.spend))),
     };
   }
 
   /** Delivery + return rate on SETTLED parcels (booked 21–51 days ago) vs the 30 days before. */
-  private async deliveryQuality(companyId: number) {
+  private async deliveryQuality(companyId: number, storeId?: number) {
     const win = async (fromDays: number, toDays: number) => {
       const [r] = await this.prisma.$queryRawUnsafe<{ delivered: bigint; rto: bigint; total: bigint }[]>(
         `SELECT SUM(s.status = 'delivered' AND s.received_at IS NULL) delivered,
                 SUM(${rtoSql('s')}) rto, COUNT(*) total
            FROM shipments s
+           ${storeId ? 'JOIN shopify_orders o ON o.company_id = s.company_id AND o.shopify_order_gid = s.shopify_order_gid' : ''}
           WHERE s.company_id = ? AND s.courier_type <> 'manual'
             AND s.booked_at >= ? AND s.booked_at < ?
-            AND (s.status NOT IN ('cancelled','address_issue') OR s.received_at IS NOT NULL)`,
+            AND (s.status NOT IN ('cancelled','address_issue') OR s.received_at IS NOT NULL)${storeId ? ' AND o.shopify_store_id = ?' : ''}`,
         companyId,
         new Date(Date.now() - toDays * DAY),
         new Date(Date.now() - fromDays * DAY),
+        ...(storeId ? [storeId] : []),
       );
       const d = n(r?.delivered);
       const t = n(r?.rto);
@@ -313,7 +436,7 @@ export class DashboardService {
   }
 
   /** Orders placed in the last 30 days and where they ended up (one row per order). */
-  private async orderFlow(companyId: number) {
+  private async orderFlow(companyId: number, storeId?: number) {
     // Shipments via correlated EXISTS (unique index company_id+gid → fast);
     // confirmations via IN (materialised once). A derived-table join or an
     // EXISTS on shopify_order_messages without a gid index took ~160–190 s on
@@ -334,10 +457,11 @@ export class DashboardService {
               SUM(o.cancelled_at IS NOT NULL AND NOT ${booked}) cancelled_pre,
               COALESCE(SUM(CASE WHEN ${rtoCond} THEN ${afterDiscountSql('o')} ELSE 0 END),0) rto_value
          FROM shopify_orders o
-        WHERE o.company_id = ? AND o.shopify_created_at >= ?`,
+        WHERE o.company_id = ? AND o.shopify_created_at >= ?${storeId ? ' AND o.shopify_store_id = ?' : ''}`,
       companyId,
       companyId,
       new Date(Date.now() - 30 * DAY),
+      ...(storeId ? [storeId] : []),
     );
     const placed = n(r?.placed);
     const shipped = n(r?.shipped);
@@ -383,8 +507,8 @@ export class DashboardService {
     return { grid, max, peak, weeks: 4 };
   }
 
-  /** This tenant month's NET target (sales_targets, all stores) + pace. */
-  private async monthTarget(companyId: number, tz: string | null) {
+  /** This tenant month's NET target (sales_targets; all stores, or the picked store's own) + pace. */
+  private async monthTarget(companyId: number, tz: string | null, storeId?: number) {
     const parts = new Intl.DateTimeFormat('en-CA', {
       timeZone: tz || 'UTC',
       year: 'numeric',
@@ -397,7 +521,7 @@ export class DashboardService {
     const today = Number(parts.day);
     const daysInMonth = new Date(Date.UTC(Number(parts.year), Number(parts.month), 0)).getUTCDate();
     const t = await this.prisma.salesTarget.findFirst({
-      where: { company_id: companyId, month, store_id: 0 },
+      where: { company_id: companyId, month, store_id: storeId ?? 0 },
       select: { net_sales_target: true },
     });
     const target = n(t?.net_sales_target);
@@ -407,9 +531,10 @@ export class DashboardService {
     const [hh, mm] = off.slice(1).split(':').map(Number);
     const startUtc = new Date(Date.UTC(Number(parts.year), Number(parts.month) - 1, 1) - sign * (hh * 60 + mm) * 60000);
     const [r] = await this.prisma.$queryRawUnsafe<Record<string, unknown>[]>(
-      `SELECT ${salesSelectSql('o')} FROM shopify_orders o WHERE o.company_id = ? AND o.shopify_created_at >= ?`,
+      `SELECT ${salesSelectSql('o')} FROM shopify_orders o WHERE o.company_id = ? AND o.shopify_created_at >= ?${storeId ? ' AND o.shopify_store_id = ?' : ''}`,
       companyId,
       startUtc,
+      ...(storeId ? [storeId] : []),
     );
     const net = Math.round(salesFromRow(r).net);
     const elapsed = Math.max(1, today);
@@ -427,7 +552,7 @@ export class DashboardService {
   }
 
   /** Cities returning well above the store's average, on settled parcels (21–180 days). */
-  private async returnHotspots(companyId: number) {
+  private async returnHotspots(companyId: number, storeId?: number) {
     const rows = await this.prisma.$queryRawUnsafe<{ city: string; courier: string; resolved: bigint; rto: bigint }[]>(
       `SELECT LOWER(TRIM(o.city)) city, s.courier_type courier,
               SUM((s.status = 'delivered' AND s.received_at IS NULL) OR ${rtoSql('s')}) resolved,
@@ -436,11 +561,12 @@ export class DashboardService {
          JOIN shopify_orders o ON o.company_id = s.company_id AND o.shopify_order_gid = s.shopify_order_gid
         WHERE s.company_id = ? AND s.courier_type <> 'manual'
           AND s.booked_at >= ? AND s.booked_at < ?
-          AND o.city IS NOT NULL AND TRIM(o.city) <> ''
+          AND o.city IS NOT NULL AND TRIM(o.city) <> ''${storeId ? ' AND o.shopify_store_id = ?' : ''}
         GROUP BY city, courier`,
       companyId,
       new Date(Date.now() - 180 * DAY),
       new Date(Date.now() - SETTLE_DAYS * DAY),
+      ...(storeId ? [storeId] : []),
     );
     const byCity = new Map<string, { resolved: number; rto: number; couriers: { courier: string; resolved: number; rate: number }[] }>();
     let allRes = 0;
@@ -477,14 +603,15 @@ export class DashboardService {
   }
 
   /** Delivered COD still to be paid by the courier. */
-  private async codReceivable(companyId: number) {
+  private async codReceivable(companyId: number, storeId?: number) {
     const [r] = await this.prisma.$queryRawUnsafe<{ amt: unknown; c: bigint; oldest: Date | null }[]>(
       `SELECT COALESCE(SUM(o.total_outstanding),0) amt, COUNT(*) c, MIN(s.delivered_at) oldest
          FROM shipments s
          JOIN shopify_orders o ON o.company_id = s.company_id AND o.shopify_order_gid = s.shopify_order_gid
         WHERE s.company_id = ? AND s.status = 'delivered' AND s.received_at IS NULL
-          AND s.courier_settled_at IS NULL AND s.courier_type <> 'manual' AND o.total_outstanding > 0`,
+          AND s.courier_settled_at IS NULL AND s.courier_type <> 'manual' AND o.total_outstanding > 0${storeId ? ' AND o.shopify_store_id = ?' : ''}`,
       companyId,
+      ...(storeId ? [storeId] : []),
     );
     const oldest = r?.oldest ? new Date(r.oldest) : null;
     return {

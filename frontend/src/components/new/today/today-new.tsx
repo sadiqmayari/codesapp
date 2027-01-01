@@ -20,7 +20,10 @@ import { SetupChecklist, setupSteps } from '@/components/dashboard/setup-checkli
 import { PlanAccessPanel } from '@/components/dashboard/plan-access';
 import { useSalesBasis } from '@/lib/sales-basis';
 import { COMPARE_LABEL, PERIODS, compareRangeFor, rangeFor, type PeriodKey } from '@/components/dashboard/manager-home';
-import { A, BOARD, Card, Flow, Money, Todo, dayLine, num, short, sym } from './today-parts';
+import { useDashboardStore, withStore } from '@/lib/use-dashboard-store';
+import { useStoreCompare, type StoreSales } from '@/components/dashboard/use-store-compare';
+import { StoresCard, StoreSwitch } from './stores-card';
+import { A, AllStores, BOARD, Card, Flow, Money, Todo, dayLine, num, short, sym } from './today-parts';
 import { DeskToday, DispatchToday, PackerToday } from './today-ops';
 import { ContentToday, FinanceToday, HrToday } from './today-office';
 
@@ -34,6 +37,8 @@ interface OrdersAnalytics {
   currency: string | null;
   kpis: { gross: Kpi; net: Kpi; orders: Kpi; ordersNet: Kpi };
   trend: { bucket: string; net: number; gross: number; orders: number }[];
+  /** One row per store (only with 2 or more stores). */
+  storeSplit?: StoreSales[];
 }
 
 function Columns({ trend: raw, hourly }: { trend: OrdersAnalytics['trend']; hourly: boolean }) {
@@ -77,6 +82,7 @@ function Columns({ trend: raw, hourly }: { trend: OrdersAnalytics['trend']; hour
 
 /** The new Today's cards mapped onto the dashboard's widget ids (GET|PUT /dashboard/layout). Sales always stand on top. */
 const LOOK: { id: WidgetId; label: string }[] = [
+  { id: 'stores', label: 'Your stores side by side' },
   { id: 'needs', label: 'Waiting for you' },
   { id: 'hero', label: 'Target and worth knowing' },
   { id: 'flow', label: 'Parcels' },
@@ -92,12 +98,26 @@ function OwnerToday() {
   const [basis] = useSalesBasis();
   const [period, setPeriod] = useState<PeriodKey>('today');
   const [orders, setOrders] = useState<OrdersAnalytics | null>(null);
-  const [ordersFor, setOrdersFor] = useState<PeriodKey | null>(null);
+  const [ordersFor, setOrdersFor] = useState<string | null>(null);
+  const store = useDashboardStore();
+  const { storeId, ready: storeReady } = store;
+  const viewKey = `${period}|${storeId ?? 'all'}`;
   const [mgr, setMgr] = useState<ManagerData | null>(null);
   const [lanes, setLanes] = useState<LaneCounts | null>(null);
   const [att, setAtt] = useState<TodaySummary | null>(null);
   const [plan, setPlan] = useState<PlanAccess | null>(null);
   const seq = useRef(0);
+  // Another store: drop the figures at once, so one store's numbers never show under another's name.
+  const storeNow = useRef(storeId);
+  storeNow.current = storeId;
+  const [shownStore, setShownStore] = useState(storeId);
+  if (shownStore !== storeId) {
+    setShownStore(storeId);
+    setOrders(null);
+    setOrdersFor(null);
+    setMgr(null);
+    setLanes(null);
+  }
   // Which cards stand on the page: mine, else the team default (same store as the old dashboard).
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [look, setLook] = useState(false);
@@ -143,22 +163,23 @@ function OwnerToday() {
   const has = useCallback((k: string) => (mods ? mods[k] === true : true), [mods]);
 
   const load = useCallback(async () => {
+    if (!storeReady) return;
     const id = ++seq.current;
-    const fresh = () => id === seq.current;
+    const fresh = () => id === seq.current && storeNow.current === storeId;
     const range = rangeFor(period);
     const cmp = compareRangeFor(period, range);
     const hourly = period === 'today' || period === 'yesterday';
     await Promise.allSettled([
       apiFetch<OrdersAnalytics>('/analytics/orders', {
-        params: { ...range, ...cmp, compare: 'true', basis, ...(hourly ? { granularity: 'hour' } : {}) },
+        params: { ...range, ...cmp, compare: 'true', basis, ...(storeId ? { storeId } : {}), ...(hourly ? { granularity: 'hour' } : {}) },
       })
         .then((o) => fresh() && setOrders(o))
         .catch(() => undefined)
-        .finally(() => fresh() && setOrdersFor(period)),
-      getManager(range)
+        .finally(() => fresh() && setOrdersFor(viewKey)),
+      getManager(range, storeId)
         .then((m) => fresh() && setMgr(m))
         .catch(() => undefined),
-      fulfillmentLaneCounts()
+      fulfillmentLaneCounts(storeId ? { store: storeId } : {})
         .then((l) => fresh() && setLanes(l))
         .catch(() => undefined),
       has('attendance')
@@ -167,7 +188,7 @@ function OwnerToday() {
             .catch(() => undefined)
         : Promise.resolve(),
     ]);
-  }, [period, basis, has]);
+  }, [period, basis, has, storeId, storeReady, viewKey]);
 
   useEffect(() => {
     void load();
@@ -194,11 +215,26 @@ function OwnerToday() {
     void load();
   }, [reconnectSeq, load]);
 
-  const ready = ordersFor === period && !!orders;
+  const ready = ordersFor === viewKey && !!orders;
   const cur = orders?.currency ?? null;
   const net = ready ? orders!.kpis.net.value : null;
   const d = ready ? deltaPct(orders!.kpis.net.value, orders!.kpis.net.prev) : null;
   const long = PERIODS.find((p) => p.key === period)!.long;
+  const many = store.stores.length > 1;
+  const one = storeId != null;
+  const at = (href: string) => withStore(href, storeId);
+  const compare = useStoreCompare({
+    enabled: many && !one && see('stores'),
+    stores: store.stores,
+    split: ready ? orders!.storeSplit ?? [] : null,
+    total: ready ? { net: orders!.kpis.net.value, orders: orders!.kpis.orders.value } : null,
+    range: () => rangeFor(period),
+    periodKey: period,
+  });
+  const openStore = (id: number) => {
+    store.setStoreId(id);
+    document.querySelector('.nk-head')?.scrollIntoView({ block: 'start' });
+  };
   const n = mgr?.needs;
   const st = has('inventory') ? mgr?.stock : null;
   const stockN = st ? st.oversold + st.out + st.low : 0;
@@ -226,12 +262,15 @@ function OwnerToday() {
             {user?.company?.name ? ` · ${user.company.name}` : ''}
           </p>
         </div>
-        <div className="nk-seg" role="group" aria-label="Period">
-          {PERIODS.map((p) => (
-            <button key={p.key} type="button" aria-pressed={period === p.key} onClick={() => setPeriod(p.key)}>
-              {p.label}
-            </button>
-          ))}
+        <div className="nkt-ctl">
+          <StoreSwitch store={store} />
+          <div className="nk-seg" role="group" aria-label="Period">
+            {PERIODS.map((p) => (
+              <button key={p.key} type="button" aria-pressed={period === p.key} onClick={() => setPeriod(p.key)}>
+                {p.label}
+              </button>
+            ))}
+          </div>
         </div>
       </header>
 
@@ -241,8 +280,11 @@ function OwnerToday() {
         <div className="nk-stack">
           <section className="nk-card enter">
             <div className="nk-card-h">
-              <h2>Net sales {long}</h2>
-              <A href="/orders/analytics">Report</A>
+              <h2>
+                Net sales {long}
+                {one && ` · ${store.stores.find((s) => s.id === storeId)?.label ?? ''}`}
+              </h2>
+              <A href={at('/orders/analytics')}>Report</A>
             </div>
             {ready ? (
               <>
@@ -268,6 +310,19 @@ function OwnerToday() {
             )}
           </section>
 
+          {many && !one && see('stores') && (
+            <StoresCard
+              rows={compare.rows}
+              unlinked={compare.unlinked}
+              showAds={compare.showAds}
+              couriers={has('couriers')}
+              cur={cur}
+              chip={COMPARE_LABEL[period].chip}
+              long={long}
+              onOpen={openStore}
+            />
+          )}
+
           {see('needs') && <Todo
             title="Waiting for you"
             loading={!mgr && !lanes}
@@ -277,7 +332,7 @@ function OwnerToday() {
                 tone: 'stop',
                 t: 'Couriers want an answer',
                 s: 'Re-attempt or return: they wait for your word',
-                href: `${BOARD}?lane=shipper_advice`,
+                href: at(`${BOARD}?lane=shipper_advice`),
               },
               {
                 n: n?.unread,
@@ -285,21 +340,22 @@ function OwnerToday() {
                 t: 'Customers wait for a reply',
                 s: n?.unreadOldestMin != null ? `Longest: ${fmtWait(n.unreadOldestMin)}` : undefined,
                 href: '/inbox?status=unread',
+                allStores: one,
               },
               {
                 n: lanes?.toBook.awaiting,
                 tone: n?.unconfirmedOld ? 'wait' : undefined,
                 t: 'Orders to confirm',
                 s: n?.unconfirmedOld ? `${num(n.unconfirmedOld)} are over 24 hours old` : 'Check with the customer first',
-                href: `${BOARD}?lane=unfulfilled&conf=unconfirmed`,
+                href: at(`${BOARD}?lane=unfulfilled&conf=unconfirmed`),
               },
               has('couriers') && {
                 n: lanes?.toBook.confirmed,
                 t: 'Orders are ready to book',
                 s: 'Confirmed, no courier yet',
-                href: `${BOARD}?lane=unfulfilled&conf=confirmed`,
+                href: at(`${BOARD}?lane=unfulfilled&conf=confirmed`),
               },
-              has('tickets') && { n: n?.overdueTickets, tone: 'wait', t: 'Tickets past their time', href: '/tickets' },
+              has('tickets') && { n: n?.overdueTickets, tone: 'wait', t: 'Tickets past their time', href: '/tickets', allStores: one },
               !!st && {
                 n: stockN,
                 tone: st.oversold > 0 ? 'stop' : 'wait',
@@ -308,6 +364,7 @@ function OwnerToday() {
                   ? `${st.runOutBeforeDelivery[0].title} runs out before new stock can arrive`
                   : `${st.out} sold out · ${st.low} low${st.oversold ? ` · ${st.oversold} oversold` : ''}`,
                 href: '/inventory/reorder',
+                allStores: one,
               },
             ]}
           />}
@@ -318,7 +375,10 @@ function OwnerToday() {
                 <Link key={b.text} href={b.href} className="nk-li">
                   <span className={`nk-dot ${b.tone}`} />
                   <span className="grow">
-                    <b>{b.text}</b>
+                    <b>
+                      {b.text}
+                      <AllStores on={b.allStores} />
+                    </b>
                     <small>{b.why}</small>
                   </span>
                   <ChevronRight size={20} />
@@ -329,7 +389,7 @@ function OwnerToday() {
         </div>
 
         {rightSide && <div className="nk-stack">
-          {see('flow') && <Flow lanes={lanes} />}
+          {see('flow') && <Flow lanes={lanes} link={at} />}
 
           {see('couriers') && has('couriers') && mgr?.cod && (
             <Card title="Cash with couriers" link={<A href={`${BOARD}?view=payments`}>See all</A>}>
@@ -346,7 +406,7 @@ function OwnerToday() {
           )}
 
           {see('hero') && tg && tg.target != null && tg.net != null && (
-            <Card title="This month's target" link={has('growth') ? <A href="/growth/forecast">Forecast</A> : undefined}>
+            <Card title="This month's target" link={has('growth') ? <A href={at('/growth/forecast')}>Forecast</A> : undefined}>
               <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10 }}>
                 <span>
                   <Money v={tg.net} cur={cur} size={34} /> <span className="nk-muted">of {sym(cur)} {short(tg.target)}</span>
@@ -370,7 +430,7 @@ function OwnerToday() {
           )}
 
           {see('kpis') && has('growth') && mgr?.ads && (
-            <Card title={`Ads ${long}`} link={<A href="/growth">Ads</A>}>
+            <Card title={`Ads ${long}`} link={<A href={at('/growth')}>Ads</A>}>
               <div className="nk-pair">
                 <span>
                   <small>Spent</small>
@@ -381,11 +441,16 @@ function OwnerToday() {
                   <span className="nk-big">{mgr.ads.roas != null ? mgr.ads.roas.toFixed(1) : '—'}</span>
                 </span>
               </div>
+              {mgr.ads.sharedSpend && (
+                <p className="nk-muted nk-sm" style={{ marginTop: 8 }}>
+                  Includes ad accounts that are not linked to a store.
+                </p>
+              )}
             </Card>
           )}
 
           {see('team') && att && (
-            <Card title="Team" link={<A href="/team-chat?view=attendance">Today</A>}>
+            <Card title={<>Team<AllStores on={one} /></>} link={<A href="/team-chat?view=attendance">Today</A>}>
               <p style={{ fontSize: 16 }}>
                 <b>{att.present} working</b>
                 {att.late > 0 && <>, {att.late} came late</>}
@@ -420,7 +485,7 @@ function OwnerToday() {
         </div>}
       </div>
 
-      {see('plan') && <PlanAccessPanel plan={plan} />}
+      {see('plan') && <PlanAccessPanel plan={plan} allStores={one} />}
 
       <div className="nkt-center">
         <button type="button" className="nkt-linkbtn" aria-expanded={look} onClick={() => setLook((v) => !v)}>
@@ -429,7 +494,7 @@ function OwnerToday() {
       </div>
       {look && (
         <Card title="Choose what you see" link={<span className="nk-muted nk-sm">Sales always stand on top</span>} flush>
-          {LOOK.map((w) => (
+          {LOOK.filter((w) => w.id !== 'stores' || many).map((w) => (
             <div key={w.id} className="nkt-opt">
               <span>{w.label}</span>
               <Switch checked={see(w.id)} onChange={(on) => toggleLook(w.id, on)} label={`Show ${w.label}`} disabled={lookBusy} />

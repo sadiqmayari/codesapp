@@ -50,7 +50,7 @@ export function Money({ v, cur, size = 32 }: { v: number | null | undefined; cur
     </span>
   );
 }
-export function Card({ title, link, flush, children }: { title?: string; link?: React.ReactNode; flush?: boolean; children: React.ReactNode }) {
+export function Card({ title, link, flush, children }: { title?: React.ReactNode; link?: React.ReactNode; flush?: boolean; children: React.ReactNode }) {
   return (
     <section className={`nk-card enter ${flush ? 'nk-flush' : ''}`}>
       {(title || link) && (
@@ -88,7 +88,12 @@ export interface TodoItem {
   t: string;
   s?: string;
   href: string;
+  /** One store is picked, but this count is the whole workspace's. */
+  allStores?: boolean;
 }
+/** Small mark on a figure that has no store of its own while one store is picked. */
+export const AllStores = ({ on }: { on?: boolean }) => (on ? <span className="nkt-tag" style={{ display: 'inline-block', marginLeft: 8 }}>All stores</span> : null);
+
 /** Things that wait, most urgent first. A zero line is not shown. */
 export function Todo({
   title,
@@ -115,7 +120,10 @@ export function Todo({
           <Link key={x.t} href={x.href} className="nk-li">
             <span className={`nk-count ${x.tone ?? ''}`}>{x.n! > 999 ? '999+' : x.n}</span>
             <span className="grow">
-              <b>{x.t}</b>
+              <b>
+                {x.t}
+                <AllStores on={x.allStores} />
+              </b>
               {x.s && <small>{x.s}</small>}
             </span>
             <ChevronRight size={20} />
@@ -127,7 +135,7 @@ export function Todo({
 }
 
 /** The parcel route with live counts: the same stops as on Orders. */
-export function Flow({ lanes }: { lanes: LaneCounts | null }) {
+export function Flow({ lanes, link = (h) => h }: { lanes: LaneCounts | null; link?: (href: string) => string }) {
   const stops: [string, number | undefined, string][] = [
     ['Confirm', lanes?.toBook.awaiting, `${BOARD}?lane=unfulfilled&conf=unconfirmed`],
     ['Book', lanes?.toBook.confirmed, `${BOARD}?lane=unfulfilled&conf=confirmed`],
@@ -137,10 +145,10 @@ export function Flow({ lanes }: { lanes: LaneCounts | null }) {
   const help = lanes?.needsAttention.total ?? 0;
   const advice = lanes?.needsAttention.shipperAdvice ?? 0;
   return (
-    <Card title="Parcels" link={<A href={BOARD}>Orders</A>} flush>
+    <Card title="Parcels" link={<A href={link(BOARD)}>Orders</A>} flush>
       <div className="nk-flow">
         {stops.map(([label, n, href]) => (
-          <Link key={label} href={href}>
+          <Link key={label} href={link(href)}>
             <b>{n == null ? '—' : n > 9999 ? short(n) : num(n)}</b>
             <i />
             <span>{label}</span>
@@ -148,7 +156,7 @@ export function Flow({ lanes }: { lanes: LaneCounts | null }) {
         ))}
       </div>
       {help > 0 && (
-        <Link href={`${BOARD}?lane=needs_attention`} className="nk-branch">
+        <Link href={link(`${BOARD}?lane=needs_attention`)} className="nk-branch">
           <span style={{ flex: 1 }}>
             {num(help)} need help
             {advice > 0 && <span style={{ fontWeight: 500 }}> · couriers ask about {num(advice)}</span>}

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Put, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, ParseIntPipe, Put, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsOptional, IsString, MaxLength, ValidateNested } from 'class-validator';
@@ -60,9 +60,22 @@ export class DashboardController {
 
   @Get('manager')
   @Roles(...PRIVILEGED)
-  manager(@CurrentUser() u: Actor, @Query('from') from?: string, @Query('to') to?: string) {
+  manager(
+    @CurrentUser() u: Actor,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('storeId', new ParseIntPipe({ optional: true })) storeId?: number,
+  ) {
     const { f, t } = range(from, to);
-    return this.dashboard.manager(u.companyId, f, t);
+    return this.dashboard.manager(u.companyId, f, t, storeId);
+  }
+
+  /** Delivery, courier cash and ad spend per store, for the "Your stores" card. */
+  @Get('stores')
+  @Roles(...PRIVILEGED)
+  stores(@CurrentUser() u: Actor, @Query('from') from?: string, @Query('to') to?: string) {
+    const { f, t } = range(from, to);
+    return this.dashboard.stores(u.companyId, f, t);
   }
 
   @Get('plan-access')

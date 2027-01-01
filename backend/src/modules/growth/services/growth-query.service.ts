@@ -1,3 +1,4 @@
+import { adAccountScope, adAccountScopeSql } from '../../../common/utils/ad-account-scope';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { CacheService } from '../../../common/services/cache.service';
@@ -197,10 +198,7 @@ export class GrowthQueryService {
       where: { company_id: companyId, status: 'active' },
       select: { id: true, store_id: true },
     });
-    const mapped = accs.filter((a) => a.store_id != null);
-    if (!mapped.length) return '';
-    const ids = accs.filter((a) => a.store_id === storeId || a.store_id == null).map((a) => Number(a.id)).filter(Number.isInteger);
-    return ids.length ? ` AND account_id IN (${ids.join(',')})` : ' AND 1 = 0';
+    return adAccountScopeSql(adAccountScope(accs, storeId));
   }
 
   /** Daily aggregates (zero-filled) for a tenant-local day range. */

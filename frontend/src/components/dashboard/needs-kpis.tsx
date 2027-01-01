@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils';
 import { money, count, fullMoney, pct, useNumberMode } from '@/lib/format-number';
 import type { LaneCounts } from '@/lib/couriers';
 import type { ManagerData } from '@/lib/dashboard';
+import { withStore } from '@/lib/use-dashboard-store';
 import { deltaPct, fmtWait } from '@/lib/dashboard';
 import { Chip, Delta, SectionTitle, Sparkbars, type Tone } from './kit';
 import { CountUp } from '@/components/motion/count-up';
@@ -16,6 +17,8 @@ export interface NeedTile {
   hint: string;
   cta: string;
   href: string;
+  /** One store is picked, but this count is the whole workspace's. */
+  allStores?: boolean;
   accent: string;
   chip?: { text: string; tone: Tone } | null;
 }
@@ -34,7 +37,10 @@ export function TaskTiles({ tiles, loading }: { tiles: NeedTile[]; loading: bool
           >
             <span aria-hidden="true" className={cn('absolute inset-x-4 top-0 h-[3px] rounded-b', done ? 'bg-emerald-500' : t.accent)} />
             <div className="flex items-start justify-between gap-2">
-              <span className="text-[13px] font-bold leading-snug text-muted">{t.label}</span>
+              <span className="text-[13px] font-bold leading-snug text-muted">
+                {t.label}
+                {t.allStores && <span className="block text-xs font-semibold">All stores</span>}
+              </span>
               {done ? <Chip tone="good">clear</Chip> : t.chip ? <Chip tone={t.chip.tone}>{t.chip.text}</Chip> : null}
             </div>
             {loading && t.value == null ? (
@@ -55,7 +61,9 @@ export function TaskTiles({ tiles, loading }: { tiles: NeedTile[]; loading: bool
   );
 }
 
-export function buildNeedTiles(m: ManagerData | null, lanes: LaneCounts | null, mods: Record<string, boolean>): NeedTile[] {
+export function buildNeedTiles(m: ManagerData | null, lanes: LaneCounts | null, mods: Record<string, boolean>, storeId: number | null = null): NeedTile[] {
+  const at = (href: string) => withStore(href, storeId);
+  const allStores = storeId != null;
   const n = m?.needs;
   const tiles: NeedTile[] = [
     {
@@ -65,6 +73,7 @@ export function buildNeedTiles(m: ManagerData | null, lanes: LaneCounts | null, 
       hint: n?.unreadOldestMin != null ? `Oldest waiting ${fmtWait(n.unreadOldestMin)}` : 'Customers waiting for a reply',
       cta: 'Reply now',
       href: '/inbox?status=unread',
+      allStores,
       accent: 'bg-red-500',
       chip:
         n?.unreadOldestMin != null && n.unread > 0
@@ -77,7 +86,7 @@ export function buildNeedTiles(m: ManagerData | null, lanes: LaneCounts | null, 
       value: lanes ? lanes.toBook.awaiting : null,
       hint: n?.unconfirmedOld ? `${n.unconfirmedOld.toLocaleString('en-US')} over 24 h old` : 'Orders to confirm with the customer',
       cta: 'Confirm orders',
-      href: '/orders/fulfillment?lane=unfulfilled&conf=unconfirmed',
+      href: at('/orders/fulfillment?lane=unfulfilled&conf=unconfirmed'),
       accent: 'bg-amber-500',
       chip: n?.unconfirmedOld ? { text: '24h+', tone: 'warn' } : null,
     },
@@ -90,7 +99,7 @@ export function buildNeedTiles(m: ManagerData | null, lanes: LaneCounts | null, 
         value: lanes ? lanes.needsAttention.shipperAdvice : null,
         hint: 'Courier is waiting for your decision',
         cta: 'Send advice',
-        href: '/orders/fulfillment?lane=shipper_advice',
+        href: at('/orders/fulfillment?lane=shipper_advice'),
         accent: 'bg-violet-500',
         chip: lanes && lanes.needsAttention.shipperAdvice > 0 ? { text: 'due', tone: 'warn' } : null,
       },
@@ -100,7 +109,7 @@ export function buildNeedTiles(m: ManagerData | null, lanes: LaneCounts | null, 
         value: lanes ? lanes.toBook.confirmed : null,
         hint: 'Confirmed, no courier yet',
         cta: 'Book parcels',
-        href: '/orders/fulfillment?lane=unfulfilled&conf=confirmed',
+        href: at('/orders/fulfillment?lane=unfulfilled&conf=confirmed'),
         accent: 'bg-sky-500',
       },
     );
@@ -120,6 +129,7 @@ export function buildNeedTiles(m: ManagerData | null, lanes: LaneCounts | null, 
             : `${st.out} out · ${st.low} low · ${st.oversold} oversold${st.expiring ? ` · ${st.expiring} expiring` : ''}`,
       cta: problems ? 'Reorder' : st.notCounted ? 'Count stock' : 'Stock alerts',
       href: problems ? '/inventory/reorder' : st.notCounted ? '/inventory/counts?opening=1' : '/inventory/alerts',
+      allStores,
       accent: 'bg-orange-500',
       chip: st.oversold > 0 ? { text: 'oversold', tone: 'bad' } : st.latePOs > 0 ? { text: `${st.latePOs} PO late`, tone: 'warn' } : null,
     });
@@ -132,6 +142,7 @@ export function buildNeedTiles(m: ManagerData | null, lanes: LaneCounts | null, 
       hint: 'Customers still waiting on a fix',
       cta: 'Tickets',
       href: '/tickets?status=open_any',
+      allStores,
       accent: 'bg-rose-500',
     });
   }
@@ -226,7 +237,7 @@ export function HealthKpis({
         <KpiCard label="Delivery rate" value={pct(q?.deliveryRate)} delta={<Delta value={pts(q?.deliveryRate, q?.deliveryRatePrev)} unit="pts" />} note={`settled parcels · ${count(q?.parcels ?? 0, mode)}`} bars={[]} />
         <KpiCard label="Return (RTO) rate" value={pct(q?.rtoRate)} delta={<Delta value={pts(q?.rtoRate, q?.rtoRatePrev)} unit="pts" higherIsBetter={false} />} note={m?.hotspots?.cities[0] ? `${m.hotspots.cities[0].city} worst at ${m.hotspots.cities[0].rtoRate}%` : 'parcels that came back'} bars={[]} barTone="bad" />
         {m?.ads && (
-          <KpiCard label="Ad spend" value={money(m.ads.spend, cur, mode)} title={fullMoney(m.ads.spend, cur)} delta={m.ads.roas != null ? <Chip tone={m.ads.roas >= 2 ? 'good' : m.ads.roas >= 1.5 ? 'warn' : 'bad'}>{m.ads.roas}× ROAS</Chip> : <Delta value={deltaPct(m.ads.spend, m.ads.spendPrev)} higherIsBetter={false} />} note="net sales ÷ ad spend" bars={m.ads.daily} barTone="accent" />
+          <KpiCard label="Ad spend" value={money(m.ads.spend, cur, mode)} title={fullMoney(m.ads.spend, cur)} delta={m.ads.roas != null ? <Chip tone={m.ads.roas >= 2 ? 'good' : m.ads.roas >= 1.5 ? 'warn' : 'bad'}>{m.ads.roas}× ROAS</Chip> : <Delta value={deltaPct(m.ads.spend, m.ads.spendPrev)} higherIsBetter={false} />} note={m.ads.sharedSpend ? 'includes ads not linked to a store' : 'net sales ÷ ad spend'} bars={m.ads.daily} barTone="accent" />
         )}
         {m?.cod && (
           <KpiCard label="COD to collect" value={money(m.cod.amount, cur, mode)} title={fullMoney(m.cod.amount, cur)} delta={m.cod.oldestDays != null ? <Chip tone={m.cod.oldestDays >= 30 ? 'bad' : m.cod.oldestDays >= 15 ? 'warn' : 'flat'}>oldest {m.cod.oldestDays} d</Chip> : <Chip tone="flat">—</Chip>} note={`${count(m.cod.parcels, mode)} delivered parcels not paid yet`} bars={[]} barTone="accent" />

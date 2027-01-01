@@ -76,6 +76,8 @@ export interface BriefSignals {
   money?: string;
   /** Inventory v3: best-sellers that run out before a new delivery could arrive. */
   stockRunOut?: Array<{ title: string; stockoutOn: string | null }>;
+  /** The dashboard is filtered to one store: links open with the same filter. */
+  storeId?: number | null;
 }
 
 export interface BriefItem {
@@ -86,6 +88,8 @@ export interface BriefItem {
   href: string;
   /** Higher = shown first. */
   weight: number;
+  /** One store is picked, but this line is about the whole workspace (chats, stock). */
+  allStores?: boolean;
 }
 
 const COURIER: Record<string, string> = {
@@ -101,6 +105,8 @@ const fmt = (v: number) => Math.round(v).toLocaleString('en-US');
  */
 export function buildBrief(s: BriefSignals): BriefItem[] {
   const out: BriefItem[] = [];
+  const at = (href: string) => (s.storeId ? `${href}${href.includes('?') ? '&' : '?'}store=${s.storeId}` : href);
+  const wide = s.storeId ? { allStores: true } : {};
   const m = (v: number) => (s.money ? `${s.money} ${fmt(v)}` : fmt(v));
 
   if (s.unreadOldestMin != null && s.unreadOldestMin >= 30 && s.unread > 0) {
@@ -111,6 +117,7 @@ export function buildBrief(s: BriefSignals): BriefItem[] {
       cta: 'Open inbox',
       href: '/inbox?status=unread',
       weight: 60 + Math.min(40, s.unreadOldestMin / 6),
+      ...wide,
     });
   }
 
@@ -138,6 +145,7 @@ export function buildBrief(s: BriefSignals): BriefItem[] {
       cta: 'Open reorder planner',
       href: '/inventory/reorder',
       weight: 55 + Math.min(25, n * 5),
+      ...wide,
     });
   }
 
@@ -147,7 +155,7 @@ export function buildBrief(s: BriefSignals): BriefItem[] {
       text: `${fmt(s.unconfirmedOld)} order${s.unconfirmedOld === 1 ? ' is' : 's are'} over 24 h old and still unconfirmed.`,
       why: 'Old unconfirmed orders are the ones most likely to be cancelled or returned.',
       cta: 'Confirm orders',
-      href: '/orders/fulfillment?lane=unfulfilled&conf=unconfirmed',
+      href: at('/orders/fulfillment?lane=unfulfilled&conf=unconfirmed'),
       weight: 40 + Math.min(40, s.unconfirmedOld),
     });
   }
@@ -160,7 +168,7 @@ export function buildBrief(s: BriefSignals): BriefItem[] {
         text: `On track for the monthly target: heading for ${m(t.projected)} of ${m(t.target)}.`,
         why: 'Projected from net sales so far this month.',
         cta: 'See forecast',
-        href: '/growth/forecast',
+        href: at('/growth/forecast'),
         weight: 15,
       });
     } else {
@@ -169,7 +177,7 @@ export function buildBrief(s: BriefSignals): BriefItem[] {
         text: `Behind the monthly target: heading for ${m(t.projected)} of ${m(t.target)}.`,
         why: t.neededPerDay != null ? `Need ${m(t.neededPerDay)} net per day from here.` : 'Projected from net sales so far this month.',
         cta: 'Plan to catch up',
-        href: '/growth/forecast',
+        href: at('/growth/forecast'),
         weight: 45,
       });
     }
@@ -192,7 +200,7 @@ export function buildBrief(s: BriefSignals): BriefItem[] {
       text: `Ads are returning ${s.roas}× net sales for this period.`,
       why: 'Below 1.5× most stores lose money after product and shipping cost.',
       cta: 'Open Growth',
-      href: '/growth/campaigns',
+      href: at('/growth/campaigns'),
       weight: 30,
     });
   }

@@ -138,6 +138,7 @@ export function Hero({
   hideBrief,
   compareChip,
   compareLegend,
+  targetHref = '/growth/forecast',
 }: {
   periodKey: string;
   periodLabel: string;
@@ -151,6 +152,7 @@ export function Hero({
   /** "vs yesterday by this time" etc. */
   compareChip?: string;
   compareLegend?: string;
+  targetHref?: string;
 }) {
   const [mode] = useNumberMode();
   const cur = sales?.currency ?? null;
@@ -250,7 +252,7 @@ export function Hero({
             </div>
           ) : (
             <Link
-              href="/growth/forecast"
+              href={targetHref}
               className="rounded-xl border border-navy-line px-3.5 py-2.5 text-[13px] font-bold text-[#C7CED9] hover:border-emerald-400 hover:text-white"
             >
               Set a monthly target →
@@ -303,6 +305,7 @@ export function Hero({
                 <span className={cn('mt-1.5 h-2 w-2 shrink-0 rounded-full', TONE_DOT[b.tone])} aria-hidden="true" />
                 <div className="min-w-0 flex-1">
                   <div className="text-sm font-bold leading-snug">{b.text}</div>
+                  {b.allStores && <div className="mt-0.5 text-xs font-bold text-[#C7CED9]">All stores</div>}
                   <div className="mt-0.5 text-[12.5px] text-[#9AA4B2]">{b.why}</div>
                 </div>
                 <Link href={b.href} className="self-center whitespace-nowrap text-[13px] font-extrabold text-[#6CE9A6] hover:underline">

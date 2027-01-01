@@ -61,6 +61,15 @@ describe('dashboard-math', () => {
     expect(b).toEqual([]);
   });
 
+  it('one store picked: order and growth links keep the store, workspace lines are marked', () => {
+    const b = buildBrief({ ...base, storeId: 7, unread: 4, unreadOldestMin: 90, unconfirmedOld: 5, roas: 1.1 });
+    const by = (t: string) => b.find((x) => x.href.startsWith(t))!;
+    expect(by('/orders').href).toBe('/orders/fulfillment?lane=unfulfilled&conf=unconfirmed&store=7');
+    expect(by('/orders').allStores).toBeUndefined();
+    expect(by('/growth').href).toBe('/growth/campaigns?store=7');
+    expect(by('/inbox')).toMatchObject({ href: '/inbox?status=unread', allStores: true });
+  });
+
   it('on-track target is a low-priority good note', () => {
     const b = buildBrief({ ...base, target: { target: 100, net: 80, projected: 120, onTrack: true, neededPerDay: 1 } });
     expect(b[0].tone).toBe('good');

@@ -8,6 +8,8 @@ export interface BriefItem {
   why: string;
   cta: string;
   href: string;
+  /** One store is picked, but this line is about the whole workspace. */
+  allStores?: boolean;
 }
 
 export interface SparkDay {
@@ -21,7 +23,7 @@ export interface SparkDay {
 export interface ManagerData {
   needs: { unread: number; unreadOldestMin: number | null; overdueTickets: number | null; unconfirmedOld: number } | null;
   sparks: SparkDay[] | null;
-  ads: { spend: number; spendPrev: number; roas: number | null; daily: number[] } | null;
+  ads: { spend: number; spendPrev: number; roas: number | null; daily: number[]; /** Includes ad accounts not linked to a store. */ sharedSpend?: boolean } | null;
   quality: {
     deliveryRate: number | null;
     deliveryRatePrev: number | null;
@@ -145,8 +147,18 @@ export interface DashboardLayoutState {
   teamDefault: { hidden: string[] } | null;
 }
 
-export const getManager = (range: { from: string; to: string }, signal?: AbortSignal) =>
-  apiFetch<ManagerData>('/dashboard/manager', { params: range, signal });
+export interface DashboardStoreRow {
+  storeId: number;
+  deliveryRate: number | null;
+  parcels: number | null;
+  cod: { amount: number; parcels: number } | null;
+  adSpend: number | null;
+}
+
+export const getManager = (range: { from: string; to: string }, storeId?: number | null) =>
+  apiFetch<ManagerData>('/dashboard/manager', { params: { ...range, ...(storeId ? { storeId } : {}) } });
+export const getDashboardStores = (range: { from: string; to: string }) =>
+  apiFetch<DashboardStoreRow[]>('/dashboard/stores', { params: range });
 export const getPlanAccess = () => apiFetch<PlanAccess | null>('/dashboard/plan-access');
 export const getActivity = () => apiFetch<{ events: ActivityEvent[] }>('/dashboard/activity');
 export const getMe = () => apiFetch<MeData>('/dashboard/me');
@@ -158,6 +170,7 @@ export const saveLayout = (layout: { hidden: string[] } | null, teamDefault = fa
 export const WIDGETS = [
   { id: 'notice', label: 'Notice from CodesApp' },
   { id: 'hero', label: 'Sales, target and brief' },
+  { id: 'stores', label: 'Your stores' },
   { id: 'needs', label: 'Needs you now' },
   { id: 'kpis', label: 'Business health' },
   { id: 'flow', label: 'Order flow' },
