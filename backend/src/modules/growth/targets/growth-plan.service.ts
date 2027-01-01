@@ -261,10 +261,41 @@ export class GrowthPlanService {
     return out;
   }
 
-  private async sales(c: Ctx, months: string[]): Promise<Placed[]> {
+  /**
+   * Net by ship month, as in Profit & loss: orders handed to a courier in the
+   * month (after discount) minus parcels received back in it (at order total).
+   */
+  private async shipRows(c: Ctx, month: string): Promise<SaleRow[]> {
+    const key = `growth-plan:ship:${c.companyId}:${month}`;
+    const hit = this.cache.get<SaleRow[]>(key);
+    if (hit) return hit;
+    const { from, to } = monthDays(month);
+    const b = dayBounds(from, to, c.offMin);
+    const part = (value: string, where: string) =>
+      `SELECT s, v, MAX(t) t, SUM(COALESCE(val * w / NULLIF(tw, 0), 0)) val
+         FROM (SELECT p.id pid, COALESCE(o.shopify_store_id, 0) s, li.v, li.t, ${value} val, GREATEST(0, li.q * li.p - COALESCE(li.disc, 0)) w,
+                      SUM(GREATEST(0, li.q * li.p - COALESCE(li.disc, 0))) OVER (PARTITION BY p.id) tw
+                 FROM shipments p
+                 JOIN shopify_orders o ON o.company_id = p.company_id AND o.shopify_order_gid = p.shopify_order_gid
+                 JOIN JSON_TABLE(o.line_items, '$[*]' COLUMNS(
+                        v VARCHAR(120) PATH '$.variantId', t VARCHAR(255) PATH '$.title', q INT PATH '$.quantity',
+                        p DECIMAL(12,2) PATH '$.price', disc DECIMAL(12,2) PATH '$.lineDiscount')) li
+                WHERE p.company_id = ? AND ${where}) x
+        GROUP BY s, v, IF(v IS NULL, t, NULL)`;
+    const [out, back] = await Promise.all([
+      this.prisma.$queryRawUnsafe<Array<Record<string, unknown>>>(part(afterDiscountSql('o'), 'p.is_replacement = 0 AND p.booked_at >= ? AND p.booked_at < ?'), c.companyId, b.from, b.to),
+      this.prisma.$queryRawUnsafe<Array<Record<string, unknown>>>(part('COALESCE(o.total_price, 0)', 'p.received_at >= ? AND p.received_at < ?'), c.companyId, b.from, b.to),
+    ]);
+    const row = (sign: number) => (r: Record<string, unknown>): SaleRow => ({ day: from, storeId: n(r.s), variant: r.v ? String(r.v) : null, title: String(r.t ?? ''), units: 0, keptUnits: 0, gross: 0, net: sign * n(r.val), orders: 0 });
+    const rows = [...out.map(row(1)), ...back.map(row(-1))];
+    this.cache.set(key, rows, to < addDays(c.today, -10) ? 3600 : 300);
+    return rows;
+  }
+
+  private async sales(c: Ctx, months: string[], ship = false): Promise<Placed[]> {
     const out: Placed[] = [];
     for (const two of chunk(months, 2)) {
-      const got = await Promise.all(two.map((m) => this.monthRows(c, m)));
+      const got = await Promise.all(two.map((m) => (ship ? this.shipRows(c, m) : this.monthRows(c, m))));
       for (const rows of got) {
         for (const r of openBundles(rows, c.cat.variants)) {
           const v = r.variant ? c.cat.variants.get(r.variant) : undefined;
@@ -363,6 +394,60 @@ export class GrowthPlanService {
       }
       return { year, rows: [...acc.values()].map((e) => ({ ...e, gross: Math.round(e.gross), net: Math.round(e.net) })) };
     });
+  }
+
+  /** Everything the marketing scorecard needs for a year: targets, sales and ad spend per brand and month. */
+  async scoreInputs(companyId: number, year: number, ship: boolean) {
+    return this.memo(companyId, `score:${year}:${ship ? 1 : 0}`, async () => {
+      const c = await this.ctx(companyId);
+      const cur = c.today.slice(0, 7);
+      const months = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
+      const past = months.filter((m) => m <= cur);
+      const [rows, shipped, rates, targets, currency] = await Promise.all([
+        this.sales(c, past),
+        ship ? this.sales(c, past, true) : Promise.resolve([] as Placed[]),
+        this.rates(c),
+        this.prisma.brandTarget.findMany({ where: { company_id: companyId, month: { in: months }, brand_id: { in: c.brands.map((b) => b.id) } } }),
+        this.accounts.baseCurrency(companyId),
+      ]);
+      const key = (b: number, m: string) => `${b}|${m}`;
+      const sold = new Map<string, { gross: number; net: number; ship: number }>();
+      const put = (r: Placed, k: 'gross' | 'net' | 'ship', v: number) => {
+        if (r.brandId == null) return;
+        const id = key(r.brandId, r.day.slice(0, 7));
+        const e = sold.get(id) ?? { gross: 0, net: 0, ship: 0 };
+        e[k] += v;
+        sold.set(id, e);
+      };
+      for (const r of rows) {
+        put(r, 'gross', r.gross);
+        put(r, 'net', r.net);
+      }
+      for (const r of shipped) put(r, 'ship', r.net);
+      const ads = new Map<string, number>();
+      const unlinked = new Map<string, number>();
+      for (const m of past) {
+        const span = monthDays(m);
+        for (const a of await this.spend(c, span.from, m === cur ? c.today : span.to)) {
+          if (a.brandId == null) unlinked.set(m, (unlinked.get(m) ?? 0) + a.spend);
+          else ads.set(key(a.brandId, m), (ads.get(key(a.brandId, m)) ?? 0) + a.spend);
+        }
+      }
+      return {
+        today: c.today, offMin: c.offMin, currency, brands: c.brands, stores: c.stores,
+        keepRates: new Map(c.brands.map((b) => [b.id, rates.of.get(b.id) ?? null])),
+        cell: (brandId: number, month: string) => {
+          const t = this.snapOf(targets.find((x) => x.brand_id === brandId && x.month === month));
+          return { target: t, sold: month <= cur ? sold.get(key(brandId, month)) ?? { gross: 0, net: 0, ship: 0 } : null, ads: month <= cur ? ads.get(key(brandId, month)) ?? 0 : null };
+        },
+        unlinkedAds: (month: string) => unlinked.get(month) ?? 0,
+      };
+    });
+  }
+
+  /** Brand names only, for people outside Growth. */
+  async brandNames(companyId: number): Promise<Array<{ id: number; name: string }>> {
+    return (await this.ctx(companyId)).brands.map((b) => ({ id: b.id, name: b.name }));
   }
 
   /** One month of one brand (or all): pace, what the target needs, products and their ads. */

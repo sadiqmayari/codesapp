@@ -27,6 +27,7 @@ export interface ContentItem {
   reviewed_at: string | null;
   assignee_user_id: number | null;
   collection_id: number | null;
+  brand_id?: number | null;
   reference_drive_file_id: string | null;
   reference_media_type: 'image' | 'video' | null;
   scheduled_publish_at: string | null;
@@ -97,6 +98,7 @@ export interface PlanInput {
   deadline?: string;
   assigneeUserId?: number;
   collectionId?: number;
+  brandId?: number;
   plannedMediaType?: 'image' | 'video';
 }
 
@@ -147,6 +149,7 @@ export function uploadContent(
     fd.append('assigneeUserId', String(meta.assigneeUserId));
   if (meta.collectionId != null)
     fd.append('collectionId', String(meta.collectionId));
+  if (meta.brandId != null) fd.append('brandId', String(meta.brandId));
   return postMultipart<ContentItem>('/content/upload', fd);
 }
 
@@ -196,6 +199,11 @@ export function assignContent(
     method: 'PATCH',
     body: { assigneeUserId },
   });
+}
+
+/** Which brand a piece is for (plan_brands). null = not said. */
+export function setContentBrand(id: number, brandId: number | null): Promise<ContentItem> {
+  return apiFetch<ContentItem>(`/content/${id}/brand`, { method: 'PATCH', body: { brandId } });
 }
 
 export function getContentEvents(id: number): Promise<ContentEvent[]> {

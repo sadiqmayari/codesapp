@@ -18,6 +18,7 @@ import {
   TrendingUp,
   FlaskConical,
   Radar,
+  Target,
   Trophy,
   CreditCard,
   LifeBuoy,
@@ -76,9 +77,12 @@ export function buildNav(user: AuthUser | null): NavSection[] {
   if (role === 'hr_manager') return flat([TEAM, ...perf]);
   // Attendance only: same page, without the team chat.
   if (role === 'employee') return flat([{ href: '/team-chat', label: 'Attendance', icon: CalendarCheck }]);
+  // Scorecard + learnings (module `marketing_plan`): the whole marketing team.
+  const mplan: NavItem[] = has('growth') && mods?.marketing_plan === true ? [{ href: '/marketing-plan', label: 'Marketing plan', icon: Target }] : [];
   if (role === 'marketer')
     return flat([
       { href: '/growth', label: 'Growth', icon: TrendingUp },
+      ...mplan,
       ...(has('growth_lab') ? [{ href: '/growth-lab', label: 'Growth Lab', icon: FlaskConical }] : []),
       ...(has('competitor_intel') ? [{ href: '/competitors', label: 'Competitors', icon: Radar }] : []),
       TEAM,
@@ -97,20 +101,23 @@ export function buildNav(user: AuthUser | null): NavSection[] {
     return flat([
       { href: '/content', label: 'Content', icon: Clapperboard },
       ...posts,
+      ...mplan,
       TEAM,
     ]);
   if (role === 'pr_manager')
-    return flat([{ href: '/pr', label: 'PR', icon: Sparkles }, TEAM]);
+    return flat([{ href: '/pr', label: 'PR', icon: Sparkles }, ...mplan, TEAM]);
   if (role === 'creative_executive' || role === 'social_media_executive')
     return flat([
       { href: '/content', label: 'Content', icon: Clapperboard },
       ...posts,
       { href: '/pr', label: 'PR', icon: Sparkles },
+      ...mplan,
       TEAM,
     ]);
   if (role === 'videographer' || role === 'graphic_designer')
     return flat([
       { href: '/content', label: 'My tasks', icon: Clapperboard },
+      ...mplan,
       TEAM,
     ]);
 
@@ -150,6 +157,7 @@ export function buildNav(user: AuthUser | null): NavSection[] {
       title: 'Growth',
       items: [
         ...(isOwnerAdmin && has('growth') ? [{ href: '/growth', label: 'Growth', icon: TrendingUp }] : []),
+        ...(isOwnerAdmin ? mplan : []),
         ...(isOwnerAdmin && has('growth_lab') ? [{ href: '/growth-lab', label: 'Growth Lab', icon: FlaskConical }] : []),
         ...(isOwnerAdmin && has('competitor_intel') ? [{ href: '/competitors', label: 'Competitors', icon: Radar }] : []),
         { href: '/templates', label: 'Templates', icon: FileText },
@@ -198,6 +206,7 @@ const NAV_PERMS: Record<string, string[]> = {
   '/broadcasts': ['broadcasts.send', 'chats.all'],
   '/growth': ['growth.view'],
   '/growth-lab': ['growth.view'],
+  '/marketing-plan': ['growth.view'],
   '/competitors': ['growth.view'],
   '/analytics': ['money.view'],
   '/pnl': ['pnl.view'],
@@ -254,6 +263,7 @@ const OWNER_ONLY_PATHS = [
   '/pnl',
   '/growth',
   '/growth-lab',
+  '/marketing-plan',
   '/competitors',
   '/orders/analytics',
   '/orders/agents',
@@ -298,19 +308,19 @@ export function lockedAccessFor(role: string | undefined): LockedAccess | null {
     case 'content_manager':
     case 'videographer':
     case 'graphic_designer':
-      return { home: '/content', allowed: (p) => self(p) || under(p, '/content') };
+      return { home: '/content', allowed: (p) => self(p) || under(p, '/content') || under(p, '/marketing-plan') };
     case 'pr_manager':
-      return { home: '/pr', allowed: (p) => self(p) || under(p, '/pr') };
+      return { home: '/pr', allowed: (p) => self(p) || under(p, '/pr') || under(p, '/marketing-plan') };
     case 'creative_executive':
     case 'social_media_executive':
-      return { home: '/content', allowed: (p) => self(p) || under(p, '/content') || under(p, '/pr') };
+      return { home: '/content', allowed: (p) => self(p) || under(p, '/content') || under(p, '/pr') || under(p, '/marketing-plan') };
     case 'member':
       // Warehouse packers are often members.
       return { home: '/team-chat', allowed: (p) => self(p) || p === '/orders/pack' || warehouse(p) || perfPath(p) };
     case 'employee':
       return { home: '/team-chat?view=attendance', allowed: self };
     case 'marketer':
-      return { home: '/growth', allowed: (p) => self(p) || under(p, '/growth') || under(p, '/growth-lab') || under(p, '/competitors') };
+      return { home: '/growth', allowed: (p) => self(p) || under(p, '/growth') || under(p, '/marketing-plan') || under(p, '/growth-lab') || under(p, '/competitors') };
     case 'hr_manager':
       return { home: '/team-chat', allowed: (p) => self(p) || perfPath(p) };
     default:
@@ -326,6 +336,7 @@ export function hasToday(role: string | undefined): boolean {
 /** Route prefix → the super-admin module grant it needs. */
 export const MODULE_ROUTES: { prefix: string; module: string; label: string }[] = [
   { prefix: '/growth-lab', module: 'growth_lab', label: 'Growth Lab' },
+  { prefix: '/marketing-plan', module: 'marketing_plan', label: 'Marketing plan' },
   { prefix: '/competitors', module: 'competitor_intel', label: 'Competitor intel' },
   { prefix: '/growth', module: 'growth', label: 'Growth' },
   { prefix: '/inventory', module: 'inventory', label: 'Inventory' },

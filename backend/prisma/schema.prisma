@@ -471,6 +471,8 @@ model Company {
   // parcel is physically received (processReturn). Idempotent per shipment.
   inventory_enabled                 Boolean           @default(false)
   // Inventory v2 settings JSON (inventory/settings.ts resolveInventorySettings).
+  /// Scorecard weights, limits, owners (modules/marketing-plan/scorecard-math.ts resolvePlanSettings).
+  marketing_plan_settings Json?
   inventory_settings                Json?
   // set once the v2 bootstrap (items/locations/levels backfill) has run
   inventory_v2_at                   DateTime?
@@ -1266,6 +1268,10 @@ model ContentItem {
   // scheduled_publish_at, which is the planned go-live date).
   deadline                DateTime?
   published_at            DateTime?
+  // plan_brands.id this piece is for; null = not said.
+  brand_id                Int?
+  // Set once, at the first approval: the month it counts for on the scorecard.
+  first_approved_at       DateTime?
   created_at              DateTime  @default(now())
   updated_at              DateTime  @updatedAt
 
@@ -1273,6 +1279,7 @@ model ContentItem {
 
   @@index([company_id, status])
   @@index([company_id, scheduled_publish_at])
+  @@index([company_id, first_approved_at])
   @@index([company_id, assignee_user_id])
   @@index([company_id, collection_id])
   @@map("content_items")
@@ -5128,4 +5135,47 @@ model ApiSend {
   @@index([meta_message_id])
   @@index([created_at])
   @@map("api_sends")
+}
+
+// ── Marketing plan: scorecard + learnings (module marketing_plan) ──────────
+// line: sales | reach | content | ads | pr | creative. brand_id 0 = the workspace.
+model KpiResult {
+  id         Int      @id @default(autoincrement())
+  company_id Int
+  month      String   @db.VarChar(7)
+  brand_id   Int      @default(0)
+  line       String   @db.VarChar(12)
+  value      Decimal  @db.Decimal(18, 2)
+  note       String?  @db.VarChar(255)
+  user_id    Int?
+  updated_at DateTime @updatedAt
+
+  @@unique([company_id, month, brand_id, line])
+  @@map("kpi_results")
+}
+
+model KpiLearning {
+  id         Int      @id @default(autoincrement())
+  company_id Int
+  month      String   @db.VarChar(7)
+  user_id    Int
+  learned    String   @db.Text
+  applied    String   @db.Text
+  created_at DateTime @default(now())
+
+  @@index([company_id, month])
+  @@map("kpi_learnings")
+}
+
+model KpiMonthLock {
+  id          Int       @id @default(autoincrement())
+  company_id  Int
+  month       String    @db.VarChar(7)
+  snapshot    Json
+  locked_at   DateTime  @default(now())
+  reopened_at DateTime?
+  reopened_by Int?
+
+  @@unique([company_id, month])
+  @@map("kpi_month_locks")
 }

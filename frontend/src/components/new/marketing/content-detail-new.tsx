@@ -46,6 +46,7 @@ export function ContentDetailNew({
   item,
   events,
   assignees,
+  brand,
   canReview,
   canManage,
   canPost,
@@ -71,6 +72,8 @@ export function ContentDetailNew({
   item: ContentItem;
   events: ContentEvent[];
   assignees: Assignee[];
+  /** Brand picker (marketing plan on, several brands). */
+  brand?: React.ReactNode;
   canReview: boolean;
   canManage: boolean;
   canPost: boolean;
@@ -314,6 +317,7 @@ export function ContentDetailNew({
               </select>
             </label>
           )}
+          {brand}
 
           <div className="nkg-two">
             <label className="nkg-field">

@@ -30,6 +30,7 @@ import {
   UploadBodyNew,
 } from '@/components/new/marketing/content-dialogs-new';
 import { useAuth } from '@/context/auth-context';
+import { BrandPick } from '@/components/content/brand-pick';
 import { useToast } from '@/components/toast';
 import { SearchInput } from '@/components/ui/search-input';
 import { NoResults } from '@/components/ui/empty-state';
@@ -1074,6 +1075,7 @@ function UploadModal({
   const [scheduledAt, setScheduledAt] = useState('');
   const [assigneeId, setAssigneeId] = useState('');
   const [collectionId, setCollectionId] = useState<number | null>(null);
+  const [brandId, setBrandId] = useState<number | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -1092,6 +1094,7 @@ function UploadModal({
           : undefined,
         assigneeUserId: assigneeId ? Number(assigneeId) : undefined,
         collectionId: collectionId ?? undefined,
+        brandId: brandId ?? undefined,
       });
       toast.success('Uploaded to Google Drive');
       onDone();
@@ -1151,12 +1154,15 @@ function UploadModal({
           onAssignee={setAssigneeId}
           assignees={assignees}
           destination={
-            <DestinationPicker
-              collections={collections}
-              value={collectionId}
-              onChange={setCollectionId}
-              onCollectionCreated={onCollectionCreated}
-            />
+            <>
+              <BrandPick value={brandId} onChange={setBrandId} />
+              <DestinationPicker
+                collections={collections}
+                value={collectionId}
+                onChange={setCollectionId}
+                onCollectionCreated={onCollectionCreated}
+              />
+            </>
           }
         />
       ) : (
@@ -1185,6 +1191,7 @@ function UploadModal({
             placeholder="e.g. Eid campaign reel"
           />
         </Field>
+        <BrandPick value={brandId} onChange={setBrandId} />
         <DestinationPicker
           collections={collections}
           value={collectionId}
@@ -1285,6 +1292,7 @@ function PlanModal({
   const toast = useToast();
   const [rows, setRows] = useState<PlanRow[]>([emptyRow()]);
   const [collectionId, setCollectionId] = useState<number | null>(presetCollectionId);
+  const [brandId, setBrandId] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const isNew = useDesign() === 'new';
   const titled = rows.filter((r) => r.title.trim()).length;
@@ -1310,6 +1318,7 @@ function PlanModal({
         deadline: r.deadline ? new Date(r.deadline).toISOString() : undefined,
         assigneeUserId: r.assigneeId ? Number(r.assigneeId) : undefined,
         collectionId: collectionId ?? undefined,
+        brandId: brandId ?? undefined,
         plannedMediaType: r.format || undefined,
       }));
       const res = await planContentBulk(items);
@@ -1377,12 +1386,15 @@ function PlanModal({
           onRemove={removeRow}
           assignees={assignees}
           destination={
-            <DestinationPicker
-              collections={collections}
-              value={collectionId}
-              onChange={setCollectionId}
-              onCollectionCreated={onCollectionCreated}
-            />
+            <>
+              <BrandPick value={brandId} onChange={setBrandId} />
+              <DestinationPicker
+                collections={collections}
+                value={collectionId}
+                onChange={setCollectionId}
+                onCollectionCreated={onCollectionCreated}
+              />
+            </>
           }
         />
       ) : (
@@ -1394,6 +1406,7 @@ function PlanModal({
         </p>
 
         <div className="rounded-xl border border-gray-200 p-3 bg-gray-50/50">
+          <BrandPick value={brandId} onChange={setBrandId} />
           <DestinationPicker
             collections={collections}
             value={collectionId}

@@ -48,6 +48,7 @@ import { InvoiceImportModule } from './modules/invoice-import/invoice-import.mod
 import { ContentModule } from './modules/content/content.module';
 import { PrModule } from './modules/pr/pr.module';
 import { InventoryModule } from './modules/inventory/inventory.module';
+import { MarketingPlanModule } from './modules/marketing-plan/marketing-plan.module';
 import { GrowthModule } from './modules/growth/growth.module';
 import { McpModule } from './modules/mcp/mcp.module';
 import { SendApiModule } from './modules/send-api/send-api.module';
@@ -108,6 +109,7 @@ import { AppController } from './app.controller';
     PrModule,
     InventoryModule,
     GrowthModule,
+    MarketingPlanModule,
     McpModule,
     SendApiModule,
   ],

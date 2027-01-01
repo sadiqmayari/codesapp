@@ -29,6 +29,7 @@ const PROTECTED_PREFIXES = [
   '/inventory',
   '/finance',
   '/growth',
+  '/marketing-plan',
   '/ad-report',
   '/tickets',
   '/comments',

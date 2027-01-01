@@ -19,6 +19,7 @@ import {
 import { ContentMediaViewer } from '@/components/content/media-viewer';
 import { PostComposer } from '@/components/social/post-composer';
 import { useAuth } from '@/context/auth-context';
+import { ItemBrand } from '@/components/content/brand-pick';
 import { useToast } from '@/components/toast';
 import { ConfirmDialog } from '@/components/ui/modal';
 import { ApiError } from '@/lib/api';
@@ -278,6 +279,7 @@ export default function ContentDetailPage() {
           item={item}
           events={events}
           assignees={assignees}
+          brand={canManage ? <ItemBrand item={item} onSaved={setItem} /> : null}
           canReview={canReview}
           canManage={canManage}
           canPost={canPost}
@@ -487,6 +489,8 @@ export default function ContentDetailPage() {
               </p>
             )}
           </div>
+
+          {canManage && <div className="mt-4"><ItemBrand item={item} onSaved={setItem} /></div>}
 
           {/* Reference (the brief visual) — managers attach; everyone views */}
           <div className="mt-4">

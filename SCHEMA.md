@@ -977,3 +977,8 @@ Platform-level prospecting tables — CodesApp's own data, NO `company_id` (like
 - `product_targets` (company + month + product_key unique): product_keys (the same product in every store), units, ad_budget, avg_price, sizes.
 - `target_changes` = every edit with old/new JSON and undone_at. `ad_product_links` = what an ad or campaign sells, set by a person.
 - `sales_targets.from_plan` = the row is the brands' net sum, not typed.
+
+## Marketing scorecard (Jan-2027, migration `20270116000000_marketing_scorecard`)
+- `companies.marketing_plan_settings` JSON (read only through `resolvePlanSettings`).
+- `kpi_results` (company + month + brand_id + line unique; brand_id 0 = workspace): a typed result. `kpi_learnings` (month, user, learned, applied). `kpi_month_locks` (company + month unique): frozen numbers, `reopened_at` = open again.
+- `content_items.brand_id` (plan_brands.id) and `first_approved_at` (set once).

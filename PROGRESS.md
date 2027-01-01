@@ -4,6 +4,12 @@
 
 ---
 
+## 2027-01-02 — Marketing plan, stage 2: scorecard and learnings
+- New module "Marketing plan" (super-admin switch, off by default): six weighted goals a month with Hit / Close / Miss, month and year score, details per brand, learnings per person, settings for weights, limits, owners and the sales figure.
+- Months close on the 5th of the next month; owner or admin can open them again.
+- Content pieces can carry a brand. Content and PR roles see percentages, never rupees.
+- Migration `20270116000000_marketing_scorecard` (auto-applied; fills the first approval date of existing content). Tests: `npx jest -c jest.unit.config.js scorecard-math`; the service was also run against a throwaway database.
+
 ## 2027-01-02 — Marketing plan, stage 1: targets per brand and per product
 - New page Growth → Targets for owner, admin and marketer: a 12-month grid per brand (gross or net), ad budget, reach and content targets, a fair share per day, unit targets and ad budgets per product, stock shortfalls, changes with undo.
 - Brands are product lists over one or more stores. The brands' net sum is the workspace's one sales target, which Growth and Dashboard already read.

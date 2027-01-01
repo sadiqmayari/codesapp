@@ -47,6 +47,11 @@ export class CreateContentDto {
   @IsOptional()
   @IsInt()
   collectionId?: number;
+
+  // The brand this piece is for (plan_brands).
+  @IsOptional()
+  @IsInt()
+  brandId?: number;
 }
 
 /** One planned content item with NO media yet (status 'planned'). */
@@ -84,10 +89,21 @@ export class CreatePlanDto {
   @IsInt()
   collectionId?: number;
 
+  // The brand this piece is for (plan_brands).
+  @IsOptional()
+  @IsInt()
+  brandId?: number;
+
   // Expected format for the task; the actual type is set from the file on upload.
   @IsOptional()
   @IsIn(['image', 'video'])
   plannedMediaType?: 'image' | 'video';
+}
+
+export class SetContentBrandDto {
+  @IsOptional()
+  @IsInt()
+  brandId?: number | null;
 }
 
 /** Assign (or reassign) a content task to an uploader. null = unassign. */

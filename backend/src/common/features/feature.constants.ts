@@ -125,6 +125,7 @@ export type ModuleGrantKey =
   | 'social_publish'
   | 'growth_lab'
   | 'competitor_intel'
+  | 'marketing_plan'
   | 'pnl'
   | 'send_api';
 
@@ -152,6 +153,7 @@ export const MODULE_REGISTRY: ModuleDef[] = [
   { key: 'social_publish', group: 'Growth', label: 'Facebook & Instagram posts', description: 'Publish and schedule posts to Pages and Instagram (own Meta app)' },
   { key: 'growth_lab', group: 'Growth', label: 'Growth Lab', description: 'AI marketing team: plans, makes videos and posts, studies competitors, tests and scales ads (generation billed on the invoice)' },
   { key: 'competitor_intel', group: 'Growth', label: 'Competitor intel', description: 'Track competitor stores, products, prices, ads and social; head-to-head and market benchmarks (ad/social data billed like Growth Lab generation)' },
+  { key: 'marketing_plan', group: 'Growth', parent: 'growth', label: 'Marketing plan', description: 'Monthly scorecard with six weighted goals, team learnings, campaign calendar (targets themselves come with Growth)' },
   { key: 'content', group: 'Growth', label: 'Content', description: 'Content planning, Drive media, approvals', legacyColumn: 'content_enabled' },
   { key: 'pr', group: 'Growth', label: 'PR', description: 'Influencer forms and PR orders', legacyColumn: 'pr_enabled' },
   { key: 'attendance', group: 'Team', label: 'Attendance', description: 'Check-in, leave, auto-checkout, daily sweep' },

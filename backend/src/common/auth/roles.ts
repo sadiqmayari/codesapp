@@ -24,6 +24,11 @@ export const PR_CHAT_ROLES = ['pr_manager', 'creative_executive', 'social_media_
 /** Growth, Growth Lab and Competitors. Connections, tokens and limits stay PRIVILEGED. */
 export const GROWTH_ROLES = ['owner', 'admin', 'marketer'] as const;
 
+/** The marketing plan (scorecard, learnings): growth people + content, design and PR. */
+export const MARKETING_PLAN_ROLES = [
+  'owner', 'admin', 'marketer', 'content_manager', 'creative_executive', 'social_media_executive', 'pr_manager', 'videographer', 'graphic_designer',
+] as const;
+
 /** Internal team chat: everyone except the attendance-only employee. */
 export const TEAM_CHAT_ROLES = [
   'owner', 'admin', 'agent', 'finance', 'fulfillment', 'content_manager', 'pr_manager', 'creative_executive',

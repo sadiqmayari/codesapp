@@ -102,6 +102,7 @@ const PLACES: Place[] = [
     icon: Megaphone,
     items: [
       { label: 'Ads', href: '/growth' },
+      { label: 'Marketing plan', href: '/marketing-plan' },
       { label: 'Growth Lab', href: '/growth-lab' },
       { label: 'Competitors', href: '/competitors' },
       { label: 'Broadcasts', href: '/broadcasts' },

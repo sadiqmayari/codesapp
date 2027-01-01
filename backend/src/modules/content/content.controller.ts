@@ -27,6 +27,7 @@ import {
   CreatePlanBulkDto,
   ReviewContentDto,
   ScheduleContentDto,
+  SetContentBrandDto,
   UpdateCollectionDto,
 } from './dto/content.dto';
 
@@ -268,6 +269,14 @@ export class ContentController {
   ) {
     await this.content.assertEnabled(user.companyId);
     return this.content.assign(user.companyId, id, dto, user.userId);
+  }
+
+  @Patch(':id/brand')
+  @UseGuards(RolesGuard)
+  @Roles(...MANAGE_ROLES)
+  async setBrand(@CurrentUser() user: CU, @Param('id', ParseIntPipe) id: number, @Body() dto: SetContentBrandDto) {
+    await this.content.assertEnabled(user.companyId);
+    return this.content.setBrand(user.companyId, id, dto.brandId ?? null);
   }
 
   @Get(':id/events')

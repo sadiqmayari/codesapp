@@ -282,6 +282,7 @@ export class ContentService {
     if (!file) throw new BadRequestException('A file is required');
     const rule = this.validateFile(file);
 
+    const brandId = await this.ownBrand(companyId, dto.brandId);
     const parent = await this.collectionParent(companyId, dto.collectionId);
     const { fileId } = await this.gdrive.upload(
       companyId,
@@ -297,6 +298,7 @@ export class ContentService {
         created_by_user_id: userId ?? null,
         assignee_user_id: dto.assigneeUserId ?? null,
         collection_id: dto.collectionId ?? null,
+        brand_id: brandId,
         title: dto.title.trim(),
         caption: dto.caption ?? null,
         platform: dto.platform?.trim() || null,
@@ -335,7 +337,7 @@ export class ContentService {
     // Validate the collection is this tenant's before storing the FK.
     if (dto.collectionId) await this.collectionParent(companyId, dto.collectionId);
     const created = await this.prisma.contentItem.create({
-      data: { company_id: companyId, ...this.planData(userId, dto) },
+      data: { company_id: companyId, ...this.planData(userId, dto), brand_id: await this.ownBrand(companyId, dto.brandId) },
     });
     await this.logEvent(companyId, created.id, userId, 'planned', dto.title.trim());
     if (dto.assigneeUserId) {
@@ -493,6 +495,19 @@ export class ContentService {
     return rule;
   }
 
+  /** A brand of this workspace, or null. */
+  private async ownBrand(companyId: number, brandId?: number | null): Promise<number | null> {
+    if (!brandId) return null;
+    const b = await this.prisma.planBrand.findFirst({ where: { id: brandId, company_id: companyId, archived_at: null }, select: { id: true } });
+    if (!b) throw new NotFoundException('That brand was not found.');
+    return b.id;
+  }
+
+  async setBrand(companyId: number, id: number, brandId: number | null) {
+    await this.get(companyId, id);
+    return this.prisma.contentItem.update({ where: { id }, data: { brand_id: await this.ownBrand(companyId, brandId) } });
+  }
+
   /** Owner/admin review decision; sets status + feedback + reviewer stamp. */
   async review(
     companyId: number,
@@ -500,10 +515,12 @@ export class ContentService {
     dto: ReviewContentDto,
     reviewerId: number,
   ) {
-    await this.get(companyId, id);
+    const item = await this.get(companyId, id);
     const updated = await this.prisma.contentItem.update({
       where: { id },
       data: {
+        // The first approval decides the month this piece counts for.
+        ...(dto.decision === 'approved' && !item.first_approved_at ? { first_approved_at: new Date() } : {}),
         status: dto.decision,
         review_feedback: dto.feedback ?? null,
         reviewed_by_user_id: reviewerId,
