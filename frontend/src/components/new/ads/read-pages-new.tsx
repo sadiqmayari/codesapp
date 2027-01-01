@@ -5,22 +5,21 @@ import Link from 'next/link';
 import { GitBranch, Users } from 'lucide-react';
 import { ApiError } from '@/lib/api';
 import { count, fullMoney, money, pct, ratio } from '@/lib/format-number';
-import { growthApi, MODEL_LABEL, type Accounts, type Attribution, type Customers, type Forecast, type Model, type Overview, type ReconcileLine, type Reconciliation } from '@/lib/growth';
+import { growthApi, MODEL_LABEL, type Accounts, type Attribution, type Customers, type Model, type Overview, type ReconcileLine, type Reconciliation } from '@/lib/growth';
 import { Skeleton } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/ui/empty-state';
 import { useGrowth } from '@/components/growth/growth-filters';
 import { EChart, useChartTheme } from '@/components/growth/echart';
-import { barOption, channelDonut, cohortHeatmap, funnelOption, journeySankey, newVsReturning, pacingOption } from '@/components/growth/chart-options';
+import { barOption, channelDonut, cohortHeatmap, funnelOption, journeySankey, newVsReturning } from '@/components/growth/chart-options';
 import { useBaseCurrency } from '@/components/growth/insights';
 import { ErrorNote, Panel, useGrowthData } from '@/components/growth/ui';
-import { TargetCoachCard } from '@/components/growth/target-coach';
 import { EvenBar, evenWord } from './even-bar';
 
 /** New design: the other Growth read pages. Same endpoints and figures as the legacy pages, one answer first. */
 
 const MODELS: Model[] = ['first', 'last', 'lnd', 'linear', 'position', 'decay'];
 
-function Loading() {
+export function Loading() {
   return (
     <div className="nka-stack">
       <Skeleton className="h-44 w-full" />
@@ -29,7 +28,7 @@ function Loading() {
   );
 }
 
-function Fig({ k, v, title, hint }: { k: string; v: string; title?: string; hint?: string }) {
+export function Fig({ k, v, title, hint }: { k: string; v: string; title?: string; hint?: string }) {
   return (
     <div className="nka-fig" style={{ cursor: 'default' }}>
       <span className="k" style={{ display: 'block' }}>
@@ -396,193 +395,6 @@ export function CustomersNew() {
       <Panel title="New and returning customers" hint="Net sales per day">
         <EChart option={charts?.nvr ?? null} height={280} ariaLabel="New versus returning revenue" />
       </Panel>
-    </div>
-  );
-}
-
-/* ------------------------------------------------------------- forecast */
-type Metric = 'net' | 'gross' | 'spend';
-const METRIC_LABEL: Record<Metric, string> = { net: 'Net sales', gross: 'Gross sales', spend: 'Ad spend' };
-
-export function ForecastNew() {
-  const { filters, version, mode } = useGrowth();
-  const theme = useChartTheme();
-  const [data, setData] = useState<Forecast | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [metric, setMetric] = useState<Metric>('net');
-  const [budgets, setBudgets] = useState<Record<string, number>>({});
-
-  useEffect(() => {
-    let live = true;
-    growthApi
-      .forecast(filters.storeId ?? undefined)
-      .then((f) => {
-        if (!live) return;
-        if (!f || !f.net || !Array.isArray(f.simulator)) {
-          setError('Could not load the forecast.');
-          return;
-        }
-        setData(f);
-        setBudgets(Object.fromEntries(f.simulator.map((s) => [s.campaignId, Math.round(s.dailySpend)])));
-      })
-      .catch((e) => live && setError(e instanceof ApiError ? e.userMessage : 'Could not load the forecast.'));
-    return () => {
-      live = false;
-    };
-  }, [filters.storeId, version]);
-
-  const option = useMemo(() => (data && theme ? pacingOption(data, metric, theme, mode) : null), [data, theme, metric, mode]);
-
-  // Same curve maths as the legacy page: revenue = a × spend^b per campaign.
-  const sim = useMemo(() => {
-    if (!data) return null;
-    let now = 0;
-    let next = 0;
-    let spendNow = 0;
-    let spendNext = 0;
-    const rows = data.simulator.map((s) => {
-      const b = budgets[s.campaignId] ?? s.dailySpend;
-      const revNow = s.a * Math.pow(s.dailySpend, s.b);
-      const revNext = b > 0 ? s.a * Math.pow(b, s.b) : 0;
-      now += revNow;
-      next += revNext;
-      spendNow += s.dailySpend;
-      spendNext += b;
-      return { ...s, budget: b, revNow, revNext, marginal: s.b * (revNow / Math.max(1, s.dailySpend)) };
-    });
-    return { rows, deltaRev: (next - now) * 30, deltaSpend: (spendNext - spendNow) * 30, deltaProfit: (next - now - (spendNext - spendNow)) * 30 };
-  }, [data, budgets]);
-
-  if (error) return <ErrorNote message={error} />;
-  if (!data) return <Loading />;
-
-  const m = data[metric];
-  const cur = data.currency;
-  const pace = m.lastMonthToDate > 0 ? (m.mtd / m.lastMonthToDate) * 100 : null;
-  const vsLast = m.lastMonthTotal ? ((m.projected.p50 - m.lastMonthTotal) / m.lastMonthTotal) * 100 : null;
-  const span = Math.max(m.projected.p90, m.lastMonthTotal, 1);
-  const cal = data.calibration;
-
-  return (
-    <div className="nka-stack">
-      <div className="nka-side">
-        <div role="group" aria-label="Metric" className="nk-seg">
-          {(Object.keys(METRIC_LABEL) as Metric[]).map((k) => (
-            <button key={k} type="button" onClick={() => setMetric(k)} aria-pressed={metric === k}>{METRIC_LABEL[k]}</button>
-          ))}
-        </div>
-      </div>
-
-      <div className="nka-top">
-        <section className="nk-card">
-          <span className="nka-lbl">{METRIC_LABEL[metric]} · {data.month} is likely to end at</span>
-          <div className="nk-hero nka-hero" title={fullMoney(m.projected.p50, cur)}>{money(m.projected.p50, cur, mode)}</div>
-          <div className="nk-meter" role="img" aria-label="So far this month against the likely month end">
-            <b style={{ width: `${Math.min(100, (m.mtd / span) * 100)}%`, background: 'var(--nf-ink)' }} />
-            <i style={{ left: `${Math.min(100, (m.projected.p50 / span) * 100)}%` }} />
-          </div>
-          <div className="nka-even-cap">
-            <span>So far <b className="nk-code" style={{ color: 'var(--nf-ink)' }}>{money(m.mtd, cur, mode)}</b></span>
-            <span>Likely between {money(m.projected.p10, cur, mode)} and {money(m.projected.p90, cur, mode)}</span>
-          </div>
-          <p className="nka-say" style={{ marginTop: 10 }}>
-            {vsLast != null && <>That is {Math.abs(vsLast).toFixed(1)}% {vsLast >= 0 ? 'above' : 'below'} last month. </>}
-            A projection, not a promise.
-          </p>
-        </section>
-        <section className="nk-card">
-          <div className="nk-card-h"><h2>The figures</h2></div>
-          <div className="nka-figs" style={{ gridTemplateColumns: '1fr' }}>
-            <Fig k="This month so far" hint={`${data.monthStart} to ${data.today}`} v={money(m.mtd, cur, mode)} title={fullMoney(m.mtd, cur)} />
-            <Fig k="Against last month, same day" hint={`Last month to this day ${money(m.lastMonthToDate, cur, mode)}`} v={pace != null ? `${pace.toFixed(0)}%` : '—'} />
-            <Fig k="Last month, whole month" v={money(m.lastMonthTotal, cur, mode)} title={fullMoney(m.lastMonthTotal, cur)} />
-          </div>
-        </section>
-      </div>
-
-      <TargetCoachCard month={data.month} />
-
-      <Panel title={`${METRIC_LABEL[metric]} through ${data.month}`} hint="Running total so far, the projection with its likely range, and last month’s pace">
-        <EChart option={option} height={320} ariaLabel="Month pacing forecast" />
-      </Panel>
-
-      <section className="nk-card">
-        <div className="nk-card-h"><h2>Try a budget</h2></div>
-        <p className="nka-sm nka-muted">Each campaign’s own spend to sales curve from its last 60 days (last click, 7-day). Move a budget to see the effect over a month. Nothing changes on the ad platform here.</p>
-        {!sim || !sim.rows.length ? (
-          <p className="nka-sm nka-muted" style={{ padding: '16px 0' }}>Needs campaigns with spend in the last 60 days.</p>
-        ) : (
-          <div className="nka-top" style={{ marginTop: 8 }}>
-            <div className="nka-list">
-              {sim.rows.map((r) => (
-                <div key={r.campaignId} className="nka-item">
-                  <div className="nka-row nka-between">
-                    <label htmlFor={`nb-${r.campaignId}`} className="name nka-grow" title={r.name}>{r.name}</label>
-                    <span className="roas">{money(r.budget, cur, 'full')}<small className="nka-sm nka-muted"> a day</small></span>
-                  </div>
-                  <input id={`nb-${r.campaignId}`} className="nka-range" type="range" min={0} max={Math.max(1000, Math.round(r.dailySpend * 2.5))} step={Math.max(100, Math.round(r.dailySpend / 50))}
-                    value={r.budget} onChange={(e) => setBudgets((b) => ({ ...b, [r.campaignId]: Number(e.target.value) }))} />
-                  <div className="facts" style={{ marginTop: 0 }}>
-                    <span>Now <b>{money(r.dailySpend, cur, mode)}</b> a day</span>
-                    <span>Expected back per rupee <b>{ratio(r.revNow / Math.max(1, r.dailySpend))}</b></span>
-                    <span>The next rupee returns about <b>{ratio(r.marginal)}</b></span>
-                    <span>Curve <b>{r.b.toFixed(2)}</b></span>
-                  </div>
-                </div>
-              ))}
-            </div>
-            <div className="nka-note" style={{ alignSelf: 'start' }}>
-              <b>Over a month, your changes mean</b>
-              <div className="nka-figs" style={{ gridTemplateColumns: '1fr', marginTop: 4 }}>
-                {([
-                  ['Ad spend', sim.deltaSpend, false],
-                  ['Expected net sales', sim.deltaRev, false],
-                  ['Expected profit, before cost of goods', sim.deltaProfit, true],
-                ] as Array<[string, number, boolean]>).map(([k, v, tone]) => (
-                  <div key={k} className="nka-fig" style={{ cursor: 'default' }}>
-                    <span className="k">{k}</span>
-                    <span className={tone ? (v >= 0 ? 'v nka-go' : 'v nka-stop') : 'v'} title={fullMoney(v, cur)}>{v >= 0 ? '+' : ''}{money(v, cur, mode)}</span>
-                  </div>
-                ))}
-              </div>
-              <button type="button" className="nka-btn quiet" style={{ paddingLeft: 0 }}
-                onClick={() => setBudgets(Object.fromEntries(data.simulator.map((s) => [s.campaignId, Math.round(s.dailySpend)])))}>
-                Back to today’s budgets
-              </button>
-            </div>
-          </div>
-        )}
-      </section>
-
-      {cal && cal.weeks.length > 0 && (
-        <section className="nk-card">
-          <div className="nk-card-h">
-            <h2>How right has the projection been</h2>
-            {cal.errorPct != null && (
-              <span className={Math.abs(cal.errorPct) <= 3 ? 'nka-tag go' : Math.abs(cal.errorPct) <= 6 ? 'nka-tag wait' : 'nka-tag stop'}>
-                {cal.errorPct > 0 ? '+' : ''}{cal.errorPct}% overall
-              </span>
-            )}
-          </div>
-          <p className="nka-sm nka-muted">What it said when each order was placed against the net that really stayed, for weeks at least {cal.settleDays} days old. Trust the projection as much as this error.</p>
-          <div className="nka-list" style={{ marginTop: 4 }}>
-            {cal.weeks.map((w) => (
-              <div key={w.week} className="nka-item">
-                <div className="nka-row nka-between">
-                  <b>Week of {w.week}</b>
-                  <span className={w.errorPct != null && Math.abs(w.errorPct) > 6 ? 'nk-code nka-stop' : 'nk-code'} style={{ fontSize: 20 }}>
-                    {w.errorPct == null ? '—' : `${w.errorPct > 0 ? '+' : ''}${w.errorPct}%`}
-                  </span>
-                </div>
-                <div className="facts" style={{ marginTop: 2 }}>
-                  <span>Said <b title={fullMoney(w.predicted, cur)}>{money(w.predicted, cur, mode)}</b></span>
-                  <span>Stayed <b title={fullMoney(w.actual, cur)}>{money(w.actual, cur, mode)}</b></span>
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
     </div>
   );
 }

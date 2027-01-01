@@ -1,5 +1,4 @@
 import { classify, credit, mergeLandingSite, MODELS, onePerOrder, RawTouch, Touch } from './attribution';
-import { fitResponse, forecastSeries } from './forecast-math';
 
 const t = (iso: string, channel: Touch['channel'], campaignId: string | null = null): Touch => ({
   occurredAt: new Date(iso),
@@ -112,22 +111,5 @@ describe('credit', () => {
   it('time decay favours recent touches', () => {
     const c = credit(touches, order, 'decay', 28);
     expect(c.find((x) => x.channel === 'direct')!.credit).toBeGreaterThan(c.find((x) => x.channel === 'meta_ads')!.credit);
-  });
-});
-
-describe('forecast + response curve', () => {
-  it('projects a flat series near its level', () => {
-    const hist = Array.from({ length: 60 }, (_, i) => ({ date: new Date(Date.UTC(2026, 8, 1 + i)).toISOString().slice(0, 10), value: 1000 }));
-    const fc = forecastSeries(hist, ['2026-11-01', '2026-11-02']);
-    expect(fc[0].mid).toBeGreaterThan(950);
-    expect(fc[0].mid).toBeLessThan(1050);
-  });
-  it('fits diminishing returns with b in [0.25, 1]', () => {
-    const pts: Array<[number, number]> = Array.from({ length: 30 }, (_, i) => {
-      const s = 1000 + i * 200;
-      return [s, 5 * Math.pow(s, 0.7)];
-    });
-    const f = fitResponse(pts);
-    expect(f.b).toBeCloseTo(0.7, 2);
   });
 });

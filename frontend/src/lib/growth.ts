@@ -1,3 +1,4 @@
+import type { SimCampaign } from '@/lib/growth-sim';
 import { apiFetch } from '@/lib/api';
 import type { Change, PreviewItem } from '@/lib/growth-manage';
 
@@ -233,6 +234,9 @@ export interface ForecastMetric {
   projected: { p10: number; p50: number; p90: number };
   lastMonthTotal: number;
   lastMonthToDate: number;
+  recentPerDay: number;
+  /** What this same forecast would have said on this day of past months. */
+  past: { dayOfMonth: number; months: Array<{ month: string; said: number; actual: number; errorPct: number }>; avgErrorPct: number | null };
   daily: Array<{ date: string; mid: number; lo: number; hi: number }>;
 }
 
@@ -242,13 +246,16 @@ export interface Forecast {
   monthStart: string;
   monthEnd: string;
   currency: string | null;
-  actual: Array<{ date: string; net: number; expected: number; spend: number; gross: number }>;
+  /** Net = open orders counted at the share that usually gets delivered. */
+  actual: Array<{ date: string; net: number; spend: number; gross: number }>;
   net: ForecastMetric;
-  expected: ForecastMetric;
+  /** This month's net as the other pages show it, before returns still to come. */
+  netBeforeReturns: number;
   spend: ForecastMetric;
   gross: ForecastMetric;
-  simulator: Array<{ campaignId: string; name: string; status: string | null; a: number; b: number; dailySpend: number; dailyExpected: number }>;
-  /** Model check: settled weeks, day-0 prediction vs actual net. */
+  simulator: { running: SimCampaign[]; stopped: SimCampaign[]; /** Includes ad accounts not linked to a store. */ shared: boolean };
+  breakEvenRoas: number | null;
+  /** Delivery share check: settled weeks, day-0 prediction vs actual net. */
   calibration?: { weeks: Array<{ week: string; predicted: number; actual: number; errorPct: number | null }>; errorPct: number | null; settleDays: number } | null;
 }
 

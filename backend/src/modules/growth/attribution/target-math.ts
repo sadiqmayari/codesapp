@@ -20,7 +20,8 @@ export function pace(input: {
 }) {
   const { target, soFar, daysLeft, p10, p50, p90, recentPerDay } = input;
   const needPerDay = daysLeft > 0 ? Math.max(0, (target - soFar) / daysLeft) : 0;
-  const sigma = Math.max(1, (p90 - p10) / 2.563);
+  // The likely range is measured, so it can lean to one side: use the side the target is on.
+  const sigma = Math.max(1, (target > p50 ? p90 - p50 : p50 - p10) / 1.2816);
   const chance = target <= soFar ? 1 : daysLeft <= 0 ? 0 : phi((p50 - target) / sigma);
   return {
     target,

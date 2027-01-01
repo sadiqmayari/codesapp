@@ -292,7 +292,7 @@ export function newVsReturning(c: Customers, t: ChartTheme, mode: NumberMode, cu
 }
 
 /** Month pacing: cumulative actual + projection band + last month's pace. */
-export function pacingOption(f: Forecast, metric: 'net' | 'expected' | 'gross' | 'spend', t: ChartTheme, mode: NumberMode): Opt {
+export function pacingOption(f: Forecast, metric: 'net' | 'gross' | 'spend', t: ChartTheme, mode: NumberMode): Opt {
   const m = f[metric];
   const days: string[] = [];
   for (let d = f.monthStart; d <= f.monthEnd; d = new Date(Date.parse(`${d}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10)) days.push(d);

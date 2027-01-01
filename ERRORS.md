@@ -1413,3 +1413,9 @@ The old `/ad-report` had these defects; each is fixed by the Growth module (see 
 - Symptom: on phones the courier picker on an order card shrank to 30px and its logo spilled over Book.
 - Cause: `design-new-orders.css` defined `.nko-cpick` twice: the courier picker, then the Abandoned carts tick box (added in 32336e5a). The later rule won everywhere.
 - Fix: the carts tick box is now `.nko-ctick`. Before adding a class to an area stylesheet, grep that file for the name.
+
+### [Growth] Forecast page showed stopped campaigns as spending, and month-end 30-50% off early in a month (2027-01-01)
+- Cause 1: the simulator averaged each campaign's last 14 ROWS, not days. A stopped campaign has no new rows, so its old spend stayed "now" for 60 days (47% of the spend shown on Sois). Status and store were never used.
+- Cause 2: the forecast extended a 28-day slope, so the days after one sale event pulled the whole next month down.
+- Cause 3: the page's net still held returns to come, while the target card counted them: two different month-ends side by side.
+- Fix: calendar days + stopped list (`campaignSpend`), level-only forecast with a measured range, one net figure.

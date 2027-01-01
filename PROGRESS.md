@@ -4,6 +4,13 @@
 
 ---
 
+## 2027-01-01 — Growth Forecast: simulator, forecast and coach fixed
+- "Try a budget" lists running campaigns only, at their real spend over the last 7 days. Stopped campaigns moved to a closed list with why, when they last spent and what they brought back. Follows the store filter; shows the ad account; profit counts product cost, delivery and fees.
+- Month forecast: new formula without a trend line, a measured range, and the real error of past months on the page. One net figure, same as the target card.
+- Coach: no scaling advice on campaigns with under 14 days of data; tips follow the store; recent pace works on the 1st of a month.
+- No migration. Tests: `npx jest -c jest.unit.config.js "forecast-math|growth-sim|target-math"`.
+- Not built yet: plan to reach the target, sending simulator changes to Campaigns, sale-day calendar.
+
 ## 2027-01-01 — Edit order: money fixes and a new form
 - Discounts and added bundles in an item edit now charge the right amount (see ERRORS).
 - New "Edit order" form, also used by the Orders board: one card per product or bundle, take an item out of a bundle, line totals, problems shown on the item, new total always in view, one Save for items, address, note and tags.

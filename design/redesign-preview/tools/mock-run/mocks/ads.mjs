@@ -672,22 +672,28 @@ function forecast() {
     const p50 = mtd + left * perDay;
     return {
       mtd, projected: { p10: Math.round(p50 * 0.93), p50: Math.round(p50), p90: Math.round(p50 * 1.07) },
-      lastMonthTotal: last, lastMonthToDate: Math.round((last * day) / dim * 0.97),
+      lastMonthTotal: last, lastMonthToDate: Math.round((last * day) / dim * 0.97), recentPerDay: perDay,
+      past: { dayOfMonth: day, avgErrorPct: 9.4, months: [1, 2, 3].map((b) => ({ month: ymd(Date.UTC(y, mo - b, 1)).slice(0, 7), said: Math.round(last * (1 - b * 0.06)), actual: Math.round(last * (1 - b * 0.02)), errorPct: -4.1 * b })) },
       daily: Array.from({ length: left }, (_, i) => ({ date: ymd(start + (day + i) * DAY), mid: perDay, lo: Math.round(perDay * 0.78), hi: Math.round(perDay * 1.24) })),
     };
   };
-  const sim = (campaignId, name, dailySpend, roas, b) => ({ campaignId, name, status: 'ACTIVE', a: (dailySpend * roas) / Math.pow(dailySpend, b), b, dailySpend, dailyExpected: Math.round(dailySpend * roas) });
+  const sim = (campaignId, name, dailySpend, roas, b, more = {}) => ({ campaignId, name, platform: 'meta', account: 'Meher Lane', status: 'ACTIVE', stopped: null, lastSpend: ymd(Date.now() - DAY), maxDay: dailySpend * 1.3, days: 40, thin: false, a: (dailySpend * roas) / Math.pow(dailySpend, b), b, dailySpend, dailyExpected: Math.round(dailySpend * roas), ...more });
   return {
     today: ymd(Date.now()), month: ymd(start).slice(0, 7), monthStart: ymd(start), monthEnd: ymd(Date.UTC(y, mo, dim)), currency: CUR, actual,
-    net: metric('net', 131_000, 3_780_000), expected: metric('expected', 124_000, 3_590_000),
+    net: metric('net', 124_000, 3_590_000), netBeforeReturns: Math.round(actual.reduce((a, x) => a + x.net, 0) * 1.08), breakEvenRoas: 1.62,
     spend: metric('spend', 41_500, 1_190_000), gross: metric('gross', 190_000, 5_470_000),
-    simulator: [
+    simulator: { shared: false, running: [
       sim('120211400001', 'Lawn 3-piece | Sales | Punjab', 14_000, 3.2, 0.72),
       sim('120211400002', 'Eid edit | Sales | All Pakistan', 12_000, 2.4, 0.64),
       sim('120211400004', 'Retargeting | cart and viewers', 3_500, 4.4, 0.55),
       sim('120211400003', 'Click to WhatsApp | Karachi', 5_000, 2.8, 0.7),
-      sim('7412400006', 'TikTok | Spark ads | unboxing', 6_000, 2.0, 0.6),
-    ],
+      sim('7412400006', 'TikTok | Spark ads | unboxing', 6_000, 2.0, 0.6, { platform: 'tiktok', account: 'Meher Lane TikTok', days: 4, thin: true }),
+      ...[1, 2, 3, 4].map((i) => sim(`12021140010${i}`, `Test creative ${i}`, 2_400 - i * 300, 1.9, 0.7)),
+    ], stopped: [
+      sim('120211400021', '11.11 Sale | All Pakistan', 21_000, 2.1, 0.7, { status: 'PAUSED', stopped: 'paused', lastSpend: ymd(Date.now() - 41 * DAY) }),
+      sim('120211400022', 'Winter clearance | Sales', 9_000, 1.2, 0.7, { stopped: 'ended', lastSpend: ymd(Date.now() - 12 * DAY) }),
+      sim('120211400023', 'Karachi reach | Awareness', 3_000, 0.8, 0.7, { stopped: 'no_spend', lastSpend: ymd(Date.now() - 6 * DAY) }),
+    ] },
     calibration: {
       weeks: [
         { week: ymd(Date.now() - 63 * DAY), predicted: 812_000, actual: 798_400, errorPct: 1.7 },

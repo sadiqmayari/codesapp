@@ -191,7 +191,7 @@ export class GrowthAiService {
         inputSchema: { type: 'object', properties: range, required: ['from', 'to'] } },
       { name: 'get_opportunities', description: 'Ranked, rule-based recommendations (scale / cut / fatigue / RTO cities / data gaps) with monthly impact.',
         inputSchema: { type: 'object', properties: range, required: ['from', 'to'] } },
-      { name: 'get_forecast', description: 'Month-to-date and projected month-end net, expected net, spend and gross (p10/p50/p90).',
+      { name: 'get_forecast', description: 'Month-to-date and projected month-end net sales (open orders counted at their usual delivery share), spend and gross (p10/p50/p90), and how far the same forecast was off in past months.',
         inputSchema: { type: 'object', properties: {} } },
       { name: 'explore',
         description: 'Flexible query: any metrics × up to 3 breakdowns × any period, with filters, conditions, sort and an optional previous-period compare. ' +
@@ -287,8 +287,8 @@ export class GrowthAiService {
         return this.opps.list(companyId, r);
       case 'get_forecast': {
         const f = (await this.forecast.forecast(companyId, storeId)) as Record<string, unknown>;
-        const strip = (m: Record<string, unknown>) => ({ mtd: m.mtd, projected: m.projected, lastMonthTotal: m.lastMonthTotal, lastMonthToDate: m.lastMonthToDate });
-        return { month: f.month, today: f.today, net: strip(f.net as Record<string, unknown>), expected: strip(f.expected as Record<string, unknown>),
+        const strip = (m: Record<string, unknown>) => ({ mtd: m.mtd, projected: m.projected, lastMonthTotal: m.lastMonthTotal, lastMonthToDate: m.lastMonthToDate, past: m.past });
+        return { month: f.month, today: f.today, net: strip(f.net as Record<string, unknown>),
           spend: strip(f.spend as Record<string, unknown>), gross: strip(f.gross as Record<string, unknown>) };
       }
       default:

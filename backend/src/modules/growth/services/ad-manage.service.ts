@@ -10,7 +10,7 @@ import { AdSyncService } from './ad-sync.service';
 import { GrowthVersionService } from './growth-version.service';
 import { GrowthMirrorService } from '../store/growth-mirror.service';
 import { ymdCell } from '../store/growth-store';
-import { fitResponse } from '../attribution/forecast-math';
+import { campaignSpend, fitResponse } from '../attribution/forecast-math';
 import { addDays, n } from '../growth.util';
 import { FeatureService } from '../../../common/services/feature.service';
 
@@ -312,9 +312,10 @@ export class AdManageService {
       cur[1] += n(r.v);
       byDay.set(k, cur);
     }
-    const pts = [...byDay.values()];
-    const last14 = [...byDay.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)).slice(-14).map(([, v]) => v[0]);
-    const dailySpend = last14.length ? last14.reduce((a, b) => a + b, 0) / last14.length : 0;
+    const pts = [...byDay.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([, v]) => v);
+    const campaign = e.level === 'campaign' ? e : await this.prisma.adEntity.findFirst({ where: { company_id: companyId, level: 'campaign', external_id: campaignId }, select: { status: true } });
+    // Calendar days: an old campaign's spend is not "now" (stopped = what it spent before it stopped).
+    const dailySpend = campaignSpend(new Map([...byDay.entries()].map(([d, v]) => [d, v[0]])), to, campaign?.status ?? null).perDay;
     const curve = pts.length >= 7 ? fitResponse(pts) : null;
     return { platformCpa, platformRoas, dailySpend, curve, rate, currency };
   }

@@ -12,7 +12,10 @@ import { pacingOption } from '@/components/growth/chart-options';
 import { ErrorNote, Panel } from '@/components/growth/ui';
 import { TargetCoachCard } from '@/components/growth/target-coach';
 import { useDesign } from '@/lib/design';
-import { ForecastNew } from '@/components/new/ads/read-pages-new';
+import { ForecastNew } from '@/components/new/ads/forecast-new';
+import { simulateBudgets, STOP_LABEL } from '@/lib/growth-sim';
+import { hidesProfit } from '@/lib/roles';
+import { useAuth } from '@/context/auth-context';
 
 type Metric = 'net' | 'gross' | 'spend';
 const LABEL: Record<Metric, string> = { gross: 'Gross sales', net: 'Net sales', spend: 'Ad spend' };
@@ -23,6 +26,8 @@ export default function GrowthForecastPage() {
 
 function LegacyGrowthForecastPage() {
   const { filters, version, mode } = useGrowth();
+  const noProfit = hidesProfit(useAuth().user);
+  const [all, setAll] = useState(false);
   const theme = useChartTheme();
   const [data, setData] = useState<Forecast | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -36,7 +41,7 @@ function LegacyGrowthForecastPage() {
       .then((f) => {
         if (!live) return;
         setData(f);
-        setBudgets(Object.fromEntries(f.simulator.map((s) => [s.campaignId, Math.round(s.dailySpend)])));
+        setBudgets({});
       })
       .catch((e) => live && setError(e instanceof ApiError ? e.userMessage : 'Could not load the forecast.'));
     return () => {
@@ -46,24 +51,7 @@ function LegacyGrowthForecastPage() {
 
   const option = useMemo(() => (data && theme ? pacingOption(data, metric, theme, mode) : null), [data, theme, metric, mode]);
 
-  const sim = useMemo(() => {
-    if (!data) return null;
-    let now = 0;
-    let next = 0;
-    let spendNow = 0;
-    let spendNext = 0;
-    const rows = data.simulator.map((s) => {
-      const b = budgets[s.campaignId] ?? s.dailySpend;
-      const revNow = s.a * Math.pow(s.dailySpend, s.b);
-      const revNext = b > 0 ? s.a * Math.pow(b, s.b) : 0;
-      now += revNow;
-      next += revNext;
-      spendNow += s.dailySpend;
-      spendNext += b;
-      return { ...s, budget: b, revNow, revNext, marginal: s.b * (revNow / Math.max(1, s.dailySpend)) };
-    });
-    return { rows, deltaRev: (next - now) * 30, deltaSpend: (spendNext - spendNow) * 30, deltaProfit: (next - now - (spendNext - spendNow)) * 30 };
-  }, [data, budgets]);
+  const sim = useMemo(() => (data ? simulateBudgets(data.simulator.running, budgets, data.breakEvenRoas) : null), [data, budgets]);
 
   if (error) return <ErrorNote message={error} />;
   if (!data) return <div className="space-y-4"><SkeletonCards count={4} /><Skeleton className="h-80 w-full" /></div>;
@@ -73,6 +61,8 @@ function LegacyGrowthForecastPage() {
   const cur = data.currency;
 
   const cal = data.calibration;
+  const be = data.breakEvenRoas;
+  const { stopped, shared } = data.simulator;
   return (
     <div className="space-y-4">
       <TargetCoachCard month={data.month} />
@@ -108,8 +98,36 @@ function LegacyGrowthForecastPage() {
         <EChart option={option} height={340} ariaLabel="Month pacing forecast" />
       </Panel>
 
+      {m.past.months.length > 0 && (
+        <Panel title="How right has this forecast been" hint={`What it would have said on day ${m.past.dayOfMonth} of past months, against how the month really ended. Early in a month the error is always larger.`}
+          action={m.past.avgErrorPct != null ? <ErrChip pct={m.past.avgErrorPct} /> : undefined}>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[420px] text-sm tabular-nums">
+              <thead>
+                <tr className="border-b border-line text-xs uppercase tracking-wide text-muted">
+                  <th className="py-2 text-left font-bold">Month</th>
+                  <th className="py-2 text-right font-bold">Said</th>
+                  <th className="py-2 text-right font-bold">Ended at</th>
+                  <th className="py-2 text-right font-bold">Error</th>
+                </tr>
+              </thead>
+              <tbody>
+                {m.past.months.map((w) => (
+                  <tr key={w.month} className="border-b border-line last:border-0">
+                    <td className="py-1.5 text-ink">{w.month}</td>
+                    <td className="py-1.5 text-right" title={fullMoney(w.said, cur)}>{money(w.said, cur, mode)}</td>
+                    <td className="py-1.5 text-right" title={fullMoney(w.actual, cur)}>{money(w.actual, cur, mode)}</td>
+                    <td className="py-1.5 text-right font-semibold">{w.errorPct > 0 ? '+' : ''}{w.errorPct}%</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Panel>
+      )}
+
       {cal && cal.weeks.length > 0 && (
-        <Panel title="Model check" hint={`What the model would have predicted when each order was placed vs the net that actually stayed, for weeks old enough to have settled (${cal.settleDays}+ days). Trust the projection as much as this error.`}
+        <Panel title="Delivery share check" hint={`Only the share of orders that gets delivered: what it was expected to be when each order was placed vs the net that stayed, for weeks at least ${cal.settleDays} days old. It says nothing about how many orders will come.`}
           action={cal.errorPct != null ? (
             <span className={cn('rounded-full px-2 py-0.5 text-xs font-bold', Math.abs(cal.errorPct) <= 3 ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300' : Math.abs(cal.errorPct) <= 6 ? 'bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300' : 'bg-red-50 text-red-700 dark:bg-red-950/50 dark:text-red-300')}>
               {cal.errorPct > 0 ? '+' : ''}{cal.errorPct}% overall
@@ -142,48 +160,82 @@ function LegacyGrowthForecastPage() {
         </Panel>
       )}
 
-      <Panel title="Budget simulator" hint="Each campaign’s spend → expected-revenue curve, fitted on its last 60 days (last click, 7-day). Drag a budget to see the monthly effect.">
+      <Panel title="Budget simulator" hint="Running campaigns only, at what they spent a day over the last 7 days. Each has its own spend → net sales curve (last click, 7-day). Drag a budget to see the monthly effect. Nothing changes on the ad platform here.">
+        {shared && <p className="mb-2 text-xs text-muted">Includes ad accounts that are not linked to a store.</p>}
         {!sim || !sim.rows.length ? (
-          <p className="py-6 text-sm text-muted">Needs campaigns with spend in the last 60 days.</p>
+          <p className="py-6 text-sm text-muted">No campaign is spending right now.</p>
         ) : (
           <div className="grid gap-4 lg:grid-cols-[1fr_280px]">
             <div className="divide-y divide-line">
-              {sim.rows.map((r) => (
+              {(all ? sim.rows : sim.rows.slice(0, 8)).map((r) => (
                 <div key={r.campaignId} className="py-3">
                   <div className="flex items-center justify-between gap-3">
                     <label htmlFor={`b-${r.campaignId}`} className="min-w-0 truncate text-sm font-semibold text-ink" title={r.name}>{r.name}</label>
                     <span className="shrink-0 text-sm font-bold tabular-nums text-ink">{money(r.budget, cur, 'full')}/day</span>
                   </div>
+                  {r.days === 0 ? <p className="mt-0.5 text-xs text-muted">Started today, no results yet</p> : (<>
                   <input id={`b-${r.campaignId}`} type="range" min={0} max={Math.max(1000, Math.round(r.dailySpend * 2.5))} step={Math.max(100, Math.round(r.dailySpend / 50))}
                     value={r.budget} onChange={(e) => setBudgets((b) => ({ ...b, [r.campaignId]: Number(e.target.value) }))} className="mt-1.5 w-full accent-[rgb(var(--brand-600))]" />
                   <div className="mt-0.5 flex flex-wrap gap-x-4 text-xs text-muted">
-                    <span>Now {money(r.dailySpend, cur, mode)}/day → {ratio(r.revNow / Math.max(1, r.dailySpend))} expected ROAS</span>
-                    <span>Next rupee returns ≈ {ratio(r.marginal)}</span>
-                    <span>Curve elasticity {r.b.toFixed(2)}</span>
+                    {r.account && <span>{r.account}</span>}
+                    <span>Now {money(r.dailySpend, cur, mode)}/day → {ratio(r.roasNow)} net ROAS</span>
+                    <span className={be != null ? (r.marginal >= be ? 'text-emerald-600' : 'text-red-600') : undefined}>Next rupee returns ≈ {ratio(r.marginal)}</span>
+                    {r.thin && <span className="text-amber-700">Only {r.days} days of data: a guess</span>}
+                    {r.beyond && <span className="text-amber-700">Far above what it ever spent in a day</span>}
                   </div>
+                  </>)}
                 </div>
               ))}
+              {sim.rows.length > 8 && (
+                <button type="button" onClick={() => setAll((v) => !v)} className="py-3 text-xs font-semibold text-brand-700 hover:underline dark:text-brand-300">{all ? 'Show fewer' : `Show all ${sim.rows.length}`}</button>
+              )}
             </div>
             <div className="space-y-2 self-start rounded-xl bg-sunken p-4">
               <div className="text-xs font-semibold text-muted">Monthly effect of your changes</div>
               {([
                 ['Ad spend', sim.deltaSpend],
-                ['Expected net sales', sim.deltaRev],
-                ['Expected profit (before COGS)', sim.deltaProfit],
+                ['Net sales', sim.deltaNet],
+                ...(noProfit || sim.deltaProfit == null ? [] : [['Profit', sim.deltaProfit]]),
               ] as Array<[string, number]>).map(([k, v]) => (
                 <div key={k} className="flex items-baseline justify-between gap-2">
                   <span className="text-sm text-ink">{k}</span>
-                  <b className={cn('tabular-nums', k.startsWith('Expected profit') && (v >= 0 ? 'text-emerald-600' : 'text-red-600'))} title={fullMoney(v, cur)}>
-                    {v >= 0 ? '+' : ''}{money(v, cur, mode)}
+                  <b className={cn('tabular-nums', k === 'Profit' && v !== 0 && (v > 0 ? 'text-emerald-600' : 'text-red-600'))} title={fullMoney(v, cur)}>
+                    {v > 0 ? '+' : ''}{money(v, cur, mode)}
                   </b>
                 </div>
               ))}
-              <button type="button" onClick={() => setBudgets(Object.fromEntries(data.simulator.map((s) => [s.campaignId, Math.round(s.dailySpend)])))}
+              {be != null && <p className="text-xs text-muted">{noProfit ? '' : 'Profit is after product cost, delivery and fees. '}Spend must bring back {ratio(be)} to break even.</p>}
+              <button type="button" onClick={() => setBudgets({})}
                 className="mt-1 text-xs font-semibold text-brand-700 hover:underline dark:text-brand-300">Reset to current budgets</button>
             </div>
           </div>
         )}
+        {stopped.length > 0 && (
+          <details className="mt-3 border-t border-line pt-3">
+            <summary className="cursor-pointer text-sm font-semibold text-ink">Stopped campaigns ({stopped.length})</summary>
+            <div className="mt-2 divide-y divide-line">
+              {stopped.map((c) => (
+                <div key={c.campaignId} className="py-2">
+                  <div className="truncate text-sm text-ink" title={c.name}>{c.name}</div>
+                  <div className="flex flex-wrap gap-x-4 text-xs text-muted">
+                    <span>{c.stopped && STOP_LABEL[c.stopped]}</span>
+                    {c.lastSpend && <span>Last spent {c.lastSpend}</span>}
+                    <span>Was {money(c.dailySpend, cur, mode)}/day{c.days > 0 ? ` → ${ratio(c.dailyExpected / Math.max(1, c.dailySpend))} net ROAS` : ''}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </details>
+        )}
       </Panel>
     </div>
+  );
+}
+
+function ErrChip({ pct: e }: { pct: number }) {
+  return (
+    <span className={cn('rounded-full px-2 py-0.5 text-xs font-bold', e <= 10 ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300' : e <= 25 ? 'bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300' : 'bg-red-50 text-red-700 dark:bg-red-950/50 dark:text-red-300')}>
+      off by {e}% on average
+    </span>
   );
 }

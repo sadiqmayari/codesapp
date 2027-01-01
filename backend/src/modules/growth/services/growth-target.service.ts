@@ -3,10 +3,11 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { CacheService } from '../../../common/services/cache.service';
 import { LlmService } from '../../ai/llm.service';
 import { AiMeteringService } from '../../ai/ai-metering.service';
-import { GrowthForecastService } from './growth-forecast.service';
+import { GrowthForecastService, SimCampaign } from './growth-forecast.service';
 import { GrowthQueryService } from './growth-query.service';
 import { GrowthVersionService } from './growth-version.service';
 import { GrowthMirrorService } from '../store/growth-mirror.service';
+import { Params } from '../store/growth-store';
 import { AdAccountsService } from './ad-accounts.service';
 import { addDays, localYmd, n, offsetMinutes, zoneOffset } from '../growth.util';
 import { pace } from '../attribution/target-math';
@@ -110,25 +111,21 @@ export class GrowthTargetService {
           : null,
       };
     }
+    // `net` already counts open orders at the share that usually gets delivered:
+    // the number that will stand once everything settles.
     const fc = (await this.forecast.forecast(companyId, storeId)) as {
       monthEnd: string;
-      actual: Array<{ date: string; net: number; expected: number }>;
-      expected: { mtd: number; projected: { p10: number; p50: number; p90: number } };
-      net: { mtd: number };
+      net: { mtd: number; recentPerDay: number; projected: { p10: number; p50: number; p90: number } };
+      netBeforeReturns: number;
       gross: { mtd: number };
     };
     const daysLeft = Math.max(0, Math.round((Date.parse(`${fc.monthEnd}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000) + 1);
-    const done = fc.actual.filter((d) => d.date < today).slice(-7);
-    const recentPerDay = done.length ? done.reduce((a, d) => a + d.expected, 0) / done.length : 0;
-    // Pace on EXPECTED net (in-flight orders priced for cancels + returns): the
-    // number that will actually stand once everything settles.
-    const soFar = fc.expected.mtd;
     return {
       target,
       current: true,
-      actual: { net: fc.net.mtd, expected: fc.expected.mtd, gross: fc.gross.mtd },
+      actual: { net: fc.netBeforeReturns, expected: fc.net.mtd, gross: fc.gross.mtd },
       pacing: target.netSalesTarget
-        ? pace({ target: target.netSalesTarget, soFar, daysLeft: Math.max(0, daysLeft - 1), ...fc.expected.projected, recentPerDay })
+        ? pace({ target: target.netSalesTarget, soFar: fc.net.mtd, daysLeft: Math.max(0, daysLeft - 1), ...fc.net.projected, recentPerDay: fc.net.recentPerDay })
         : null,
     };
   }
@@ -145,16 +142,18 @@ export class GrowthTargetService {
     const daysLeft = p.daysLeft;
     const cur = await this.accounts.baseCurrency(companyId);
     const fc = (await this.forecast.forecast(companyId, storeId)) as {
-      simulator: Array<{ campaignId: string; name: string; status: string | null; a: number; b: number; dailySpend: number; dailyExpected: number }>;
+      simulator: { running: SimCampaign[] };
+      breakEvenRoas: number | null;
     };
     const today = await this.today(companyId);
     const ov = await this.query.overview(companyId, { from: addDays(today, -30), to: addDays(today, -1), compare: 'none', storeId });
-    const be = (ov.kpis.breakEvenRoas?.value as number | null) ?? null;
+    const be = fc.breakEvenRoas;
     const levers: Lever[] = [];
 
-    // 1) Scale campaigns whose MARGINAL expected return still beats break-even.
-    const scale = fc.simulator
-      .filter((c) => /ACTIVE|ENABLE/i.test(c.status ?? 'ACTIVE') && c.dailySpend > 0)
+    // 1) Scale RUNNING campaigns whose next unit of spend still beats break-even.
+    //    Never on a guess: enough spending days behind the curve, and a known break-even.
+    const scale = (be == null ? [] : fc.simulator.running)
+      .filter((c) => !c.thin && c.dailySpend > 0)
       .map((c) => {
         const s = c.dailySpend;
         const add = s * 0.2;
@@ -162,7 +161,7 @@ export class GrowthTargetService {
         const marginal = c.b * c.a * Math.pow(s, c.b - 1);
         return { c, add, gain, marginal };
       })
-      .filter((x) => x.gain > 0 && (be == null || x.marginal >= be))
+      .filter((x) => x.gain > 0 && be != null && x.marginal >= be)
       .sort((a, b) => b.gain - a.gain)
       .slice(0, 2);
     if (scale.length) {
@@ -177,12 +176,14 @@ export class GrowthTargetService {
       });
     }
 
+    const storeSql = storeId ? ' AND store_id = :store' : '';
+    const co: Params = { co: ['Int32', companyId], ...(storeId ? { store: ['Int32', storeId] } : {}) };
     // 2) High-RTO cities (returns cost the whole order value).
     const rows = await this.mirror.query(companyId,
       `SELECT city, COUNT(*) o, SUM(lifecycle = 'rto') r, SUM(lifecycle = 'delivered') d, SUM(net) v
-         FROM {facts} WHERE company_id = :co AND order_date >= :from AND order_date <= :to AND city IS NOT NULL
+         FROM {facts} WHERE company_id = :co AND order_date >= :from AND order_date <= :to AND city IS NOT NULL${storeSql}
         GROUP BY city`,
-      { co: ['Int32', companyId], from: ['Date', addDays(today, -90)], to: ['Date', addDays(today, -21)] });
+      { ...co, from: ['Date', addDays(today, -90)], to: ['Date', addDays(today, -21)] });
     let D = 0;
     let R = 0;
     for (const r of rows) {
@@ -209,12 +210,12 @@ export class GrowthTargetService {
     const [unc, conf] = await Promise.all([
       this.mirror.query(companyId,
         `SELECT COUNT(*) c, SUM(net) v, AVG(p_deliver) p FROM {facts}
-          WHERE company_id = :co AND lifecycle = 'unconfirmed' AND order_date >= :from`,
-        { co: ['Int32', companyId], from: ['Date', addDays(today, -7)] }).then((r) => r[0]),
+          WHERE company_id = :co AND lifecycle = 'unconfirmed' AND order_date >= :from${storeSql}`,
+        { ...co, from: ['Date', addDays(today, -7)] }).then((r) => r[0]),
       this.mirror.query(companyId,
         `SELECT AVG(p_deliver) p FROM {facts}
-          WHERE company_id = :co AND lifecycle = 'confirmed' AND order_date >= :from`,
-        { co: ['Int32', companyId], from: ['Date', addDays(today, -14)] }).then((r) => r[0]),
+          WHERE company_id = :co AND lifecycle = 'confirmed' AND order_date >= :from${storeSql}`,
+        { ...co, from: ['Date', addDays(today, -14)] }).then((r) => r[0]),
     ]);
     if (unc && n(unc.c) > 0 && conf && n(conf.p) > 0) {
       // Value of moving them from "unconfirmed" to "confirmed" delivery odds.
