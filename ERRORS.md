@@ -5,6 +5,10 @@
 
 ---
 
+## [Deploy] `next build` fails: "An error occurred in `next/font`" / "Cannot read properties of null (reading '1')" (2027-01-01)
+- Cause: for a Google font asked with a list of weights, Google sometimes answers with `/l/font?kit=…` addresses (no `.woff2`), which Next 14.2.5 cannot read. Not a network failure, so retrying does not help.
+- Fix: no `weight` list in `layout.tsx` (the variable font is served with normal addresses).
+
 ## [Orders] Item edits gave too much discount and undercharged bundles (2027-01-01)
 - Symptom: 10% on a line of 2 took off 20%; a Rs 500 order discount took off 1,000; Kids Duo was added at 4,300 instead of 4,649. Found on live test order #3002709.
 - Cause: Shopify's order-edit `fixedValue` discount is per unit, CodesApp sent the whole line's amount. Quantity 1 was right, which hid it.

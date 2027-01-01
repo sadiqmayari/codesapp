@@ -37,7 +37,8 @@ const fontSans = Manrope({
 const fontNew = Sofia_Sans({ subsets: ['latin'], variable: '--font-new', display: 'swap', preload: false });
 const fontCode = Sofia_Sans_Extra_Condensed({
   subsets: ['latin'],
-  weight: ['700', '800'],
+  // No `weight`: for a list of weights Google can answer with file addresses that have no
+  // extension, which crashes this Next version's build. The variable file has them all.
   variable: '--font-code',
   display: 'swap',
   preload: false,
