@@ -5273,3 +5273,24 @@ model PlanReview {
   @@unique([company_id, week])
   @@map("plan_reviews")
 }
+
+/// Marketing plan: what Meta reports per Page (platform facebook | instagram) and month.
+model SocialReach {
+  id           Int      @id @default(autoincrement())
+  company_id   Int
+  meta_page_id Int
+  platform     String   @db.VarChar(10)
+  month        String   @db.VarChar(7)
+  /// People reached without ads (Instagram only).
+  reach        BigInt?
+  /// Views without ads.
+  views        BigInt?
+  /// People reached, ads included (Instagram only).
+  accounts     BigInt?
+  error        String?  @db.VarChar(255)
+  synced_at    DateTime
+
+  @@unique([meta_page_id, platform, month])
+  @@index([company_id, month])
+  @@map("social_reach")
+}

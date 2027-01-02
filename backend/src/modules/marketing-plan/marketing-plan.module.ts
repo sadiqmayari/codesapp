@@ -8,6 +8,7 @@ import { CalendarController } from './calendar.controller';
 import { CalendarService } from './calendar.service';
 import { MarketingPlanController } from './marketing-plan.controller';
 import { MarketingPlanService } from './marketing-plan.service';
+import { ReachService } from './reach.service';
 import { ReviewController } from './review.controller';
 import { ReviewService } from './review.service';
 
@@ -15,6 +16,6 @@ import { ReviewService } from './review.service';
 @Module({
   imports: [AuthModule, InboxModule, GrowthModule, InventoryModule, ContentModule],
   controllers: [ReviewController, CalendarController, MarketingPlanController],
-  providers: [MarketingPlanService, CalendarService, ReviewService],
+  providers: [MarketingPlanService, CalendarService, ReviewService, ReachService],
 })
 export class MarketingPlanModule {}

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ChevronDown, Lock } from 'lucide-react';
 import { ApiError } from '@/lib/api';
@@ -8,7 +8,7 @@ import { downloadCsv } from '@/lib/csv';
 import { cn, fmtDate } from '@/lib/utils';
 import { fullMoney, money, useNumberMode } from '@/lib/format-number';
 import { monthLabel } from '@/lib/growth-plan';
-import { KPI_LABEL, marketingPlanApi, PLAN_BASIS_LABEL, type Kpi, type KpiScore, type Line, type Scorecard, type ScoreMonth } from '@/lib/marketing-plan';
+import { KPI_LABEL, marketingPlanApi, PLAN_BASIS_LABEL, REACH_LABEL, type Kpi, type KpiScore, type Line, type MetaReach, type ReachSource, type Scorecard, type ScoreMonth } from '@/lib/marketing-plan';
 import { setContentBrand } from '@/lib/content';
 import { useToast } from '@/components/toast';
 import { Button } from '@/components/ui/button';
@@ -24,7 +24,7 @@ const PILL = {
 } as const;
 const QUIET = 'bg-sunken text-muted';
 const SOURCE: Record<Kpi, string> = {
-  sales: 'From orders', reach: 'Typed by hand', content: 'First approved on the Content board', ratio: 'Lower is better', budget: 'Ads, PR and content creation', learning: 'From the Learnings tab',
+  sales: 'From orders', reach: 'From Instagram and Facebook, or typed', content: 'First approved on the Content board', ratio: 'Lower is better', budget: 'Ads, PR and content creation', learning: 'From the Learnings tab',
 };
 
 /** One year of the scorecard: month strip, the six goals of the picked month and their details. */
@@ -189,7 +189,8 @@ function Detail({ kpi, d, m, onChanged, onLearnings }: { kpi: Kpi; d: Scorecard;
               <td className={td}>{pc(k?.achieved)}</td></tr>
           );
         }))}
-        <p className="mt-2 text-xs text-muted">Reach without ads, added up over the brand’s accounts. CodesApp can’t read it by itself yet.</p>
+        <p className="mt-2 text-xs text-muted">{d.reachSource === 'typed' ? 'Typed by hand.' : `Counted from Meta: ${REACH_LABEL[d.reachSource].toLowerCase()}. A number typed here replaces it; empty brings it back.`}</p>
+        {m.state !== 'ahead' && <FromMeta month={m.month} source={d.reachSource} canChoose={d.can.settings} />}
       </>
     );
   }
@@ -220,6 +221,40 @@ function Detail({ kpi, d, m, onChanged, onLearnings }: { kpi: Kpi; d: Scorecard;
       )))}
       <p className="mt-2 text-xs text-muted">Under budget keeps full points while the sales target is hit. PR and content costs come from Expenses; empty means nothing is recorded, and then the line is left out on both sides.</p>
     </>
+  );
+}
+
+/** All three ways Meta counts a month, so an owner can see which one the target means. */
+function FromMeta({ month, source, canChoose }: { month: string; source: ReachSource; canChoose: boolean }) {
+  const [r, setR] = useState<MetaReach | null>(null);
+  useEffect(() => {
+    let live = true;
+    setR(null);
+    marketingPlanApi.reach(month).then((x) => live && setR(x)).catch(() => undefined);
+    return () => { live = false; };
+  }, [month]);
+  if (!r) return null;
+  if (!r.connected) return <p className="mt-2 text-xs text-muted">Connect Facebook and Instagram in Settings to read it from there.</p>;
+  if (!r.rows.length) return <p className="mt-2 text-xs text-muted">Nothing read from Meta for this month yet. The first reading takes a few minutes.</p>;
+  const n = (v: number | null) => (v == null ? '–' : v.toLocaleString('en-US'));
+  const cols = (['reach', 'views', 'accounts'] as const);
+  const total = (k: (typeof cols)[number]) => { const v = r.rows.map((x) => x[k]).filter((x): x is number => x != null); return v.length ? v.reduce((a, x) => a + x, 0) : null; };
+  const errors = r.rows.map((x) => x.error).filter((e, i, a): e is string => !!e && a.indexOf(e) === i);
+  return (
+    <div className="mt-5">
+      <h4 className="text-sm font-bold text-ink">What Meta counts</h4>
+      <div className="overflow-x-auto">
+        <table data-keep-table className="w-full" style={{ minWidth: 460 }}>
+          <thead><tr><th className={th}>Account</th>{cols.map((k) => <th key={k} className={cn(th, source === k && 'text-ink')}>{REACH_LABEL[k]}{source === k && ', used'}</th>)}</tr></thead>
+          <tbody>
+            {r.rows.map((x) => <tr key={`${x.pageId}${x.platform}`}><td className={td}>{x.name}<span className="block text-xs text-muted">{x.platform === 'instagram' ? 'Instagram' : 'Facebook'}</span></td>{cols.map((k) => <td key={k} className={td}>{n(x[k])}</td>)}</tr>)}
+            <tr><td className={cn(td, 'font-bold')}>Together</td>{cols.map((k) => <td key={k} className={cn(td, 'font-bold')}>{n(total(k))}</td>)}</tr>
+          </tbody>
+        </table>
+      </div>
+      {errors.map((e) => <p key={e} role="alert" className="mt-2 text-sm font-semibold text-red-600 dark:text-red-400">{e}</p>)}
+      <p className="mt-2 text-xs text-muted">Facebook gives no number of people without ads. Someone who saw a reel and a story counts twice. In a month of 31 days Meta leaves out the first day for people.{canChoose && ' Choose which one counts in Settings.'}</p>
+    </div>
   );
 }
 

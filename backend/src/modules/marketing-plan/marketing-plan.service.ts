@@ -7,6 +7,7 @@ import { runsBackground } from '../../common/utils/process-role';
 import { dayBounds, monthDays } from '../../common/utils/sales-by-ship';
 import { GrowthPlanService } from '../growth/targets/growth-plan.service';
 import { convert } from '../growth/targets/target-plan';
+import { brandOfPage } from './reach-math';
 import {
   countLearnings, Facts, hideMoney, KPIS, KpiScore, likelyNet, Line, LINES, lockable, monthScore, PlanSettings, resolvePlanSettings, scoreKpis, settingsProblem, yearScore,
 } from './scorecard-math';
@@ -20,6 +21,8 @@ interface Snapshot { scopes: Scopes; settings: PlanSettings; brands: Array<{ id:
 
 const MONTH = /^20\d{2}-(0[1-9]|1[0-2])$/;
 const TICK_MS = 60 * 60_000;
+/** Adds what is known; null when nothing is. */
+const some = (a: Array<number | null>): number | null => { const k = a.filter((x): x is number => x != null); return k.length ? k.reduce((t, x) => t + x, 0) : null; };
 const seesMoney = (role?: string) => !!role && (GROWTH_ROLES as readonly string[]).includes(role);
 const sum = (a: Array<number | null>): number | null => (a.length && a.every((x) => x != null) ? a.reduce<number>((t, x) => t + (x as number), 0) : null);
 
@@ -67,14 +70,23 @@ export class MarketingPlanService implements OnModuleInit, OnModuleDestroy {
     const months = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
     const span = dayBounds(`${year}-01-01`, `${year}-12-31`, inp.offMin);
     const mods = await this.features.companyModules(companyId);
-    const [typed, pieces, learned, costs] = await Promise.all([
+    const [typed, pieces, learned, costs, pages, reached] = await Promise.all([
       this.prisma.kpiResult.findMany({ where: { company_id: companyId, month: { in: months } } }),
       mods.modules.content
         ? this.prisma.contentItem.findMany({ where: { company_id: companyId, first_approved_at: { gte: span.from, lt: span.to } }, select: { first_approved_at: true, brand_id: true, media_type: true, planned_media_type: true } })
         : Promise.resolve(null),
       this.prisma.kpiLearning.groupBy({ by: ['month', 'user_id'], where: { company_id: companyId, month: { in: months } }, _count: { _all: true } }),
       mods.modules.pnl ? this.costs(companyId, year, s) : Promise.resolve(null),
+      this.prisma.metaPage.findMany({ where: { company_id: companyId, status: { not: 'disconnected' } }, select: { id: true, name: true } }),
+      this.prisma.socialReach.findMany({ where: { company_id: companyId, month: { in: months } } }),
     ]);
+    /** Meta's number for a month: one brand's accounts, or (null) those nobody's name is on. */
+    const fromMeta = (m: string, brand: number | null): number | null => {
+      if (s.reachSource === 'typed') return null;
+      const ids = pages.filter((p) => brandOfPage(p, inp.brands, s.reachBrands) === brand).map((p) => p.id);
+      const got = reached.filter((r) => r.month === m && ids.includes(r.meta_page_id)).map((r) => r[s.reachSource as 'reach' | 'views' | 'accounts']).filter((v): v is bigint => v != null);
+      return got.length ? got.reduce((a, v) => a + Number(v), 0) : null;
+    };
     const value = (m: string, brand: number, line: Line) => {
       const t = typed.find((x) => x.month === m && x.brand_id === brand && x.line === line);
       return t ? Number(t.value) : null;
@@ -108,7 +120,7 @@ export class MarketingPlanService implements OnModuleInit, OnModuleDestroy {
             adBudget: share(c.target.adRatio), prBudget: share(s.prRatio), creativeBudget: share(s.creativeRatio),
             pr: open ? null : value(m, b.id, 'pr') ?? (store ? costs?.(m, 'pr', store) ?? null : null),
             creative: open ? null : value(m, b.id, 'creative') ?? (store ? costs?.(m, 'creative', store) ?? null : null),
-            reachTarget: c.target.reach, reach: open ? null : value(m, b.id, 'reach'),
+            reachTarget: c.target.reach, reach: open ? null : value(m, b.id, 'reach') ?? fromMeta(m, b.id),
             contentTarget: c.target.content, content: open ? null : value(m, b.id, 'content') ?? made(m, b.id)?.total ?? null,
           };
         };
@@ -139,7 +151,7 @@ export class MarketingPlanService implements OnModuleInit, OnModuleDestroy {
           const spent = ads == null ? null : ads + counted.reduce((a, l) => a + (l.spent ?? 0), 0);
           const madeHere = whole && !open ? made(m, null)?.total ?? null : null;
           const facts: Facts = {
-            salesTarget, sales, reachTarget: sum(r.map((x) => x.reachTarget)), reach: t('reach') ?? sum(r.map((x) => x.reach)),
+            salesTarget, sales, reachTarget: sum(r.map((x) => x.reachTarget)), reach: t('reach') ?? (s.reachSource === 'typed' || !whole || open ? sum(r.map((x) => x.reach)) : some([...r.map((x) => x.reach), fromMeta(m, null)])),
             contentTarget: sum(r.map((x) => x.contentTarget)), content: t('content') ?? (whole && r.every((x) => value(m, x.id, 'content') == null) ? madeHere : sum(r.map((x) => x.content))),
             ratioTarget: adBudget != null && salesTarget ? adBudget / salesTarget : null, ads, budget, spent,
             learningTarget: whole ? learnTarget : null, learning: whole && !open && learnTarget ? countLearnings(learnedBy, s.learners, s.perLearner) : null,
@@ -186,7 +198,7 @@ export class MarketingPlanService implements OnModuleInit, OnModuleDestroy {
     });
     const y = yearScore(shown.map(({ m, x }) => ({ kpis: x?.kpis ?? [], finished: m.state === 'done' })).map((v) => (v.kpis.length ? v : { ...v, kpis: scoreKpis(EMPTY_FACTS, s) })), s);
     return {
-      year, today: live.today, currency: live.currency, basis: s.basis, seesMoney: money,
+      year, today: live.today, currency: live.currency, basis: s.basis, reachSource: s.reachSource, seesMoney: money,
       weights: s.weights, tolerance: s.tolerance, close: s.close, owners: await this.names(companyId, Object.values(s.owners)).then((n) => Object.fromEntries(KPIS.map((k) => [k, n.get(s.owners[k] ?? 0) ?? null]))),
       brands: live.planned.map((b) => ({ id: b.id, name: b.name })), brandId,
       can: { settings: isPrivileged(viewer.role), typeReach: money, typeAll: isPrivileged(viewer.role), targets: money },
@@ -215,12 +227,14 @@ export class MarketingPlanService implements OnModuleInit, OnModuleDestroy {
   // ── settings ───────────────────────────────────────────────────────────────
 
   async settings(companyId: number) {
-    const [s, people, categories] = await Promise.all([
+    const [s, people, categories, pages, brands] = await Promise.all([
       this.settingsOf(companyId),
       this.prisma.user.findMany({ where: { company_id: companyId, status: 'active', role: { in: [...MARKETING_PLAN_ROLES] as never } }, select: { id: true, name: true, role: true }, orderBy: { name: 'asc' } }),
       this.prisma.expenseCategory.findMany({ where: { company_id: companyId, archived_at: null }, select: { id: true, name: true }, orderBy: { name: 'asc' } }),
+      this.prisma.metaPage.findMany({ where: { company_id: companyId, status: { not: 'disconnected' } }, select: { id: true, name: true }, orderBy: { id: 'asc' } }),
+      this.plan.brandNames(companyId),
     ]);
-    return { settings: s, people, categories };
+    return { settings: s, people, categories, brands, pages: pages.map((p) => ({ ...p, brandId: brandOfPage(p, brands, s.reachBrands) })) };
   }
 
   async saveSettings(companyId: number, userId: number, patch: Record<string, unknown>) {

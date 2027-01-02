@@ -487,7 +487,7 @@ export function MetaSocialSection() {
 
 interface Diagnostics {
   token: { set: boolean; source: 'own' | 'whatsapp' | null; scopesKnown: boolean };
-  groups: Record<'messaging' | 'comments' | 'publishing', Array<{ scope: string; granted: boolean | null }>>;
+  groups: Record<'messaging' | 'comments' | 'publishing' | 'insights', Array<{ scope: string; granted: boolean | null }>>;
   pages: Array<{
     id: number;
     name: string;
@@ -505,6 +505,7 @@ const GROUP_LABEL: Record<keyof Diagnostics['groups'], string> = {
   messaging: 'Messenger & Instagram DMs',
   comments: 'Comments',
   publishing: 'Publishing posts',
+  insights: 'Reading reach and views',
 };
 
 function Mark({ ok }: { ok: boolean | null }) {

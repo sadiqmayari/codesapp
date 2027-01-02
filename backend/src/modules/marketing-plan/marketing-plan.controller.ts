@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import { TenantGuard } from '../../common/guards/tenant.guard';
@@ -9,6 +9,8 @@ import { RequireModule } from '../../common/decorators/require-module.decorator'
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { MARKETING_PLAN_ROLES, PRIVILEGED } from '../../common/auth/roles';
 import { MarketingPlanService } from './marketing-plan.service';
+import { REACH_SOURCES } from './reach-math';
+import { ReachService } from './reach.service';
 import { Line, LINES } from './scorecard-math';
 
 type U = { companyId: number; userId: number; role?: string };
@@ -26,6 +28,8 @@ class SettingsDto {
   @IsOptional() @IsInt() perLearner?: number;
   @IsOptional() @IsObject() owners?: Record<string, number | null>;
   @IsOptional() @IsBoolean() weekly?: boolean;
+  @IsOptional() @IsIn([...REACH_SOURCES]) reachSource?: string;
+  @IsOptional() @IsObject() reachBrands?: Record<string, number>;
 }
 class ResultDto {
   @IsString() @MaxLength(7) month!: string;
@@ -53,12 +57,22 @@ class EditLearningDto {
 @Roles(...MARKETING_PLAN_ROLES)
 @RequireModule('marketing_plan')
 export class MarketingPlanController {
-  constructor(private readonly plan: MarketingPlanService) {}
+  constructor(
+    private readonly plan: MarketingPlanService,
+    private readonly reaches: ReachService,
+  ) {}
 
   @Get('scorecard')
   scorecard(@CurrentUser() u: U, @Query('year') year: string, @Query('brandId') brandId?: string) {
     const b = Number(brandId);
     return this.plan.scorecard(u.companyId, Number(year), Number.isInteger(b) && b > 0 ? b : 0, u);
+  }
+
+  /** What Meta reports for a month, all three ways of counting. */
+  @Get('reach')
+  reach(@CurrentUser() u: U, @Query('month') month: string) {
+    if (!/^20\d{2}-(0[1-9]|1[0-2])$/.test(String(month ?? ''))) throw new BadRequestException('month must be YYYY-MM');
+    return this.reaches.month(u.companyId, month);
   }
 
   @Get('brands')

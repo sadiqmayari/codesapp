@@ -27,6 +27,7 @@ export interface Scorecard {
   today: string;
   currency: string | null;
   basis: PlanBasis;
+  reachSource: ReachSource;
   seesMoney: boolean;
   weights: Record<Kpi, number>;
   tolerance: Record<Kpi, number>;
@@ -51,8 +52,12 @@ export interface PlanSettings {
   perLearner: number;
   owners: Partial<Record<Kpi, number>>;
   weekly: boolean;
+  reachSource: ReachSource;
+  reachBrands: Record<string, number>;
 }
-export interface PlanSettingsView { settings: PlanSettings; people: Array<{ id: number; name: string; role: string }>; categories: Array<{ id: number; name: string }> }
+export type ReachSource = 'typed' | 'reach' | 'views' | 'accounts';
+export interface MetaReach { connected: boolean; rows: Array<{ pageId: number; name: string; platform: 'instagram' | 'facebook'; reach: number | null; views: number | null; accounts: number | null; error: string | null; at: string }> }
+export interface PlanSettingsView { pages: Array<{ id: number; name: string; brandId: number | null }>; brands: Array<{ id: number; name: string }>; settings: PlanSettings; people: Array<{ id: number; name: string; role: string }>; categories: Array<{ id: number; name: string }> }
 export interface Learnings {
   month: string;
   closed: boolean;
@@ -69,7 +74,10 @@ export const KPI_LABEL: Record<Kpi, string> = {
 };
 export const PLAN_BASIS_LABEL: Record<PlanBasis, string> = { gross: 'Gross', net: 'Net, order month', ship: 'Net, ship month' };
 
+export const REACH_LABEL: Record<ReachSource, string> = { reach: 'People reached without ads', views: 'Views without ads', accounts: 'People reached, ads included', typed: 'Typed by hand' };
+
 export const marketingPlanApi = {
+  reach: (month: string) => apiFetch<MetaReach>('/marketing-plan/reach', { params: { month } }),
   scorecard: (year: number, brandId?: number) => apiFetch<Scorecard>('/marketing-plan/scorecard', { params: { year, ...(brandId ? { brandId } : {}) } }),
   brands: () => apiFetch<Array<{ id: number; name: string }>>('/marketing-plan/brands'),
   unbranded: (month: string) => apiFetch<Array<{ id: number; title: string }>>('/marketing-plan/unbranded', { params: { month } }),

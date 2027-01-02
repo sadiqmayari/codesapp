@@ -57,6 +57,7 @@ export default (u, ctx) => {
   const p = u.pathname.replace(/^\/api/, '');
   const money = ['owner', 'admin', 'marketer'].includes(ctx.role);
   if (p === '/marketing-plan/brands') return BR;
+  if (p === '/marketing-plan/reach') return { connected: true, rows: [{ pageId: 1, name: '@lumigummies', platform: 'instagram', reach: 49922, views: 1143690, accounts: 1086848, error: null, at: now.toISOString() }, { pageId: 1, name: 'Lumi Gummies', platform: 'facebook', reach: null, views: 71788, accounts: null, error: null, at: now.toISOString() }, { pageId: 2, name: '@meherlane', platform: 'instagram', reach: 2237, views: 36121, accounts: 107055, error: null, at: now.toISOString() }] };
   if (p === '/marketing-plan/review') return review(money, u.searchParams.get('week'));
   if (p === '/marketing-plan/actions') return { today, canEdit: money, people: money ? [{ id: 1, name: 'Bilal Ahmed' }, { id: 2, name: 'Hira Khan' }] : [], rows: [
     { id: 1, text: 'Film two new opening shots for the sleep gummies', reason: 'Sleep gummies: 412 sold, 560 due by now.', sourceKey: 'product:P1', userId: 2, by: 'Hira Khan', dueOn: shift(-1), doneAt: null, mayTick: true },
@@ -64,7 +65,7 @@ export default (u, ctx) => {
     { id: 3, text: 'Pause the spring video', reason: null, sourceKey: null, userId: 1, by: 'Bilal Ahmed', dueOn: shift(-6), doneAt: now.toISOString(), mayTick: money }] };
   if (p.startsWith('/marketing-plan/calendar')) return calendar(p.slice('/marketing-plan/calendar'.length), u, money);
   if (p === '/marketing-plan/unbranded') return [{ id: 5, title: 'Winter reel, second cut' }, { id: 6, title: 'Price card' }];
-  if (p === '/marketing-plan/settings') return { settings: { basis: 'gross', weights: W, tolerance: TOL, close: 0.15, prRatio: 0.02, creativeRatio: 0.005, prCategoryId: 3, creativeCategoryId: null, learners: [1, 2], perLearner: 1, owners: { sales: 1 }, weekly: true }, people: [{ id: 1, name: 'Bilal Ahmed', role: 'marketer' }, { id: 2, name: 'Hira Khan', role: 'content_manager' }, { id: 3, name: 'Omar Siddiqui', role: 'graphic_designer' }], categories: [{ id: 3, name: 'PR & gifts' }, { id: 4, name: 'Rent' }] };
+  if (p === '/marketing-plan/settings') return { settings: { basis: 'gross', weights: W, tolerance: TOL, close: 0.15, prRatio: 0.02, creativeRatio: 0.005, prCategoryId: 3, creativeCategoryId: null, learners: [1, 2], perLearner: 1, owners: { sales: 1 }, weekly: true, reachSource: 'views', reachBrands: {} }, pages: [{ id: 1, name: 'Lumi Gummies', brandId: 1 }, { id: 2, name: 'Meher Lane Official', brandId: null }], brands: BR, people: [{ id: 1, name: 'Bilal Ahmed', role: 'marketer' }, { id: 2, name: 'Hira Khan', role: 'content_manager' }, { id: 3, name: 'Omar Siddiqui', role: 'graphic_designer' }], categories: [{ id: 3, name: 'PR & gifts' }, { id: 4, name: 'Rent' }] };
   if (p === '/marketing-plan/learnings') return { month: u.searchParams.get('month'), closed: false, perLearner: 1, owes: true, mayWrite: true, people: [{ id: 1, name: 'Bilal Ahmed', done: 1 }, { id: 2, name: 'Hira Khan', done: 0 }], rows: [{ id: 1, by: 'Bilal Ahmed', learned: 'Videos that show the product in the first second are watched twice as long.', applied: 'New opening rule for every video from this month.', at: now.toISOString(), mine: true, mayEdit: true }] };
   if (p !== '/marketing-plan/scorecard') return undefined;
   const year = Number(u.searchParams.get('year'));
@@ -90,7 +91,7 @@ export default (u, ctx) => {
     };
   });
   return {
-    year, today: now.toISOString().slice(0, 10), currency: 'PKR', basis: 'gross', seesMoney: money, weights: W, tolerance: TOL, close: 0.15, owners: { sales: 'Bilal Ahmed', reach: 'Hira Khan', content: 'Hira Khan', ratio: 'Bilal Ahmed', budget: null, learning: null },
+    year, today: now.toISOString().slice(0, 10), currency: 'PKR', basis: 'gross', reachSource: 'views', seesMoney: money, weights: W, tolerance: TOL, close: 0.15, owners: { sales: 'Bilal Ahmed', reach: 'Hira Khan', content: 'Hira Khan', ratio: 'Bilal Ahmed', budget: null, learning: null },
     brands: BR, brandId, can: { settings: ['owner', 'admin'].includes(ctx.role), typeReach: money, typeAll: ['owner', 'admin'].includes(ctx.role), targets: money },
     year_: { done: year < now.getUTCFullYear() ? 0.91 : 0.02, plan: year < now.getUTCFullYear() ? 1 : 0.02, kpis: [] }, months,
   };

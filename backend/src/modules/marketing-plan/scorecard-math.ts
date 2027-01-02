@@ -6,6 +6,8 @@
  * Pure, unit-tested (scorecard-math.spec.ts).
  */
 
+import { REACH_SOURCES, ReachSource } from './reach-math';
+
 export const KPIS = ['sales', 'reach', 'content', 'ratio', 'budget', 'learning'] as const;
 export type Kpi = (typeof KPIS)[number];
 export type PlanBasis = 'gross' | 'net' | 'ship';
@@ -33,6 +35,10 @@ export interface PlanSettings {
   owners: Partial<Record<Kpi, number>>;
   /** Monday review: stored and mailed to owners and admins. */
   weekly: boolean;
+  /** What counts as organic reach; typed = nothing automatic. */
+  reachSource: ReachSource;
+  /** meta_pages.id -> brand id, 0 = counts for the whole only. */
+  reachBrands: Record<string, number>;
 }
 
 export const DEFAULT_PLAN_SETTINGS: PlanSettings = {
@@ -48,6 +54,8 @@ export const DEFAULT_PLAN_SETTINGS: PlanSettings = {
   perLearner: 1,
   owners: {},
   weekly: true,
+  reachSource: 'typed',
+  reachBrands: {},
 };
 
 const num = (v: unknown, lo: number, hi: number, d: number) => {
@@ -78,6 +86,8 @@ export function resolvePlanSettings(raw: unknown): PlanSettings {
     perLearner: Math.round(num(r.perLearner, 1, 20, d.perLearner)),
     owners: Object.fromEntries(KPIS.flatMap((k) => { const v = id(owners[k]); return v ? [[k, v]] : []; })),
     weekly: r.weekly !== false,
+    reachSource: REACH_SOURCES.includes(r.reachSource as ReachSource) ? (r.reachSource as ReachSource) : d.reachSource,
+    reachBrands: Object.fromEntries(Object.entries((r.reachBrands && typeof r.reachBrands === 'object' && !Array.isArray(r.reachBrands) ? r.reachBrands : {}) as Record<string, unknown>).filter(([k, v]) => /^\d+$/.test(k) && Number.isInteger(v) && (v as number) >= 0).slice(0, 50)) as Record<string, number>,
   };
 }
 

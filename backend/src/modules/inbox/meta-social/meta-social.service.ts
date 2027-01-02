@@ -46,10 +46,11 @@ export const META_SOCIAL_SCOPES = [
 ] as const;
 
 /** Every permission, grouped by what it unlocks (Settings checklist). */
-export const META_SCOPE_GROUPS: Record<'messaging' | 'comments' | 'publishing', string[]> = {
+export const META_SCOPE_GROUPS: Record<'messaging' | 'comments' | 'publishing' | 'insights', string[]> = {
   messaging: ['pages_show_list', 'pages_messaging', 'pages_manage_metadata', 'instagram_basic', 'instagram_manage_messages'],
   comments: ['pages_read_engagement', 'pages_manage_engagement', 'instagram_manage_comments'],
   publishing: ['pages_manage_posts', 'instagram_content_publish'],
+  insights: ['instagram_manage_insights', 'read_insights'],
 };
 
 /** Page webhook fields we subscribe each Page to (POST /{page}/subscribed_apps). */

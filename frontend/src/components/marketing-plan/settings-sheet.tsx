@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { ApiError } from '@/lib/api';
-import { KPI_LABEL, KPI_ORDER, marketingPlanApi, PLAN_BASIS_LABEL, type Kpi, type PlanBasis, type PlanSettings, type PlanSettingsView } from '@/lib/marketing-plan';
+import { KPI_LABEL, KPI_ORDER, marketingPlanApi, PLAN_BASIS_LABEL, REACH_LABEL, type Kpi, type PlanBasis, type PlanSettings, type PlanSettingsView, type ReachSource } from '@/lib/marketing-plan';
 import { useToast } from '@/components/toast';
 import { Button } from '@/components/ui/button';
 import { SideSheet } from '@/components/ui/side-sheet';
@@ -14,6 +14,12 @@ const BASIS_HINT: Record<PlanBasis, string> = {
   gross: 'Every order placed, before discounts. Known on the day.',
   net: 'After discounts, cancelled and returned orders, in the month of the order.',
   ship: 'Shipped in the month minus returns received in it, as in Profit and loss.',
+};
+const REACH_HINT: Record<ReachSource, string> = {
+  reach: 'How many people saw posts, reels and stories. Instagram only.',
+  views: 'How often they were seen. Instagram and Facebook.',
+  accounts: 'What the Instagram app calls accounts reached. Mostly ads.',
+  typed: 'Somebody types the number every month.',
 };
 const pct = (v: number) => Math.round(v * 1000) / 10;
 
@@ -85,6 +91,24 @@ export function SettingsSheet({ open, onClose, onSaved }: { open: boolean; onClo
               </table>
             </div>
             <div className="mt-3 flex items-center gap-2 text-sm text-ink">Close counts up to <span className="w-24"><NumCell id="close" label="Close margin" narrow suffix="%" value={pct(s.close)} onChange={(x) => setS({ ...s, close: (x ?? 0) / 100 })} /></span> further below.</div>
+          </section>
+          <section>
+            <h3 className="text-sm font-bold text-ink">Organic reach</h3>
+            <p className="text-xs text-muted">Use the same number your target was made with. The reach goal on the scorecard shows all three for each month.</p>
+            <div className="mt-2 space-y-2">
+              {(['reach', 'views', 'accounts', 'typed'] as ReachSource[]).map((k) => (
+                <label key={k} className="flex cursor-pointer items-start gap-3 rounded-lg border border-line p-3 has-[:checked]:border-ink">
+                  <input type="radio" name="reach" checked={s.reachSource === k} onChange={() => setS({ ...s, reachSource: k })} className="mt-0.5 h-5 w-5 accent-brand-600" />
+                  <span className="text-sm text-ink"><b>{REACH_LABEL[k]}</b><span className="block text-muted">{REACH_HINT[k]}</span></span>
+                </label>
+              ))}
+            </div>
+            {s.reachSource !== 'typed' && !v.pages.length && <p className="mt-2 text-sm text-muted">No Facebook or Instagram account is connected yet. Connect one in Settings.</p>}
+            {s.reachSource !== 'typed' && v.brands.length > 1 && v.pages.map((p) => (
+              <label key={p.id} className="mt-3 block text-xs font-semibold text-muted">{p.name} counts for
+                <select value={s.reachBrands[p.id] ?? p.brandId ?? 0} onChange={(e) => setS({ ...s, reachBrands: { ...s.reachBrands, [p.id]: Number(e.target.value) } })} className={sel}><option value={0}>All brands together only</option>{v.brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>
+              </label>
+            ))}
           </section>
           <section>
             <h3 className="text-sm font-bold text-ink">PR and content budget</h3>
