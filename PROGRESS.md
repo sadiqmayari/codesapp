@@ -4,6 +4,10 @@
 
 ---
 
+## 2027-01-03 — Targets moved under Marketing plan
+- Targets is now a tab in Marketing plan. Where that module is on, the Growth tab is gone and old links open the new place. Workspaces without the module keep Targets in Growth. Same data, no migration.
+- Super-admin: the Marketing plan switch now sits right under Growth.
+
 ## 2027-01-02 — Marketing plan, stage 5: organic reach from Meta
 - The reach goal can fill itself from the connected Facebook and Instagram accounts. Settings decide which of Meta's three numbers counts (people without ads, views without ads, people with ads) or that it stays typed (default). The scorecard shows all three per account and month.
 - Migration `20270119000000_social_reach` (auto-applied). Tests: `npx jest -c jest.unit.config.js reach-math`; the service was also run against a throwaway database, and the questions to Meta against the live accounts.

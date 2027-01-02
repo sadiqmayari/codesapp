@@ -4,9 +4,8 @@ import { Fragment, useMemo, useState } from 'react';
 import { ChevronDown, Plus, X } from 'lucide-react';
 import { ApiError } from '@/lib/api';
 import { cn } from '@/lib/utils';
-import { fullMoney, money } from '@/lib/format-number';
+import { fullMoney, money, useNumberMode } from '@/lib/format-number';
 import { monthLabel, planApi, type PlanMonth } from '@/lib/growth-plan';
-import { useGrowth } from '@/components/growth/growth-filters';
 import { useToast } from '@/components/toast';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -18,7 +17,7 @@ interface Row { units?: number | null; adBudget?: number | null; sizes?: Record<
 
 /** Unit targets and ad budgets for the products that matter; everything else is "all other products". */
 export function ProductsCard({ m, canEdit, onSaved }: { m: PlanMonth; canEdit: boolean; onSaved: () => void }) {
-  const { mode } = useGrowth();
+  const [mode] = useNumberMode();
   const toast = useToast();
   const cur = m.currency;
   const f = (v: number | null | undefined) => money(v ?? null, cur, mode);

@@ -1,13 +1,15 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
+import { useAuth } from '@/context/auth-context';
 import { ApiError } from '@/lib/api';
+import { runsGrowth } from '@/lib/roles';
 import { cn, zonedMonthString } from '@/lib/utils';
 import { marketingPlanApi, type Scorecard } from '@/lib/marketing-plan';
 import { ActiveMarker } from '@/components/motion/active-marker';
 import { Seg } from '@/components/growth/targets/parts';
+import { TargetsView } from '@/components/growth/targets/view';
 import { ErrorNote } from '@/components/growth/ui';
 import { CalendarView } from '@/components/marketing-plan/calendar';
 import { LearningsView } from '@/components/marketing-plan/learnings';
@@ -18,13 +20,17 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { SkeletonCards } from '@/components/ui/skeleton';
 
-type Tab = 'scorecard' | 'review' | 'calendar' | 'learnings';
-const TABS: Array<[Tab, string]> = [['scorecard', 'Scorecard'], ['review', 'Review'], ['calendar', 'Calendar'], ['learnings', 'Learnings']];
+type Tab = 'scorecard' | 'targets' | 'review' | 'calendar' | 'learnings';
+const TABS: Array<[Tab, string]> = [['scorecard', 'Scorecard'], ['targets', 'Targets'], ['review', 'Review'], ['calendar', 'Calendar'], ['learnings', 'Learnings']];
 
 /** Marketing plan: how the year's goals stand, what runs when, and what the team learned. */
 export default function MarketingPlanPage() {
   const q = useSearchParams();
-  const [tab, setTab] = useState<Tab>(() => TABS.find(([k]) => k === q.get('tab'))?.[0] ?? (q.get('event') ? 'calendar' : 'scorecard'));
+  const { user } = useAuth();
+  // Targets show rupees, so only the people who run Growth get that tab.
+  const seesTargets = runsGrowth(user?.role);
+  const [picked, setTab] = useState<Tab>(() => TABS.find(([k]) => k === q.get('tab'))?.[0] ?? (q.get('event') ? 'calendar' : 'scorecard'));
+  const tab: Tab = picked === 'targets' && !seesTargets ? 'scorecard' : picked;
   const [eventId, setEventId] = useState<number | null>(() => Number(q.get('event')) || null);
   const [month, setMonth] = useState(() => zonedMonthString());
   const year = Number(month.slice(0, 4));
@@ -68,10 +74,9 @@ export default function MarketingPlanPage() {
         {d?.can.settings && <Button size="sm" variant="secondary" onClick={() => setSheet(true)}>Settings</Button>}
       </div>
       <nav aria-label="Marketing plan sections" className="mt-3 flex gap-1 overflow-x-auto border-b border-line">
-        {TABS.map(([k, label]) => (
+        {TABS.filter(([k]) => k !== 'targets' || seesTargets).map(([k, label]) => (
           <button key={k} type="button" aria-current={tab === k ? 'page' : undefined} onClick={() => pick(k)} className={cn('relative -mb-px whitespace-nowrap border-b-2 border-transparent px-3 py-2.5 text-sm font-semibold', tab === k ? 'text-ink' : 'text-muted hover:text-ink')}>{label}{tab === k && <ActiveMarker id="mplan-tab" className="-bottom-0.5" />}</button>
         ))}
-        {d?.can.targets && <Link href="/growth/targets" className="-mb-px whitespace-nowrap px-3 py-2.5 text-sm font-semibold text-muted hover:text-ink">Targets</Link>}
       </nav>
 
       <div className="space-y-4 pt-4">
@@ -91,11 +96,13 @@ export default function MarketingPlanPage() {
               <Card className="p-8 text-center">
                 <p className="text-base font-bold text-ink">No sales target for {year} yet</p>
                 <p className="mt-1 text-sm text-muted">{fresh.can.targets ? 'Set the targets first. The scorecard fills itself from there.' : 'An owner, admin or marketer sets the targets first.'}</p>
-                {fresh.can.targets && <Link href="/growth/targets" className="mt-4 inline-block"><Button>Set targets</Button></Link>}
+                {fresh.can.targets && <Button className="mt-4" onClick={() => pick('targets')}>Set targets</Button>}
               </Card>
             )}
             {fresh && !empty && <ScorecardView d={fresh} month={month} onMonth={setMonth} onChanged={again} onLearnings={() => pick('learnings')} />}
           </>
+        ) : tab === 'targets' ? (
+          <TargetsView onChanged={again} />
         ) : tab === 'review' ? (
           <ReviewView />
         ) : tab === 'calendar' ? (

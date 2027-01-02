@@ -3,9 +3,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Check, X } from 'lucide-react';
 import { ApiError } from '@/lib/api';
-import { money } from '@/lib/format-number';
+import { money, useNumberMode } from '@/lib/format-number';
 import { planApi, type PlanAdLinks, type PlanBrand, type PlanBrandSetup } from '@/lib/growth-plan';
-import { useGrowth } from '@/components/growth/growth-filters';
 import { useToast } from '@/components/toast';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -13,8 +12,8 @@ import { Card } from '@/components/ui/card';
 const SHOWN = 6;
 
 /** Ads whose product CodesApp can't tell. It suggests from the orders they brought; a person decides. */
-export function AdLinksCard({ brands, canEdit, onSaved }: { brands: PlanBrand[]; canEdit: boolean; onSaved: () => void }) {
-  const { mode, version } = useGrowth();
+export function AdLinksCard({ brands, canEdit, onSaved, version }: { brands: PlanBrand[]; canEdit: boolean; onSaved: () => void; version: string }) {
+  const [mode] = useNumberMode();
   const toast = useToast();
   const [d, setD] = useState<PlanAdLinks | null>(null);
   const [products, setProducts] = useState<PlanBrandSetup['products']>([]);

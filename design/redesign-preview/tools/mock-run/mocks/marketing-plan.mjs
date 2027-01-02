@@ -27,9 +27,9 @@ function review(money, week) {
     gaps: [g(0, 'All brands', 21.4e6, 18.0e6, [['orders', -3.9e6], ['aov', 0.5e6]]), g(1, 'Lumi Gummies', 18.8e6, 15.1e6, [['orders', -4.0e6], ['aov', 0.3e6]]), g(2, 'Meher Lane', 2.6e6, 2.9e6, [['orders', 0.1e6], ['aov', 0.2e6]])],
     numbers: { sales: money ? 8.6e6 : 0, salesWas: money ? 9.4e6 : 0, orders: 2068, ordersWas: 2241, newCustomers: 1516, newCustomersWas: 1372, ads: money ? 3.1e6 : 0, adsWas: money ? 2.9e6 : 0 },
     reasons: [
-      { key: 'gap:1', tone: 'bad', text: 'Lumi Gummies is 20% behind the daily pace, mostly fewer orders than planned.', amount: a(-3.7e6), links: [{ label: 'Targets', href: '/growth/targets' }] },
+      { key: 'gap:1', tone: 'bad', text: 'Lumi Gummies is 20% behind the daily pace, mostly fewer orders than planned.', amount: a(-3.7e6), links: [{ label: 'Targets', href: '/marketing-plan?tab=targets' }] },
       { key: 'stock:P1', tone: 'bad', text: 'Sleep gummies: 410 in stock, 1,140 still to sell this month.', amount: null, links: [{ label: 'Reorder', href: '/inventory/reorder' }] },
-      { key: 'product:P1', tone: 'warn', text: 'Sleep gummies: 412 sold, 560 due by now.', amount: null, links: [{ label: 'Targets', href: '/growth/targets' }, { label: 'Message "Bought Sleep gummies"', href: '/broadcasts/new?segment=4' }] },
+      { key: 'product:P1', tone: 'warn', text: 'Sleep gummies: 412 sold, 560 due by now.', amount: null, links: [{ label: 'Targets', href: '/marketing-plan?tab=targets' }, { label: 'Message "Bought Sleep gummies"', href: '/broadcasts/new?segment=4' }] },
       { key: 'event:2', tone: 'warn', text: 'Back to School 2.0 starts in 5 days. Brief: not written yet. Content: no content linked.', amount: null, links: [{ label: 'Campaign', href: '/marketing-plan?event=2' }] },
       ...(money ? [{ key: 'opp:cut', tone: 'info', text: 'Cut “Spring video, broad”.', amount: 210000, links: [{ label: 'Growth', href: '/growth' }] }] : []),
     ],

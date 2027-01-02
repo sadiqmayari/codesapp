@@ -2,10 +2,9 @@
 
 import { useMemo, useState } from 'react';
 import { ApiError } from '@/lib/api';
-import { fullMoney, money } from '@/lib/format-number';
+import { fullMoney, money, useNumberMode } from '@/lib/format-number';
 import { cn } from '@/lib/utils';
 import { BASIS_LABEL, monthLabel, planApi, type Basis, type PlanHistory, type PlanTarget, type PlanYear, type TargetEdit } from '@/lib/growth-plan';
-import { useGrowth } from '@/components/growth/growth-filters';
 import { useToast } from '@/components/toast';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -19,7 +18,7 @@ const keyOf = (brandId: number, month: string) => `${brandId}|${month}`;
 export function TargetGrid({ data, history, brandId, canEdit, month, onMonth, onSaved }: {
   data: PlanYear; history: PlanHistory | null; brandId: number | null; canEdit: boolean; month: string; onMonth: (m: string) => void; onSaved: () => void;
 }) {
-  const { mode } = useGrowth();
+  const [mode] = useNumberMode();
   const toast = useToast();
   const [draft, setDraft] = useState<Draft>({});
   const [saving, setSaving] = useState(false);

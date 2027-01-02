@@ -64,7 +64,9 @@ export default function GrowthLayout({ children }: { children: React.ReactNode }
   const allowed = runsGrowth(user?.role);
   const privileged = isPrivileged(user?.role);
   // Connecting accounts and tokens is owner/admin work.
-  const tabs = privileged ? TABS : TABS.filter(([href]) => href !== '/growth/connections');
+  // Targets sit in Marketing plan when the workspace has that module.
+  const planOn = user?.company?.modules?.marketing_plan === true;
+  const tabs = TABS.filter(([href]) => (privileged || href !== '/growth/connections') && !(planOn && href === '/growth/targets'));
   const locked = !privileged && pathname.startsWith('/growth/connections');
   const isNew = useDesign() === 'new';
 

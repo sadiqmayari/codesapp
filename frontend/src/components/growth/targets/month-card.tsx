@@ -1,9 +1,8 @@
 'use client';
 
 import { cn } from '@/lib/utils';
-import { fullMoney, money } from '@/lib/format-number';
+import { fullMoney, money, useNumberMode } from '@/lib/format-number';
 import { BASIS_LABEL, monthLabel, type PlanMonth } from '@/lib/growth-plan';
-import { useGrowth } from '@/components/growth/growth-filters';
 import { Card } from '@/components/ui/card';
 
 const STATUS = {
@@ -16,7 +15,7 @@ const dayLabel = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('e
 
 /** Where the month stands against the target, day by day. */
 export function MonthCard({ m, name }: { m: PlanMonth; name: string }) {
-  const { mode } = useGrowth();
+  const [mode] = useNumberMode();
   const cur = m.currency;
   const f = (v: number | null | undefined) => money(v ?? null, cur, mode);
   const label = `${BASIS_LABEL[m.basis]} sales`;
@@ -85,7 +84,7 @@ function Fig({ k, v, note, title }: { k: string; v: string; note?: string; title
 
 /** What the target asks for, beside what the brand has done before. */
 export function NeedsCard({ m }: { m: PlanMonth }) {
-  const { mode } = useGrowth();
+  const [mode] = useNumberMode();
   const cur = m.currency;
   const f = (v: number | null | undefined) => money(v ?? null, cur, mode);
   const x = m.needs;

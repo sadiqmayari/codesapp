@@ -5,7 +5,6 @@ import { ApiError } from '@/lib/api';
 import { fmtDateTime } from '@/lib/utils';
 import { fullMoney } from '@/lib/format-number';
 import { BASIS_LABEL, monthLabel, planApi, type Basis, type PlanChange } from '@/lib/growth-plan';
-import { useGrowth } from '@/components/growth/growth-filters';
 import { useToast } from '@/components/toast';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -32,8 +31,7 @@ function lines(c: PlanChange, cur: string | null): string[] {
 }
 
 /** Who changed which target, with undo. */
-export function ChangesCard({ currency, canEdit, nonce, onSaved }: { currency: string | null; canEdit: boolean; nonce: number; onSaved: () => void }) {
-  const { version } = useGrowth();
+export function ChangesCard({ currency, canEdit, nonce, onSaved, version }: { currency: string | null; canEdit: boolean; nonce: number; onSaved: () => void; version: string }) {
   const toast = useToast();
   const [rows, setRows] = useState<PlanChange[]>([]);
   const [all, setAll] = useState(false);

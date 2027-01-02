@@ -72,7 +72,7 @@ export function reasonsOf(x: ReasonInput): Reason[] {
     const who = g.brandId ? g.name : 'Sales';
     const cause = mainCause(g);
     out.push({
-      key: `gap:${g.brandId}`, tone: 'bad', amount: g.gap, links: [{ label: 'Targets', href: '/growth/targets' }],
+      key: `gap:${g.brandId}`, tone: 'bad', amount: g.gap, links: [{ label: 'Targets', href: '/marketing-plan?tab=targets' }],
       text: `${who} ${g.brandId ? 'is' : 'are'} ${pc(-off)} ${x.running ? 'behind the daily pace' : 'under target'}${cause ? `, mostly ${cause}` : ''}.`,
     });
   }
@@ -86,7 +86,7 @@ export function reasonsOf(x: ReasonInput): Reason[] {
   }
   for (const p of x.products) {
     const due = p.units * p.due;
-    const links: Reason['links'] = [{ label: 'Targets', href: '/growth/targets' }];
+    const links: Reason['links'] = [{ label: 'Targets', href: '/marketing-plan?tab=targets' }];
     if (x.running && due >= 5 && p.sold < due * 0.8) {
       if (p.segment) links.push({ label: `Message "${p.segment.name}"`, href: `/broadcasts/new?segment=${p.segment.id}` });
       out.push({ key: `product:${p.key}`, tone: 'warn', amount: null, text: `${p.title}: ${Math.round(p.sold).toLocaleString('en-US')} sold, ${Math.round(due).toLocaleString('en-US')} due by now.`, links });

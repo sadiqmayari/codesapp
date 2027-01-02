@@ -111,7 +111,7 @@ export function ScorecardView({ d, month, onMonth, onChanged, onLearnings }: { d
       </Card>
       <p className="text-xs text-muted">
         Sales are {PLAN_BASIS_LABEL[d.basis].toLowerCase()}. A goal without data stays out of the score.
-        {d.can.targets && <> <Link href="/growth/targets" className="font-semibold underline">Change targets</Link></>} <button type="button" onClick={() => exportYear(d)} className="min-h-[32px] font-semibold underline">Download the year (CSV)</button>
+        {d.can.targets && <> <Link href="/marketing-plan?tab=targets" className="font-semibold underline">Change targets</Link></>} <button type="button" onClick={() => exportYear(d)} className="min-h-[32px] font-semibold underline">Download the year (CSV)</button>
       </p>
 
       <ConfirmDialog open={askOpen} title={`Open ${monthLabel(m.month, true)} again?`} message="Results can change again and the score is worked out from today's numbers until you close the month." confirmLabel="Open again" busy={busy} onCancel={() => setAskOpen(false)} onConfirm={() => void setMonthOpen(true)} />

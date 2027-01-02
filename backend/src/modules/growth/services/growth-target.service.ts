@@ -73,7 +73,7 @@ export class GrowthTargetService {
     if (!/^\d{4}-\d{2}$/.test(dto.month)) throw new BadRequestException('month must be YYYY-MM');
     // Once a workspace plans per brand, this number is the brands' sum: one place to type it.
     if (await this.prisma.planBrand.count({ where: { company_id: companyId } })) {
-      throw new ConflictException({ code: 'USE_TARGETS', message: 'Targets are set in Growth → Targets now.' });
+      throw new ConflictException({ code: 'USE_TARGETS', message: 'Targets are set on the Targets page now.' });
     }
     const key = { company_id: companyId, month: dto.month, store_id: dto.storeId ?? 0 };
     if (dto.netSalesTarget == null || dto.netSalesTarget <= 0) {
